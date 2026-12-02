@@ -33,6 +33,7 @@ try {
   await Promise.allSettled([browser.close(), sandbox.close()]);
 }`} />
     <p>Mounting exposes <code>execute_browser</code> and <code>execute_sandbox</code>. It does not open a browser or create a sandbox automatically. <code>surface: &quot;tools&quot;</code> exposes direct operations instead of scripting. The mount neither requires nor replaces a model.</p>
+    <p>Both mounts take <code>include(fn, ctx)</code> and <code>filter(fns, ctx)</code> over the adapter&apos;s operations, given as functions named <code>browser__…</code> or <code>sandbox__…</code>. Before every model request they decide which operations that request can use. On the script surface, <code>execute_browser</code> and <code>execute_sandbox</code> stay offered; the choice decides what <code>fns()</code> and <code>describe()</code> list and what a script can call, and a call outside it fails with <code>&hellip; is not available in this request</code>. A scoped script mount leaves the catalog out of the system prompt, since it can change between requests. With <code>surface: &quot;tools&quot;</code> each operation is its own tool, so the same options choose which operation tools are offered. With neither, every operation is available. See <a href="/docs/per-request">Per-request tools</a>.</p>
     <h2 id="workflow">Compose a workflow in one call</h2>
     <CodeBlock language="javascript" filename="execute_browser program" code={`const page = browser.open({});
 browser.navigate({ sessionId: page.id, url: "https://example.com" });

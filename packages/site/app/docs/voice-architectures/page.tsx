@@ -704,7 +704,7 @@ export async function speakFrontTurn(
         <code>claude-sonnet-4-20250514</code>.
       </p>
 
-      <CodeBlock filename="agents.ts" language="typescript" code={`import { Glove, Displaymanager, MemoryStore, createAdapter, type IGloveRunnable, type ModelAdapter } from "glove-core";
+      <CodeBlock filename="agents.ts" language="typescript" code={`import { Glove, DisplayManager, MemoryStore, createAdapter, type IGloveRunnable, type ModelAdapter } from "glove-core";
 
 // Front: optimise for time to first spoken token and for following the protocol.
 export const frontModel = () =>
@@ -728,7 +728,7 @@ export function buildAgent(id: string, model: ModelAdapter, systemPrompt: string
   return new Glove({
     store: new MemoryStore(id),
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt,
     serverMode: true,
     compaction_config: { compaction_instructions: "Summarize briefly. Keep pending requests." },

@@ -27,9 +27,11 @@ import {
   DISCOVERY_BUILTIN_NAMES,
   discoveryArg,
   hasDiscoveryArg,
+  fnsInScope,
   type DiscoveryKind,
   type ElideLimits,
   type FnDescription,
+  type FnScope,
   type ServerSummary,
   type ToolFn,
 } from "glove-scratchpad/fns";
@@ -55,6 +57,12 @@ export interface PySessionOptions {
 export interface PyExecuteOptions {
   signal?: AbortSignal;
   actor?: string;
+  /**
+   * The registered functions this program may see and call; omitted, all of
+   * them. Discovery lists only these, and a call to any other — even through
+   * a reference kept from an earlier program — is refused.
+   */
+  scope?: FnScope;
 }
 
 export interface PyExecuteResult {
@@ -93,6 +101,8 @@ export class PySession {
   /** Memoized server grouping; invalidated when a function is registered. */
   private serverCache?: ServerSummary[];
   private actor?: string;
+  /** The running program's function scope. */
+  private scope?: FnScope;
   private fuelBudget: number;
   private maxDepth: number;
   private elideLimits: ElideLimits;
@@ -162,16 +172,22 @@ export class PySession {
 
   // ── progressive discovery (shared by the REPL builtins and the native tools) ─
 
+  /** The registered functions in `scope` (all of them when it is omitted). */
+  private visible(scope: FnScope): ToolFn[] {
+    return fnsInScope(this.list(), scope);
+  }
+
   /** Tier 1 — the servers (MCP namespaces) in the catalog, with fn counts. */
-  discoverServers(): ServerSummary[] {
+  discoverServers(scope?: FnScope): ServerSummary[] {
+    if (scope) return serverSummaries(this.visible(scope));
     return (this.serverCache ??= serverSummaries(this.list()));
   }
 
   /** Tier 2 — one server's functions as `{ name, signature, effect }`. */
-  discoverFunctions(server: string): Array<{ name: string; description?: string; signature: string; effect?: string }> {
-    const fns = fnsForServer(this.list(), server);
+  discoverFunctions(server: string, scope?: FnScope): Array<{ name: string; description?: string; signature: string; effect?: string }> {
+    const fns = fnsForServer(this.visible(scope), server);
     if (fns.length === 0) {
-      const known = this.discoverServers().map((s) => s.name);
+      const known = this.discoverServers(scope).map((s) => s.name);
       const hint = closest(server, known);
       throw new PyError(
         `no server named '${server}'${hint ? ` — did you mean '${hint}'?` : ""}. Call servers() to list them.`,
@@ -181,16 +197,16 @@ export class PySession {
   }
 
   /** Search — jump straight to the functions matching a free-text query. */
-  searchFunctions(query: string): Array<{ name: string; description?: string; signature: string; effect?: string }> {
-    return searchFns(this.list(), String(query)).map((fn) => this.fnRow(fn));
+  searchFunctions(query: string, scope?: FnScope): Array<{ name: string; description?: string; signature: string; effect?: string }> {
+    return searchFns(this.visible(scope), String(query)).map((fn) => this.fnRow(fn));
   }
 
   /** Tier 3 — one function's full schema (params + result shape). Warms the
    *  result shape on demand (one read) rather than sampling the whole catalog. */
-  async describeFunction(name: string): Promise<FnDescription> {
-    const fn = this.toolFns.get(name);
+  async describeFunction(name: string, scope?: FnScope): Promise<FnDescription> {
+    const fn = !scope || scope.has(name) ? this.toolFns.get(name) : undefined;
     if (!fn) {
-      const hint = closest(name, [...this.toolFns.keys()]);
+      const hint = closest(name, this.visible(scope).map((candidate) => candidate.name));
       throw new PyError(
         `no function named '${name}'${hint ? ` — did you mean '${hint}'?` : ""}. Call fns("server") to list a server's functions.`,
       );
@@ -241,17 +257,18 @@ export class PySession {
     argKey?: "query" | "server" | "name",
   ): unknown {
     const raw = argKey && kwargs[argKey] != null ? kwargs[argKey] : args[0];
+    const scope = this.scope;
     switch (kind) {
       case "search":
-        return this.searchFunctions(discoveryArg(raw, "query"));
+        return this.searchFunctions(discoveryArg(raw, "query"), scope);
       case "servers":
-        return this.discoverServers();
+        return this.discoverServers(scope);
       case "functions":
         return argKey && hasDiscoveryArg(raw, argKey)
-          ? this.discoverFunctions(discoveryArg(raw, argKey))
-          : this.list().map((fn) => this.fnRow(fn));
+          ? this.discoverFunctions(discoveryArg(raw, argKey), scope)
+          : this.visible(scope).map((fn) => this.fnRow(fn));
       case "describe":
-        return this.describeFunction(discoveryArg(raw, "name"));
+        return this.describeFunction(discoveryArg(raw, "name"), scope);
     }
   }
 
@@ -262,6 +279,9 @@ export class PySession {
     return new NativeFn(
       fn.name,
       (args, kwargs, api) => {
+        if (this.scope && !this.scope.has(fn.name)) {
+          throw new PyError(`${fn.name} is not available in this request. Call fns() to list the functions you can use.`);
+        }
         let argObj: Record<string, unknown>;
         if (Object.keys(kwargs).length > 0) {
           argObj = { ...kwargs };
@@ -298,6 +318,7 @@ export class PySession {
   async execute(code: string, opts: PyExecuteOptions = {}): Promise<PyExecuteResult> {
     const program = parseProgram(code);
     this.sink.out = [];
+    this.scope = opts.scope;
     const before = new Set(this.root.ownNames());
     const ctx: EvalCtx = {
       fuel: { remaining: this.fuelBudget },

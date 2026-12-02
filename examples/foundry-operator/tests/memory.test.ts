@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { Context, Observer, PromptMachine, Glove, Displaymanager, type ModelAdapter, type PromptRequest } from "glove-core";
+import { Context, Observer, PromptMachine, Glove, DisplayManager, type ModelAdapter, type PromptRequest } from "glove-core";
 import { useContext } from "glove-memory/tools";
 import { operatorMemory } from "../lib/memory.js";
 import { ConversationStore } from "../lib/store.js";
@@ -59,7 +59,7 @@ test("forced compaction plus restart retains pinned task, exact current request,
     assert.ok((await memory.resources.list("/checkpoints")).length > 0);
     const seen: PromptRequest[] = [];
     const model: ModelAdapter = { name: "resume-test", setSystemPrompt() {}, async prompt(request) { seen.push(request); return { messages: [{ sender: "agent", text: "Resume draft review." }], tokens_in: 1000, tokens_out: 10 }; } };
-    const agent = new Glove({ model, store: restored, displayManager: new Displaymanager(), systemPrompt: SYSTEM_PROMPT, compaction_config: { compaction_instructions: COMPACTION_PROMPT } }).build();
+    const agent = new Glove({ model, store: restored, displayManager: new DisplayManager(), systemPrompt: SYSTEM_PROMPT, compaction_config: { compaction_instructions: COMPACTION_PROMPT } }).build();
     useContext(agent, operatorMemory(scope, file).context);
     agent.addContextProvider(() => continuityContext(activation, file));
     await agent.processRequest("Continue");

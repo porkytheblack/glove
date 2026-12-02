@@ -1,6 +1,7 @@
 import { eventPolicySchema } from "./event-delivery.js";
 import { validateDurableSubagents, type DurableSubagents } from "./durable-subagents.js";
 import type {
+  CompactionConfigSource,
   DefineSkillArgs,
   DefineSubAgentArgs,
   DisplayManagerAdapter,
@@ -10,11 +11,14 @@ import type {
   InboxItem,
   Message,
   ModelAdapter,
+  ModelSource,
   StoreAdapter,
   SubscriberAdapter,
   SubAgentFactoryContext,
+  ToolFilter,
+  ToolGroup,
 } from "glove-core";
-import { Displaymanager, Glove } from "glove-core";
+import { DisplayManager, Glove } from "glove-core";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { AgentIdentity, MeshAdapter } from "glove-mesh";
@@ -249,8 +253,63 @@ export type FoundryResolver<T, TInput> =
 
 export type FoundryListResolver<T, TInput> = FoundryResolver<ReadonlyArray<T>, TInput>;
 
+/**
+ * A value, or a resolver run once per run whose answer may be per request: it
+ * returns the value, or a sync function Glove calls each time it needs one.
+ * A function given here is always the resolver, never the per-request
+ * function, so its parameters are typed.
+ */
+export type FoundryPerRequestResolver<T, TInput> =
+  | T
+  | ((
+      agent: FoundryAgentDefinition,
+      context: AgentAssemblyContext<TInput>,
+    ) => Resolvable<PerRequest<T>>);
+
+/**
+ * A definition's tool filter: Glove's `ToolFilter`, plus the run it belongs
+ * to, so the decision can read the instance, the conversation or the message.
+ * A plain `ToolFilter` works as one.
+ */
+export type FoundryToolFilter<TInput = FoundryRequest> = (
+  tools: Parameters<ToolFilter>[0],
+  context: Parameters<ToolFilter>[1],
+  run: AgentAssemblyContext<TInput>,
+) => ReturnType<ToolFilter>;
+
+/** A value, or a sync function Glove calls each time it needs the value. */
+export type PerRequest<T> = T | (() => T);
+
+const readNow = <T>(value: PerRequest<T>): T =>
+  typeof value === "function" ? (value as () => T)() : value;
+
+/**
+ * Glove's compaction config from Foundry's three settings: a fixed config, or
+ * — when any setting is a function — a function that reads them each time
+ * Glove does (the turn limit before every model call, the token limit after
+ * each response, the instructions when compaction runs).
+ */
+export function compactionConfigOf(settings: {
+  readonly instructions: PerRequest<string>;
+  readonly maxTurns?: PerRequest<number>;
+  readonly limit?: PerRequest<number>;
+}): CompactionConfigSource {
+  const { instructions, maxTurns, limit } = settings;
+  const config = () => ({
+    compaction_instructions: readNow(instructions),
+    ...(maxTurns !== undefined ? { max_turns: readNow(maxTurns) } : {}),
+    ...(limit !== undefined ? { compaction_context_limit: readNow(limit) } : {}),
+  });
+  return [instructions, maxTurns, limit].some((value) => typeof value === "function") ? config : config();
+}
+
 export interface AgentAssemblyOptions<TInput = unknown> {
-  readonly model?: FoundryResolver<ModelAdapter, TInput>;
+  /**
+   * The model. A function here is a resolver, run once per run; to choose
+   * before every model request instead, resolve to a function:
+   * `model: () => () => (urgent() ? fast : thorough)`.
+   */
+  readonly model?: FoundryPerRequestResolver<ModelAdapter, TInput>;
   readonly systemPrompt?: FoundryResolver<string, TInput>;
   readonly displayManager?: FoundryResolver<DisplayManagerAdapter, TInput>;
   readonly serverMode?: boolean;
@@ -260,10 +319,23 @@ export interface AgentAssemblyOptions<TInput = unknown> {
   readonly maxConcurrentRuns?: number;
   readonly maxRetries?: number;
   readonly maxConsecutiveErrors?: number;
-  readonly compactionLimit?: FoundryResolver<number, TInput>;
-  readonly compactionInstructions?: FoundryResolver<string, TInput>;
-  readonly maxTurns?: FoundryResolver<number, TInput>;
+  /**
+   * Compaction settings, each resolved once per run like `model`. Resolve to
+   * a function to have it read each time Glove needs it within the run.
+   */
+  readonly compactionLimit?: FoundryPerRequestResolver<number, TInput>;
+  readonly compactionInstructions?: FoundryPerRequestResolver<string, TInput>;
+  readonly maxTurns?: FoundryPerRequestResolver<number, TInput>;
   readonly enableToolResultSummary?: boolean;
+  /**
+   * Narrow the tools each model request is offered, decided before every
+   * model call: given the tools still in play after each tool's `include` and
+   * its group's filter, built-ins included, return the ones to keep. Filters
+   * run in order. Unlike `builtins`, which is fixed for a run, this can change
+   * from one request to the next. Tools reached from the REPL follow it too.
+   * Its third argument is the run's context (instance, conversation, message).
+   */
+  readonly filterTools?: FoundryToolFilter<TInput> | ReadonlyArray<FoundryToolFilter<TInput>>;
   readonly tools?: FoundryListResolver<GloveFoldArgs<any>, TInput>;
   readonly hooks?: FoundryListResolver<FoundryHookDefinition, TInput>;
   readonly skills?: FoundryListResolver<DefineSkillArgs, TInput>;
@@ -377,7 +449,8 @@ export interface AgentAssemblyOptions<TInput = unknown> {
   ) => Resolvable<unknown>;
 }
 
-export interface FoundryMeshConfig {
+/** `include` / `filter` decide, before each model request, which mesh tools are offered. */
+export interface FoundryMeshConfig extends ToolGroup {
   readonly delivery?: "events" | "inbox";
   readonly whenIdle?: "wake" | "defer" | "auto";
   readonly adapter: MeshAdapter;
@@ -454,6 +527,7 @@ export interface FoundryAgentConventionModule {
   readonly compactionInstructions?: AgentAssemblyOptions["compactionInstructions"];
   readonly maxTurns?: AgentAssemblyOptions["maxTurns"];
   readonly enableToolResultSummary?: boolean;
+  readonly filterTools?: AgentAssemblyOptions["filterTools"];
   readonly tools?: AgentAssemblyOptions["tools"];
   readonly hooks?: AgentAssemblyOptions["hooks"];
   readonly skills?: AgentAssemblyOptions["skills"];
@@ -552,12 +626,23 @@ function validateDefinition(options: DefineAgentOptions, route?: string): void {
     if (options.mesh.peers !== undefined && typeof options.mesh.peers !== "function") {
       throw new Error(`Foundry agent "${id ?? "<file route>"}" mesh.peers must be a function of (self, peer).`);
     }
+    for (const key of ["include", "filter"] as const) {
+      if (options.mesh[key] !== undefined && typeof options.mesh[key] !== "function") {
+        throw new Error(`Foundry agent "${id ?? "<file route>"}" mesh.${key} must be a function of the request's tools.`);
+      }
+    }
     if (
       options.mesh.waitMs !== undefined &&
       (!Number.isFinite(options.mesh.waitMs) || options.mesh.waitMs < 0)
     ) {
       throw new Error(`Foundry agent "${id ?? "<file route>"}" mesh.waitMs must be a non-negative number.`);
     }
+  }
+  const filters = options.filterTools === undefined
+    ? []
+    : typeof options.filterTools === "function" ? [options.filterTools] : options.filterTools;
+  if (!Array.isArray(filters) || filters.some((filter) => typeof filter !== "function")) {
+    throw new Error(`Foundry agent "${id ?? "<file route>"}" filterTools must be a function or a list of functions.`);
   }
   if (options.inboxes !== undefined && typeof options.inboxes !== "function") {
     throw new Error(
@@ -588,7 +673,7 @@ const CONVENTION_EXPORTS = [
   "accountSessions", "store", "model", "systemPrompt",
   "displayManager", "serverMode", "runTimeoutMs", "maxConcurrentRuns", "maxRetries", "maxConsecutiveErrors",
   "compactionLimit", "compactionInstructions", "maxTurns",
-  "enableToolResultSummary", "tools", "hooks", "skills", "subagents",
+  "enableToolResultSummary", "filterTools", "tools", "hooks", "skills", "subagents",
   "delegates", "durableSubagents", "eventDelivery", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh",
   "workingEnvironment", "repl", "configure", "build",
   "spawn", "run", "handler",
@@ -622,14 +707,15 @@ export interface DefineFoundrySubagentOptions {
   readonly name: string;
   readonly description: string;
   readonly systemPrompt: string;
-  readonly model?: ModelAdapter;
+  /** Omitted, the subagent follows the parent's model, including a per-request model function. */
+  readonly model?: ModelSource;
   readonly durable?: boolean;
   readonly serverMode?: boolean;
   readonly maxRetries?: number;
   readonly maxConsecutiveErrors?: number;
-  readonly compactionLimit?: number;
-  readonly compactionInstructions?: string;
-  readonly maxTurns?: number;
+  readonly compactionLimit?: PerRequest<number>;
+  readonly compactionInstructions?: PerRequest<string>;
+  readonly maxTurns?: PerRequest<number>;
   readonly enableToolResultSummary?: boolean;
   /**
    * A fixed tool set, or an invocation-time projection of the fully assembled
@@ -668,17 +754,18 @@ export function defineSubagent(options: DefineFoundrySubagentOptions): DefineSub
         : options.tools ?? [];
       const glove = new Glove({
         ...(store ? { store } : {}),
-        model: options.model ?? parentControls.glove.model,
-        displayManager: parentControls.displayManager ?? new Displaymanager(),
+        // The parent's model as given, so a per-request function keeps choosing.
+        model: options.model ?? parentControls.promptMachine?.modelSource ?? parentControls.glove.model,
+        displayManager: parentControls.displayManager ?? new DisplayManager(),
         systemPrompt: options.systemPrompt,
         serverMode: options.serverMode ?? parentControls.glove.serverMode,
         ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
         ...(options.maxConsecutiveErrors !== undefined ? { maxConsecutiveErrors: options.maxConsecutiveErrors } : {}),
-        compaction_config: {
-          compaction_instructions: options.compactionInstructions ?? `Preserve the ${options.name} subagent's findings and unresolved work.`,
-          ...(options.maxTurns !== undefined ? { max_turns: options.maxTurns } : {}),
-          ...(options.compactionLimit !== undefined ? { compaction_context_limit: options.compactionLimit } : {}),
-        },
+        compaction_config: compactionConfigOf({
+          instructions: options.compactionInstructions ?? `Preserve the ${options.name} subagent's findings and unresolved work.`,
+          maxTurns: options.maxTurns,
+          limit: options.compactionLimit,
+        }),
         ...(options.enableToolResultSummary !== undefined ? { enableToolResultSummary: options.enableToolResultSummary } : {}),
       }).build();
       for (const tool of tools) glove.fold(tool);

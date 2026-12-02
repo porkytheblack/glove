@@ -4,6 +4,7 @@ import type {
   GloveFoldArgs,
   ModelAdapter,
   NotifySubscribersFunction,
+  ToolGroup,
   ToolResultData,
 } from "glove-core";
 import {
@@ -68,7 +69,8 @@ export interface VideoReviewConfig {
   passingScore?: number;
 }
 
-export interface MountVideoConfig {
+/** `include` / `filter` choose which of the mounted tools each model request is offered; neither, all of them. */
+export interface MountVideoConfig extends ToolGroup {
   adapter: VideoModelAdapter;
   assets: VideoAssetStore;
   library: VideoLibraryAdapter;
@@ -1459,36 +1461,39 @@ export async function mountVideo(
   };
   const gate = config.requirePermission ?? false;
 
-  glove.fold(buildVideoGenerateTool(ctx, gate));
-  glove.fold(buildVideoExtendTool(ctx, gate));
-  glove.fold(buildVideoTransformTool(ctx, gate));
-  glove.fold(buildVideoRegenerateTool(ctx, gate));
-  glove.fold(buildVideoImportTool(ctx));
-  glove.fold(buildVideoAssetGetTool(ctx));
-  glove.fold(buildVideoAssetListTool(ctx));
-  glove.fold(buildVideoUsageTool(ctx));
+  const group: ToolGroup = { include: config.include, filter: config.filter };
+  const fold = <I>(tool: GloveFoldArgs<I>) => glove.fold({ ...tool, group });
+
+  fold(buildVideoGenerateTool(ctx, gate));
+  fold(buildVideoExtendTool(ctx, gate));
+  fold(buildVideoTransformTool(ctx, gate));
+  fold(buildVideoRegenerateTool(ctx, gate));
+  fold(buildVideoImportTool(ctx));
+  fold(buildVideoAssetGetTool(ctx));
+  fold(buildVideoAssetListTool(ctx));
+  fold(buildVideoUsageTool(ctx));
   if (ctx.review) {
-    glove.fold(buildVideoReviewTool(ctx));
-    glove.fold(buildVideoDeliverTool(ctx));
-    glove.fold(buildVideoFlowDeliverTool(ctx));
+    fold(buildVideoReviewTool(ctx));
+    fold(buildVideoDeliverTool(ctx));
+    fold(buildVideoFlowDeliverTool(ctx));
   }
 
-  glove.fold(buildLibraryGetTool(ctx, "character"));
-  glove.fold(buildLibraryListTool(ctx, "character"));
-  glove.fold(buildLibraryGetTool(ctx, "scene"));
-  glove.fold(buildLibraryListTool(ctx, "scene"));
-  glove.fold(buildVideoFlowGetTool(ctx));
-  glove.fold(buildVideoFlowListTool(ctx));
-  glove.fold(buildVideoFlowStatusTool(ctx));
-  glove.fold(buildVideoFlowRunTool(ctx, gate));
-  glove.fold(buildVideoFlowResumeTool(ctx, gate));
+  fold(buildLibraryGetTool(ctx, "character"));
+  fold(buildLibraryListTool(ctx, "character"));
+  fold(buildLibraryGetTool(ctx, "scene"));
+  fold(buildLibraryListTool(ctx, "scene"));
+  fold(buildVideoFlowGetTool(ctx));
+  fold(buildVideoFlowListTool(ctx));
+  fold(buildVideoFlowStatusTool(ctx));
+  fold(buildVideoFlowRunTool(ctx, gate));
+  fold(buildVideoFlowResumeTool(ctx, gate));
 
   if (config.curate ?? true) {
-    glove.fold(buildVideoCharacterSaveTool(ctx));
-    glove.fold(buildLibraryRemoveTool(ctx, "character"));
-    glove.fold(buildVideoSceneSaveTool(ctx));
-    glove.fold(buildLibraryRemoveTool(ctx, "scene"));
-    glove.fold(buildVideoFlowSaveTool(ctx));
-    glove.fold(buildVideoFlowRemoveTool(ctx));
+    fold(buildVideoCharacterSaveTool(ctx));
+    fold(buildLibraryRemoveTool(ctx, "character"));
+    fold(buildVideoSceneSaveTool(ctx));
+    fold(buildLibraryRemoveTool(ctx, "scene"));
+    fold(buildVideoFlowSaveTool(ctx));
+    fold(buildVideoFlowRemoveTool(ctx));
   }
 }

@@ -1,4 +1,4 @@
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { agent, z } from "../../src/index.js";
 import { EchoModel } from "./echo-model.js";
 
@@ -11,7 +11,7 @@ export const echoTriggered = agent("echo-triggered")
     return new Glove({
       store: ctx.store ?? undefined,
       model: new EchoModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "triggered",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);

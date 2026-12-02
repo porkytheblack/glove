@@ -1,5 +1,6 @@
 import type z from "zod";
 import type { ReactNode } from "react";
+import type { ToolInclude } from "glove-core/glove";
 import type {
   ToolConfig,
   ToolDisplay,
@@ -29,6 +30,12 @@ interface DefineToolConfig<
    */
   requiresPermission?: boolean | ((input: z.infer<I>) => boolean | Promise<boolean>);
   unAbortable?: boolean;
+  /**
+   * Decide, before each model request, whether this tool is offered. Called
+   * with the tool's definition and `{ messages, tools, signal }`; absent
+   * means always. A tool left out is refused if the model calls it anyway.
+   */
+  include?: ToolInclude;
   do: (
     input: z.infer<I>,
     display: TypedDisplay<z.infer<D>, z.infer<R>>,
@@ -58,6 +65,7 @@ export function defineTool<
     inputSchema: config.inputSchema as any,
     requiresPermission: config.requiresPermission,
     unAbortable: config.unAbortable,
+    include: config.include,
     displayStrategy: config.displayStrategy,
 
     do: async (input: z.infer<I>, display: ToolDisplay): Promise<ToolResultData> => {

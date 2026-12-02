@@ -9,7 +9,7 @@
 // rather than an in-process bus (see lib/mesh-transport.ts). The agent cannot
 // tell the difference, which is the point.
 
-import { Glove, Displaymanager, type IGloveRunnable, type StoreAdapter } from "glove-core";
+import { Glove, DisplayManager, type IGloveRunnable, type StoreAdapter } from "glove-core";
 import { z } from "zod";
 import { buildModel } from "./models";
 import { ASSISTANT_NAME, rosterForPrompt } from "./speakers";
@@ -109,7 +109,7 @@ export function buildFrontAgent(store: StoreAdapter, modelOverride?: string): IG
   return new Glove({
     store,
     model: buildModel("front", true, modelOverride),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: FRONT_SYSTEM_PROMPT,
     serverMode: true,
     compaction_config: {

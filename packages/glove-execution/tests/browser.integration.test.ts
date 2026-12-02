@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { Glove, MemoryStore, Displaymanager, type ModelAdapter } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, type ModelAdapter } from "glove-core";
 import { BrowserSessionManager, type BrowserAction, type BrowserCommand, type BrowserOpenOptions } from "station-browser-use";
 import { PlaywrightBrowserAdapter } from "station-browser-use/playwright";
 import { mountBrowser } from "../src/index";
@@ -21,7 +21,7 @@ test("a real Station browser completes a form in one script and supplies a nativ
     sawImage = request.messages.some(message => message.content?.some(part => part.type === "image"));
     return { messages: [{ sender: "agent", text: "verified" }], tokens_in: 0, tokens_out: 0 };
   } };
-  const glove = new Glove({ model, store: new MemoryStore("browser-test"), displayManager: new Displaymanager(), systemPrompt: "test", compaction_config: { compaction_instructions: "preserve" } }).build();
+  const glove = new Glove({ model, store: new MemoryStore("browser-test"), displayManager: new DisplayManager(), systemPrompt: "test", compaction_config: { compaction_instructions: "preserve" } }).build();
   const mounted = mountBrowser(glove, { adapter: stationBrowser({ allowEvaluate: true, maxSessions: 1, client: {
     async request<T>(body: Record<string, unknown>) {
       switch (body.method) {

@@ -64,7 +64,8 @@ export interface DisplayManagerAdapter {
 
 
 
-export class Displaymanager implements DisplayManagerAdapter{
+/** The default display stack. A Glove built without a `displayManager` gets one of these. */
+export class DisplayManager implements DisplayManagerAdapter{
 
   private slot_counts = 0;
 
@@ -166,3 +167,8 @@ export class Displaymanager implements DisplayManagerAdapter{
     await this.notify();
   }
 }
+
+/** @deprecated Renamed to {@link DisplayManager}. */
+export const Displaymanager = DisplayManager
+/** @deprecated Renamed to {@link DisplayManager}. */
+export type Displaymanager = DisplayManager

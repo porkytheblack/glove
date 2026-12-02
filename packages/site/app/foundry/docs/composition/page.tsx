@@ -19,16 +19,17 @@ const identityFields: Field[] = [
 ];
 
 const gloveFields: Field[] = [
-  { name: "model", type: "ModelAdapter", lazy: "yes", purpose: "Required unless run or spawn is defined." },
+  { name: "model", type: "ModelAdapter | (() => ModelAdapter)", lazy: "yes", purpose: "Required unless run or spawn is defined. A resolver runs once per run; resolve to a function (model: () => () => pick()) to choose before every model request." },
   { name: "systemPrompt", type: "string", lazy: "yes", purpose: "Required whenever model is defined." },
   { name: "displayManager", type: "DisplayManagerAdapter", lazy: "yes", purpose: "Default is Foundry's approval display manager, which turns permission prompts into approval records. Overriding it sends those prompts to your display manager instead." },
   { name: "serverMode", type: "boolean", lazy: "no", purpose: "Glove serverMode. Foundry's default is true." },
   { name: "maxRetries", type: "number", lazy: "no", purpose: "Tool execution retries (Glove default 3)." },
   { name: "maxConsecutiveErrors", type: "number", lazy: "no", purpose: "Passed through to Glove's maxConsecutiveErrors option." },
-  { name: "compactionLimit", type: "number", lazy: "yes", purpose: "Context tokens before compaction (Glove default 100,000)." },
-  { name: "compactionInstructions", type: "string", lazy: "yes", purpose: "Default: “Preserve goals, decisions, unresolved work, tool results, and pending inbox items.”" },
-  { name: "maxTurns", type: "number", lazy: "yes", purpose: "Model turns allowed per request (Glove default 120)." },
+  { name: "compactionLimit", type: "PerRequest<number>", lazy: "yes", purpose: "Context tokens before compaction (Glove default 100,000). Resolve to a function to have it read each time." },
+  { name: "compactionInstructions", type: "PerRequest<string>", lazy: "yes", purpose: "Default: “Preserve goals, decisions, unresolved work, tool results, and pending inbox items.” Resolve to a function to have it read when compaction runs." },
+  { name: "maxTurns", type: "PerRequest<number>", lazy: "yes", purpose: "Model turns allowed per request (Glove default 120). Resolve to a function to have it read before every model call." },
   { name: "enableToolResultSummary", type: "boolean", lazy: "no", purpose: "Summarize older tool results in the prompt (Glove default false)." },
+  { name: "filterTools", type: "FoundryToolFilter | FoundryToolFilter[]", lazy: "no", purpose: "Narrows the tools of every model request, built-ins included, after each tool's include and its group's filter: (tools, ctx, run) => kept, where run is the run's context (instance, conversation, message). Tools reached from the REPL follow it too." },
 ];
 
 const surfaceFields: Field[] = [

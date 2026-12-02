@@ -1,5 +1,5 @@
 import {
-  Displaymanager,
+  DisplayManager,
   Glove,
   MemoryStore,
   createAdapter,
@@ -154,7 +154,7 @@ export async function createVideoStudio(options: StudioOptions = {}) {
         model: "qwen/qwen3.5-plus-20260420",
         stream: options.stream ?? true,
       }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     serverMode: true,
     systemPrompt: options.systemPrompt ?? (options.auditOnly ? auditPrompt : productionPrompt),
     compaction_config: {

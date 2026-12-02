@@ -13,7 +13,7 @@
 // owns her voice, her turn-taking and her barge-in, and executes her tools
 // through RealtimeAgent instead of Glove's own loop.
 
-import { Displaymanager, Glove, type IGloveRunnable, type StoreAdapter } from "glove-core";
+import { DisplayManager, Glove, type IGloveRunnable, type StoreAdapter } from "glove-core";
 import { s2sDrivenModel, type CreateS2SAdapterArgs } from "glove-voice-s2s";
 import { z } from "zod";
 import { ASSISTANT_NAME } from "./speakers";
@@ -54,7 +54,7 @@ export function buildS2SFrontAgent(store: StoreAdapter, s2s: CreateS2SAdapterArg
     // agent definition is the single source of truth. RealtimeAgent derives
     // the provider session from this; no separate adapter wiring.
     model: s2sDrivenModel({ label: "s2s-front", ...s2s }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: S2S_FRONT_PROMPT,
     serverMode: true,
     compaction_config: {

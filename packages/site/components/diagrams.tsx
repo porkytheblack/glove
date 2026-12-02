@@ -18,7 +18,7 @@ import {
 
 // ─── shared ────────────────────────────────────────────────────────────────
 
-function Figure({ caption, children, wide }: { caption: ReactNode; children: ReactNode; wide?: boolean }) {
+export function Figure({ caption, children, wide }: { caption: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <figure className={`dg-figure${wide ? " dg-wide" : ""}`}>
       {children}
@@ -28,7 +28,7 @@ function Figure({ caption, children, wide }: { caption: ReactNode; children: Rea
 }
 
 // Marker ids are per diagram (`m`) so two diagrams on one page never share an id.
-function ArrowDefs({ m }: { m: string }) {
+export function ArrowDefs({ m }: { m: string }) {
   return (
     <defs>
       <marker id={`${m}-off`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -54,7 +54,7 @@ interface BoxProps {
   dashed?: boolean;
 }
 
-function Box({ x, y, w, h, title, sub, tone = "neutral", on, dim, dashed }: BoxProps) {
+export function Box({ x, y, w, h, title, sub, tone = "neutral", on, dim, dashed }: BoxProps) {
   const cls = ["dg-box", `tone-${tone}`, on ? "on" : "", dim ? "dim" : "", dashed ? "dashed" : ""].filter(Boolean).join(" ");
   const cx = x + w / 2;
   return (
@@ -85,7 +85,7 @@ interface EdgeProps {
   dashed?: boolean;
 }
 
-function Edge({ m, d, label, lx, ly, anchor = "middle", on, dim, both, dashed }: EdgeProps) {
+export function Edge({ m, d, label, lx, ly, anchor = "middle", on, dim, both, dashed }: EdgeProps) {
   const cls = ["dg-edge", on ? "on" : "", dim ? "dim" : "", dashed ? "dashed" : ""].filter(Boolean).join(" ");
   const marker = on ? `url(#${m}-on)` : `url(#${m}-off)`;
   return (

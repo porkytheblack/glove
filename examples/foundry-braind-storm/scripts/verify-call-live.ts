@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { RealtimeAgent, s2sDrivenModel } from "glove-voice-s2s";
 import { briefingTools } from "../agents/briefing-line/briefing.tools.js";
 import { readBriefingSnapshot, recordVoiceDirection } from "../agents/briefing-line/briefing-workspace.js";
@@ -25,7 +25,7 @@ const agent = new Glove({
     voice: process.env.BRAIND_VOICE ?? "Kore",
     apiVersion: process.env.S2S_API_VERSION ?? "v1beta",
   }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: [
     "You are Mara Vale on a short automated verification call.",
     "Always use both tools requested by the caller before replying.",

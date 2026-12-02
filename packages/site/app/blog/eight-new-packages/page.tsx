@@ -59,7 +59,7 @@ export default async function Post() {
     provider: "openai",
     turnDetection: { type: "server_vad", silence_duration_ms: 450 },
   }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "...",
 }).fold(bookTableTool);
 

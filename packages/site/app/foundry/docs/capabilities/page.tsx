@@ -112,6 +112,7 @@ builtins: (_definition, ctx) =>
         <li>A name ending in <code>*</code> matches a prefix: <code>glove_mesh_*</code>, <code>glove_foundry_*</code>.</li>
         <li>A filter gets <code>{"{ name, group, workspaceWide }"}</code> for each tool. <code>FOUNDRY_BUILTIN_TOOLS</code> lists them all; <code>group</code> is <code>scheduling</code>, <code>spawning</code>, <code>transmission</code>, <code>conversations</code>, <code>workspace</code>, <code>environment</code>, <code>delegation</code>, <code>messaging</code> or <code>mesh</code>.</li>
         <li>Only built-ins are subject to it. The agent&apos;s own <code>tools</code>, installed apps and MCP servers are not.</li>
+        <li><code>builtins</code> is fixed for a run. To choose per model request, give the definition <code>filterTools</code> (one <code>ToolFilter</code> or a list): it runs before every model call over every tool still in play, built-ins included. Apps, MCP servers and memory surfaces take their own <code>include</code> / <code>filter</code>, below. See <Link href="/docs/per-request">Per-request tools</Link>.</li>
         <li>A withheld tool is withheld, not refused: the model never sees it. The controller also refuses any command from that run that only a withheld tool could have sent, so a run cannot get around the policy by sending the command itself. The trace has <code>foundry.builtins.mounted</code> with what the run got and <code>foundry.builtin.refused</code> for anything refused.</li>
         <li>A run with <code>voiceCall</code> leaves out <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code> (from <code>glove-foundry/voice</code>) on the call, and its trace says so with <code>foundry.voice.tools.excluded</code>. To have the controller enforce the same, put them in the policy: <code>{"builtins: { block: [...VOICE_EXCLUDED_FOUNDRY_TOOLS] }"}</code>.</li>
       </ul>
@@ -221,6 +222,7 @@ export default defineApp({
       <ul>
         <li>Install it with the person&apos;s account: <code>install(linear, {"{}"}, {"{ account }"})</code>, or <code>{'{ kind: "application", id: "linear", accountId }'}</code> over HTTP. An app whose <code>mcp</code> has <code>auth</code> refuses an installation without an account.</li>
         <li><code>tools</code> sees each tool&apos;s <code>name</code>, <code>description</code>, and the server&apos;s <code>readOnly</code> and <code>destructive</code> hints, plus the install context (config, account, request). Without it, read-only tools run and everything else asks.</li>
+        <li><code>tools</code> decides what is mounted, once per installation. <code>mcp.include(tool, ctx)</code> and <code>mcp.filter(tools, ctx)</code> run before every model request and choose which of the mounted tools that request is offered. With neither, all of them are.</li>
         <li>Tools are named <code>&lt;app&gt;__&lt;server tool&gt;</code>. The connection closes when the run ends.</li>
         <li><code>entry</code> may be a function of the install context, such as the account, to pick a server per installation.</li>
         <li>No <code>mcpAdapter</code> is needed: the account&apos;s session is the credential. Your <code>accountSessions</code> resolves and refreshes tokens; Foundry never holds them.</li>
@@ -325,6 +327,7 @@ export default defineAgent({
         <li>The factory receives the run context plus <code>installed</code> (MCP definitions) and <code>resolved</code> (<code>{"{ definition, installation, config, entry }"}</code> per installed server).</li>
         <li>Foundry overrides <code>getActive</code> with the installed ids, so every installed server is connected at assembly. Glove-mcp&apos;s discovery subagent is also registered.</li>
         <li>Connecting fails open: a server that cannot be reached is skipped and the run continues without its tools.</li>
+        <li><code>entry.includeTools</code> and <code>excludeTools</code> decide what is mounted. <code>include(tool, ctx)</code> and <code>filter(tools, ctx)</code> on the definition, beside <code>entry</code>, run before every model request and choose which of that server&apos;s tools the request is offered. Each server keeps its own; with neither, all of its mounted tools are offered.</li>
         <li><code>getAuthHeaders</code> takes precedence over <code>getAccessToken</code>. Foundry never acquires or refreshes tokens; your adapter does. See <Link href="/docs/mcp">glove-mcp</Link>.</li>
       </ul>
 
@@ -460,7 +463,10 @@ export default customerMemory;`} />
       <p>
         At least one key is required. <code>entity</code>, <code>episodic</code> and{" "}
         <code>resources</code> accept <code>access</code> and a <code>tools</code> option;{" "}
-        <code>context</code> accepts <code>tools</code>. Each adapter factory gets the run
+        <code>context</code> accepts <code>tools</code>. All four also take{" "}
+        <code>include</code> / <code>filter</code>, which choose before every model request
+        which of the surface&apos;s mounted tools are offered; <code>tools</code> still decides
+        what is mounted. Each adapter factory gets the run
         context, the Glove agent, the store and the profile&apos;s decoded <code>config</code>.
         With a <code>config</code> schema, select it with{" "}
         <code>configureMemory(profile, config)</code> (typed at the call site; the factory sees{" "}

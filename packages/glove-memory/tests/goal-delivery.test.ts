@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Glove, Displaymanager, MemoryStore, type Message, type ModelAdapter } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, type Message, type ModelAdapter } from "glove-core";
 import { defineGoalProgram, type GoalScope } from "../src/goals";
 import { InMemoryGoalAdapter } from "../src/in-memory/goals";
 import { useGoalRunner, GOAL_CONTEXT_KEY } from "../src/tools/goals";
@@ -23,7 +23,7 @@ test("history delivery saves the <goals> snapshot once per version, never on too
     }
     return { messages: [{ sender: "agent", text: "Noted" }], tokens_in: 1, tokens_out: 1 };
   } };
-  const glove = new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build(store);
+  const glove = new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build(store);
   const { runner } = useGoalRunner(glove, new InMemoryGoalAdapter(), { scope, delivery: "history" });
   await runner.start(program());
 
@@ -53,7 +53,7 @@ test("iteration delivery stays the default and request delivery freezes the snap
       return { messages: [{ sender: "agent", text: "ok" }], tokens_in: 1, tokens_out: 1 };
     } };
     const store = new MemoryStore(`goal-${delivery}`);
-    const glove = new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build(store);
+    const glove = new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build(store);
     const { runner } = useGoalRunner(glove, new InMemoryGoalAdapter(), { scope, ...(delivery ? { delivery } : {}) });
     await runner.start(program());
     await glove.processRequest("hello");
@@ -66,7 +66,7 @@ test("iteration delivery stays the default and request delivery freezes the snap
 });
 
 test("goal XML escapes user-supplied notes", async () => {
-  const glove = new Glove({ model: { name: "m", setSystemPrompt() {}, async prompt() { return { messages: [], tokens_in: 0, tokens_out: 0 }; } }, displayManager: new Displaymanager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build();
+  const glove = new Glove({ model: { name: "m", setSystemPrompt() {}, async prompt() { return { messages: [], tokens_in: 0, tokens_out: 0 }; } }, displayManager: new DisplayManager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build();
   const { runner } = useGoalRunner(glove, new InMemoryGoalAdapter(), { scope });
   await runner.start(program());
   await runner.update({ goalKey: "who", deferred: ["identity"], reason: "later" });
@@ -85,7 +85,7 @@ test("an event wake runs the same goal synchronization as a request", async () =
     order.push("model"); resolveModel();
     return { messages: [{ sender: "agent", text: "ok" }], tokens_in: 1, tokens_out: 1 };
   } };
-  const glove = new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build();
+  const glove = new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Help", compaction_config: { compaction_instructions: "Summarize" } }).build();
   const { runner } = useGoalRunner(glove, new InMemoryGoalAdapter(), { scope, configure: () => { order.push("configure"); } });
   await runner.start(program());
   order.length = 0;

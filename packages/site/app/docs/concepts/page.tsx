@@ -112,6 +112,15 @@ export default function ConceptsPage() {
         <a href="/docs/display-stack">Display Stack guide</a> for examples.
       </p>
 
+      <p>
+        A registered tool does not have to be offered on every request. Before
+        each model request, Glove asks each tool&apos;s <code>include</code>,
+        then its group&apos;s <code>filter</code>, then the builder&apos;s{" "}
+        <code>filterTools</code>, and offers only the tools that pass. The
+        model and the compaction config can also be functions, called before
+        each request. See <a href="/docs/per-request">Per-request tools</a>.
+      </p>
+
       <h2 id="the-display-stack">The Display Stack</h2>
 
       <p>

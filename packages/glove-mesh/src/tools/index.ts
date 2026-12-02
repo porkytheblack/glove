@@ -1,4 +1,4 @@
-import type { AgentEvent, GloveFoldArgs, RuntimeContextOptions, RuntimeContextProvider, StoreAdapter } from "glove-core";
+import type { AgentEvent, GloveFoldArgs, RuntimeContextOptions, RuntimeContextProvider, StoreAdapter, ToolGroup } from "glove-core";
 import type { MeshAdapter } from "../core/adapter";
 import type { AgentIdentity, IncomingMeshMessage } from "../core/types";
 import {
@@ -37,7 +37,8 @@ export type MeshMountTarget = {
   addContextProvider?: (provider: RuntimeContextProvider, options?: RuntimeContextOptions) => () => void;
 };
 
-export interface MountMeshConfig {
+/** `include` / `filter` choose which of the mounted tools each model request is offered; neither, all of them. */
+export interface MountMeshConfig extends ToolGroup {
   /** Per-agent adapter. Implements registration, transport, and inbound subscription. */
   adapter: MeshAdapter;
   /** This agent's identity, announced to the network on mount. */
@@ -150,8 +151,9 @@ export async function mountMesh(
 
   await adapter.register(identity);
 
-  glove.fold(buildMeshSendTool(ctx));
-  glove.fold(buildMeshBroadcastTool(ctx));
-  glove.fold(buildMeshListAgentsTool(ctx));
-  glove.fold(buildMeshAcknowledgeTool(ctx));
+  const group: ToolGroup = { include: config.include, filter: config.filter };
+  glove.fold({ ...buildMeshSendTool(ctx), group });
+  glove.fold({ ...buildMeshBroadcastTool(ctx), group });
+  glove.fold({ ...buildMeshListAgentsTool(ctx), group });
+  glove.fold({ ...buildMeshAcknowledgeTool(ctx), group });
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { GloveFoldArgs } from "glove-core";
+import type { GloveFoldArgs, ToolGroup } from "glove-core";
 import { FactCaptureError, type FactStore } from "./store";
 import type { FactInput } from "./types";
 
@@ -26,7 +26,9 @@ export function buildRecordFactTool(store: FactStore, source: () => {
     },
   };
 }
-export function useFacts<G extends { fold: <I>(tool: GloveFoldArgs<I>) => unknown }>(glove: G, store: FactStore, source: Parameters<typeof buildRecordFactTool>[1]): { glove: G; facts: FactStore } {
-  glove.fold(buildRecordFactTool(store, source));
+/** `options.include` / `options.filter` decide per model request whether `record_fact` is offered; neither, always. */
+export function useFacts<G extends { fold: <I>(tool: GloveFoldArgs<I>) => unknown }>(glove: G, store: FactStore, source: Parameters<typeof buildRecordFactTool>[1], options: ToolGroup = {}): { glove: G; facts: FactStore } {
+  const group: ToolGroup = { include: options.include, filter: options.filter };
+  glove.fold({ ...buildRecordFactTool(store, source), group });
   return { glove, facts: store };
 }

@@ -20,6 +20,15 @@ export interface BlogPost {
 
 export const posts: BlogPost[] = [
   {
+    slug: "agent-lifecycles",
+    title: "Agent lifecycles: the right model and tools for each stage",
+    summary:
+      "Users move from onboarding to setup to everyday use to power use, on Free, Pro, Max or Ultra plans, and each stage needs a different agent. We built that around Glove with goals and rebuilds. Now Glove chooses the model, the compaction limits and the tools before every model request.",
+    date: "2026-12-02",
+    readingTime: 8,
+    tags: ["glove-core", "foundry", "design"],
+  },
+  {
     slug: "always-on-agents-rebuilt",
     title: "Four always-on agents, rebuilt",
     summary:

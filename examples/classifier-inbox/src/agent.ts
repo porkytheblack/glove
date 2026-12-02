@@ -7,7 +7,7 @@
  * every message and gets back ids, subjects and answers. It opens a message
  * with `open_message` only when it needs the full text.
  */
-import { Glove, Displaymanager, MemoryStore } from "glove-core";
+import { Glove, DisplayManager, MemoryStore } from "glove-core";
 import { jev, mountClassifier, noul, choice } from "glove-classifier";
 import { z } from "zod";
 import { buildInbox } from "./inbox";
@@ -19,7 +19,7 @@ const request = process.argv.slice(2).join(" ") || "Which messages ask for a ref
 const glove = new Glove({
   store: new MemoryStore("classifier-inbox"),
   model: openrouter(2048),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt:
     "You are a support-operations assistant. Use the classifier tools to find relevant messages; open a message only when you need its full text. Cite message ids.",
   serverMode: true,

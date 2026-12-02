@@ -64,9 +64,13 @@ export {
   defineFn,
   fnFromTool,
   FnCatalog,
+  createFnScope,
   type ToolFn,
   type ToolFnContext,
   type DefineFnSpec,
+  type FnScope,
+  type FnScopeOptions,
+  type FnScopeResolver,
 } from "glove-scratchpad";
 
 export { explainProgram, type LispExplainResult, type ExplainedTouch } from "./explain";

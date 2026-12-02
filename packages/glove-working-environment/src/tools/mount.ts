@@ -4,10 +4,11 @@
  * IGloveRunnable / IGloveBuilder qualifies — so the package stays
  * zero-dependency.
  */
-import type { MountableAgent } from "../types";
+import type { EnvToolGroup, MountableAgent } from "../types";
 import type { WorkingEnvironment } from "../index";
 
-export interface MountWorkingEnvironmentConfig {
+/** `include` / `filter` choose which verbs each model request is offered; neither, all of them. */
+export interface MountWorkingEnvironmentConfig extends EnvToolGroup {
   env: WorkingEnvironment;
   /** Prepend the environment preamble to the system prompt. Default true. */
   prime?: boolean;
@@ -60,7 +61,8 @@ Environment modules available to scripts: ${mods || "(none)"}.`;
 export function mountWorkingEnvironment<G extends MountableAgent>(glove: G, config: MountWorkingEnvironmentConfig): G {
   const { env, prime, toolPrefix } = config;
   const tools = toolPrefix ? env.toolsWithPrefix(toolPrefix) : env.tools;
-  for (const tool of tools) glove.fold(tool);
+  const group: EnvToolGroup = { include: config.include, filter: config.filter };
+  for (const tool of tools) glove.fold({ ...tool, group });
   if (prime !== false && glove.getSystemPrompt && glove.setSystemPrompt) {
     const existing = glove.getSystemPrompt();
     const preamble = buildPreamble(env);

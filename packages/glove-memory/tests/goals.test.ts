@@ -2,7 +2,7 @@ import { runtimeContextSupport } from "./runtime-target";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { Glove, Displaymanager, type GloveFoldArgs, type ModelAdapter } from "glove-core";
+import { Glove, DisplayManager, type GloveFoldArgs, type ModelAdapter } from "glove-core";
 import {
   defineGoalProgram, GoalRunner, GoalConflictError, GoalPostCommitError, renderGoalStatus,
   type GoalProgram, type GoalScope,
@@ -345,7 +345,7 @@ test("a real Glove sees mounted schemas and updated goal status on the next mode
       return { messages: [{ sender: "agent", text: "Next, evidence" }], tokens_in: 1, tokens_out: 1 };
     },
   };
-  const glove = new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Help the client", compaction_config: { compaction_instructions: "Summarize" } }).build();
+  const glove = new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Help the client", compaction_config: { compaction_instructions: "Summarize" } }).build();
   const { runner } = useGoalRunner(glove, adapter, { scope });
   await runner.start(program());
   await glove.processRequest("I am an existing client");
@@ -492,7 +492,7 @@ test("the complete goal tool workflow runs through a real Glove executor and ser
       return { messages: [{ sender: "agent", text: "Continue with identity" }], tokens_in: 1, tokens_out: 1 };
     },
   };
-  const glove = new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Help the client", compaction_config: { compaction_instructions: "Summarize" } }).build();
+  const glove = new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Help the client", compaction_config: { compaction_instructions: "Summarize" } }).build();
   glove.addSubscriber({ async record(type, data) {
     if (type === "tool_use_result") events.push(data as typeof events[number]);
   } });

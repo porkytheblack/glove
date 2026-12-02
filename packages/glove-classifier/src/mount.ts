@@ -15,7 +15,7 @@
  * Presets and sources can be added and removed after mounting, so a host can
  * hand the agent a new question set or data stream mid-conversation.
  */
-import type { GloveFoldArgs } from "glove-core/glove";
+import type { GloveFoldArgs, ToolGroup } from "glove-core/glove";
 import { z } from "zod";
 import { answersMatch, classifyMany, type ClassifyItem, type Where } from "./batch";
 import { ClassifierError } from "./errors";
@@ -41,7 +41,8 @@ export type ClassifierMountTarget = {
   fold: <I>(args: GloveFoldArgs<I>) => unknown;
 };
 
-export interface MountClassifierOptions {
+/** `include` / `filter` choose which of the mounted tools each model request is offered; neither, all of them. */
+export interface MountClassifierOptions extends ToolGroup {
   /** The default classifier. */
   classifier: ClassifierAdapter;
   /** Extra classifiers the agent may pick by name (e.g. `{ reasoning: llmClassifier(...) }`). */
@@ -288,7 +289,8 @@ export function mountClassifier(glove: ClassifierMountTarget, options: MountClas
   }
 
   const tools = [classifyTool, batchTool, sourceTool, catalogTool] as Array<GloveFoldArgs<any>>;
-  for (const tool of tools) glove.fold(tool);
+  const group: ToolGroup = { include: options.include, filter: options.filter };
+  for (const tool of tools) glove.fold({ ...tool, group });
 
   return {
     toolNames: tools.map((t) => t.name),

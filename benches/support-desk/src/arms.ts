@@ -15,7 +15,7 @@
  * `BoundaryMeter` records what crosses into the planner's context, so a canary
  * (a customer's pasted SSN/card/key) leaking is measured, not assumed.
  */
-import { Glove, Displaymanager, MemoryStore, createAdapter, type ModelAdapter, type SubscriberAdapter, type SubscriberEvent, type SubscriberEventDataMap } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, createAdapter, type ModelAdapter, type SubscriberAdapter, type SubscriberEvent, type SubscriberEventDataMap } from "glove-core";
 import { JsSession, mountJs } from "glove-js";
 import { defineFn, defineModelFn, newModelFnUsage, type ToolFn, type ModelFnUsage } from "glove-scratchpad/fns";
 import { BoundaryMeter, serialize } from "glove-egress";
@@ -85,7 +85,7 @@ function baseGlove(model: ModelAdapter, systemPrompt: string, maxTurns: number, 
   return new Glove({
     store: new MemoryStore(`desk_${Math.floor(Math.random() * 1e9)}`),
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt,
     serverMode: true,
     maxRetries: 2,

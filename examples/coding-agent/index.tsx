@@ -23,7 +23,7 @@ import {
   type TokenConsumptionCounter,
   type PermissionStatus,
   AbortError,
-  Displaymanager,
+  DisplayManager,
   type Slot,
   Glove,
   OpenRouterAdapter,
@@ -266,7 +266,7 @@ function useAgentBridge(bridge: AgentBridge) {
   return bridge;
 }
 
-function useDisplayManager(dm: Displaymanager) {
+function useDisplayManager(dm: DisplayManager) {
   const [stack, setStack] = useState<Array<Slot<unknown>>>([]);
 
   useEffect(() => {
@@ -580,7 +580,7 @@ function PermissionPromptSlot({
   dm,
 }: {
   slot: Slot<any>;
-  dm: Displaymanager;
+  dm: DisplayManager;
 }) {
   const { toolName, toolInput } = slot.input;
   const icon = toolIcon(toolName);
@@ -614,7 +614,7 @@ function PermissionPromptSlot({
   );
 }
 
-function SlotView({ slot, dm }: { slot: Slot<any>; dm: Displaymanager }) {
+function SlotView({ slot, dm }: { slot: Slot<any>; dm: DisplayManager }) {
   switch (slot.renderer) {
     case "permission_request":
       return <PermissionPromptSlot slot={slot} dm={dm} />;
@@ -632,7 +632,7 @@ function SlotView({ slot, dm }: { slot: Slot<any>; dm: Displaymanager }) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 const App: FC<{
-  dm: Displaymanager;
+  dm: DisplayManager;
   bridge: AgentBridge;
   processRequest: (msg: string, signal?: AbortSignal) => Promise<any>;
 }> = ({ dm, bridge, processRequest }) => {
@@ -790,7 +790,7 @@ All generated code should live under the lab folder.
 `;
 
 function buildAgent(
-  dm: Displaymanager,
+  dm: DisplayManager,
   subscriber: SubscriberAdapter,
   bridge: AgentBridge,
 ) {
@@ -852,7 +852,7 @@ function buildAgent(
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 function main() {
-  const dm = new Displaymanager();
+  const dm = new DisplayManager();
   const bridge = new AgentBridge();
   const subscriber = new BridgeSubscriber(bridge);
   const agent = buildAgent(dm, subscriber, bridge);

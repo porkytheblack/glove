@@ -12,7 +12,7 @@
  *     Only the last form's (elided) value enters context; `def` keeps
  *     intermediates in the session; branching composes inside one program.
  */
-import { Glove, Displaymanager, MemoryStore, type ModelAdapter } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, type ModelAdapter } from "glove-core";
 import { Database } from "glove-scratchpad";
 import { bridgeMcpTool } from "glove-mcp";
 import { mountDatabase } from "glove-scratchpad";
@@ -79,7 +79,7 @@ function baseGlove(model: ModelAdapter, systemPrompt: string, cfg: ArmConfig): G
   return new Glove({
     store: new MemoryStore(`bench_${Math.floor(Math.random() * 1e9)}`),
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt,
     serverMode: true,
     maxRetries: 2,

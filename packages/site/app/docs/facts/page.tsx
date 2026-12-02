@@ -32,6 +32,7 @@ const preparer = new FactPreparation(facts, {
   agent: preparationAgent, // Dedicated, built IGloveRunnable with your store/subscribers.
 });`} />
     <p>Supplying a preparation agent enables automatic preparation; omit it to disable preparation. The library mounts a structured submission tool and calls <code>agent.processRequest</code>, preserving message history, tool results, token accounting and subscriber events. Use a dedicated agent and store per fact scope, separate from the conversational agent. Both workflows may share it within that scope.</p>
+    <p><code>useFacts</code> takes <code>{"{ include, filter }"}</code> as a fourth argument. They run before every model request and decide whether that request is offered <code>record_fact</code>; with neither, it always is. A request that leaves it out refuses the call if the model makes it anyway. See <a href="/docs/per-request">Per-request tools</a>.</p>
     <h2 id="prepare">Prepare before progression</h2>
     <p>Pass the same preparer to <code>useGoalRunner</code> and <code>useFormRunner</code>. A host-owned rule opts each requirement in. Omitted rules stay manual. Preparation runs the supplied Glove agent through its normal execution loop and tracing, synthesizes candidate answers with exact evidence revisions, validates them, and commits through the runner before returning actionable context. Conditional gates still decide eligibility.</p>
     <CodeBlock language="typescript" code={`import { useGoalRunner, useFormRunner } from "glove-memory/tools";

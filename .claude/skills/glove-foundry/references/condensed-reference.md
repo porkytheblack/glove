@@ -120,13 +120,18 @@ export default defineAgent({
 Every assembly field is a literal or a resolver (agent, ctx) => value | Promise.
 Fields: description, tags, components, store, model, systemPrompt, displayManager,
 serverMode, maxRetries, maxConsecutiveErrors, compactionLimit,
-compactionInstructions, maxTurns, enableToolResultSummary, tools, hooks, skills,
+compactionInstructions, maxTurns, enableToolResultSummary, filterTools, tools, hooks, skills,
 subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
 function), subscribers, layers, calls, schedules, playbooks, mesh,
 workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
 spawn(agent, ctx, message), run(agent, ctx), delegates, durableSubagents,
 answerWaitMs, eventDelivery, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
 accountSessions.
+Resolvers run once per run; resolve model / maxTurns / compactionLimit /
+compactionInstructions to a sync function to decide per model request
+(model: () => () => pick()). Subagents without a model follow the parent's.
+filterTools: (tools, ctx, run) => kept, one or a list, over every request's tools. include /
+filter also on defineMcp, app mcp, memory surfaces, defineFacts, goals, forms, mesh.
 An agent definition never declares request input/output — Foundry owns
 FoundryRequest/FoundryResult.
 
@@ -294,7 +299,10 @@ programmaticTools? }) — one REPL per run. programmaticTools.select({ tools, ap
 projects exact live tools into the sandbox (maxCalls default 50); permission-gated
 tools are refused there. apps: [{ id, description, accountId?, tools: [{ name,
 readOnly }] }], each a group in code (gmail.search_threads(...)). keepDirect: false
-removes selected code-only tools from the direct tool list. Add document/spreadsheet/slide/image/media/fetch/secret adapters from
+removes selected code-only tools from the direct tool list. Selected tools follow the
+agent's tool selection per request (tool include, group filter, filterTools), code-only
+ones too: out of selection, a call fails "… is not available in this request". If any
+could be narrowed, discovery "full" is refused. Add document/spreadsheet/slide/image/media/fetch/secret adapters from
 glove-env-* packages. Browsers and sandboxes: mountBrowser / mountSandbox from
 glove-execution inside configure, with ctx.onCleanup.
 

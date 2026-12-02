@@ -184,7 +184,7 @@ For a single in-process agent in a Next.js handler, you don't need continuum —
 
 ```typescript
 import { agent, z } from "glove-continuum-signal";
-import { Glove, Displaymanager } from "glove-core";
+import { Glove, DisplayManager } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 
 export const pizzaBaker = agent("pizza-baker")
@@ -201,7 +201,7 @@ export const pizzaBaker = agent("pizza-baker")
     new Glove({
       store: ctx.store ?? undefined,
       model: createAdapter({ provider: "anthropic" }),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "You bake pizzas.",
       compaction_config: { compaction_instructions: "..." },
     })

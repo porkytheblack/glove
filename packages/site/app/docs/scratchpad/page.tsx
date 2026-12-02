@@ -587,9 +587,19 @@ await db.execute(sql, { params?, limit?, allowWrites?, signal? });
 //   → { rows, truncated, touched, staged?, committed?, message? }
 await db.explain(sql, { params? });     // → { statementKind, readOnly, relations, staged? }
 db.preview();                           // staged writes in the open transaction
-mountDatabase(glove, { db, prime?, explain?, allowWrites? });`}
+mountDatabase(glove, { db, prime?, explain?, allowWrites?, include?, filter? });`}
         language="ts"
       />
+
+      <p>
+        <code>include(tool, ctx)</code> and <code>filter(tools, ctx)</code> run
+        before every model request and choose whether that request is offered{" "}
+        <code>execute_sql</code> and <code>explain_sql</code>; with neither, the
+        folded tools are always offered. They select tools, not tables: every
+        registered resource stays queryable whenever <code>execute_sql</code> is
+        offered. See{" "}
+        <a href="/docs/per-request">Per-request tools</a>.
+      </p>
 
       {/* ================================================================== */}
       {/* LIMITS                                                             */}

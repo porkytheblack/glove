@@ -192,13 +192,13 @@ pnpm dev`} />
         <CodeBlock
           filename="agent.ts"
           language="typescript"
-          code={`import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+          code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import { z } from "zod";
 
 export const agent = new Glove({
   store: new MemoryStore("session-1"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation so far." },
 })

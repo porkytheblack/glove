@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { Displaymanager, Glove, MemoryStore, Context, type SubscriberEvent } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, Context, type SubscriberEvent } from "glove-core";
 import { GeminiLiveAdapter } from "../src/adapters/gemini-live";
 import { OpenAILiveAdapter } from "../src/adapters/openai-live";
 import { OpenAIRealtimeAdapter } from "../src/adapters/openai-realtime";
@@ -60,7 +60,7 @@ function glove(store = new MemoryStore("t")) {
   return new Glove({
     model: realtimeModel({ provider: "openai", apiKey: "x" }),
     store,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "You are Nova.",
     compaction_config: { compaction_instructions: "summarize" },
   });
@@ -251,7 +251,7 @@ test("a reply never lands in the store ahead of the late transcript of the quest
 });
 
 test("a cancelled call withdraws its permission prompt", async () => {
-  const displayManager = new Displaymanager();
+  const displayManager = new DisplayManager();
   const agent = new Glove({
     model: realtimeModel({ provider: "openai", apiKey: "x" }),
     store: new MemoryStore("p"),

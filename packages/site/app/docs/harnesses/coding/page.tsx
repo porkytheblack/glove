@@ -75,7 +75,7 @@ export default function CodingHarnessPage() {
         filename="agent.ts"
         language="typescript"
         code={`import {
-  Displaymanager,
+  DisplayManager,
   Glove,
   MemoryStore,
   createAdapter,
@@ -91,7 +91,7 @@ import { codingTools, readOnlyTools } from "./tools.js";
 const DESTRUCTIVE = new Set(["write_file", "edit_file", "bash"]);
 
 export async function createCodingAgent(cwd: string, surface: SubscriberAdapter) {
-  const display = new Displaymanager();
+  const display = new DisplayManager();
   const store = new MemoryStore(\`coding:\${cwd}\`); // tasks + permissions + subagent stores built in
 
   const agent = new Glove({

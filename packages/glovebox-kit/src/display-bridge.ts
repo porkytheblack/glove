@@ -3,7 +3,7 @@ import type { DisplayManagerAdapter, Slot } from "glove-core"
 import type { WsSubscriber } from "./ws-subscriber"
 
 /**
- * Bridges the in-process Displaymanager to the WebSocket.
+ * Bridges the in-process DisplayManager to the WebSocket.
  *
  * - When a slot is pushed, send `display_push` to the client.
  * - When a slot is removed (resolved/rejected/cleared), send `display_clear`.

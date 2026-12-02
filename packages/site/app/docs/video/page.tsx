@@ -166,6 +166,15 @@ await agent.processRequest(
 );`}
       />
 
+      <p>
+        <code>mountVideo</code> also takes <code>include(tool, ctx)</code> and{" "}
+        <code>filter(tools, ctx)</code>. They run before every model request and
+        choose which of the mounted <code>glove_video_*</code> tools that
+        request is offered, for example no generation tools until the user has
+        approved a plan. With neither, every mounted tool is offered. See{" "}
+        <a href="/docs/per-request">Per-request tools</a>.
+      </p>
+
       <h2 id="references">Image-to-video without plumbing</h2>
 
       <p>

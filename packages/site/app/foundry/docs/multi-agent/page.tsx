@@ -92,6 +92,7 @@ await foundry.createAgent("bot", { id: "maya-bot-3", workspaceId: "maya", name: 
           <tr><td><code>peers(self, peer)</code></td><td>Every other agent in the workspace. Return <code>false</code> to hide a peer; it gets both instances. An agent can always answer whoever messaged it, so <code>() =&gt; false</code> makes an agent that only answers.</td></tr>
           <tr><td><code>waitMs</code></td><td>90 000. How long a blocking send waits in the run before the run suspends.</td></tr>
           <tr><td><code>mount(ctx)</code></td><td>Every run. Return <code>false</code> and the run has no mesh tools at all, for example scheduled research that must only read.</td></tr>
+          <tr><td><code>include(tool, ctx)</code>, <code>filter(tools, ctx)</code></td><td>Every mounted tool on every request. Run before each model request and choose which mesh tools that request is offered; <code>mount</code> still decides whether the run has them at all. A <code>mesh</code> config with an <code>adapter</code> takes them too. See <Link href="/docs/per-request">Per-request tools</Link>.</td></tr>
         </tbody>
       </table>
       <ul>
@@ -260,7 +261,7 @@ export default defineAgent({
         <tbody>
           <tr><td><code>name</code>, <code>description</code>, <code>systemPrompt</code></td><td>Required. <code>name</code> matches <code>/^[A-Za-z][\w-]*$/</code>.</td></tr>
           <tr><td><code>tools</code></td><td>An array, or <code>({"{ name, prompt, parent }"}) =&gt; tools</code> (may return a Promise or Effect). Default: no tools.</td></tr>
-          <tr><td><code>model</code></td><td>The parent&apos;s model.</td></tr>
+          <tr><td><code>model</code></td><td>The parent&apos;s model as given: a per-request model function keeps choosing for the subagent.</td></tr>
           <tr><td><code>durable</code></td><td><code>false</code>: a fresh child store per invocation via the parent store&apos;s <code>createSubAgentStore</code>. <code>true</code>: the same child store for that name, so history carries over between invocations.</td></tr>
           <tr><td><code>serverMode</code></td><td>The parent&apos;s.</td></tr>
           <tr><td><code>compactionInstructions</code></td><td>&ldquo;Preserve the &lt;name&gt; subagent&apos;s findings and unresolved work.&rdquo;</td></tr>

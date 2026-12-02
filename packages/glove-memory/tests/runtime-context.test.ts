@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Glove, Displaymanager, MemoryStore, type Message } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, type Message } from "glove-core";
 import { z } from "zod";
 import { useContext } from "../src/tools/context";
 import { useGoalRunner } from "../src/tools/goals";
@@ -17,7 +17,7 @@ test("goals, forms and standing context refresh after a tool while preserving th
   const store = new MemoryStore("memory-runtime"); await store.appendMessages(prefix);
   let phase = "before"; let calls = 0; const systemWrites: string[] = [];
   const glove = new Glove({
-    store, displayManager: new Displaymanager(), systemPrompt: "Stable host instructions",
+    store, displayManager: new DisplayManager(), systemPrompt: "Stable host instructions",
     compaction_config: { compaction_instructions: "Summarize" },
     model: { name: "test", setSystemPrompt: text => { systemWrites.push(text); }, async prompt(request) {
       assert.deepEqual(request.messages.slice(0, 2), prefix);
@@ -49,12 +49,13 @@ test("goals, forms and standing context refresh after a tool while preserving th
   } });
   const writesBefore = systemWrites.length;
   await glove.processRequest("Continue");
-  assert.equal(calls, 2); assert.equal(systemWrites.length, writesBefore);
+  // Glove gives the adapter its prompt before each request; live state never rewrites it.
+  assert.equal(calls, 2); assert.deepEqual(systemWrites.slice(writesBefore), ["Stable host instructions", "Stable host instructions"]);
   assert.equal(glove.getSystemPrompt(), "Stable host instructions");
   const history = await store.getMessages();
   assert.ok(!history.some(m => m.text?.startsWith("<goals") || m.text?.startsWith("Standing context:")));
   // A newly built conversational agent obtains the persisted goal state.
-  const fresh = new Glove({ model: glove.model, displayManager: new Displaymanager(), systemPrompt: "Fresh", compaction_config: { compaction_instructions: "Summarize" } }).build();
+  const fresh = new Glove({ model: glove.model, displayManager: new DisplayManager(), systemPrompt: "Fresh", compaction_config: { compaction_instructions: "Summarize" } }).build();
   useGoalRunner(fresh, goalAdapter, { scope: { subject: "client", key: "work" } });
   assert.match((await fresh.getRuntimeContext()).map(m => m.text).join("\n"), /key="work" status="completed"/);
 });

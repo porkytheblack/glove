@@ -1,6 +1,6 @@
 import type { ModelAdapter, StoreAdapter } from "glove-core/core";
 import type { ToolConfig, CompactionConfig } from "./types";
-import type { SubscriberAdapter } from "glove-core/core";
+import type { SubscriberAdapter, ToolFilter } from "glove-core/core";
 import { MemoryStore } from "./adapters/memory-store";
 import { createEndpointModel } from "./adapters/endpoint-model";
 import { generateSessionId, type PersistSessionSetting } from "./session";
@@ -46,6 +46,12 @@ export interface GloveClientConfig {
   /** Tools available to the agent. Can be overridden per-hook. */
   tools?: ToolConfig[];
 
+  /**
+   * Narrow the tools offered to each model request: given the tools still in
+   * play, return the ones to keep. Can be overridden per-hook.
+   */
+  filterTools?: ToolFilter;
+
   /** Compaction config. Can be overridden per-hook. */
   compaction?: CompactionConfig;
 
@@ -79,6 +85,7 @@ export class GloveClient {
   /** @internal Defaults consumed by useGlove */
   readonly systemPrompt?: string;
   readonly tools?: ToolConfig[];
+  readonly filterTools?: ToolFilter;
   readonly compaction?: CompactionConfig;
   readonly subscribers?: SubscriberAdapter[];
   readonly persistSession?: PersistSessionSetting;
@@ -98,6 +105,7 @@ export class GloveClient {
 
     this.systemPrompt = config.systemPrompt;
     this.tools = config.tools;
+    this.filterTools = config.filterTools;
     this.compaction = config.compaction;
     this.subscribers = config.subscribers;
     this.persistSession = config.persistSession;

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Glove, MemoryStore, Displaymanager, type Message, type ModelAdapter, type ModelPromptResult, type ToolCall } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, type Message, type ModelAdapter, type ModelPromptResult, type ToolCall } from "glove-core";
 import { InMemoryMeshAdapter, MeshNetwork, mountMesh, type AgentIdentity } from "../src";
 
 type Step = (messages: Message[]) => { text?: string; tool_calls?: ToolCall[] };
@@ -19,7 +19,7 @@ function scripted(steps: Step[]) {
 }
 
 function agent(id: string, model: ModelAdapter) {
-  return new Glove({ store: new MemoryStore(id), model, displayManager: new Displaymanager(), systemPrompt: `you are ${id}`, compaction_config: { compaction_instructions: "summarise" } }).build();
+  return new Glove({ store: new MemoryStore(id), model, displayManager: new DisplayManager(), systemPrompt: `you are ${id}`, compaction_config: { compaction_instructions: "summarise" } }).build();
 }
 
 const A: AgentIdentity = { id: "a", name: "Agent A", description: "first" };
@@ -78,7 +78,7 @@ describe("glove-mesh event delivery", () => {
     // A store without inbox methods is fine in event mode.
     const bare = new MemoryStore("b") as MemoryStore & Record<string, unknown>;
     for (const method of ["getInboxItems", "addInboxItem", "updateInboxItem", "getResolvedInboxItems"]) bare[method] = undefined;
-    gloveB = new Glove({ store: bare, model: b.model, displayManager: new Displaymanager(), systemPrompt: "b", compaction_config: { compaction_instructions: "s" } }).build();
+    gloveB = new Glove({ store: bare, model: b.model, displayManager: new DisplayManager(), systemPrompt: "b", compaction_config: { compaction_instructions: "s" } }).build();
     const gloveA = agent("a", a.model);
     const adapterA = new InMemoryMeshAdapter(net, "a");
     await mountMesh(gloveA, { adapter: adapterA, identity: A, delivery: "events" });

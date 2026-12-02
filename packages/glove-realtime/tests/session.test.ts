@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { Displaymanager, Glove, MemoryStore, type SubscriberEvent } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, type SubscriberEvent } from "glove-core";
 import { realtimeModel } from "../src/create-adapter";
 import { RealtimeSession } from "../src/session";
 import { FakeAdapter, tick } from "./fakes";
@@ -18,7 +18,7 @@ async function settle(rounds = 6) {
 
 function buildAgent(options: { serverMode?: boolean; store?: MemoryStore } = {}) {
   const store = options.store ?? new MemoryStore("test");
-  const displayManager = new Displaymanager();
+  const displayManager = new DisplayManager();
   const glove = new Glove({
     model: realtimeModel({ provider: "openai", apiKey: "sk-unused" }),
     store,

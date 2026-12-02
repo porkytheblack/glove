@@ -83,7 +83,7 @@ export default async function ContinuumPage() {
         filename="agents/pizza-baker.ts"
         language="typescript"
         code={`import { agent, z } from "glove-continuum-signal";
-import { Glove, Displaymanager } from "glove-core";
+import { Glove, DisplayManager } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { MyPersistentStore } from "../infra/store.js";
 
@@ -101,7 +101,7 @@ export const pizzaBaker = agent("pizza-baker")
     return new Glove({
       store: ctx.store ?? undefined,
       model: createAdapter({ provider: "anthropic" }),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "You bake pizzas.",
       compaction_config: { compaction_instructions: "Summarize the conversation so far." },
     })

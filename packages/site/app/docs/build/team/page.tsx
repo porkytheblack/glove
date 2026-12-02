@@ -30,7 +30,7 @@ export default function BuildTeamPage() {
       <CodeBlock
         filename="release.ts"
         language="typescript"
-        code={`// release.ts, continued: Glove, Displaymanager and createAdapter are imported in step 1.
+        code={`// release.ts, continued: Glove, DisplayManager and createAdapter are imported in step 1.
 import type { GloveFoldArgs } from "glove-core";
 
 // Defined once, given to both agents: least privilege by construction.
@@ -44,7 +44,7 @@ agent.defineSubAgent({
     return new Glove({
       store,
       model: createAdapter({ provider: "anthropic", model: "claude-haiku-4-5" }),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt:
         "You review release notes. Every line must match a merged pull request. " +
         "Reply with the problems you found, or 'OK'.",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { Glove, MemoryStore, Displaymanager, PromptMachine, type Message } from "../src/index";
+import { Glove, MemoryStore, DisplayManager, PromptMachine, type Message } from "../src/index";
 import { formatMessages } from "../src/models/openai-compat";
 
 for (const mode of ["runtime", "inbox", "both"] as const) {
@@ -10,7 +10,7 @@ for (const mode of ["runtime", "inbox", "both"] as const) {
     if (mode !== "runtime") await store.addInboxItem({ id: "pending", tag: "approval", request: "Approve unrelated action", response: null, status: "pending", blocking: true, created_at: "2026-09-09", resolved_at: null });
     const inputs: Message[][] = [];
     let contextReads = 0;
-    const agent = new Glove({ store, displayManager: new Displaymanager(), systemPrompt: "Stable", enableToolResultSummary: true,
+    const agent = new Glove({ store, displayManager: new DisplayManager(), systemPrompt: "Stable", enableToolResultSummary: true,
       compaction_config: { compaction_instructions: "Summarize", max_turns: 5 },
       model: { name: "test", setSystemPrompt() {}, async prompt(request) {
         inputs.push(structuredClone(request.messages));
@@ -59,7 +59,7 @@ test("all marked synthetic messages leave the real user-turn boundary unchanged"
 test("resolved inbox entries retain provenance and precede the actual user request", async () => {
   const store = new MemoryStore("resolved");
   await store.addInboxItem({ id: "resolved", tag: "approval", request: "Approval", response: "Approved", status: "resolved", blocking: true, created_at: "2026-09-09", resolved_at: "2026-09-09" });
-  const agent = new Glove({ store, displayManager: new Displaymanager(), systemPrompt: "Stable", compaction_config: { compaction_instructions: "Summarize" },
+  const agent = new Glove({ store, displayManager: new DisplayManager(), systemPrompt: "Stable", compaction_config: { compaction_instructions: "Summarize" },
     model: { name: "test", setSystemPrompt() {}, async prompt({ messages }) {
       assert.equal(messages[0].framework_context, "inbox");
       assert.equal(messages[1].text, "Continue");

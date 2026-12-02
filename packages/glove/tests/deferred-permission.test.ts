@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import {
-  Displaymanager,
+  DisplayManager,
   Glove,
   MemoryStore,
   ToolPermissionDeferred,
@@ -13,7 +13,7 @@ import {
 } from "../src/index";
 
 /** A display manager whose permission prompts are decided later, by someone else. */
-class DeferringDisplay extends Displaymanager {
+class DeferringDisplay extends DisplayManager {
   readonly asked: Array<Record<string, unknown>> = [];
   override async pushAndWait<I, O>(slot: Omit<Slot<I>, "id">): Promise<O> {
     if (slot.renderer !== "permission_request") return super.pushAndWait(slot);
@@ -41,7 +41,7 @@ function scripted(...answers: Array<Message>): ModelAdapter & { readonly seen: M
 const lookUp = { id: "call-look", tool_name: "look_up", input_args: { who: "Lena" } };
 const sendEmail = { id: "call-send", tool_name: "send_email", input_args: { to: "lena@example.com", body: "Yes, 8 works." } };
 
-function build(model: ModelAdapter, store: MemoryStore, display: Displaymanager, ran: string[]) {
+function build(model: ModelAdapter, store: MemoryStore, display: DisplayManager, ran: string[]) {
   const glove = new Glove({ model, store, displayManager: display, systemPrompt: "You help.", compaction_config: { compaction_instructions: "Summarize" } });
   glove.fold({ name: "look_up", description: "Look someone up", inputSchema: z.object({ who: z.string() }), do: async ({ who }) => { ran.push(`look_up ${who}`); return { status: "success", data: `${who} is at Northwind.` }; } });
   glove.fold({

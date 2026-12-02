@@ -46,7 +46,7 @@ Four model-callable tools:
 ## Quick start (in-process, two agents)
 
 ```ts
-import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import { mountMesh, MeshNetwork, InMemoryMeshAdapter } from "glove-mesh";
 
 // One shared bus for the in-process demo.
@@ -57,7 +57,7 @@ async function makeAgent(id: string, name: string, description: string) {
   const glove = new Glove({
     store,
     model: createAdapter({ provider: "anthropic" }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: `You are ${name}. ${description}`,
     serverMode: true,
     compaction_config: { compaction_instructions: "Summarize the conversation." },
