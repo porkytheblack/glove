@@ -49,7 +49,8 @@ test("goals, forms and standing context refresh after a tool while preserving th
   } });
   const writesBefore = systemWrites.length;
   await glove.processRequest("Continue");
-  assert.equal(calls, 2); assert.equal(systemWrites.length, writesBefore);
+  // Glove gives the adapter its prompt before each request; live state never rewrites it.
+  assert.equal(calls, 2); assert.deepEqual(systemWrites.slice(writesBefore), ["Stable host instructions", "Stable host instructions"]);
   assert.equal(glove.getSystemPrompt(), "Stable host instructions");
   const history = await store.getMessages();
   assert.ok(!history.some(m => m.text?.startsWith("<goals") || m.text?.startsWith("Standing context:")));
