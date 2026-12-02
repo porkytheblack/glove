@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { IGloveRunnable, RuntimeContextOptions, RuntimeContextProvider } from "glove-core";
+import type { IGloveRunnable, RuntimeContextOptions, RuntimeContextProvider, ToolGroup } from "glove-core";
 import { FactPreparation, FactStore, useFacts, type FactAdapter, type FactScope, type FactInput } from "glove-facts";
 import type { GoalAdapter, GoalProgram, GoalRunner, GoalScope } from "glove-memory/goals";
 import type { FormAdapter, FormRunner } from "glove-memory/forms";
@@ -8,7 +8,8 @@ import type { AgentAssemblyContext } from "./definition.js";
 
 /** Conversation isolation is the default. Instance scope deliberately shares conversations. */
 export type FoundryGuidanceScope = "conversation" | "instance";
-export interface FoundryFactsOptions {
+/** `include` / `filter` decide, before each model request, whether the fact tool is offered. */
+export interface FoundryFactsOptions extends ToolGroup {
   readonly adapter: FactAdapter;
   readonly scope?: FoundryGuidanceScope | FactScope;
   readonly maxRevisions?: number;
@@ -78,7 +79,7 @@ export async function mountFoundryGuidance(glove: IGloveRunnable, context: Agent
     useFacts(glove, handles.facts, facts.source ?? (() => ({
       source: { kind: "message", id: context.message.id ?? context.runId },
       operationId: context.message.id ?? context.runId,
-    })));
+    })), { include: facts.include, filter: facts.filter });
   }
   if ((goals?.preparation || forms?.preparation) && !preparer) {
     throw new Error("Guidance preparation requires facts with a dedicated preparationAgent.");

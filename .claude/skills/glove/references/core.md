@@ -36,7 +36,7 @@ For CLI tools, backend services, WebSocket servers, or any non-browser environme
 ### Minimal Setup
 
 ```typescript
-import { Glove, Displaymanager, MemoryStore, createAdapter } from "glove-core";
+import { Glove, MemoryStore, createAdapter } from "glove-core";
 import z from "zod";
 
 // MemoryStore from glove-core is the default. Omit `store` from the
@@ -47,7 +47,7 @@ const store = new MemoryStore("my-session");
 const agent = new Glove({
   store,
   model: createAdapter({ provider: "anthropic", stream: true }),
-  displayManager: new Displaymanager(),  // required but can be empty
+  // displayManager is optional — omitted, the agent gets a new DisplayManager()
   systemPrompt: "You are a helpful assistant.",
   serverMode: true,  // canonical "I am headless" flag — drives default permission gating + MCP discovery policy
   compaction_config: {

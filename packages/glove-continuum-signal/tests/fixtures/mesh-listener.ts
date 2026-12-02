@@ -1,4 +1,4 @@
-import { Displaymanager, Glove } from "glove-core";
+import { DisplayManager, Glove } from "glove-core";
 import { mountMesh } from "glove-mesh";
 import { agent, z } from "../../src/index.js";
 import { EchoModel } from "./echo-model.js";
@@ -32,7 +32,7 @@ export const meshListener = agent("mesh-listener")
     const glove = new Glove({
       store: ctx.store ?? undefined,
       model: new EchoModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "mesh-listener",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);

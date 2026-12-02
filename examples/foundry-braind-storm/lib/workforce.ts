@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  Displaymanager,
+  DisplayManager,
   Glove,
   MemoryStore,
   createAdapter,
@@ -240,7 +240,7 @@ function specialist(id: SpecialistId): IGloveRunnable {
   return new Glove({
     store: new MemoryStore(`braind:${id}:${Date.now()}`),
     model: createBraindTextAdapter(),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: [
       `You are ${profile.name}, Braind Storm's ${profile.role}.`,
       profile.prompt,

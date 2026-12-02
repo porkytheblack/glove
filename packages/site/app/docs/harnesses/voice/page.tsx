@@ -92,7 +92,7 @@ export default function VoiceHarnessPage() {
       <CodeBlock
         filename="layered.ts"
         language="typescript"
-        code={`import { Displaymanager, Glove, MemoryStore, createAdapter } from "glove-core";
+        code={`import { DisplayManager, Glove, MemoryStore, createAdapter } from "glove-core";
 import { InMemoryMeshAdapter, MeshNetwork, mountMesh } from "glove-mesh";
 import { workerTools } from "./tools.js"; // your code: the data the worker can reach
 
@@ -101,7 +101,7 @@ const network = new MeshNetwork(); // in-process; use a transport-backed MeshAda
 const front = new Glove({
   store: new MemoryStore("front"), // inbox-capable: mesh messages land here
   model: createAdapter({ provider: "openrouter", model: "google/gemini-2.5-flash" }), // small and fast
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: \`You are the voice at the front desk. Speak in one or two short sentences.
 You cannot look anything up. For any lookup, call glove_mesh_send_message
 to "worker" with blocking: true, and say a short acknowledgement in the same turn.\`,
@@ -112,7 +112,7 @@ to "worker" with blocking: true, and say a short acknowledgement in the same tur
 const worker = new Glove({
   store: new MemoryStore("worker"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-5" }), // heavier
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "Handle each delegated request with your tools, then reply to \\"front\\" with in_reply_to set. Never just acknowledge.",
   serverMode: true,
   compaction_config: { compaction_instructions: "Keep open requests and findings." },

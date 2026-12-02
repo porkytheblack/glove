@@ -14,7 +14,7 @@ import {
   type SubscriberAdapter,
   type Message,
   type TokenConsumptionCounter,
-  Displaymanager,
+  DisplayManager,
   type Slot,
   AnthropicAdapter,
   Glove,
@@ -217,7 +217,7 @@ function useAgentBridge(bridge: AgentBridge) {
   return bridge;
 }
 
-function useDisplayManager(dm: Displaymanager) {
+function useDisplayManager(dm: DisplayManager) {
   const [stack, setStack] = useState<Array<Slot<unknown>>>([]);
 
   useEffect(() => {
@@ -433,7 +433,7 @@ function InputSlot({
   dm,
 }: {
   slot: Slot<{ message: string; default?: string; placeholder?: string }>;
-  dm: Displaymanager;
+  dm: DisplayManager;
 }) {
   const data = slot.input;
   const [value, setValue] = useState("");
@@ -484,7 +484,7 @@ function SelectSlot({
   dm,
 }: {
   slot: Slot<{ message: string; options: string[]; default?: string }>;
-  dm: Displaymanager;
+  dm: DisplayManager;
 }) {
   const data = slot.input;
   const [value, setValue] = useState("");
@@ -533,7 +533,7 @@ function SlotView({
   dm,
 }: {
   slot: Slot<any>;
-  dm: Displaymanager;
+  dm: DisplayManager;
 }) {
   switch (slot.renderer) {
     case "info":
@@ -568,7 +568,7 @@ function App({
   bridge,
   processRequest,
 }: {
-  dm: Displaymanager;
+  dm: DisplayManager;
   bridge: AgentBridge;
   processRequest: (msg: string) => Promise<any>;
 }) {
@@ -750,7 +750,7 @@ const SYSTEM_PROMPT = `You are a friendly weather assistant. You help people che
 Always use check_weather when the user asks about weather. Be conversational and brief in your responses.
 If the user greets you, greet them back and ask if they'd like to check the weather somewhere.`;
 
-function buildAgent(dm: Displaymanager, subscriber: SubscriberAdapter) {
+function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
   const glove = new Glove({
     store: new MemoryStore("weather-agent"),
     model: new AnthropicAdapter({
@@ -880,7 +880,7 @@ function buildAgent(dm: Displaymanager, subscriber: SubscriberAdapter) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 function main() {
-  const dm = new Displaymanager();
+  const dm = new DisplayManager();
   const bridge = new AgentBridge();
   const subscriber = new BridgeSubscriber(bridge);
   const agent = buildAgent(dm, subscriber);

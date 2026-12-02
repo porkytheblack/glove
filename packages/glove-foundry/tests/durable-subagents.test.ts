@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Effect } from "effect";
-import { Glove, MemoryStore, Displaymanager } from "glove-core";
+import { Glove, MemoryStore, DisplayManager } from "glove-core";
 import { InMemoryContextAdapter, MemorySchema } from "glove-memory";
 import { z } from "zod";
 import { defineAgent } from "../src/definition.js";
@@ -22,7 +22,7 @@ import { FoundryEchoModel } from "./fixtures/echo-model.js";
 
 const noop = defineAgent({ description: "test", run: async () => "ok" });
 function mountedContext() {
-  const glove = new Glove({ model: new FoundryEchoModel(), store: new MemoryStore("permissions"), displayManager: new Displaymanager(), systemPrompt: "test", compaction_config: { compaction_instructions: "test" }, serverMode: true }).build();
+  const glove = new Glove({ model: new FoundryEchoModel(), store: new MemoryStore("permissions"), displayManager: new DisplayManager(), systemPrompt: "test", compaction_config: { compaction_instructions: "test" }, serverMode: true }).build();
   const request = { agentId: "child", conversationId: "child-chat", workspaceId: "tenant", message: "test" };
   return { glove, store: glove.store, definitionId: "child", agentId: "child", conversationId: "child-chat", workspaceId: "tenant", runId: "test", input: {}, request, message: { sender: "user" as const, text: "test" }, messageInput: "test", messageText: "test", history: [], messages: [], emit: () => {} };
 }

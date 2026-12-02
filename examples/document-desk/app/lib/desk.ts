@@ -11,7 +11,7 @@
  * a bag of pre-built document verbs. It has a filesystem, a script runtime and
  * a standard library, and it writes code against them.
  */
-import { Displaymanager, Glove, MemoryStore, createAdapter } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, createAdapter } from "glove-core";
 import type { IGloveRunnable, SubscriberAdapter } from "glove-core";
 import {
   createWorkingEnvironment,
@@ -368,7 +368,7 @@ export async function getDesk(id: string): Promise<Desk> {
       ...(process.env.DESK_MODEL ? { model: process.env.DESK_MODEL } : {}),
       stream: true,
     }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: SYSTEM_PROMPT,
     // Headless: nothing in this agent asks the browser for permission, and
     // the working environment's verbs are not permission-gated.

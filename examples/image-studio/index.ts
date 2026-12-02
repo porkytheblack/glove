@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { config } from "dotenv";
 import {
   Glove,
-  Displaymanager,
+  DisplayManager,
   MemoryStore,
   createAdapter,
   type SubscriberAdapter,
@@ -64,7 +64,7 @@ const textModel = () =>
 const glove = new Glove({
   store: new MemoryStore("image-studio"),
   model: textModel(),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   serverMode: true,
   systemPrompt: [
     "You are an art director with image tools.",

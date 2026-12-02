@@ -1,4 +1,4 @@
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { defineGoalProgram, InMemoryGoalAdapter, useGoalRunner } from "glove-memory";
 import { z } from "zod";
 import { RealtimeSession, realtimeModel, type RealtimeAdapter } from "../../src/index";
@@ -45,7 +45,7 @@ export async function createSalesDemo() {
   ].join(" ");
   const agent = new Glove({
     model: realtimeModel({ provider: "openai-live", model: "gpt-live-1", voice: "marin", backendModel: "gpt-6-luna", voiceInstructions: instructions }),
-    store, displayManager: new Displaymanager(), systemPrompt: instructions, serverMode: true,
+    store, displayManager: new DisplayManager(), systemPrompt: instructions, serverMode: true,
     compaction_config: { compaction_instructions: "Retain customer needs, completed goals, recommendations, product updates and consent or refusal." },
   }).build();
   const { runner } = useGoalRunner(agent, goalAdapter, {

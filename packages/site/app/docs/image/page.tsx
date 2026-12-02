@@ -204,7 +204,7 @@ export default async function ImagePage() {
       <CodeBlock
         filename="studio.ts"
         language="typescript"
-        code={`import { Glove, Displaymanager, MemoryStore, createAdapter } from "glove-core";
+        code={`import { Glove, DisplayManager, MemoryStore, createAdapter } from "glove-core";
 import {
   mountImage,
   InMemoryImageAssetStore,
@@ -219,7 +219,7 @@ import {
 const glove = new Glove({
   store: new MemoryStore("studio"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are an art director. Use the image tools to create and refine images.",
   compaction_config: { compaction_instructions: "Summarize the art direction so far." },
   serverMode: true,
@@ -1142,6 +1142,8 @@ interface ImageLibraryAdapter extends ImageLibraryReader {
   curate,              // default true; false folds read-only library tools
   candidates,          // default 1; clamped to capabilities.maxCandidates
   requirePermission,   // default false
+  include,             // (tool, ctx) => boolean — per request, per tool
+  filter,              // (tools, ctx) => tools — per request, over the set
 });`}
       />
 
@@ -1149,6 +1151,15 @@ interface ImageLibraryAdapter extends ImageLibraryReader {
         Async and non-chainable, callable before or after <code>build()</code>.
         It validates the pipeline, appends <code>fitToModel()</code>, and folds
         the tools.
+      </p>
+
+      <p>
+        <code>curate</code> decides at mount time whether the library write
+        tools are folded. <code>include</code> and <code>filter</code> run
+        before every model request and choose which of the folded tools that
+        request is offered, for example the generation tools only after the
+        user has approved a brief. With neither, every folded tool is offered.
+        See <a href="/docs/per-request">Per-request tools</a>.
       </p>
 
       {/* ------------------------------------------------------------------ */}

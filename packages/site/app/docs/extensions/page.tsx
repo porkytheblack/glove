@@ -113,12 +113,12 @@ export default async function ExtensionsPage() {
       <CodeBlock
         filename="lib/agent.ts"
         language="typescript"
-        code={`import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 
 const agent = new Glove({
   store: new MemoryStore("session"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize so far." },
 })
@@ -444,12 +444,12 @@ interface SkillReader {
       <CodeBlock
         filename="lib/agent.ts"
         language="typescript"
-        code={`import { Glove, MemoryStore, Displaymanager, createAdapter, useReadSkill } from "glove-core";
+        code={`import { Glove, MemoryStore, DisplayManager, createAdapter, useReadSkill } from "glove-core";
 
 const agent = new Glove({
   store: new MemoryStore("session"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a coding assistant.",
   compaction_config: { compaction_instructions: "Summarize so far." },
 });

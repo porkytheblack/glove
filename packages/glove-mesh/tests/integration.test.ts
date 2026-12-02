@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   Glove,
   MemoryStore,
-  Displaymanager,
+  DisplayManager,
   type ModelAdapter,
   type ModelPromptResult,
   type Message,
@@ -118,7 +118,7 @@ function buildAgent(
   const glove = new Glove({
     store,
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: `you are agent ${id}`,
     compaction_config: {
       compaction_instructions: "summarise",

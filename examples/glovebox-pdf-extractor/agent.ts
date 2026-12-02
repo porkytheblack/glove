@@ -1,4 +1,4 @@
-import { Glove, Displaymanager, createAdapter } from "glove-core";
+import { Glove, DisplayManager, createAdapter } from "glove-core";
 import { SqliteStore } from "glove-sqlite";
 import { extractTextTool, extractMetadataTool, splitPagesTool, type ToolPaths } from "./tools";
 
@@ -45,7 +45,7 @@ export function buildAgent(opts: BuildAgentOptions = {}) {
   const builder = new Glove({
     store,
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: SYSTEM_PROMPT,
     serverMode: true,
     compaction_config: {

@@ -1,4 +1,4 @@
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import {
   InMemoryMeshAdapter,
   MeshNetwork,
@@ -21,7 +21,7 @@ export const meshConcurrent = agent("mesh-concurrent")
     const glove = new Glove({
       store: ctx.store ?? undefined,
       model: new EchoModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "mesh",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);

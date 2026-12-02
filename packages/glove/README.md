@@ -14,7 +14,7 @@ npm install glove-core
 
 ```typescript
 import { Glove } from "glove-core/glove";
-import { Displaymanager } from "glove-core/display-manager";
+import { DisplayManager } from "glove-core/display-manager";
 import { SqliteStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
@@ -28,7 +28,7 @@ const model = createAdapter({
 const app = new Glove({
   store: new SqliteStore({ dbPath: "./glove.db", sessionId: "my-session" }),
   model,
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation so far.",
@@ -75,7 +75,7 @@ class MemoryStore implements StoreAdapter {
 const agent = new Glove({
   store: new MemoryStore("my-session"),
   model,
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation." },
 }).build();
@@ -118,7 +118,7 @@ The main `glove-core` barrel includes native dependencies (better-sqlite3). For 
 | `glove-core` | Everything (barrel) | No |
 | `glove-core/core` | Core types, Agent, PromptMachine, Executor, Observer | Yes |
 | `glove-core/glove` | Glove builder class | Yes |
-| `glove-core/display-manager` | Displaymanager | Yes |
+| `glove-core/display-manager` | DisplayManager | Yes |
 | `glove-core/tools/task-tool` | Task tool factory | Yes |
 | `glove-core/models/anthropic` | AnthropicAdapter | No |
 | `glove-core/models/openai-compat` | OpenAICompatAdapter | No |
@@ -133,7 +133,7 @@ sent to fallback providers.
 ## Key exports
 
 - **`Glove`** — Builder class. Chain `.fold()` to register tools, `.addSubscriber()` for events, `.build()` to get a runnable agent.
-- **`Displaymanager`** — Slot-based UI state manager. `pushAndWait` blocks tool execution; `pushAndForget` doesn't.
+- **`DisplayManager`** — Slot-based UI state manager. `pushAndWait` blocks tool execution; `pushAndForget` doesn't.
 - **`SqliteStore`** — SQLite-backed conversation store.
 - **`createAdapter`** — Unified provider factory for all supported LLMs.
 - **`AnthropicAdapter`** / **`OpenAICompatAdapter`** — Direct model adapter classes.

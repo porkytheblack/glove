@@ -89,12 +89,12 @@ while (true) {
       <CodeBlock
         filename="agent.ts"
         language="typescript"
-        code={`import { Glove, Displaymanager, createAdapter } from "glove-core";
+        code={`import { Glove, DisplayManager, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You help people track parcels.",
   serverMode: true,
   compaction_config: {
@@ -1004,7 +1004,7 @@ later: Travel (mode, mileage or ticket) · Approval (cost centre, manager)`}
     provider: "openai",                  // or "gemini"
     turnDetection: { type: "server_vad", silence_duration_ms: 450 },
   }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "...",
   serverMode: true,
 }).fold(bookTableTool);                  // tools work exactly as before

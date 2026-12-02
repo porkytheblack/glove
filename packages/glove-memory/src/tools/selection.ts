@@ -1,4 +1,4 @@
-import type { GloveFoldArgs } from "glove-core";
+import type { GloveFoldArgs, ToolGroup } from "glove-core";
 import { MemoryToolSelectionError } from "../core/errors";
 
 /**
@@ -26,8 +26,12 @@ export interface ToolSelection {
   deny?: string[];
 }
 
-/** Options accepted by every `use*` memory helper. */
-export interface MemoryToolOptions {
+/**
+ * Options accepted by every `use*` memory helper. `tools` decides what is
+ * folded at all; `include` / `filter` then choose, before each model request,
+ * which of the folded tools are offered (neither: all of them).
+ */
+export interface MemoryToolOptions extends ToolGroup {
   tools?: ToolSelection;
 }
 
@@ -79,6 +83,15 @@ export function selectTools<T extends { name: string }>(
     out = out.filter((t) => !denied.has(t.name));
   }
   return out;
+}
+
+/** The tools with the options' `include` / `filter` attached as one group. */
+export function groupFoldArgs(
+  tools: Array<GloveFoldArgs<any>>,
+  options?: ToolGroup,
+): Array<GloveFoldArgs<any>> {
+  const group: ToolGroup = { include: options?.include, filter: options?.filter };
+  return tools.map((tool) => ({ ...tool, group }));
 }
 
 /** `selectTools` specialised to the fold-args shape the helpers pass around. */

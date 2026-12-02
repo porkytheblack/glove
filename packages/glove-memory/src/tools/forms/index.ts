@@ -1,10 +1,10 @@
-import type { ContentPart, GloveFoldArgs, Message, ModelPromptResult } from "glove-core";
+import type { ContentPart, GloveFoldArgs, Message, ModelPromptResult, ToolGroup } from "glove-core";
 import { assertRuntimeContext, attachRuntimeContext, type MemoryContextDelivery, type RuntimeContextTarget } from "../runtime-context";
 import type { DisplayManagerAdapter } from "glove-core";
 import type { FormAdapter } from "../../forms/adapter";
 import type { FormMemoryAdapters } from "../../forms/bridge";
 import type { FormRegistry } from "../../forms/registry";
-import { selectFoldArgs, type ToolSelection } from "../selection";
+import { groupFoldArgs, selectFoldArgs, type ToolSelection } from "../selection";
 import type { FormPreparationConfig } from "../../forms/preparation";
 import { FormRunner } from "../../forms/runner";
 import { buildFormAbandonTool } from "./abandon";
@@ -75,7 +75,8 @@ export function beforeEveryTurn(glove: FormEnableTarget, prepare: () => Promise<
   glove.processRequest = async (request, signal) => { await prepare(); return original(request, signal); };
 }
 
-export interface UseFormRunnerConfig {
+/** `include` / `filter` choose which of the form tools each model request is offered; neither, all of them. */
+export interface UseFormRunnerConfig extends ToolGroup {
   preparation?: FormPreparationConfig;
   registry: FormRegistry;
   /** Conversation id / user id / matter id. A thunk when it varies per turn. */
@@ -122,7 +123,7 @@ export function useFormRunner<G extends FormEnableTarget>(
     source: config.source,
   });
 
-  for (const tool of selectFoldArgs(buildFormRunnerTools(runner), config.tools)) {
+  for (const tool of groupFoldArgs(selectFoldArgs(buildFormRunnerTools(runner), config.tools), config)) {
     glove.fold(tool);
   }
 
@@ -148,9 +149,9 @@ export function useFormRunner<G extends FormEnableTarget>(
 export function useFormReader<G extends { fold: <I>(args: GloveFoldArgs<I>) => unknown }>(
   glove: G,
   adapter: FormAdapter,
-  options: FormReaderOptions & { tools?: ToolSelection } = {},
+  options: FormReaderOptions & ToolGroup & { tools?: ToolSelection } = {},
 ): G {
-  for (const tool of selectFoldArgs(buildFormReaderTools(adapter, options), options.tools)) {
+  for (const tool of groupFoldArgs(selectFoldArgs(buildFormReaderTools(adapter, options), options.tools), options)) {
     glove.fold(tool);
   }
   return glove;

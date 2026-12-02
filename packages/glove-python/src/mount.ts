@@ -13,7 +13,7 @@
  * change. See the bench's FRAME-PAPER for the rationale.
  */
 import { z } from "zod";
-import { fnSignature } from "glove-scratchpad/fns";
+import { createFnScope, fnSignature, type FnScopeOptions, type FnScopeResolver } from "glove-scratchpad/fns";
 import type { GloveFoldArgs, IGloveRunnable } from "glove-core/glove";
 import type { ToolResultData } from "glove-core/core";
 import type { PySession } from "./session";
@@ -39,6 +39,8 @@ export interface PyToolOptions {
   frame?: Frame;
   /** Whether this is the agent's exclusive tool surface. Default true. */
   exclusive?: boolean;
+  /** Which registered functions each call may see and call (see `createFnScope`). Omitted, all of them. */
+  scope?: FnScopeResolver;
 }
 
 function head(frame: Frame, tool: string, exclusive: boolean): string {
@@ -135,15 +137,23 @@ export type DiscoveryMode = "progressive" | "full" | "auto";
 
 const AUTO_FULL_MAX_FNS = 40;
 
-function resolveMode(mode: DiscoveryMode | undefined, session: PySession): "progressive" | "full" {
+function resolveMode(mode: DiscoveryMode | undefined, session: PySession, scoped = false): "progressive" | "full" {
   const m = mode ?? "progressive";
+  if (scoped) {
+    // The full catalog is written into the system prompt once; a per-request
+    // scope can only be followed by discovering what is in scope now.
+    if (m === "full") {
+      throw new Error('glove-python: discovery "full" lists every function once in the system prompt, so it cannot follow include/filter. Use "progressive" (the default) or "auto".');
+    }
+    return "progressive";
+  }
   if (m === "auto") return session.list().length <= AUTO_FULL_MAX_FNS ? "full" : "progressive";
   return m;
 }
 
 /** The catalog hint — a full signature dump, or (progressive) just the discovery
  *  path and the server/function counts, so nothing scales into the prompt. */
-function catalogHint(session: PySession, mode: "progressive" | "full", tool: string): string {
+function catalogHint(session: PySession, mode: "progressive" | "full", tool: string, scoped = false): string {
   const fns = session.list();
   if (fns.length === 0) return "";
   if (mode === "full") {
@@ -151,7 +161,10 @@ function catalogHint(session: PySession, mode: "progressive" | "full", tool: str
     return `\n\nFunctions you can call INSIDE ${tool} (these are not tools — signatures show INPUTS only; inspect a row for its fields):\n${lines.join("\n")}`;
   }
   const servers = session.discoverServers();
-  return `\n\nDISCOVER YOUR CAPABILITIES — they are NOT listed here. You have ${fns.length} functions across ${servers.length} servers; find the few you need:
+  const extent = scoped
+    ? "Which functions you have can change from one request to the next"
+    : `You have ${fns.length} functions across ${servers.length} servers`;
+  return `\n\nDISCOVER YOUR CAPABILITIES — they are NOT listed here. ${extent}; find the few you need:
 - FASTEST: search_functions(query="open pull requests") — jump straight to the matching functions when you know what you want.
 - Or browse: list_servers() → list_functions(server="github") → describe_function(name="github__list_pull_requests") for parameters + result shape.
 Each discovery step works BOTH as a tool AND inside ${tool} — and inside the code you can call it by EITHER its tool name (search_functions(query="…"), list_servers(), list_functions(server="github"), describe_function(name="…")) OR the short alias (search("…") / servers() / fns("github") / describe("name")); both accept a keyword arg, a positional string, or a dict. A capable model can script the sweep in one program — e.g. [f for f in search_functions(query="send email")] — or fire the discovery tools in a batch first, then write one program. describe a function before filtering on a field (it shows the row shape). Call a function by its name once you know it.`;
@@ -163,8 +176,9 @@ export function buildPyPreamble(
   mode: "progressive" | "full" = "progressive",
   frame: Frame = "repl",
   exclusive = true,
+  scoped = false,
 ): string {
-  return buildPyPreambleBody(frame, exclusive) + catalogHint(session, mode, pyToolName(frame));
+  return buildPyPreambleBody(frame, exclusive) + catalogHint(session, mode, pyToolName(frame), scoped);
 }
 
 const inputSchema = z.object({
@@ -207,9 +221,10 @@ export function buildExecutePythonTool(session: PySession, opts: PyToolOptions =
     name: tool,
     description: toolDescription(frame, exclusive),
     inputSchema,
-    async do(input, _display, _glove, signal): Promise<ToolResultData> {
+    async do(input, _display, glove, signal, selection): Promise<ToolResultData> {
       try {
-        const r = await session.execute(input.code, { actor: opts.actor, signal });
+        const scope = await opts.scope?.(selection, glove, signal);
+        const r = await session.execute(input.code, { actor: opts.actor, signal, scope });
         return {
           status: "success",
           data: {
@@ -234,6 +249,7 @@ export function buildExecutePythonTool(session: PySession, opts: PyToolOptions =
  *  prefers a batch of tool calls can gather what it needs before writing any code. */
 export function buildDiscoveryTools(
   session: PySession,
+  scope?: FnScopeResolver,
 ): [GloveFoldArgs<{ query: string }>, GloveFoldArgs<Record<string, never>>, GloveFoldArgs<{ server: string }>, GloveFoldArgs<{ name: string }>] {
   return [
     {
@@ -241,8 +257,12 @@ export function buildDiscoveryTools(
       description:
         "Discovery: jump straight to the functions matching a free-text query (e.g. \"open pull requests\") — the fast path when you know what you want but not which server. Also available in the eval program as search(\"query\").",
       inputSchema: z.object({ query: z.string().describe('What you want to do, e.g. "send email" or "list open PRs".') }),
-      async do(input: { query: string }): Promise<ToolResultData> {
-        return { status: "success", data: session.searchFunctions(input.query) };
+      async do(input: { query: string }, _display, glove, signal, selection): Promise<ToolResultData> {
+        try {
+          return { status: "success", data: session.searchFunctions(input.query, await scope?.(selection, glove, signal)) };
+        } catch (err) {
+          return errResult(err);
+        }
       },
     },
     {
@@ -250,8 +270,12 @@ export function buildDiscoveryTools(
       description:
         "Discovery tier 1: list your capability servers (MCP namespaces) with how many functions each exposes. Then list_functions for one. Also available inside the eval program as servers().",
       inputSchema: z.object({}),
-      async do(): Promise<ToolResultData> {
-        return { status: "success", data: session.discoverServers() };
+      async do(_input, _display, glove, signal, selection): Promise<ToolResultData> {
+        try {
+          return { status: "success", data: session.discoverServers(await scope?.(selection, glove, signal)) };
+        } catch (err) {
+          return errResult(err);
+        }
       },
     },
     {
@@ -259,9 +283,9 @@ export function buildDiscoveryTools(
       description:
         "Discovery tier 2: list one server's functions and their input signatures. Then describe_function for a full schema, or just call the function inside the eval program. Also available in the eval program as fns(\"server\").",
       inputSchema: z.object({ server: z.string().describe('A server name from list_servers, e.g. "github".') }),
-      async do(input: { server: string }): Promise<ToolResultData> {
+      async do(input: { server: string }, _display, glove, signal, selection): Promise<ToolResultData> {
         try {
-          return { status: "success", data: session.discoverFunctions(input.server) };
+          return { status: "success", data: session.discoverFunctions(input.server, await scope?.(selection, glove, signal)) };
         } catch (err) {
           return errResult(err);
         }
@@ -272,9 +296,9 @@ export function buildDiscoveryTools(
       description:
         "Discovery tier 3: the full parameters + result shape of one function. Also available in the eval program as describe(\"name\").",
       inputSchema: z.object({ name: z.string().describe('A function name, e.g. "github__list_pull_requests".') }),
-      async do(input: { name: string }): Promise<ToolResultData> {
+      async do(input: { name: string }, _display, glove, signal, selection): Promise<ToolResultData> {
         try {
-          return { status: "success", data: await session.describeFunction(input.name) };
+          return { status: "success", data: await session.describeFunction(input.name, await scope?.(selection, glove, signal)) };
         } catch (err) {
           return errResult(err);
         }
@@ -283,7 +307,14 @@ export function buildDiscoveryTools(
   ];
 }
 
-export interface MountPyConfig extends PyToolOptions {
+/**
+ * `include` / `filter` choose which registered functions enter the REPL's
+ * scope before each model request — what discovery lists and what a program
+ * can call. Neither: every registered function. The model-facing tools
+ * (`execute_python`, the discovery tools) are not affected; use the Glove's
+ * `filterTools` for those.
+ */
+export interface MountPyConfig extends PyToolOptions, FnScopeOptions {
   session: PySession;
   /** Prepend the preamble + the catalog hint. Default true. */
   prime?: boolean;
@@ -297,16 +328,17 @@ export interface MountPyConfig extends PyToolOptions {
 
 /** Fold the eval tool + the discovery tools onto a built Glove and prime it. */
 export function mountPy(glove: IGloveRunnable, config: MountPyConfig): IGloveRunnable {
-  const { session, prime, discovery, ...toolOpts } = config;
+  const { session, prime, discovery, include, filter, ...toolOpts } = config;
   const frame = toolOpts.frame ?? "repl";
-  glove.fold(buildExecutePythonTool(session, toolOpts));
+  const scope = include || filter ? createFnScope(() => session.list(), { include, filter }) : toolOpts.scope;
+  const mode = resolveMode(discovery, session, Boolean(scope));
+  glove.fold(buildExecutePythonTool(session, { ...toolOpts, scope }));
   // Discovery tools are always available (weak models batch them; strong models
   // may prefer the REPL builtins) — they carry no per-function context cost.
-  for (const tool of buildDiscoveryTools(session)) glove.fold(tool as GloveFoldArgs<unknown>);
+  for (const tool of buildDiscoveryTools(session, scope)) glove.fold(tool as GloveFoldArgs<unknown>);
   if (prime !== false) {
-    const mode = resolveMode(discovery, session);
     const existing = glove.getSystemPrompt();
-    const preamble = buildPyPreamble(session, mode, frame, toolOpts.exclusive ?? true);
+    const preamble = buildPyPreamble(session, mode, frame, toolOpts.exclusive ?? true, Boolean(scope));
     glove.setSystemPrompt(existing ? `${preamble}\n\n${existing}` : preamble);
   }
   return glove;

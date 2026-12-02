@@ -2,7 +2,7 @@
  * Mount the database emulator onto a Glove agent: fold `execute_sql` (+
  * `explain_sql`) and prime the model to discover → invoke → act → stage.
  */
-import type { IGloveRunnable } from "glove-core/glove";
+import type { IGloveRunnable, ToolGroup } from "glove-core/glove";
 import type { Database } from "./database";
 import { buildExecuteSqlTool, buildExplainSqlTool, type DatabaseToolOptions } from "./surface";
 
@@ -41,7 +41,8 @@ function catalogHint(db: Database): string {
   return `\n\nTables available to you (use exact values as shown; run information_schema.columns for full column lists):\n${lines.join("\n")}`;
 }
 
-export interface MountDatabaseConfig extends DatabaseToolOptions {
+/** `include` / `filter` choose which of the mounted tools each model request is offered; neither, all of them. */
+export interface MountDatabaseConfig extends DatabaseToolOptions, ToolGroup {
   db: Database;
   /** Prepend {@link DATABASE_PREAMBLE} to the system prompt. Default true. */
   prime?: boolean;
@@ -54,9 +55,10 @@ export interface MountDatabaseConfig extends DatabaseToolOptions {
  * runnable.
  */
 export function mountDatabase(glove: IGloveRunnable, config: MountDatabaseConfig): IGloveRunnable {
-  const { db, prime, explain, ...toolOpts } = config;
-  glove.fold(buildExecuteSqlTool(db, toolOpts));
-  if (explain !== false) glove.fold(buildExplainSqlTool(db, toolOpts));
+  const { db, prime, explain, include, filter, ...toolOpts } = config;
+  const group: ToolGroup = { include, filter };
+  glove.fold({ ...buildExecuteSqlTool(db, toolOpts), group });
+  if (explain !== false) glove.fold({ ...buildExplainSqlTool(db, toolOpts), group });
   if (prime !== false) {
     const existing = glove.getSystemPrompt();
     const preamble = DATABASE_PREAMBLE + catalogHint(db);

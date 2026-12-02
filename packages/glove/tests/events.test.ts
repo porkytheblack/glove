@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import {
-  Glove, MemoryStore, MemoryEventQueue, Displaymanager, defaultEventFormatter,
+  Glove, MemoryStore, MemoryEventQueue, DisplayManager, defaultEventFormatter,
   type GloveEventsConfig, type Message, type ModelAdapter, type ModelPromptResult, type SubscriberEventDataMap,
 } from "../src/index";
 
 type Recorded = { type: string; data: unknown };
 
 function make(model: ModelAdapter, events?: GloveEventsConfig) {
-  return new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Stable", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 }, events });
+  return new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Stable", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 }, events });
 }
 
 function recorder(log: Recorded[]) {

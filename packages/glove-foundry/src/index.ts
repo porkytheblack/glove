@@ -89,6 +89,8 @@ export {
   isMeshTransport,
   type FoundryResolver,
   type FoundryListResolver,
+  type PerRequest,
+  type FoundryToolFilter,
   type FoundryAgentConventionModule,
   type FoundryAgentMode,
   type FoundryRouteMap,

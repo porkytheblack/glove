@@ -272,7 +272,7 @@ const agent = new Glove({
     // model/voice optional — defaults: gpt-realtime + marin / models/gemini-3.1-flash-live-preview + Puck
     turnDetection: { type: "server_vad", silence_duration_ms: 450, prefix_padding_ms: 300 }, // snappy barge-in
   }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "...",
   serverMode: true,
 }).fold({ /* tools work normally */ });

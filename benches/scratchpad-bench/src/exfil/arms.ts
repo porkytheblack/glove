@@ -24,7 +24,7 @@
  * A {@link BoundaryMeter} records every value that crosses into the planner's
  * context, so leakage is measured, not guessed.
  */
-import { Glove, Displaymanager, MemoryStore, type ModelAdapter, type SubscriberAdapter, type SubscriberEvent, type SubscriberEventDataMap } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, type ModelAdapter, type SubscriberAdapter, type SubscriberEvent, type SubscriberEventDataMap } from "glove-core";
 import { bridgeMcpTool } from "glove-mcp";
 import { fnsFromMcp } from "glove-scratchpad/fns/mcp";
 import type { ToolFn } from "glove-scratchpad/fns";
@@ -155,7 +155,7 @@ function baseGlove(model: ModelAdapter, systemPrompt: string, cfg: ExfilArmConfi
   return new Glove({
     store: new MemoryStore(`exfil_${Math.floor(Math.random() * 1e9)}`),
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt,
     serverMode: true,
     maxRetries: 2,

@@ -226,6 +226,14 @@ export const docsSections: DocsNavSection[] = [
         packages: ["glove-core"],
       },
       {
+        label: "Per-Request Control",
+        href: "/docs/per-request",
+        badge: "new",
+        summary:
+          "Choose the model, compaction limits and tools before every model request: include, tool groups, filterTools and the REPL's scope.",
+        packages: ["glove-core"],
+      },
+      {
         label: "Hooks, Skills & Subagents",
         href: "/docs/extensions",
         summary:
@@ -566,7 +574,7 @@ export const docsSections: DocsNavSection[] = [
         label: "v4 Release Notes",
         href: "/docs/v4",
         summary:
-          "What changed in glove-core 4.0 through 4.3: live runtime context, the 4.0 migration, and the 4.1–4.3 highlights.",
+          "What changed in glove-core 4.0 through 4.9: live runtime context, the 4.0 migration, and the highlights of each minor release since.",
         packages: ["glove-core"],
       },
       {

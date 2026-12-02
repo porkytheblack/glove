@@ -139,7 +139,7 @@ await mountMesh(glove, { adapter, identity, delivery: "events", whenIdle: "defer
       <CodeBlock
         filename="examples/mesh-demo/index.ts"
         language="typescript"
-        code={`import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import { mountMesh, MeshNetwork, InMemoryMeshAdapter } from "glove-mesh";
 
 const network = new MeshNetwork();
@@ -149,7 +149,7 @@ async function makeAgent(id: string, name: string, description: string) {
   const glove = new Glove({
     store,
     model: createAdapter({ provider: "anthropic" }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: \`You are \${name}. \${description}\`,
     serverMode: true,
     compaction_config: { compaction_instructions: "Summarize the conversation." },
@@ -220,6 +220,16 @@ await planner.processRequest("Continue.");
           </tr>
         </tbody>
       </table>
+
+      <p>
+        <code>mountMesh</code> also takes <code>include(tool, ctx)</code> and{" "}
+        <code>filter(tools, ctx)</code>. They run before every model request and
+        choose which of the four tools that request is offered, for example{" "}
+        <code>glove_mesh_broadcast</code> only when the user asks to reach the
+        whole team. With neither, all four are offered. Incoming messages are
+        delivered either way. See{" "}
+        <a href="/docs/per-request">Per-request tools</a>.
+      </p>
 
       {/* ------------------------------------------------------------------ */}
       <h2>The MeshAdapter contract</h2>

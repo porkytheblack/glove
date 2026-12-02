@@ -17,6 +17,7 @@
 import { z } from "zod";
 import { describeFn } from "glove-scratchpad";
 import type { GloveFoldArgs, IGloveRunnable } from "glove-core/glove";
+import { createFnScope, type FnScopeOptions, type FnScopeResolver } from "glove-scratchpad/fns";
 import type { ToolResultData } from "glove-core/core";
 import { explainProgram } from "./explain";
 import type { LispSession } from "./session";
@@ -43,6 +44,8 @@ export interface LispToolOptions {
   frame?: Frame;
   /** Whether this is the agent's exclusive tool surface. Default true. */
   exclusive?: boolean;
+  /** Which registered functions each call may see and call (see `createFnScope`). Omitted, all of them. */
+  scope?: FnScopeResolver;
 }
 
 const unitWord = (frame: Frame): string => (frame === "workflow" ? "workflow" : "program");
@@ -167,8 +170,16 @@ export type DiscoveryMode = "progressive" | "full" | "auto";
 
 const AUTO_FULL_MAX_FNS = 40;
 
-function resolveMode(mode: DiscoveryMode | undefined, session: LispSession): "progressive" | "full" {
+function resolveMode(mode: DiscoveryMode | undefined, session: LispSession, scoped = false): "progressive" | "full" {
   const m = mode ?? "progressive";
+  if (scoped) {
+    // The full catalog is written into the system prompt once; a per-request
+    // scope can only be followed by discovering what is in scope now.
+    if (m === "full") {
+      throw new Error('glove-lisp: discovery "full" lists every function once in the system prompt, so it cannot follow include/filter. Use "progressive" (the default) or "auto".');
+    }
+    return "progressive";
+  }
   if (m === "auto") return session.listFns().length <= AUTO_FULL_MAX_FNS ? "full" : "progressive";
   return m;
 }
@@ -176,7 +187,7 @@ function resolveMode(mode: DiscoveryMode | undefined, session: LispSession): "pr
 /** A compact catalog of the session's resources AND functions, primed so the
  *  model needn't spend a round-trip listing them (and can't guess a wrong name).
  *  In `progressive` mode the FUNCTION section is replaced by a discovery path. */
-function catalogHint(session: LispSession, mode: "progressive" | "full"): string {
+function catalogHint(session: LispSession, mode: "progressive" | "full", scoped = false): string {
   const sections: string[] = [];
   const tables = session.list();
   if (tables.length > 0) {
@@ -205,8 +216,11 @@ function catalogHint(session: LispSession, mode: "progressive" | "full"): string
     );
   } else if (fns.length > 0) {
     const servers = session.discoverServers();
+    const extent = scoped
+      ? "Which functions you have can change from one request to the next"
+      : `${fns.length} functions across ${servers.length} servers`;
     sections.push(
-      `DISCOVER YOUR FUNCTIONS — they are NOT listed here. ${fns.length} functions across ${servers.length} servers; find the few you need:\n` +
+      `DISCOVER YOUR FUNCTIONS — they are NOT listed here. ${extent}; find the few you need:\n` +
         `- FASTEST: (search "open pull requests") — jump straight to the matching functions.\n` +
         `- Or browse: (servers) → (fns :github) → (describe :github__list_pull_requests) for parameters + result shape.\n` +
         `Each is also a tool (search_functions / list_servers / list_functions / describe_function) you can fire in a batch — and those same names work INSIDE the code too, as aliases of (search …)/(servers)/(fns …)/(describe …): e.g. (list_functions :github) or (search_functions "send email"). (describe :name) before filtering on a field (it shows the row shape). Then call a function by name: (github__list_pull_requests {…}).`,
@@ -222,13 +236,14 @@ export function buildLispPreamble(
   mode: "progressive" | "full" = "progressive",
   frame: Frame = "repl",
   exclusive = true,
+  scoped = false,
 ): string {
   const hasResources = session.list().length > 0;
   const hasFns = session.listFns().length > 0;
   let base = buildLispResourcePreamble(frame, exclusive);
   if (hasFns && !hasResources) base = buildLispFnPreamble(frame, exclusive);
   else if (hasFns) base = `${buildLispResourcePreamble(frame, exclusive)}\n\n${LISP_FN_SECTION}`;
-  return base + catalogHint(session, mode);
+  return base + catalogHint(session, mode, scoped);
 }
 
 const inputSchema = z.object({
@@ -271,12 +286,13 @@ export function buildExecuteLispTool(session: LispSession, opts: LispToolOptions
     name: tool,
     description: toolDescription(frame, exclusive),
     inputSchema,
-    async do(input, _display, _glove, signal): Promise<ToolResultData> {
+    async do(input, _display, glove, signal, selection): Promise<ToolResultData> {
       try {
         const r = await session.execute(input.code, {
           allowWrites: opts.allowWrites,
           actor: opts.actor,
           signal,
+          scope: await opts.scope?.(selection, glove, signal),
         });
         return {
           status: "success",
@@ -343,6 +359,7 @@ const BUILTIN_NAMES = [
  *  functions (fn mode). */
 export function buildDiscoveryTools(
   session: LispSession,
+  scope?: FnScopeResolver,
 ): [GloveFoldArgs<{ query: string }>, GloveFoldArgs<Record<string, never>>, GloveFoldArgs<{ server: string }>, GloveFoldArgs<{ name: string }>] {
   return [
     {
@@ -350,8 +367,12 @@ export function buildDiscoveryTools(
       description:
         "Discovery: jump straight to the functions matching a free-text query (e.g. \"open pull requests\"). Also available in the eval program as (search \"query\").",
       inputSchema: z.object({ query: z.string().describe('What you want to do, e.g. "send email".') }),
-      async do(input: { query: string }): Promise<ToolResultData> {
-        return { status: "success", data: session.searchFunctions(input.query) };
+      async do(input: { query: string }, _display, glove, signal, selection): Promise<ToolResultData> {
+        try {
+          return { status: "success", data: session.searchFunctions(input.query, await scope?.(selection, glove, signal)) };
+        } catch (err) {
+          return errResult(err);
+        }
       },
     },
     {
@@ -359,8 +380,12 @@ export function buildDiscoveryTools(
       description:
         "Discovery tier 1: list your capability servers (MCP namespaces) with how many functions each exposes. Also available in the eval program as (servers).",
       inputSchema: z.object({}),
-      async do(): Promise<ToolResultData> {
-        return { status: "success", data: session.discoverServers() };
+      async do(_input, _display, glove, signal, selection): Promise<ToolResultData> {
+        try {
+          return { status: "success", data: session.discoverServers(await scope?.(selection, glove, signal)) };
+        } catch (err) {
+          return errResult(err);
+        }
       },
     },
     {
@@ -368,9 +393,9 @@ export function buildDiscoveryTools(
       description:
         "Discovery tier 2: list one server's functions and their argument keywords. Also available in the eval program as (fns :server).",
       inputSchema: z.object({ server: z.string().describe('A server name from list_servers, e.g. "github".') }),
-      async do(input: { server: string }): Promise<ToolResultData> {
+      async do(input: { server: string }, _display, glove, signal, selection): Promise<ToolResultData> {
         try {
-          return { status: "success", data: session.discoverFunctions(input.server) };
+          return { status: "success", data: session.discoverFunctions(input.server, await scope?.(selection, glove, signal)) };
         } catch (err) {
           return errResult(err);
         }
@@ -381,9 +406,9 @@ export function buildDiscoveryTools(
       description:
         "Discovery tier 3: the full parameters + result shape of one function. Also available in the eval program as (describe :name).",
       inputSchema: z.object({ name: z.string().describe('A function name, e.g. "github__list_pull_requests".') }),
-      async do(input: { name: string }): Promise<ToolResultData> {
+      async do(input: { name: string }, _display, glove, signal, selection): Promise<ToolResultData> {
         try {
-          return { status: "success", data: await session.describeFunction(input.name) };
+          return { status: "success", data: await session.describeFunction(input.name, await scope?.(selection, glove, signal)) };
         } catch (err) {
           return errResult(err);
         }
@@ -392,7 +417,14 @@ export function buildDiscoveryTools(
   ];
 }
 
-export interface MountLispConfig extends LispToolOptions {
+/**
+ * `include` / `filter` choose which registered functions (function mode)
+ * enter the REPL's scope before each model request — what discovery lists and
+ * what a program can call. Neither: every registered function. Resources and
+ * the model-facing tools are not affected; use the Glove's `filterTools` for
+ * the tools.
+ */
+export interface MountLispConfig extends LispToolOptions, FnScopeOptions {
   session: LispSession;
   /** Prepend the preamble + the resource catalog. Default true. */
   prime?: boolean;
@@ -404,18 +436,19 @@ export interface MountLispConfig extends LispToolOptions {
 
 /** Fold the eval tool(s) onto a built Glove and prime it. Returns the runnable. */
 export function mountLisp(glove: IGloveRunnable, config: MountLispConfig): IGloveRunnable {
-  const { session, prime, explain, discovery, ...toolOpts } = config;
+  const { session, prime, explain, discovery, include, filter, ...toolOpts } = config;
   const frame = toolOpts.frame ?? "repl";
-  glove.fold(buildExecuteLispTool(session, toolOpts));
+  const scope = include || filter ? createFnScope(() => session.listFns(), { include, filter }) : toolOpts.scope;
+  const mode = resolveMode(discovery, session, Boolean(scope));
+  glove.fold(buildExecuteLispTool(session, { ...toolOpts, scope }));
   if (explain !== false) glove.fold(buildExplainLispTool(session, toolOpts));
   // Discovery tools only make sense when there are functions to discover.
   if (session.listFns().length > 0) {
-    for (const tool of buildDiscoveryTools(session)) glove.fold(tool as GloveFoldArgs<unknown>);
+    for (const tool of buildDiscoveryTools(session, scope)) glove.fold(tool as GloveFoldArgs<unknown>);
   }
   if (prime !== false) {
-    const mode = resolveMode(discovery, session);
     const existing = glove.getSystemPrompt();
-    const preamble = buildLispPreamble(session, mode, frame, toolOpts.exclusive ?? true);
+    const preamble = buildLispPreamble(session, mode, frame, toolOpts.exclusive ?? true, Boolean(scope));
     glove.setSystemPrompt(existing ? `${preamble}\n\n${existing}` : preamble);
   }
   return glove;

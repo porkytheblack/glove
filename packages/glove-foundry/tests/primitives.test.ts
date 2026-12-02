@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect, Schema } from "effect";
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { createFoundryCoreTools } from "../src/core-tools.js";
 import { defineAgentApplication } from "../src/capabilities.js";
 import { defineTransmission } from "../src/integration.js";
@@ -102,7 +102,7 @@ test("framework core tools emit identity-scoped orchestration commands", async (
   const glove = new Glove({
     model: new FoundryEchoModel(),
     store: new MemoryStore("core-tools"),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "test",
     serverMode: true,
     compaction_config: { compaction_instructions: "test" },

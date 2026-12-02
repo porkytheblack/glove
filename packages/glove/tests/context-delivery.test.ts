@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { Glove, MemoryStore, Displaymanager, type Message, type ModelAdapter, type ModelPromptResult } from "../src/index";
+import { Glove, MemoryStore, DisplayManager, type Message, type ModelAdapter, type ModelPromptResult } from "../src/index";
 
 function make(model: ModelAdapter) {
-  return new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Stable instructions", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 } });
+  return new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Stable instructions", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 } });
 }
 
 /** A model that calls `step` once, then answers. Records every request it sees. */

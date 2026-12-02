@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { Context, Displaymanager, Glove, MemoryStore, type SubscriberEvent } from "glove-core";
+import { Context, DisplayManager, Glove, MemoryStore, type SubscriberEvent } from "glove-core";
 import { realtimeModel } from "../src/create-adapter";
 import { RealtimeSession } from "../src/session";
 import { toHistory } from "../src/translate";
@@ -21,7 +21,7 @@ function buildAgent() {
   const glove = new Glove({
     model: realtimeModel({ provider: "openai", apiKey: "sk-unused" }),
     store,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "You are Nova.",
     compaction_config: { compaction_instructions: "summarize" },
   });

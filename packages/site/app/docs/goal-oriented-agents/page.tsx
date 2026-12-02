@@ -295,7 +295,7 @@ export function createTripForm(deps: { goals: GoalRunner; facts: FactStore; book
         filename="trip-agent.ts"
         language="typescript"
         code={`import { z } from "zod";
-import { Glove, Displaymanager, type GloveFoldArgs, type ModelAdapter } from "glove-core";
+import { Glove, DisplayManager, type GloveFoldArgs, type ModelAdapter } from "glove-core";
 import { FactStore, InMemoryFactAdapter, useFacts } from "glove-facts";
 import { FormRegistry } from "glove-memory/forms";
 import { InMemoryFormAdapter, InMemoryGoalAdapter } from "glove-memory/in-memory";
@@ -310,7 +310,7 @@ export async function createTripAgent(options: {
   sendItinerary: (to: string, bookingReference: string) => Promise<void>;
 }) {
   const { conversationId } = options;
-  const display = new Displaymanager(); // your UI renders and resolves its slots
+  const display = new DisplayManager(); // your UI renders and resolves its slots
   const glove = new Glove({
     model: options.model,
     displayManager: display,
@@ -642,7 +642,7 @@ if (current) {
 
 const preparationAgent = new Glove({
   model: preparationModel, // its own adapter instance; a smaller model is fine
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "Prepare workflow answers from recorded evidence.",
   compaction_config: { compaction_instructions: "Summarize" },
 }).build();

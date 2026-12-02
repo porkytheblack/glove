@@ -1,4 +1,4 @@
-import type { GloveFoldArgs, IGloveRunnable } from "glove-core/glove";
+import type { GloveFoldArgs, IGloveRunnable, ToolGroup } from "glove-core/glove";
 
 import type { McpCatalogueEntry } from "./adapter";
 import { bridgeMcpTool, type McpToolWrapper } from "./bridge";
@@ -10,6 +10,13 @@ export interface MountMcpToolSetOptions {
   readonly connection: McpServerConnection;
   readonly entry: McpCatalogueEntry;
   readonly wrapTool?: McpToolWrapper;
+  /**
+   * Choose which of this server's tools each model request is offered — see
+   * `ToolGroup`. Sets mounted with the same group object are filtered
+   * together, which is how `mountMcp` filters every server as one surface.
+   * Omitted, every tool is offered.
+   */
+  readonly group?: ToolGroup;
 }
 
 export interface MountedMcpToolSet {
@@ -25,6 +32,7 @@ async function buildToolSet(
   connection: McpServerConnection,
   entry: McpCatalogueEntry,
   wrapTool?: McpToolWrapper,
+  group?: ToolGroup,
 ): Promise<ReadonlyArray<GloveFoldArgs<unknown>>> {
   const tools = await connection.listTools();
   const utilities = mcpUtilityTools(connection, {
@@ -32,7 +40,10 @@ async function buildToolSet(
     prompts: entry.prompts,
     occupiedNames: tools.map((tool) => tool.name),
   });
-  const wrap = (tool: GloveFoldArgs<unknown>) => wrapTool ? wrapTool(tool, entry) : tool;
+  const wrap = (tool: GloveFoldArgs<unknown>): GloveFoldArgs<unknown> => {
+    const wrapped = wrapTool ? wrapTool(tool, entry) : tool;
+    return group ? { ...wrapped, group } : wrapped;
+  };
   return [
     ...tools.map((tool) => wrap(bridgeMcpTool(connection, tool, glove.serverMode))),
     ...utilities.map(wrap),
@@ -50,12 +61,12 @@ async function buildToolSet(
 export async function mountMcpToolSet(
   options: MountMcpToolSetOptions,
 ): Promise<MountedMcpToolSet> {
-  const { glove, connection, entry, wrapTool } = options;
+  const { glove, connection, entry, wrapTool, group } = options;
   let names: string[] = [];
   let disposed = false;
   let lifecycle: Promise<void> = Promise.resolve();
 
-  const initial = await buildToolSet(glove, connection, entry, wrapTool);
+  const initial = await buildToolSet(glove, connection, entry, wrapTool, group);
   glove.replaceTools([], initial);
   names = initial.map((tool) => tool.name);
 
@@ -67,7 +78,7 @@ export async function mountMcpToolSet(
 
   const refresh = () => enqueue(async () => {
     if (disposed) return;
-    const next = await buildToolSet(glove, connection, entry, wrapTool);
+    const next = await buildToolSet(glove, connection, entry, wrapTool, group);
     glove.replaceTools(names, next);
     names = next.map((tool) => tool.name);
   });

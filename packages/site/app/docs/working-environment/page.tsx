@@ -206,6 +206,15 @@ const files = await env.export("/out/**");              // door out`}
       </p>
 
       <p>
+        <code>mountWorkingEnvironment</code> takes <code>include(verb, ctx)</code>{" "}
+        and <code>filter(verbs, ctx)</code> to choose, before every model
+        request, which verbs that request is offered: say, no <code>rm</code>{" "}
+        or <code>mv</code> until the user has asked for a cleanup. With neither,
+        every verb is offered. Names carry the <code>toolPrefix</code> when you
+        set one. See <a href="/docs/per-request">Per-request tools</a>.
+      </p>
+
+      <p>
         Scripts run in <strong>worker threads</strong>. That is not an
         optimisation: <code>worker.terminate()</code> is the only mechanism that
         stops a compute-bound script regardless of what it is doing, which is what

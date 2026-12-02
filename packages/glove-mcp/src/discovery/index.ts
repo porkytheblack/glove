@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Glove } from "glove-core/glove";
-import type { GloveFoldArgs, IGloveRunnable } from "glove-core/glove";
+import type { GloveFoldArgs, IGloveRunnable, ToolGroup } from "glove-core/glove";
 import type { DefineSubAgentArgs } from "glove-core/extensions";
 import type { ModelAdapter, StoreAdapter, ToolResultData } from "glove-core/core";
 
@@ -34,6 +34,8 @@ export interface DiscoverySubAgentConfig {
   filterTools?: (tool: McpToolDef, entry: McpCatalogueEntry) => boolean;
   /** Transform each bridged tool before it's folded onto the main agent (e.g. containment). */
   wrapTool?: McpToolWrapper;
+  /** Per-request selection for the activated servers' tools; see `mountMcpToolSet`'s `group`. */
+  group?: ToolGroup;
   /** @internal Live mounts shared across discovery invocations. */
   mounted?: Map<string, MountedMcpToolSet>;
 }
@@ -81,6 +83,7 @@ function activateTool(
   wrapTool?: McpToolWrapper,
   filterTools?: (tool: McpToolDef, entry: McpCatalogueEntry) => boolean,
   mounted?: Map<string, MountedMcpToolSet>,
+  group?: ToolGroup,
 ): GloveFoldArgs<{ id: string }> {
   return {
     name: "activate",
@@ -123,6 +126,7 @@ function activateTool(
           connection: conn,
           entry,
           wrapTool,
+          group,
         });
         await adapter.activate(entry.id);
         mounted?.set(entry.id, toolSet);
@@ -278,6 +282,7 @@ export function discoverySubAgent(
           config.wrapTool,
           config.filterTools,
           mounted,
+          config.group,
         ),
       );
       subagent.fold(deactivateTool(config.adapter, mounted));

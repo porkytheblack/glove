@@ -141,7 +141,7 @@ export default function McpPage() {
       </ol>
 
       <CodeBlock
-        code={`import { Glove, Displaymanager, MemoryStore } from "glove-core";
+        code={`import { Glove, DisplayManager, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { mountMcp, type McpAdapter, type McpCatalogueEntry } from "glove-mcp";
 
@@ -173,7 +173,7 @@ class MyAdapter implements McpAdapter {
 const glove = new Glove({
   store: new MemoryStore("convo-1"),
   model: createAdapter({ provider: "anthropic", stream: true }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt:
     "You are a helpful assistant. When you need a capability you don't have, " +
     "invoke the discovermcp subagent via glove_invoke_subagent.",
@@ -540,6 +540,42 @@ class MyAdapter implements McpAdapter {
           <code>{`{ status: "error", message: "auth_expired", data: null }`}</code>.
         </li>
       </ul>
+
+      <h3 id="per-request">Choosing MCP tools per request</h3>
+
+      <p>
+        <code>MountMcpConfig</code> takes two kinds of selection.{" "}
+        <code>filterTools(def, entry)</code> is static: it runs when a server is
+        listed, and a tool it rejects is never folded.{" "}
+        <code>include(tool, ctx)</code> and <code>filter(tools, ctx)</code> run
+        before every model request and choose which of the folded tools that
+        request is offered. <code>mountMcp</code> passes them as one group
+        across every server, so <code>filter</code> sees the whole MCP surface,
+        including servers the discovery subagent activates later. With neither,
+        every bridged tool is offered.
+      </p>
+
+      <CodeBlock
+        code={`await mountMcp(glove, {
+  adapter,
+  entries,
+  // Static: never fold destructive tools.
+  filterTools: (tool) => !tool.annotations?.destructiveHint,
+  // Per request: offer Notion tools only once the conversation mentions Notion.
+  include: (tool, { messages }) =>
+    !tool.name.startsWith("notion__") ||
+    messages.some((m) => /notion/i.test(m.text)),
+});`}
+        language="ts"
+      />
+
+      <p>
+        <code>mountMcpToolSet</code> takes the same pair as its{" "}
+        <code>group</code> option. A tool left out of a request is refused if
+        the model calls it anyway. See{" "}
+        <a href="/docs/per-request">Per-request tools</a> for the order
+        selection runs in.
+      </p>
 
       {/* ================================================================== */}
       {/* SERVER MODE                                                        */}

@@ -19,11 +19,13 @@ export default function V4ReleaseNotesPage() {
       </p>
 
       <p>
-        4.1, 4.2 and 4.3 are minor releases on top: Foundry&apos;s production
-        controls and native goals, facts and forms; browser and sandbox mounts
-        with Station 3 as the first backend; and the Vercel AI Gateway as a
-        built-in provider. The current release is <strong>4.3.0</strong>. The
-        other Glove packages are versioned independently.
+        Every release since is minor: Foundry&apos;s production controls and
+        native goals, facts and forms; browser and sandbox mounts; the Vercel
+        AI Gateway; context delivery modes and events; durable approvals;
+        richer subscriber events; and, in 4.9, a model, compaction settings and
+        tools chosen before every model request. The current release is{" "}
+        <strong>4.9.0</strong>. The other Glove packages are versioned
+        independently.
       </p>
 
       <table>
@@ -68,6 +70,55 @@ export default function V4ReleaseNotesPage() {
               <a href="#v4-3">4.3.0</a>
             </td>
             <td>Vercel AI Gateway provider.</td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-4">4.4.0</a>
+            </td>
+            <td>
+              Context delivery modes, <code>emitEvent</code>, one turn at a
+              time, turn preparers, async <code>requiresPermission</code>.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-5">4.5.0</a>
+            </td>
+            <td>
+              Members for runtimes that drive an agent without{" "}
+              <code>processRequest</code>, such as realtime sessions.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-6">4.6.0</a>
+            </td>
+            <td>Durable subagents and a shared event journal in Foundry.</td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-7">4.7.0</a>
+            </td>
+            <td>
+              <code>model_request</code> events; deferred, resumable
+              permission prompts and durable approvals.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-8">4.8.0</a>
+            </td>
+            <td>Turn, tool-start and request-id events for inspectors.</td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-9">4.9.0</a>
+            </td>
+            <td>
+              Per-request model, compaction settings and tools;{" "}
+              <code>include</code> / <code>filter</code> on every mounter;
+              optional display manager.
+            </td>
           </tr>
         </tbody>
       </table>
@@ -280,9 +331,173 @@ const model = createAdapter({
         <a href="/docs/core#providers">Providers</a>.
       </p>
 
+      <h2 id="v4-4">4.4</h2>
+
+      <ul>
+        <li>
+          <strong>Context delivery modes.</strong>{" "}
+          <code>addContextProvider(provider, {"{ delivery }"})</code>:{" "}
+          <code>&quot;iteration&quot;</code> (the default) re-reads before
+          every model call, <code>&quot;request&quot;</code> reads once per
+          request, <code>&quot;history&quot;</code> saves a changed value to
+          history. See{" "}
+          <a href="/docs/runtime-context#delivery">Runtime Context</a>.
+        </li>
+        <li>
+          <strong>Events.</strong> <code>emitEvent</code> delivers what other
+          agents, webhooks and apps report. During a turn an event joins at the
+          next tool-step boundary; while idle, the event policy wakes the agent
+          or defers it. See{" "}
+          <a href="/docs/runtime-context#events">Runtime Context</a>.
+        </li>
+        <li>
+          Turns run one at a time, in order. <code>addTurnPreparer</code> runs
+          work inside the queue before every request and event wake.{" "}
+          <code>requiresPermission</code> predicates may be async. Prompt-cache
+          breakpoints skip transient context.
+        </li>
+      </ul>
+
+      <h2 id="v4-5">4.5</h2>
+
+      <p>
+        Runtimes that drive an agent without <code>processRequest</code>, such
+        as realtime sessions, get public members: <code>prepareTurn</code>{" "}
+        runs the turn preparers, <code>notifySubscribers</code> delivers their
+        activity to the agent&apos;s subscribers, and <code>holdTurns</code>{" "}
+        holds the turn queue and collects events while they work. See{" "}
+        <a href="/docs/realtime">Realtime</a>.
+      </p>
+
+      <h2 id="v4-6">4.6</h2>
+
+      <p>
+        Foundry agents own <strong>durable subagents</strong>: reusable
+        definitions with explicit memory, tool and app inheritance, two-way
+        messaging that survives restarts, and delegation. Messages and task
+        updates travel through a shared durable event journal, and Glove adds
+        an awaited <code>processEvents</code> turn for durable hosts. See{" "}
+        <a href="/foundry/docs/durable-subagents">Durable subagents</a>.
+      </p>
+
+      <h2 id="v4-7">4.7</h2>
+
+      <ul>
+        <li>
+          <strong>What each model call is sent.</strong>{" "}
+          <code>model_request</code> and <code>model_request_end</code> carry
+          the system prompt, messages and tools exactly as the adapter receives
+          them, with timing and token counts. Only subscribers that set{" "}
+          <code>modelRequests: true</code> get them. See{" "}
+          <a href="/docs/core#subscriber-events">Subscriber events</a>.
+        </li>
+        <li>
+          <strong>Deferred permission prompts.</strong> A display manager can
+          throw <code>ToolPermissionDeferred</code>; the turn suspends at that
+          call and <code>resumeToolCalls</code> continues it later. Foundry
+          stores approvals, suspends a run nobody answers, and resumes it when
+          someone decides. See{" "}
+          <a href="/foundry/docs/approvals">Approvals</a>.
+        </li>
+      </ul>
+
+      <h2 id="v4-8">4.8</h2>
+
+      <p>
+        Subscribers see enough to draw an agent without guessing:{" "}
+        <code>turn_start</code> / <code>turn_end</code> bracket every turn,{" "}
+        <code>tool_use_start</code> fires when a tool actually starts, model
+        events carry their <code>request_id</code>, subagent events carry the
+        call that ran them, and <code>inbox_injected</code> reports inbox items
+        saved to history. See{" "}
+        <a href="/foundry/docs/observability">Observability</a>.
+      </p>
+
+      <h2 id="v4-9">4.9</h2>
+
+      <p>
+        Before every model request, between tool steps too, Glove now asks
+        which model to use, which compaction settings apply and which tools to
+        offer. One agent can serve a new user on a fast model with three tools
+        and a power user on a stronger model with every tool and the REPL,
+        changing in the middle of a turn, with nothing rebuilt. See{" "}
+        <a href="/docs/per-request">Per-Request Control</a>.
+      </p>
+
+      <ul>
+        <li>
+          <strong>Model and compaction as functions.</strong>{" "}
+          <code>model</code> takes an adapter or a sync function that returns
+          one, called before every model request. <code>compaction_config</code>{" "}
+          takes the config or a function, read each time a setting is needed.{" "}
+          <code>setModel</code> takes either form.
+        </li>
+        <li>
+          <strong>Tool selection.</strong> A tool&apos;s{" "}
+          <code>include(tool, ctx)</code> decides whether it is offered; a{" "}
+          <code>ToolGroup</code> decides for a set (<code>include</code> per
+          tool, <code>filter</code> over the set); the builder&apos;s{" "}
+          <code>filterTools</code> narrows everything last. A tool left out is
+          refused if the model calls it anyway. <code>do</code> receives the
+          selection context as its fifth argument, and{" "}
+          <code>glove.selectTools</code> runs the same selection over any list.
+        </li>
+        <li>
+          <strong>Every mounter takes <code>include</code> and{" "}
+          <code>filter</code>.</strong> Tool mounters (MCP, memory, facts,
+          mesh, image, video, classifier, scratchpad, working environment)
+          select the tools they fold. REPL mounts (<code>mountJs</code>,{" "}
+          <code>mountPy</code>, <code>mountLisp</code>, browser and sandbox
+          scripts) select the functions in scope for the request, and code
+          calling anything else is refused. glove-react adds{" "}
+          <code>include</code> on tools and <code>filterTools</code> on{" "}
+          <code>useGlove</code> and <code>GloveClient</code>.
+        </li>
+        <li>
+          <strong>Foundry.</strong> Resolvers can return a function to decide
+          per request; an agent definition&apos;s <code>filterTools</code>{" "}
+          receives the run; tools a REPL reaches as functions follow the
+          agent&apos;s selection; subagents without a model follow the
+          parent&apos;s.
+        </li>
+        <li>
+          <code>displayManager</code> is optional, and the class is now{" "}
+          <code>DisplayManager</code> (<code>Displaymanager</code> stays as a
+          deprecated alias).
+        </li>
+        <li>
+          Gloves that share one adapter no longer send each other&apos;s
+          system prompt: each gives the adapter its prompt immediately before
+          every request. Custom adapters must read the prompt synchronously in{" "}
+          <code>prompt()</code>, before the first <code>await</code>.
+        </li>
+      </ul>
+
+      <CodeBlock
+        filename="agent.ts"
+        language="typescript"
+        code={`const agent = new Glove({
+  systemPrompt,
+  model: () => (user.stage === "power" ? strong : fast),
+  compaction_config: () => ({
+    compaction_instructions: "Keep the user's goals and open work.",
+    compaction_context_limit: user.plan === "free" ? 40_000 : 200_000,
+  }),
+})
+  .fold({ ...exportCsv, include: () => user.plan !== "free" })
+  .filterTools((tools) => (user.stage === "onboarding" ? tools.filter(isOnboarding) : tools))
+  .build();`}
+      />
+
       <h2 id="read-more">Where to read more</h2>
 
       <ul>
+        <li>
+          <a href="/blog/agent-lifecycles">
+            Agent lifecycles: the right model and tools for each stage
+          </a>{" "}
+          — why 4.9 chooses the model and tools per request.
+        </li>
         <li>
           <a href="/blog/fresh-context-in-the-agent-loop">
             Fresh context belongs inside the agent loop

@@ -134,6 +134,15 @@ await runner.update({
         the full runner. For custom text or voice surfaces, use
         <code> GoalRunner</code> and <code>buildGoalRunnerTools</code> directly.
       </p>
+      <p>
+        <code>tools</code> is fixed when the runner mounts. The config also
+        takes <code>include(tool, ctx)</code> and{" "}
+        <code>filter(tools, ctx)</code>, which run before every model request
+        and choose which of the mounted goal tools that request is offered, for
+        example <code>glove_goal_revise</code> only after the user has said
+        something that changes the plan. With neither, every mounted tool is
+        offered. See <a href="/docs/per-request">Per-request tools</a>.
+      </p>
 
       <h2 id="lifecycle">Configure the agent as goals progress</h2>
       <p>

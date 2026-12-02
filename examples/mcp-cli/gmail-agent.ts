@@ -10,7 +10,7 @@ import { stdin as input, stdout as output } from "node:process";
 
 import {
   Glove,
-  Displaymanager,
+  DisplayManager,
   OpenRouterAdapter,
   type Message,
   type StoreAdapter,
@@ -172,7 +172,7 @@ async function main() {
       model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-4.5",
       stream: true,
     }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt:
       "You are an email-savvy assistant. The user's Gmail is available via " +
       "the gmail__* tools. Capabilities are limited to readonly + compose — " +

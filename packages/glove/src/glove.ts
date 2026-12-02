@@ -5,7 +5,7 @@
 // how do you achieve undos? include something in the do, that can be undone
 
 import z from "zod";
-import { AbortError, Agent, AgentFrameworkHooks, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolResultData, TurnTrigger } from "./core";
+import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
 import {
   AgentEvent,
   defaultEventFormatter,
@@ -21,7 +21,7 @@ import {
 import { MemoryStore } from "./utils";
 import { createTaskTool } from "./tools/task-tool";
 import { createInboxTool } from "./tools/inbox-tool";
-import { DisplayManagerAdapter } from "./display-manager";
+import { DisplayManager, DisplayManagerAdapter } from "./display-manager";
 import {
   AgentControls,
   createSkillInvokeTool,
@@ -37,6 +37,24 @@ import {
   renderSubAgentToolDescription,
 } from "./extensions";
 
+
+/** Asked before each model request, with one tool's definition: offer it? */
+export type ToolInclude = (tool: GloveFoldArgs<any>, context: ToolSelectionContext) => boolean | Promise<boolean>;
+
+/**
+ * Choose which of a set of tools each model request is offered. Every
+ * mounter takes these two options; with neither, every tool it mounts is
+ * offered.
+ *
+ * Give the same object to each tool of the set (`fold({ ...tool, group })`):
+ * tools that share a group are selected together.
+ */
+export interface ToolGroup {
+  /** Pointed at a single definition: asked per tool, before each model request. */
+  include?: ToolInclude;
+  /** Over the whole set: given the group's tools that passed `include`, return the ones to offer. */
+  filter?: ToolFilter;
+}
 
 export interface GloveFoldArgs<I> {
   name: string,
@@ -59,6 +77,20 @@ export interface GloveFoldArgs<I> {
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),
   unAbortable?: boolean,
   /**
+   * Decide, before each model request, whether the model is offered this
+   * tool. Called with these fold args and the request's messages; absent
+   * means always. Runs before the Glove's `filterTools` filters, which can
+   * narrow the set further but not bring this tool back. A tool left out of
+   * a request is refused if the model calls it anyway.
+   */
+  include?: (tool: GloveFoldArgs<I>, context: ToolSelectionContext) => boolean | Promise<boolean>,
+  /**
+   * The set this tool was mounted with. Its `include` is asked about this
+   * tool after the tool's own; its `filter` runs once per model request over
+   * every tool sharing the group. Mounters set it from their options.
+   */
+  group?: ToolGroup,
+  /**
    * Tool implementation.
    *
    * Arguments:
@@ -73,12 +105,16 @@ export interface GloveFoldArgs<I> {
    *   long-running internal work (nested agent runs, fetches, ...) so
    *   abort propagates. Tools that ignore it still get the executor's
    *   abortable-promise unwind for free.
+   * - `selection` — the context the calling model request chose its tools
+   *   with (`{ messages, tools, signal }`), the same object for every call
+   *   from one response. Absent outside the agent loop.
    */
   do: (
     input: I,
     display: DisplayManagerAdapter,
     glove: IGloveRunnable,
     signal?: AbortSignal,
+    selection?: ToolSelectionContext,
   ) => Promise<ToolResultData>,
   generateToolSummary?: (summaryArgs?: unknown) => Promise<string>
 }
@@ -196,7 +232,8 @@ export interface IGloveRunnable {
   processRequest: (request: string | ContentPart[], signal?: AbortSignal) => Promise<ModelPromptResult | Message>
   /** Carry on a turn that stopped at a deferred permission (`TurnSuspended`). Undefined when there is nothing to resume. */
   resumeToolCalls?: (signal?: AbortSignal) => Promise<ModelPromptResult | undefined>
-  setModel: (model: ModelAdapter) => void
+  /** Replace the model with an adapter, or with a sync function called before every model request. */
+  setModel: (model: ModelSource) => void
   setSystemPrompt: (prompt: string) => void
   getSystemPrompt: () => string
   /** Swap the display manager for this Glove. Useful for subagents that want to share the parent's display stack mid-run. */
@@ -218,6 +255,7 @@ export interface IGloveRunnable {
   defineSubAgent: (args: DefineSubAgentArgs) => IGloveRunnable
   rebuild: (store?: StoreAdapter)=> IGloveRunnable
   readonly displayManager: DisplayManagerAdapter
+  /** The adapter a request would go to now. With a model function, its current answer. */
   readonly model: ModelAdapter
   readonly serverMode: boolean
   /** The StoreAdapter backing this agent's persistence. Exposed for
@@ -236,8 +274,20 @@ export interface IGloveRunnable {
    * a tool be authored once and work in both modes. Same door serves
    * anything else that needs the surface without the loop — exporting it
    * over MCP, generating documentation, auditing permissions.
+   *
+   * This is every registered tool: per-request selection (each tool's
+   * `include`, the builder's `filterTools`) applies only to the loop's
+   * model requests.
    */
   readonly tools: ReadonlyArray<Tool<unknown>>
+  /**
+   * Which of `tools` a model request chosen with `context` would be offered:
+   * each tool's `include`, its group's filter, then the `filterTools`
+   * filters, which see only `tools`. For surfaces that run tools outside the
+   * model's tool list — a REPL exposing tools as functions — so they honour
+   * the same selection. `context` is usually the one a tool's `do` receives.
+   */
+  selectTools?: (tools: ReadonlyArray<Tool<unknown>>, context: ToolSelectionContext) => Promise<Array<Tool<unknown>>>
 }
 
 
@@ -254,20 +304,23 @@ export interface IGloveBuilder {
   defineSubAgent: (args: DefineSubAgentArgs) => IGloveBuilder,
   setDisplayManager: (displayManager: DisplayManagerAdapter) => IGloveBuilder,
   addSubscriber: (subscriber: SubscriberAdapter) => IGloveBuilder,
+  /**
+   * Narrow the tools offered to each model request. The filter runs before
+   * every model call, after each tool's own `include`, and returns the tools
+   * to keep — all registered tools, built-ins included, are candidates.
+   * Filters run in the order they were added, each seeing the previous one's
+   * result. A tool filtered out of a request is refused if the model calls it.
+   */
+  filterTools: (filter: ToolFilter) => IGloveBuilder,
   build: (store?: StoreAdapter)=> IGloveRunnable
 }
 
-interface CompactionConfig {
-  max_turns?: number,
-  compaction_instructions: string,
-  compaction_context_limit?: number
-}
-
-
 interface GloveConfig {
   store?: StoreAdapter,
-  model: ModelAdapter,
-  displayManager: DisplayManagerAdapter,
+  /** The model adapter, or a sync function that returns one — called before every model request. */
+  model: ModelSource,
+  /** Defaults to a new {@link DisplayManager}. */
+  displayManager?: DisplayManagerAdapter,
   systemPrompt: string,
   /**
    * Default false. When true, signals to integrations (e.g. mountMcp) that no
@@ -277,7 +330,8 @@ interface GloveConfig {
   serverMode?: boolean,
   maxRetries?: number,
   maxConsecutiveErrors?: number,
-  compaction_config: CompactionConfig,
+  /** The compaction config, or a sync function that returns one — called each time a setting is read. */
+  compaction_config: CompactionConfigSource,
   enableToolResultSummary?: boolean,
   events?: GloveEventsConfig
 }
@@ -357,6 +411,16 @@ function waitForTurn(previous: Promise<void>, signal?: AbortSignal): Promise<voi
 
 const CONSUMED_EVENT_MEMORY = 1000
 
+/** A tool's own `include`, then its group's: both must offer it. */
+function includeFor<I>(args: GloveFoldArgs<I>): Tool<I>["include"] {
+  const checks = [args.include, args.group?.include].filter((check) => check !== undefined)
+  if (!checks.length) return undefined
+  return async (context) => {
+    for (const check of checks) if (!await check(args, context)) return false
+    return true
+  }
+}
+
 
 export class Glove implements IGloveBuilder, IGloveRunnable {
 
@@ -380,8 +444,9 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   private subscribers: Array<SubscriberAdapter> = []
   private contextProviders = new Map<RuntimeContextProvider, RegisteredContextProvider>()
   private turnPreparers = new Set<TurnPreparer>()
+  private toolFilters: Array<ToolFilter> = []
   private turnHolds = new Set<(event: AgentEvent) => void>()
-  private compactionConfig: CompactionConfig
+  private compactionConfig: CompactionConfigSource
 
   // Turns (requests and event wakes) run one at a time, in arrival order.
   private turnTail: Promise<void> = Promise.resolve()
@@ -411,7 +476,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     } else {
       this._store = new MemoryStore(`glove_${Date.now()}`)
     }
-    this._displayManager = config.displayManager
+    this._displayManager = config.displayManager ?? new DisplayManager()
     this.serverMode = config.serverMode ?? false
     this.compactionConfig = config.compaction_config
     this.eventQueue = config.events?.queue ?? new MemoryEventQueue()
@@ -426,7 +491,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     this.registerTaskTool()
     this.registerInboxTool()
 
-    this.observer = new Observer(this.store, this.context, this.promptMachine, this.compactionConfig?.compaction_instructions, this.compactionConfig?.max_turns, this.compactionConfig?.compaction_context_limit)
+    this.observer = new Observer(this.store, this.context, this.promptMachine, this.compactionConfig)
 
     this.agent = this.createAgent()
 
@@ -440,6 +505,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       ],
       frozenContext: (signal) => this.getRuntimeContext(signal, "request"),
       drainEvents: () => this.drainEvents("loop"),
+      filterTools: (tools, context) => this.applyToolFilters(tools, context),
     }
     return new Agent(
       this.store,
@@ -866,8 +932,10 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       jsonSchema: args.jsonSchema,
       requiresPermission: args.requiresPermission,
       unAbortable: args.unAbortable,
-      async run(input: I, _handOver, signal?: AbortSignal) {
-        const result = await args.do(input, displayManager, self, signal)
+      include: includeFor(args),
+      group: args.group?.filter ? args.group : undefined,
+      async run(input: I, _handOver, signal?: AbortSignal, selection?: ToolSelectionContext) {
+        const result = await args.do(input, displayManager, self, signal, selection)
 
         return result
       },
@@ -878,6 +946,29 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   fold<I>(args: GloveFoldArgs<I>) {
     this.executor.registerTool(this.buildTool(args))
     return this
+  }
+
+  filterTools(filter: ToolFilter) {
+    this.toolFilters.push(filter)
+    return this
+  }
+
+  selectTools(tools: ReadonlyArray<Tool<unknown>>, context: ToolSelectionContext): Promise<Array<Tool<unknown>>> {
+    return selectToolsFor(tools, context, (selected, ctx) => this.applyToolFilters(selected, ctx))
+  }
+
+  private async applyToolFilters(
+    tools: ReadonlyArray<Tool<unknown>>,
+    context: ToolSelectionContext,
+  ): Promise<ReadonlyArray<Tool<unknown>>> {
+    let selected = tools
+    for (const filter of [...this.toolFilters]) {
+      context.signal?.throwIfAborted()
+      // Match by name, keep registration order: a filter can only narrow, and
+      // a stable order keeps the request's tool prefix cacheable.
+      selected = await applyToolFilter(filter, selected, context)
+    }
+    return selected
   }
 
   replaceTools(
@@ -1022,7 +1113,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       // temporary store.
       const previousTools = this.executor.tools.filter((tool) => tool !== this.taskTool && tool !== this.inboxTool);
       const maxRetries = this.executor.MAX_RETRIES;
-      const model = this.promptMachine.model;
+      const model = this.promptMachine.modelSource;
       const systemPrompt = this.promptMachine.systemPrompt;
       const enableToolResultSummary = this.promptMachine.enableToolResultSummary;
 
@@ -1033,14 +1124,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       this.registerTaskTool()
       this.registerInboxTool()
 
-      this.observer = new Observer(
-        this.store,
-        this.context,
-        this.promptMachine,
-        this.compactionConfig?.compaction_instructions,
-        this.compactionConfig?.max_turns,
-        this.compactionConfig?.compaction_context_limit,
-      )
+      this.observer = new Observer(this.store, this.context, this.promptMachine, this.compactionConfig)
 
       this.agent = this.createAgent()
 
@@ -1068,11 +1152,11 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
 
   /**
-   * Hot-swap the model adapter for this session.
-   * Only safe to call when no request is in progress.
+   * Hot-swap the model for this session: an adapter, or a sync function
+   * called before every model request. Only safe to call when no request is
+   * in progress.
    */
-  setModel(model: ModelAdapter) {
-    model.setSystemPrompt(this.promptMachine.systemPrompt);
+  setModel(model: ModelSource) {
     this.promptMachine.model = model;
   }
 
@@ -1082,7 +1166,9 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
    */
   setSystemPrompt(prompt: string) {
     this.promptMachine.systemPrompt = prompt;
-    this.promptMachine.model.setSystemPrompt(prompt);
+    // A model function's adapter is given the prompt before each request.
+    const model = this.promptMachine.modelSource;
+    if (typeof model !== "function") model.setSystemPrompt(prompt);
   }
 
   getSystemPrompt(): string {

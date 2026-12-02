@@ -6,6 +6,7 @@ import {
 } from "glove-core";
 import {
   JsSession,
+  type FnScopeOptions,
   type ToolFn,
   mountJs,
   type MountJsConfig,
@@ -497,6 +498,7 @@ function needsApproval(tool: Tool<unknown>): boolean {
   return typeof tool.requiresPermission === "function" || Boolean(tool.requiresPermission);
 }
 
+/** Registers the selected tools as REPL functions; returns each function's tool, by function name. */
 async function registerProgrammaticTools(options: {
   readonly repl: FoundryReplDefinition;
   readonly glove: IGloveRunnable;
@@ -504,9 +506,9 @@ async function registerProgrammaticTools(options: {
   readonly apps: ReadonlyArray<FoundryInstalledApp>;
   readonly workingEnvironment?: WorkingEnvironment;
   readonly vfs?: EnvFsHandle;
-}): Promise<number> {
+}): Promise<ReadonlyMap<string, Tool<unknown>>> {
   const config = options.repl.programmaticTools;
-  if (!config) return 0;
+  if (!config) return new Map();
   const max = config.maxCalls ?? 50;
   if (!Number.isInteger(max) || max < 1 || max > 1_000) {
     throw new Error("Foundry programmaticTools.maxCalls must be an integer from 1 to 1000.");
@@ -525,11 +527,12 @@ async function registerProgrammaticTools(options: {
   const functions = selected.map((selection) =>
     programmaticToolFunction(selection, { available, budget, context: options.context })
   );
-  const names = new Set<string>();
-  for (const fn of functions) {
-    if (names.has(fn.name)) throw new Error(`Duplicate programmatic function name "${fn.name}".`);
-    names.add(fn.name);
-  }
+  const projected = new Map<string, Tool<unknown>>();
+  functions.forEach((fn, index) => {
+    if (projected.has(fn.name)) throw new Error(`Duplicate programmatic function name "${fn.name}".`);
+    const selection = selected[index];
+    projected.set(fn.name, isProgrammaticSelection(selection) ? selection.tool : selection);
+  });
   switch (options.repl.language) {
     case "javascript":
     case "python":
@@ -546,7 +549,43 @@ async function registerProgrammaticTools(options: {
       .map((tool) => tool.name);
     if (codeOnly.length > 0) options.glove.replaceTools(codeOnly, []);
   }
-  return functions.length;
+  return projected;
+}
+
+/**
+ * The REPL's function scope. A function that runs one of the agent's tools is
+ * in scope for a request only when the agent's tool selection would offer
+ * that tool — its own `include`, its group's filter, the agent's
+ * `filterTools` — so code cannot reach a tool the model was not given; tools
+ * kept out of the direct list (`keepDirect: false`) are judged the same way.
+ * The REPL's own `include` / `filter` then apply as usual. When nothing could
+ * narrow the projected tools, the author's options pass through unchanged.
+ */
+function programmaticScope(
+  glove: IGloveRunnable,
+  projected: ReadonlyMap<string, Tool<unknown>>,
+  own: FnScopeOptions & { readonly discovery?: string },
+  toolFilters: boolean,
+): FnScopeOptions {
+  const tools = [...projected.values()];
+  const selective = tools.length > 0 && (toolFilters || tools.some((tool) => tool.include || tool.group?.filter));
+  if (!selective) return own.include || own.filter ? { include: own.include, filter: own.filter } : {};
+  if (own.discovery === "full") {
+    throw new Error(
+      'Foundry repl: discovery "full" lists every function once, but this agent\'s tool selection (an include, a group filter or filterTools) decides per request which programmatic tools can run. Use "progressive" or "auto".',
+    );
+  }
+  const selectTools = glove.selectTools?.bind(glove);
+  if (!selectTools) throw new Error("Foundry repl: this agent cannot select tools per request (IGloveRunnable.selectTools is missing).");
+  return {
+    include: own.include,
+    async filter(fns, context) {
+      const candidates = fns.flatMap((fn) => projected.has(fn.name) ? [projected.get(fn.name)!] : []);
+      const offered = new Set(await selectTools(candidates, context));
+      const kept = fns.filter((fn) => !projected.has(fn.name) || offered.has(projected.get(fn.name)!));
+      return own.filter ? own.filter(kept, context) : kept;
+    },
+  };
 }
 
 function persistenceContext(
@@ -609,6 +648,8 @@ export async function mountFoundryWorkbench(options: {
   readonly deferRepl?: boolean;
   /** Internal assembly seam: the apps installed by the time the REPL mounts. */
   readonly apps?: () => ReadonlyArray<FoundryInstalledApp>;
+  /** Internal assembly seam: the agent narrows its tools per request with filterTools. */
+  readonly toolFilters?: boolean;
 }): Promise<FoundryMountedWorkbench> {
   let environment: WorkingEnvironment | undefined;
   let persistence: FoundryWorkingEnvironmentPersistenceContext | undefined;
@@ -658,18 +699,20 @@ export async function mountFoundryWorkbench(options: {
       if (repl[FOUNDRY_REPL_BRAND] !== true) {
         throw new Error("Agent repl must be created with defineRepl(...).");
       }
-      const programmaticTools = await registerProgrammaticTools({
+      const projected = await registerProgrammaticTools({
         repl,
         glove: options.glove,
         context: options.context,
         apps: options.apps?.() ?? [],
         ...(environment ? { workingEnvironment: environment, vfs: environment.fs } : {}),
       });
+      const scope = programmaticScope(options.glove, projected, repl.mount ?? {}, options.toolFilters ?? false);
       switch (repl.language) {
         case "javascript":
           mountJs(options.glove, {
             session: repl.session,
             ...(repl.mount ?? {}),
+            ...scope,
             exclusive: false,
           });
           break;
@@ -677,6 +720,7 @@ export async function mountFoundryWorkbench(options: {
           mountPy(options.glove, {
             session: repl.session,
             ...(repl.mount ?? {}),
+            ...scope,
             exclusive: false,
           });
           break;
@@ -684,6 +728,7 @@ export async function mountFoundryWorkbench(options: {
           mountLisp(options.glove, {
             session: repl.session,
             ...(repl.mount ?? {}),
+            ...scope,
             exclusive: false,
           });
           break;
@@ -693,7 +738,7 @@ export async function mountFoundryWorkbench(options: {
         data: {
           language: repl.language,
           frame: repl.mount?.frame ?? "repl",
-          programmaticTools,
+          programmaticTools: projected.size,
         },
       });
     })();

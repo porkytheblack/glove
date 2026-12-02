@@ -15,7 +15,7 @@ import {
   type ContentPart,
   type Message,
   AbortError,
-  Displaymanager,
+  DisplayManager,
   Glove,
   createAdapter,
   getAvailableProviders,
@@ -276,7 +276,7 @@ const DEFAULT_MODEL = process.env.DEFAULT_MODEL ?? undefined;
 
 class Session {
   private glove: ReturnType<Glove["build"]>;
-  private dm: Displaymanager;
+  private dm: DisplayManager;
   private store: SqliteStore;
   private abortController: AbortController | null = null;
   private busy = false;
@@ -290,7 +290,7 @@ class Session {
     const sid = config.sessionId ?? randomUUID();
     this.store = new SqliteStore({ dbPath: DB_PATH, sessionId: sid });
     console.log(`Session started: ${sid}`);
-    this.dm = new Displaymanager();
+    this.dm = new DisplayManager();
 
     // Features — defaults: planning & tasking on, autoAccept off
     this.features = {

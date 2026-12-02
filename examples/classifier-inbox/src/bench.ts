@@ -16,7 +16,7 @@
  * default $1.50) and a typical run costs a few cents.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
-import { Glove, Displaymanager, MemoryStore, type SubscriberAdapter, type SubscriberEvent, type SubscriberEventDataMap } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, type SubscriberAdapter, type SubscriberEvent, type SubscriberEventDataMap } from "glove-core";
 import { JsSession, mountJs } from "glove-js";
 import { z } from "zod";
 import {
@@ -151,7 +151,7 @@ function newGlove(meter: Meter) {
   const glove = new Glove({
     store: new MemoryStore(`bench_${Math.random()}`),
     model: openrouter(2048),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: SYSTEM,
     serverMode: true,
     compaction_config: { max_turns: 12, compaction_instructions: "Summarize progress.", compaction_context_limit: 200_000 },

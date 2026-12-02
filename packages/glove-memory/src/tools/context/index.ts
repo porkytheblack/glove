@@ -1,7 +1,7 @@
 import type { ContentPart, GloveFoldArgs, Message, ModelPromptResult } from "glove-core";
 import { assertRuntimeContext, attachRuntimeContext, type MemoryContextDelivery, type RuntimeContextTarget } from "../runtime-context";
 import type { ContextAdapter } from "../../context/adapter";
-import { selectFoldArgs, type MemoryToolOptions } from "../selection";
+import { groupFoldArgs, selectFoldArgs, type MemoryToolOptions } from "../selection";
 import { buildContextGetTool } from "./get";
 import { buildContextSetTool } from "./set";
 import { buildContextUpdateTool } from "./update";
@@ -59,7 +59,7 @@ export function useContext<G extends ContextEnableTarget>(
   options?: UseContextOptions,
 ): G {
   assertRuntimeContext(glove);
-  for (const tool of selectFoldArgs(buildContextTools(adapter), options?.tools)) {
+  for (const tool of groupFoldArgs(selectFoldArgs(buildContextTools(adapter), options?.tools), options)) {
     glove.fold(tool);
   }
 

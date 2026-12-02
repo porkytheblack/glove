@@ -334,6 +334,58 @@ mountJs(agent, { session, frame: "workflow" });  // execute_js_workflow`}
         Lisp (95%) and SQL (92%), for a modest peak-context increase.
       </p>
 
+      <h2 id="scope">Choosing functions per request</h2>
+
+      <p>
+        <code>mountJs</code>, <code>mountPy</code> and <code>mountLisp</code>{" "}
+        take <code>include(fn, ctx)</code> and <code>filter(fns, ctx)</code>.
+        They apply to the registered functions, not to tools: before every model
+        request they decide which functions enter the REPL&apos;s scope for that
+        request. The eval tool and the discovery tools stay offered; narrow
+        those with the Glove&apos;s <code>filterTools</code>.
+      </p>
+
+      <CodeBlock
+        filename="repl.ts"
+        language="typescript"
+        code={`mountJs(agent, {
+  session,
+  // Read-only functions always; effectful ones once the user asks for a change.
+  include: (fn, { messages }) =>
+    fn.readOnlyHint === true ||
+    messages.some((m) => m.sender === "user" && /\\b(send|create|update|delete)\\b/i.test(m.text)),
+});`}
+      />
+
+      <ul>
+        <li>
+          <code>fns()</code>, <code>describe()</code> and the discovery tools
+          list only in-scope functions. A call to any other fails with{" "}
+          <code>&hellip; is not available in this request</code>, even through
+          a reference kept from an earlier program.
+        </li>
+        <li>
+          A scoped mount discovers progressively, because the scope can change
+          between requests: <code>discovery: &quot;full&quot;</code> throws, and{" "}
+          <code>&quot;auto&quot;</code> resolves to progressive.
+        </li>
+        <li>
+          On the Lisp surface, resources (tables) are not scoped; only
+          functions are.
+        </li>
+        <li>
+          To drive a session yourself, <code>createFnScope(list, {"{ include, filter }"})</code>{" "}
+          from <code>glove-scratchpad/fns</code> builds the per-request resolver
+          the mounts use; pass the scope it resolves to{" "}
+          <code>session.execute(code, {"{ scope }"})</code>.
+        </li>
+      </ul>
+
+      <p>
+        See <a href="/docs/per-request">Per-request tools</a> for how this fits
+        with tool selection.
+      </p>
+
       <h2 id="classifiers">Judging data without reading it</h2>
       <p>
         Some steps in a program need judgement, not computation, such as

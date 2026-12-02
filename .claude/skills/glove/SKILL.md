@@ -128,14 +128,14 @@ Knowing these lets you predict the API instead of inventing one.
 ## The smallest harness
 
 ```ts
-import { Glove, Displaymanager, MemoryStore } from "glove-core";
+import { Glove, DisplayManager, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),          // implement StoreAdapter for durability
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
-  displayManager: new Displaymanager(),         // lowercase "m"
+  displayManager: new DisplayManager(),         // lowercase "m"
   systemPrompt: "You help a team ship releases. Use tools for facts.",
   compaction_config: { compaction_instructions: "Summarise the work so far." },
 })
@@ -157,7 +157,7 @@ const result = await agent.processRequest("What shipped since Monday?");
 
 The full list (74 items) is in [references/gotchas.md](references/gotchas.md). These are the ones that cost the most when missed:
 
-- **The class is `Displaymanager`** (lowercase m). `createAdapter` streams by default (`stream: true`).
+- **The class is `DisplayManager`** (lowercase m). `createAdapter` streams by default (`stream: true`).
 - **`do()` returns `ToolResultData`**: `{ status: "success" | "error" | "aborted", data, message?, renderData? }`. `data` reaches the model; `renderData` never does. A raw object or string is NOT wrapped (only glove-react's `defineTool` wraps), so the model receives nothing.
 - **Event keys differ**: `tool_use` carries `{ id, name, input }`; `tool_use_result` carries `call_id`/`tool_name` (with `id`/`name` aliases on newer cores). Streaming adapters emit `model_response_complete`, not `model_response`; handle both.
 - **Permissions are keyed on (tool, input).** `requiresPermission` may be a function of the input. Without a UI, set `serverMode: true` (MCP then auto-picks and skips permission gating) or resolve permissions in your store.

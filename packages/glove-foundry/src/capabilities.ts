@@ -1,9 +1,13 @@
 import { Effect } from "effect";
-import type {
-  GloveFoldArgs,
-  IGloveRunnable,
-  Message,
-  StoreAdapter,
+import {
+  applyToolFilter,
+  type GloveFoldArgs,
+  type IGloveRunnable,
+  type Message,
+  type StoreAdapter,
+  type ToolFilter,
+  type ToolGroup,
+  type ToolInclude,
 } from "glove-core";
 import type {
   McpAdapter,
@@ -282,6 +286,13 @@ export interface FoundryAppMcp<TConfig = unknown> {
     tool: FoundryAppMcpTool,
     context: AgentApplicationInstallContext<TConfig>,
   ) => FoundryAppToolDecision;
+  /**
+   * Before each model request, whether one of the app's mounted tools is
+   * offered. `tools` decides what is mounted at all, once per installation.
+   */
+  readonly include?: ToolInclude;
+  /** Before each model request, which of the app's mounted tools are offered, decided over the set. */
+  readonly filter?: ToolFilter;
 }
 
 /** One installed app and the tools it mounted for this run. */
@@ -439,6 +450,37 @@ export interface FoundryMcpOptions<
         | McpCatalogueEntryWithoutId
         | Promise<McpCatalogueEntryWithoutId>
         | Effect.Effect<McpCatalogueEntryWithoutId, unknown, never>);
+  /** Before each model request, whether one of this server's tools is offered. */
+  readonly include?: ToolInclude;
+  /** Before each model request, which of this server's tools are offered, decided over the set. */
+  readonly filter?: ToolFilter;
+}
+
+/**
+ * One tool group for every installed MCP server, routing each tool to its
+ * own server's `include` / `filter` by its `<server id>__` name prefix.
+ * Undefined when no server selects. Internal; exported for tests.
+ */
+export function installedMcpGroup(definitions: ReadonlyArray<FoundryMcp>): ToolGroup | undefined {
+  const selecting = definitions.filter((definition) => definition.include || definition.filter);
+  if (selecting.length === 0) return undefined;
+  const serverOf = (name: string) => selecting.find((definition) => name.startsWith(`${definition.id}__`));
+  return {
+    include: (tool, context) => serverOf(tool.name)?.include?.(tool, context) ?? true,
+    async filter(tools, context) {
+      const byServer = new Map<FoundryMcp, Array<(typeof tools)[number]>>();
+      for (const tool of tools) {
+        const server = serverOf(tool.name);
+        if (server?.filter) byServer.set(server, [...byServer.get(server) ?? [], tool]);
+      }
+      const dropped = new Set<string>();
+      await Promise.all([...byServer].map(async ([server, members]) => {
+        const kept = new Set((await applyToolFilter(server.filter!, members, context)).map((tool) => tool.name));
+        for (const member of members) if (!kept.has(member.name)) dropped.add(member.name);
+      }));
+      return tools.filter((tool) => !dropped.has(tool.name));
+    },
+  };
 }
 
 type McpCatalogueEntryWithoutId = McpCatalogueEntry extends infer Entry
@@ -472,9 +514,26 @@ type MemoryAdapterFactory<A> = (
   context: AgentDefinitionSurfaceContext,
 ) => Effect.Effect<A, unknown, never>;
 
-interface MemorySurfaceOptions {
-  readonly access?: "reader" | "curator";
+interface MemorySurfaceSelection {
   readonly tools?: MemoryToolOptions["tools"];
+  /** Before each model request, whether one of the surface's tools is offered. */
+  readonly include?: ToolInclude;
+  /** Before each model request, which of the surface's tools are offered, decided over the set. */
+  readonly filter?: ToolFilter;
+}
+
+interface MemorySurfaceOptions extends MemorySurfaceSelection {
+  readonly access?: "reader" | "curator";
+}
+
+/** glove-memory's options for one surface; undefined when it sets none. */
+function memoryToolOptions(surface: MemorySurfaceSelection): MemoryToolOptions | undefined {
+  if (!surface.tools && !surface.include && !surface.filter) return undefined;
+  return {
+    ...(surface.tools ? { tools: surface.tools } : {}),
+    ...(surface.include ? { include: surface.include } : {}),
+    ...(surface.filter ? { filter: surface.filter } : {}),
+  };
 }
 
 export interface FoundryMemoryProfileOptions<
@@ -490,9 +549,8 @@ export interface FoundryMemoryProfileOptions<
     readonly adapter: MemoryAdapterFactory<ResourceFsAdapter>;
   };
   /** Ambient context remains on the main agent, matching glove-memory. */
-  readonly context?: {
+  readonly context?: MemorySurfaceSelection & {
     readonly adapter: MemoryAdapterFactory<ContextAdapter>;
-    readonly tools?: MemoryToolOptions["tools"];
   };
   /** Escape hatch for subagent-delegated or application-specific composition. */
   readonly mount?: (
@@ -621,9 +679,7 @@ function mountMemory(
   return Effect.gen(function* () {
     if (profile.entity) {
       const adapter = yield* profile.entity.adapter(context);
-      const options = profile.entity.tools
-        ? { tools: profile.entity.tools }
-        : undefined;
+      const options = memoryToolOptions(profile.entity);
       if ((profile.entity.access ?? "reader") === "curator") {
         useMemoryCurator(context.glove, adapter, options);
       } else {
@@ -632,9 +688,7 @@ function mountMemory(
     }
     if (profile.episodic) {
       const adapter = yield* profile.episodic.adapter(context);
-      const options = profile.episodic.tools
-        ? { tools: profile.episodic.tools }
-        : undefined;
+      const options = memoryToolOptions(profile.episodic);
       if ((profile.episodic.access ?? "reader") === "curator") {
         useEpisodicCurator(context.glove, adapter, options);
       } else {
@@ -643,9 +697,7 @@ function mountMemory(
     }
     if (profile.resources) {
       const adapter = yield* profile.resources.adapter(context);
-      const options = profile.resources.tools
-        ? { tools: profile.resources.tools }
-        : undefined;
+      const options = memoryToolOptions(profile.resources);
       if ((profile.resources.access ?? "reader") === "curator") {
         useResourcesCurator(context.glove, adapter, options);
       } else {
@@ -654,11 +706,7 @@ function mountMemory(
     }
     if (profile.context) {
       const adapter = yield* profile.context.adapter(context);
-      useContext(
-        context.glove,
-        adapter,
-        profile.context.tools ? { tools: profile.context.tools } : undefined,
-      );
+      useContext(context.glove, adapter, memoryToolOptions(profile.context));
     }
     if (profile.mount) yield* profile.mount(context);
   });
@@ -840,6 +888,7 @@ function mountAppMcp(
             glove: options.context.glove,
             connection,
             entry,
+            ...(spec.include || spec.filter ? { group: { include: spec.include, filter: spec.filter } } : {}),
             // Foundry's agents run in server mode, where bridged MCP tools would
             // never ask. The app's decision sets the approval instead.
             wrapTool: (tool) => {
@@ -1033,6 +1082,7 @@ export function installRegistry(
             adapter: scopedAdapter,
             entries: installedMcp.map(({ entry }) => entry),
             ambiguityPolicy: { type: "auto-pick-best" },
+            ...installedMcpGroup(installedMcp.map(({ definition }) => definition)),
           }),
         catch: (cause) => cause,
       });

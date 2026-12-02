@@ -83,7 +83,7 @@ intent + {characters, scene, refs}
 ## Quick start
 
 ```ts
-import { Glove, Displaymanager, MemoryStore, createAdapter } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, createAdapter } from "glove-core";
 import {
   mountImage,
   InMemoryImageAssetStore,
@@ -98,7 +98,7 @@ import { openrouterImages } from "glove-image/openrouter";
 const glove = new Glove({
   store: new MemoryStore("studio"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are an art director. Use the image tools to create and refine images.",
   compaction_config: { compaction_instructions: "Summarize the art direction so far." },
 });

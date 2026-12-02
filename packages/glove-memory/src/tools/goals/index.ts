@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { equalGoalData } from "../../goals/equal";
-import type { GloveFoldArgs } from "glove-core";
+import type { GloveFoldArgs, ToolGroup } from "glove-core";
 import { beforeEveryTurn, type FormEnableTarget } from "../forms";
 import { assertRuntimeContext, attachRuntimeContext, type MemoryContextDelivery } from "../runtime-context";
-import { selectFoldArgs, type ToolSelection } from "../selection";
+import { groupFoldArgs, selectFoldArgs, type ToolSelection } from "../selection";
 import {
   GoalRunner, GoalPostCommitError, GoalProgramSchema, GoalUpdateSchema, GoalScopeSchema, renderGoalStatus,
   type GoalAdapter, type GoalRunnerConfig, type GoalScope, type GoalStatus, type GoalLifecycleHooks, type GoalHookContext,
@@ -11,7 +11,8 @@ import {
 
 /** Compatible with the same runnable/proxy seam as useFormRunner. */
 export type GoalEnableTarget = FormEnableTarget;
-export interface UseGoalRunnerConfig<G extends GoalEnableTarget = GoalEnableTarget> extends Omit<GoalRunnerConfig, "hooks"> {
+/** `include` / `filter` choose which of the goal tools each model request is offered; neither, all of them. */
+export interface UseGoalRunnerConfig<G extends GoalEnableTarget = GoalEnableTarget> extends Omit<GoalRunnerConfig, "hooks">, ToolGroup {
   hooks?: GoalLifecycleHooks<GoalHookContext & { glove: G }>;
   /** Reapply current state to each runnable, including after a restart. Must be idempotent. */
   configure?: (context: { glove: G; status: GoalStatus | null }) => void | Promise<void>;
@@ -118,7 +119,7 @@ export function useGoalRunner<G extends GoalEnableTarget>(glove: G, adapter: Goa
     },
   });
   // Validate tool selection before mutating either the registry or the prompt.
-  const tools = selectFoldArgs(buildGoalRunnerTools(runner), config.tools);
+  const tools = groupFoldArgs(selectFoldArgs(buildGoalRunnerTools(runner), config.tools), config);
   for (const entry of tools) glove.fold(entry);
   const synchronize = async () => {
     assertPreparationAgent();

@@ -19,7 +19,7 @@ Two execution modes:
 
 ```ts
 import { agent, z, ContinuumRunner, MemoryAdapter } from "glove-continuum-signal";
-import { Glove, MemoryStore, Displaymanager } from "glove-core";
+import { Glove, MemoryStore, DisplayManager } from "glove-core";
 
 export const pizzaBaker = agent("pizza-baker")
   .input(z.object({ orderId: z.string() }))
@@ -32,7 +32,7 @@ export const pizzaBaker = agent("pizza-baker")
     return new Glove({
       store: ctx.store ?? undefined,
       model,
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "You bake pizzas.",
       compaction_config: { compaction_instructions: "…" },
     })

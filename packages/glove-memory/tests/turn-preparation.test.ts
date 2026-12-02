@@ -3,7 +3,7 @@
 // processRequest (realtime sessions) prepare turns too.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Glove, Displaymanager, type ModelAdapter } from "glove-core";
+import { Glove, DisplayManager, type ModelAdapter } from "glove-core";
 import { InMemoryGoalAdapter } from "../src/in-memory/goals";
 import { useGoalRunner } from "../src/tools/goals";
 
@@ -14,7 +14,7 @@ const model: ModelAdapter = {
 };
 
 function glove() {
-  return new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Host", compaction_config: { compaction_instructions: "s" } }).build();
+  return new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Host", compaction_config: { compaction_instructions: "s" } }).build();
 }
 
 test("useGoalRunner registers a turn preparer instead of wrapping processRequest", async () => {

@@ -21,9 +21,11 @@ import {
   DISCOVERY_BUILTIN_NAMES,
   discoveryArg,
   hasDiscoveryArg,
+  fnsInScope,
   type DiscoveryKind,
   type ElideLimits,
   type FnDescription,
+  type FnScope,
   type ServerSummary,
   type ToolFn,
 } from "glove-scratchpad/fns";
@@ -47,6 +49,12 @@ export interface JsSessionOptions {
 export interface JsExecuteOptions {
   signal?: AbortSignal;
   actor?: string;
+  /**
+   * The registered functions this program may see and call; omitted, all of
+   * them. Discovery lists only these, and a call to any other — even through
+   * a reference kept from an earlier program — is refused.
+   */
+  scope?: FnScope;
 }
 
 export interface JsExecuteResult {
@@ -67,6 +75,7 @@ export interface JsExecuteResult {
 interface Runtime {
   signal?: AbortSignal;
   actor?: string;
+  scope?: FnScope;
   called: Map<string, number>;
 }
 
@@ -152,16 +161,22 @@ export class JsSession {
 
   // ── progressive discovery (shared by the REPL builtins and the native tools) ─
 
+  /** The registered functions in `scope` (all of them when it is omitted). */
+  private visible(scope: FnScope): ToolFn[] {
+    return fnsInScope(this.list(), scope);
+  }
+
   /** Tier 1 — the servers (MCP namespaces) in the catalog, with fn counts. */
-  discoverServers(): ServerSummary[] {
+  discoverServers(scope?: FnScope): ServerSummary[] {
+    if (scope) return serverSummaries(this.visible(scope));
     return (this.serverCache ??= serverSummaries(this.list()));
   }
 
   /** Tier 2 — one server's functions as `{ name, signature, effect }`. */
-  discoverFunctions(server: string): Array<{ name: string; description?: string; signature: string; effect?: string }> {
-    const fns = fnsForServer(this.list(), server);
+  discoverFunctions(server: string, scope?: FnScope): Array<{ name: string; description?: string; signature: string; effect?: string }> {
+    const fns = fnsForServer(this.visible(scope), server);
     if (fns.length === 0) {
-      const hint = closest(server, this.discoverServers().map((s) => s.name));
+      const hint = closest(server, this.discoverServers(scope).map((s) => s.name));
       throw new JsError(
         `no server named '${server}'${hint ? ` — did you mean '${hint}'?` : ""}. Call fns() with no argument, or servers(), to list them.`,
       );
@@ -170,16 +185,16 @@ export class JsSession {
   }
 
   /** Search — jump straight to the functions matching a free-text query. */
-  searchFunctions(query: string): Array<{ name: string; description?: string; signature: string; effect?: string }> {
-    return searchFns(this.list(), String(query)).map((fn) => this.fnRow(fn));
+  searchFunctions(query: string, scope?: FnScope): Array<{ name: string; description?: string; signature: string; effect?: string }> {
+    return searchFns(this.visible(scope), String(query)).map((fn) => this.fnRow(fn));
   }
 
   /** Tier 3 — one function's full schema (params + result shape). Warms the
    *  result shape on demand (one read) rather than sampling the whole catalog. */
-  async describeFunction(name: string): Promise<FnDescription> {
-    const fn = this.toolFns.get(name);
+  async describeFunction(name: string, scope?: FnScope): Promise<FnDescription> {
+    const fn = !scope || scope.has(name) ? this.toolFns.get(name) : undefined;
     if (!fn) {
-      const hint = closest(name, [...this.toolFns.keys()]);
+      const hint = closest(name, this.visible(scope).map((candidate) => candidate.name));
       throw new JsError(
         `no function named '${name}'${hint ? ` — did you mean '${hint}'?` : ""}. Call fns("server") to list a server's functions.`,
       );
@@ -220,18 +235,19 @@ export class JsSession {
 
   /** Route a discovery builtin call (short name or alias) to its tier. */
   private discovery(kind: DiscoveryKind, arg: unknown, argKey?: "query" | "server" | "name"): unknown {
+    const scope = this.runtime.scope;
     switch (kind) {
       case "search":
-        return this.searchFunctions(discoveryArg(arg, "query"));
+        return this.searchFunctions(discoveryArg(arg, "query"), scope);
       case "servers":
-        return this.discoverServers();
+        return this.discoverServers(scope);
       case "functions":
         // A server arg lists that server; no arg lists ALL functions.
         return argKey && hasDiscoveryArg(arg, argKey)
-          ? this.discoverFunctions(discoveryArg(arg, argKey))
-          : this.list().map((fn) => this.fnRow(fn));
+          ? this.discoverFunctions(discoveryArg(arg, argKey), scope)
+          : this.visible(scope).map((fn) => this.fnRow(fn));
       case "describe":
-        return this.describeFunction(discoveryArg(arg, "name"));
+        return this.describeFunction(discoveryArg(arg, "name"), scope);
     }
   }
 
@@ -240,6 +256,10 @@ export class JsSession {
   private bindTool(fn: ToolFn): (...args: unknown[]) => Promise<unknown> {
     const session = this;
     return async function (...args: unknown[]): Promise<unknown> {
+      const scope = session.runtime.scope;
+      if (scope && !scope.has(fn.name)) {
+        throw new JsError(`${fn.name} is not available in this request. Call fns() to list the functions you can use.`);
+      }
       const arg = args[0];
       if (arg !== undefined && (typeof arg !== "object" || arg === null || Array.isArray(arg))) {
         throw new JsError(`${fn.name} takes a single argument object, e.g. ${fn.name}({ ... }). See describe("${fn.name}").`);
@@ -269,7 +289,7 @@ export class JsSession {
   async execute(code: string, opts: JsExecuteOptions = {}): Promise<JsExecuteResult> {
     const program = parseProgram(code);
     this.sink.out = [];
-    this.runtime = { signal: opts.signal, actor: opts.actor ?? this.actor, called: new Map() };
+    this.runtime = { signal: opts.signal, actor: opts.actor ?? this.actor, scope: opts.scope, called: new Map() };
     const before = new Set(this.root.ownNames());
     const ctx: EvalCtx = {
       fuel: { remaining: this.fuelBudget },

@@ -1,4 +1,4 @@
-import type { IGloveRunnable } from "glove-core/glove";
+import type { IGloveRunnable, ToolGroup } from "glove-core/glove";
 import type { ModelAdapter } from "glove-core/core";
 
 import type { McpAdapter, McpCatalogueEntry } from "./adapter";
@@ -9,7 +9,13 @@ import { discoverySubAgent } from "./discovery";
 import type { DiscoveryAmbiguityPolicy } from "./discovery/policy";
 import { mountMcpToolSet, type MountedMcpToolSet } from "./mounted-tools";
 
-export interface MountMcpConfig {
+/**
+ * `include` / `filter` choose, before each model request, which MCP tools are
+ * offered — across every server, the reloaded ones and those activated later.
+ * Neither: all of them. `filterTools` differs: it hides a tool for good when
+ * the server is listed.
+ */
+export interface MountMcpConfig extends ToolGroup {
   /** Per-conversation adapter. Implements active-state persistence + token resolution. */
   adapter: McpAdapter;
   /** Static list of all entries the app supports. */
@@ -56,6 +62,8 @@ export async function mountMcp(
 ): Promise<void> {
   const { adapter, entries, subagentModel, subagentSystemPrompt, clientInfo, wrapTool, filterTools } =
     config;
+  // One group for every server, so `filter` sees the whole MCP surface.
+  const group: ToolGroup = { include: config.include, filter: config.filter };
 
   const policy: DiscoveryAmbiguityPolicy =
     config.ambiguityPolicy ??
@@ -81,6 +89,7 @@ export async function mountMcp(
         connection: conn,
         entry,
         wrapTool,
+        group,
       });
       mounted.set(entry.id, toolSet);
     } catch (err) {
@@ -101,6 +110,7 @@ export async function mountMcp(
       clientInfo,
       wrapTool,
       filterTools,
+      group,
       mounted,
     }),
   );

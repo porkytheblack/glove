@@ -468,7 +468,7 @@ async function handleSlot(
         filename="agent.ts"
         language="typescript"
         code={`import * as readline from "node:readline/promises";
-import { Glove, Displaymanager, AnthropicAdapter, MemoryStore } from "glove-core";
+import { Glove, DisplayManager, AnthropicAdapter, MemoryStore } from "glove-core";
 import { readFileDef, editFileDef, bashDef, planDef } from "./tools";
 import { TerminalSubscriber } from "./subscriber";
 import { setupPromptHandler } from "./prompt-handler";
@@ -490,7 +490,7 @@ const model = new AnthropicAdapter({
 
 // ─── 3. Display manager ─────────────────────────────────────────────────────
 
-const dm = new Displaymanager();
+const dm = new DisplayManager();
 
 // ─── 4. Build the agent ─────────────────────────────────────────────────────
 
@@ -583,7 +583,7 @@ repl().catch(console.error);`}
           OpenAI-compatible provider.
         </li>
         <li>
-          <strong><code>Displaymanager</code></strong> — the same display stack
+          <strong><code>DisplayManager</code></strong> — the same display stack
           that powers React slots. Here it drives terminal prompts.
         </li>
         <li>

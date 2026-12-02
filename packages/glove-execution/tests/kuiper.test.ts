@@ -4,14 +4,14 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Displaymanager, Glove, MemoryStore, type ModelAdapter } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, type ModelAdapter } from "glove-core";
 import { chromium } from "playwright-core";
 import { mountBrowser, mountSandbox } from "../src/index";
 import { kuiperBrowser, kuiperSandbox, type KuiperBrowserRequest, type KuiperHandOff } from "../src/kuiper";
 
 const gloveFor = (model?: Partial<ModelAdapter>) => new Glove({
   model: { name: "test", setSystemPrompt() {}, async prompt() { return { messages: [{ sender: "agent", text: "ok" }], tokens_in: 0, tokens_out: 0 }; }, ...model } as ModelAdapter,
-  store: new MemoryStore("kuiper-test"), displayManager: new Displaymanager(), systemPrompt: "test",
+  store: new MemoryStore("kuiper-test"), displayManager: new DisplayManager(), systemPrompt: "test",
   compaction_config: { compaction_instructions: "preserve" },
 }).build();
 

@@ -29,7 +29,9 @@ import {
   sampleOne,
   toRows,
   unknownKeys,
+  fnsInScope,
   DISCOVERY_BUILTINS,
+  type FnScope,
   type ResourceContext,
   type ResourceTable,
   type ServerSummary,
@@ -73,6 +75,13 @@ export interface LispExecuteOptions {
   allowWrites?: boolean;
   signal?: AbortSignal;
   actor?: string;
+  /**
+   * The registered functions (function mode) this program may see and call;
+   * omitted, all of them. Discovery lists only these, and a call to any
+   * other — even through a reference kept from an earlier program — is
+   * refused. Resources are not affected.
+   */
+  scope?: FnScope;
 }
 
 export interface TouchedResource {
@@ -225,6 +234,8 @@ export class LispSession {
   private staging = false;
   private policy: Required<LispPolicy>;
   private actor?: string;
+  /** The running program's function scope. */
+  private scope?: FnScope;
   private fuelBudget: number;
   private maxDepth: number;
   private elideLimits: ElideLimits;
@@ -303,21 +314,27 @@ export class LispSession {
 
   // ── progressive discovery (shared by the `(servers)`/`(fns …)` builtins and
   //    the native discovery tools) ──────────────────────────────────────────
+  /** The registered functions in `scope` (all of them when it is omitted). */
+  private visibleFns(scope: FnScope): ToolFn[] {
+    return fnsInScope(this.listFns(), scope);
+  }
+
   /** Tier 1 — the servers (MCP namespaces) in the fn catalog, with fn counts. */
-  discoverServers(): ServerSummary[] {
+  discoverServers(scope?: FnScope): ServerSummary[] {
+    if (scope) return serverSummaries(this.visibleFns(scope));
     return (this.serverCache ??= serverSummaries(this.listFns()));
   }
 
   /** Search — jump straight to the functions matching a free-text query. */
-  searchFunctions(query: string): Array<Record<string, unknown>> {
-    return searchFns(this.listFns(), String(query)).map((fn) => this.fnRow(fn));
+  searchFunctions(query: string, scope?: FnScope): Array<Record<string, unknown>> {
+    return searchFns(this.visibleFns(scope), String(query)).map((fn) => this.fnRow(fn));
   }
 
   /** Tier 2 — one server's functions as `{ name, args, effect }` rows. */
-  discoverFunctions(server: string): Array<Record<string, unknown>> {
-    const fns = fnsForServer(this.listFns(), server);
+  discoverFunctions(server: string, scope?: FnScope): Array<Record<string, unknown>> {
+    const fns = fnsForServer(this.visibleFns(scope), server);
     if (fns.length === 0) {
-      const hint = closest(server, this.discoverServers().map((s) => s.name));
+      const hint = closest(server, this.discoverServers(scope).map((s) => s.name));
       throw new LispError(
         `no server named "${server}"${hint ? ` — did you mean :${hint}?` : ""}. Run (servers) to list them.`,
       );
@@ -337,10 +354,10 @@ export class LispSession {
 
   /** Tier 3 — one function's full schema (for the `describe_function` tool).
    *  Warms the result shape on demand (one read) rather than at mount. */
-  async describeFunction(name: string): Promise<Record<string, unknown>> {
-    const fn = this.fns.get(name);
+  async describeFunction(name: string, scope?: FnScope): Promise<Record<string, unknown>> {
+    const fn = !scope || scope.has(name) ? this.fns.get(name) : undefined;
     if (!fn) {
-      const hint = closest(name, [...this.fns.keys()]);
+      const hint = closest(name, this.visibleFns(scope).map((candidate) => candidate.name));
       throw new LispError(
         `no function named "${name}"${hint ? ` — did you mean :${hint}?` : ""}. Run (fns :server) to list a server's functions.`,
       );
@@ -378,6 +395,7 @@ export class LispSession {
 
   async execute(code: string, opts: LispExecuteOptions = {}): Promise<LispExecuteResult> {
     const forms = readAll(code);
+    this.scope = opts.scope;
     const call: CallState = {
       ctx: { signal: opts.signal, cache: new Map(), actor: opts.actor ?? this.actor },
       touched: new Map(),
@@ -487,7 +505,7 @@ export class LispSession {
     );
 
     // (servers) — tier 1: the MCP servers you can drill into.
-    this.builtins.set("servers", new NativeFn("servers", () => this.discoverServers()));
+    this.builtins.set("servers", new NativeFn("servers", () => this.discoverServers(this.scope)));
 
     // (fns) — all functions; (fns :github) — just that server's functions.
     this.builtins.set(
@@ -496,8 +514,8 @@ export class LispSession {
         "fns",
         (args) =>
           args.length > 0
-            ? this.discoverFunctions(this.nameArg(args[0], "fns"))
-            : this.listFns().map((fn) => this.fnRow(fn)),
+            ? this.discoverFunctions(this.nameArg(args[0], "fns"), this.scope)
+            : this.visibleFns(this.scope).map((fn) => this.fnRow(fn)),
         "(fns) or (fns :server)",
       ),
     );
@@ -530,8 +548,9 @@ export class LispSession {
             };
           }
           // a function — lazily warm its result shape, then describe (shared with the tool)
-          if (this.fns.has(name)) return this.describeFunction(name);
-          const hint = closest(name, [...this.resources.keys(), ...this.fns.keys()]);
+          const inScope = !this.scope || this.scope.has(name);
+          if (this.fns.has(name) && inScope) return this.describeFunction(name, this.scope);
+          const hint = closest(name, [...this.resources.keys(), ...this.visibleFns(this.scope).map((fn) => fn.name)]);
           throw new LispError(
             `unknown name "${name}"${hint ? ` — did you mean :${hint}?` : ""}. Run (tables) or (fns) to list what's available.`,
           );
@@ -543,7 +562,7 @@ export class LispSession {
     // (search "query") — jump straight to the functions matching a query.
     this.builtins.set(
       "search",
-      new NativeFn("search", (args) => this.searchFunctions(args[0] === undefined ? "" : this.nameArg(args[0], "search")), '(search "query")'),
+      new NativeFn("search", (args) => this.searchFunctions(args[0] === undefined ? "" : this.nameArg(args[0], "search"), this.scope), '(search "query")'),
     );
 
     // Bind the native-tool-name aliases (search_functions / list_servers /
@@ -700,6 +719,9 @@ export class LispSession {
     return new NativeFn(
       fn.name,
       async (args, ctx) => {
+        if (this.scope && !this.scope.has(fn.name)) {
+          throw new LispError(`function "${fn.name}" is not available in this request. Run (fns) to list the functions you can use.`);
+        }
         if (args.length > 1 || (args.length === 1 && !isPlainObject(args[0]) && args[0] !== null)) {
           throw new LispError(
             `(${fn.name} …) takes at most one argument map — e.g. (${fn.name} {:arg value}). (describe :${fn.name}) shows its parameters.`,
