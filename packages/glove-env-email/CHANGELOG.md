@@ -1,5 +1,12 @@
 # glove-env-email
 
+## 3.0.0
+
+### Patch Changes
+
+- Updated dependencies [[`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810)]:
+  - glove-working-environment@0.8.0
+
 ## 2.0.0
 
 ### Patch Changes

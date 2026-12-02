@@ -1,5 +1,15 @@
 # glove-working-environment-bench
 
+## 1.0.4
+
+### Patch Changes
+
+- Updated dependencies [[`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810)]:
+  - glove-working-environment@0.8.0
+  - glove-env-documents@3.0.0
+  - glove-env-images@3.0.0
+  - glove-env-spreadsheets@3.0.0
+
 ## 1.0.3
 
 ### Patch Changes
