@@ -2099,7 +2099,10 @@ export class FoundryRuntime {
     const matchedByAgent = new Map<string, { agent: AgentInstance; playbooks: AgentPlaybook[] }>();
     // A subscription's playbook is copied onto every instance it provisions, but
     // only the subscription knows which of them an event is for (its targets
-    // and provisioning keys). Matched per instance, it would wake them all.
+    // and provisioning keys). Matched per instance, it would wake them all, so
+    // those copies are left to the subscription below. Only provisioned
+    // instances carry a provisioning key; one that holds the same playbook some
+    // other way (its definition, or set directly) still matches it here.
     const subscriptions = await this.listPlaybookSubscriptions();
     const subscribedPlaybooks = new Set(subscriptions.map((subscription) => subscription.playbook.id));
     for (const stored of instances) {
@@ -2121,8 +2124,9 @@ export class FoundryRuntime {
       );
       if (!hasInstalledOwner) continue;
       const matched: AgentPlaybook[] = [];
+      const provisioned = stored.provisioningKey !== undefined && !stored.durableSubagent;
       for (const playbook of agent.playbooks) {
-        if (subscribedPlaybooks.has(playbook.id)) continue;
+        if (provisioned && subscribedPlaybooks.has(playbook.id)) continue;
         if (await this.playbookMatches(
           playbook,
           integration,
