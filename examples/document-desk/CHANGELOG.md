@@ -1,5 +1,20 @@
 # glove-document-desk
 
+## 1.0.13
+
+### Patch Changes
+
+- Updated dependencies [[`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810)]:
+  - glove-core@4.9.0
+  - glove-working-environment@0.8.0
+  - glove-env-documents@3.0.0
+  - glove-env-images@3.0.0
+  - glove-env-motion@3.0.0
+  - glove-env-render@3.0.0
+  - glove-env-slides@3.0.0
+  - glove-env-spreadsheets@3.0.0
+  - glove-env-zip@3.0.0
+
 ## 1.0.12
 
 ### Patch Changes

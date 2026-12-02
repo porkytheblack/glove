@@ -1,5 +1,12 @@
 # glove-forms-bench
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies [[`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810)]:
+  - glove-memory@2.4.0
+
 ## 1.0.14
 
 ### Patch Changes

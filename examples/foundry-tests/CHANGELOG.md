@@ -1,5 +1,13 @@
 # foundry-tests
 
+## 1.0.19
+
+### Patch Changes
+
+- Updated dependencies [[`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810), [`e6855ca`](https://github.com/porkytheblack/glove/commit/e6855ca5e6010f8299b8bbd126fbf14b630498c9), [`695503d`](https://github.com/porkytheblack/glove/commit/695503dd4cb7758789540e203e6990a02edba810)]:
+  - glove-foundry@0.14.0
+  - glove-core@4.9.0
+
 ## 1.0.18
 
 ### Patch Changes
