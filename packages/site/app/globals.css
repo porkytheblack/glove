@@ -31,8 +31,8 @@
   --success: #8CC494;
   --warn: #E4B879;
 
-  --mono: 'JetBrains Mono', monospace;
-  --sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: var(--font-mono), 'JetBrains Mono', monospace;
+  --sans: var(--font-sans), 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 
   --radius: 12px;
   --radius-lg: 16px;
