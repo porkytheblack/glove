@@ -10,6 +10,7 @@ import type {
   IGloveRunnable,
   InboxItem,
   Message,
+  ModelAdapter,
   ModelSource,
   StoreAdapter,
   SubscriberAdapter,
@@ -253,6 +254,19 @@ export type FoundryResolver<T, TInput> =
 export type FoundryListResolver<T, TInput> = FoundryResolver<ReadonlyArray<T>, TInput>;
 
 /**
+ * A value, or a resolver run once per run whose answer may be per request: it
+ * returns the value, or a sync function Glove calls each time it needs one.
+ * A function given here is always the resolver, never the per-request
+ * function, so its parameters are typed.
+ */
+export type FoundryPerRequestResolver<T, TInput> =
+  | T
+  | ((
+      agent: FoundryAgentDefinition,
+      context: AgentAssemblyContext<TInput>,
+    ) => Resolvable<PerRequest<T>>);
+
+/**
  * A definition's tool filter: Glove's `ToolFilter`, plus the run it belongs
  * to, so the decision can read the instance, the conversation or the message.
  * A plain `ToolFilter` works as one.
@@ -295,7 +309,7 @@ export interface AgentAssemblyOptions<TInput = unknown> {
    * before every model request instead, resolve to a function:
    * `model: () => () => (urgent() ? fast : thorough)`.
    */
-  readonly model?: FoundryResolver<ModelSource, TInput>;
+  readonly model?: FoundryPerRequestResolver<ModelAdapter, TInput>;
   readonly systemPrompt?: FoundryResolver<string, TInput>;
   readonly displayManager?: FoundryResolver<DisplayManagerAdapter, TInput>;
   readonly serverMode?: boolean;
@@ -309,9 +323,9 @@ export interface AgentAssemblyOptions<TInput = unknown> {
    * Compaction settings, each resolved once per run like `model`. Resolve to
    * a function to have it read each time Glove needs it within the run.
    */
-  readonly compactionLimit?: FoundryResolver<PerRequest<number>, TInput>;
-  readonly compactionInstructions?: FoundryResolver<PerRequest<string>, TInput>;
-  readonly maxTurns?: FoundryResolver<PerRequest<number>, TInput>;
+  readonly compactionLimit?: FoundryPerRequestResolver<number, TInput>;
+  readonly compactionInstructions?: FoundryPerRequestResolver<string, TInput>;
+  readonly maxTurns?: FoundryPerRequestResolver<number, TInput>;
   readonly enableToolResultSummary?: boolean;
   /**
    * Narrow the tools each model request is offered, decided before every

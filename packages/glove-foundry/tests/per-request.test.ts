@@ -144,6 +144,29 @@ test("a model resolver can resolve to a function that chooses before every model
   assert.deepEqual(order, ["quick", "thorough"]);
 });
 
+test("per-request resolvers keep typed parameters, so they can read the run", async () => {
+  // Also a type test: under noImplicitAny the resolver parameters and the
+  // inline adapter's `request` must be inferred, not left as `any`.
+  // A zero-parameter resolver is the case a value-or-function union breaks.
+  const seen: string[] = [];
+  const prompts: number[] = [];
+  await run({
+    model: () => ({
+      name: "inline",
+      setSystemPrompt() {},
+      async prompt(request) { prompts.push(request.messages.length); return done; },
+    }),
+    compactionInstructions: () => "Keep the plan.",
+    maxTurns: (_agent, { conversation }) => {
+      seen.push(conversation.id);
+      return () => 8;
+    },
+    systemPrompt: "Fixture",
+  });
+  assert.deepEqual(seen, ["conversation-per-request"]);
+  assert.equal(prompts.length, 1);
+});
+
 test("compaction settings that resolve to functions are read each time Glove needs them", async () => {
   let limit = 5;
   const { model, offered } = scripted("turns-model", [() => call("tighten"), () => call("tighten"), () => call("tighten")]);
