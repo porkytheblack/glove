@@ -381,3 +381,114 @@ test("inject passes a system role through to the adapter", async () => {
     { text: "Caller words.", respond: true },
   ]);
 });
+
+// ── deferred tools ──────────────────────────────────────────────────────────
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+function endCallAgent(run?: () => Promise<unknown>) {
+  const ran: string[] = [];
+  const endCall = {
+    name: "end_call",
+    description: "End the call once you have said goodbye.",
+    input_schema: z.object({ reason: z.string() }),
+    deferred: true,
+    run: run ?? (async (input: any) => { ran.push(`end_call ${input.reason}`); return { status: "success", data: "The call ended." }; }),
+  };
+  return { ran, agent: fakeAgent([okTool, endCall]) };
+}
+
+test("a deferred tool is acknowledged at once and runs after the agent's reply", async () => {
+  const adapter = new FakeAdapter();
+  const { ran, agent } = endCallAgent();
+  const phases: string[] = [];
+  const rt = new RealtimeAgent({ agent, adapter, onToolCall: (name, phase) => phases.push(`${name} ${phase}`) });
+  await rt.start();
+
+  // The agent is mid-sentence when it calls the tool.
+  adapter.emit("agent_speech_started");
+  adapter.emit("tool_call", { callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  await flush();
+  assert.equal(adapter.results.length, 1, "the model is answered, so it can go on to say goodbye");
+  assert.match(String((adapter.results[0].output as any).data), /^Queued: end_call runs once this turn ends/);
+  assert.deepEqual(phases, []);
+
+  // That sentence ending is not the reply to the acknowledgement.
+  adapter.emit("agent_speech_stopped");
+  await flush();
+  assert.deepEqual(ran, []);
+
+  adapter.emit("agent_speech_started");
+  await flush();
+  assert.deepEqual(ran, [], "not while the goodbye is being spoken");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+
+  assert.deepEqual(ran, ["end_call done"]);
+  assert.deepEqual(phases, ["end_call start", "end_call done"]);
+  assert.equal(adapter.results.length, 1, "no second tool result for a call already answered");
+  const told = adapter.injected.at(-1)!;
+  assert.equal(told.respond, false);
+  assert.equal(told.role, "system");
+  assert.match(told.text, /<deferred_tool_result tool="end_call" call_id="c1" status="success">\nThe call ended\./);
+  await rt.stop();
+});
+
+test("a caller who interrupts the reply keeps the call: the deferred tool is dropped", async () => {
+  const adapter = new FakeAdapter();
+  const { ran, agent } = endCallAgent();
+  const rt = new RealtimeAgent({ agent, adapter });
+  await rt.start();
+
+  adapter.emit("tool_call", { callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  await flush();
+  adapter.emit("agent_speech_started");
+  adapter.emit("interrupted");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+
+  assert.deepEqual(ran, []);
+  assert.match(adapter.injected.at(-1)!.text, /status="aborted">\nDid not run: the caller interrupted/);
+  // Nothing is left queued for a later reply.
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+  assert.deepEqual(ran, []);
+  await rt.stop();
+});
+
+test("a deferred tool runs anyway when the model says nothing after the acknowledgement", async () => {
+  const adapter = new FakeAdapter();
+  const { ran, agent } = endCallAgent();
+  const rt = new RealtimeAgent({ agent, adapter, deferredToolReplyMs: 30 });
+  await rt.start();
+
+  adapter.emit("tool_call", { callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  await flush();
+  assert.deepEqual(ran, []);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(ran, ["end_call done"]);
+  await rt.stop();
+});
+
+test("a deferred tool can end the call, and a bad input is still refused at once", async () => {
+  const adapter = new FakeAdapter();
+  let rt!: RealtimeAgent;
+  const { agent } = endCallAgent(async () => { await rt.stop(); return { status: "success", data: "ended" }; });
+  rt = new RealtimeAgent({ agent, adapter });
+  await rt.start();
+
+  adapter.emit("tool_call", { callId: "bad", name: "end_call", arguments: '{"reason":7}' });
+  await flush();
+  assert.equal((adapter.results[0].output as any).status, "error");
+
+  adapter.emit("tool_call", { callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  await flush();
+  const injected = adapter.injected.length;
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+
+  assert.equal(adapter.connected, false, "the tool hung up");
+  assert.equal(adapter.injected.length, injected, "nothing is said into a call that has ended");
+});

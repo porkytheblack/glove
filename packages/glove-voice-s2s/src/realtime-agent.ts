@@ -23,10 +23,13 @@
 
 import { EventEmitter } from "eventemitter3";
 import {
+  deferredToolAcknowledgement,
+  deferredToolResultsMessage,
   getToolJsonSchema,
   type IGloveRunnable,
   type ModelAdapter,
   type Tool,
+  type ToolResult,
   type ToolResultData,
 } from "glove-core";
 import { createS2SAdapter, type CreateS2SAdapterArgs } from "./create-adapter";
@@ -134,6 +137,20 @@ export interface RealtimeAgentConfig {
   excludeTools?: string[];
   /** Notified when a tool call starts and finishes — for HUDs and metrics. */
   onToolCall?: (name: string, phase: "start" | "done" | "error", detail?: unknown) => void;
+  /**
+   * A `deferred` tool (one that ends the call, say) is acknowledged to the
+   * model when called and runs once the model has finished speaking its
+   * reply. This is how long to wait for that reply to start before running
+   * the tool anyway, for a model that says nothing more. Default 5000 ms.
+   */
+  deferredToolReplyMs?: number;
+}
+
+/** A call to a deferred tool, acknowledged and waiting for the reply to finish. */
+interface QueuedCall {
+  callId: string;
+  tool: Tool<unknown>;
+  input: unknown;
 }
 
 export type RealtimeAgentEvents = {
@@ -163,6 +180,11 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
   /** Listeners THIS class attached, so stop() removes only its own — a host's
    *  `audio` / `interrupted` listeners on the adapter must survive a stop. */
   private readonly bound: Array<[keyof S2SEvents, (...args: never[]) => void]> = [];
+  private queued: QueuedCall[] = [];
+  private agentSpeaking = false;
+  /** A deferred tool was acknowledged and the reply to that hasn't started. */
+  private awaitingReply = false;
+  private replyTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly cfg: RealtimeAgentConfig) {
     super();
@@ -221,6 +243,17 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       if (text) this.emit("agent_said", text);
     });
     this.listen("error", (err) => this.emit("error", err));
+    this.listen("agent_speech_started", () => {
+      this.agentSpeaking = true;
+      this.awaitingReply = false;
+      clearTimeout(this.replyTimer);
+    });
+    this.listen("agent_speech_stopped", () => {
+      this.agentSpeaking = false;
+      if (!this.awaitingReply) void this.runQueued();
+    });
+    // Adapters report an interruption before the speech it stopped.
+    this.listen("interrupted", () => this.dropQueued());
 
     const config: S2SSessionConfig = {
       instructions: this.cfg.instructions ?? this.agent.getSystemPrompt(),
@@ -242,6 +275,10 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
     this.started = false;
     ++this.sessionGeneration;
     this.lastRuntimeContext = undefined;
+    this.queued = [];
+    this.agentSpeaking = false;
+    this.awaitingReply = false;
+    clearTimeout(this.replyTimer);
     // Keep final usage/error forwarding alive while a continuous session drains.
     // Remove tool/transcript listeners immediately so shutdown cannot start work.
     const draining = this.bound.splice(0);
@@ -365,6 +402,19 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       input = parsed.data;
     }
 
+    if (tool.deferred) {
+      // Answered now so the model can finish what it is saying; run once it has.
+      this.queued.push({ callId: call.callId, tool, input });
+      this.awaitingReply = true;
+      clearTimeout(this.replyTimer);
+      this.replyTimer = setTimeout(() => {
+        this.awaitingReply = false;
+        if (!this.agentSpeaking) void this.runQueued();
+      }, this.cfg.deferredToolReplyMs ?? 5_000);
+      this.adapter.sendToolResult(call.callId, { status: "success", data: deferredToolAcknowledgement(tool.name) });
+      return;
+    }
+
     this.cfg.onToolCall?.(call.name, "start", input);
     this.emit("tool_started", call.name, input);
 
@@ -393,5 +443,51 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
         message: error.message,
       });
     }
+  }
+
+  // ── deferred tools ─────────────────────────────────────────────────────────
+
+  /** The reply is over: run the queued calls in order, then tell the model what they did. */
+  private async runQueued(): Promise<void> {
+    const calls = this.queued.splice(0);
+    if (!calls.length) return;
+    const generation = this.sessionGeneration;
+    const results: ToolResult[] = [];
+    for (const { callId, tool, input } of calls) {
+      this.cfg.onToolCall?.(tool.name, "start", input);
+      this.emit("tool_started", tool.name, input);
+      let result: ToolResultData;
+      try {
+        result = await tool.run(input, undefined, undefined);
+        this.cfg.onToolCall?.(tool.name, "done", result);
+        this.emit("tool_finished", tool.name, result);
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        this.cfg.onToolCall?.(tool.name, "error", error);
+        this.emit("error", error);
+        result = { status: "error", data: null, message: error.message };
+      }
+      const { renderData: _rd, summary: _s, generateSummaryArgs: _gsa, ...wire } = result;
+      results.push({ tool_name: tool.name, call_id: callId, result: wire });
+    }
+    // The tool may have ended the call; then there is nobody to tell.
+    if (this.started && generation === this.sessionGeneration) this.reportQueued(results);
+  }
+
+  /** The caller spoke over the reply: the queued calls don't run, and the model is told so. */
+  private dropQueued(): void {
+    const calls = this.queued.splice(0);
+    this.awaitingReply = false;
+    clearTimeout(this.replyTimer);
+    if (!calls.length) return;
+    this.reportQueued(calls.map(({ callId, tool }) => ({
+      tool_name: tool.name,
+      call_id: callId,
+      result: { status: "aborted" as const, data: null, message: "Did not run: the caller interrupted before the reply it was waiting for had finished." },
+    })));
+  }
+
+  private reportQueued(results: ToolResult[]): void {
+    this.adapter.injectText(deferredToolResultsMessage(results).text, { respond: false, role: "system" });
   }
 }

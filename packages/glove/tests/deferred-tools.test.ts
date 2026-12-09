@@ -266,6 +266,47 @@ test("an abort while a queued call runs stops the calls behind it, and the turn 
   assert.deepEqual(log.filter((entry) => entry.startsWith("tool_use_result")), ["tool_use_result end_call aborted", "tool_use_result end_call aborted"]);
 });
 
+test("a gate holds the queued calls until the reply is delivered; an interruption while it waits drops them", async () => {
+  // Delivered: the calls run after the gate.
+  const delivered = build(scripted({ sender: "agent", text: "", tool_calls: [endCall] }, { sender: "agent", text: "Goodbye." }), new MemoryStore("deferred-gate"));
+  const remove = delivered.agent.addDeferredToolGate!(async () => { delivered.log.push("spoken"); });
+  await delivered.agent.processRequest("Bye");
+  assert.deepEqual(delivered.log.filter((entry) => entry === "spoken" || entry.startsWith("ran ")), ["spoken", "ran end_call done"]);
+  remove();
+
+  // No queued calls: the gate is not asked.
+  delivered.agent.setModel(scripted({ sender: "agent", text: "Hello." }));
+  delivered.log.length = 0;
+  delivered.agent.addDeferredToolGate!(async () => { delivered.log.push("spoken"); });
+  await delivered.agent.processRequest("Hi");
+  assert.ok(!delivered.log.includes("spoken"));
+
+  // Interrupted while the reply is still being spoken: the turn keeps its reply, the call is dropped.
+  const store = new MemoryStore("deferred-gate-interrupted");
+  const controller = new AbortController();
+  const interrupted = build(scripted({ sender: "agent", text: "", tool_calls: [endCall] }, { sender: "agent", text: "Goodbye." }), store);
+  interrupted.agent.addDeferredToolGate!((signal) => new Promise((_, reject) => {
+    signal!.addEventListener("abort", () => reject(signal!.reason));
+    controller.abort();
+  }));
+  const result = await interrupted.agent.processRequest("Bye", controller.signal);
+  assert.equal((result as { messages: Message[] }).messages[0].text, "Goodbye.");
+  assert.ok(!interrupted.log.some((entry) => entry.startsWith("ran ")));
+  assert.equal(settled(await store.getMessages())[0].deferred_tool_results?.[0].result.status, "aborted");
+});
+
+test("a gate that ignores the turn's signal cannot hold an aborted turn open", async () => {
+  const store = new MemoryStore("deferred-gate-deaf");
+  const controller = new AbortController();
+  const built = build(scripted({ sender: "agent", text: "", tool_calls: [endCall] }, { sender: "agent", text: "Goodbye." }), store);
+  // Never resolves, never looks at the signal.
+  built.agent.addDeferredToolGate!(() => { setTimeout(() => controller.abort(), 10); return new Promise<void>(() => {}); });
+  const result = await built.agent.processRequest("Bye", controller.signal);
+  assert.equal((result as { messages: Message[] }).messages[0].text, "Goodbye.");
+  assert.ok(!built.log.some((entry) => entry.startsWith("ran ")));
+  assert.equal(settled(await store.getMessages())[0].deferred_tool_results?.[0].result.status, "aborted");
+});
+
 /** A display manager whose permission prompts are decided later, by someone else. */
 class DeferringDisplay extends DisplayManager {
   override async pushAndWait<I, O>(slot: Omit<Slot<I>, "id">): Promise<O> {

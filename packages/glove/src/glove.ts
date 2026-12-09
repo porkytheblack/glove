@@ -159,6 +159,25 @@ export interface RuntimeContextOptions {
 /** Work that must finish before any turn starts (a request or an event wake). */
 export type TurnPreparer = (signal?: AbortSignal) => void | Promise<void>;
 
+/**
+ * Holds a turn's deferred tool calls until the reply has reached the person.
+ * `signal` is the turn's. A gate need not watch it: when it aborts, the turn
+ * stops waiting for the gate and drops the calls.
+ */
+export type DeferredToolGate = (signal?: AbortSignal) => void | Promise<void>;
+
+/** `work`, or a rejection as soon as `signal` aborts, whichever comes first. */
+function settledOrAborted(work: void | Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return Promise.resolve(work);
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("The turn was aborted.", "AbortError"));
+    // Attached first, so a gate that rejects on the same abort is never left unhandled.
+    Promise.resolve(work).then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export interface TurnHoldOptions {
   /** Stop waiting for the turns ahead; `holdTurns` rejects. */
   signal?: AbortSignal;
@@ -204,6 +223,14 @@ export interface IGloveRunnable {
    * own turn boundaries.
    */
   prepareTurn: (signal?: AbortSignal) => Promise<void>
+  /**
+   * Hold each turn's `deferred` tool calls until `gate` resolves: for a
+   * runtime that is still delivering the reply after the model has finished
+   * it (a voice pipeline speaking it). Asked once per turn that queued
+   * calls, after the final response. If the turn's signal aborts while a
+   * gate waits, the queued calls are dropped. Returns an unregister function.
+   */
+  addDeferredToolGate?: (gate: DeferredToolGate) => () => void
   /**
    * Deliver an event to the subscribers added with `addSubscriber`. For
    * runtimes that run the agent outside `processRequest` (a realtime session
@@ -453,6 +480,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   private subscribers: Array<SubscriberAdapter> = []
   private contextProviders = new Map<RuntimeContextProvider, RegisteredContextProvider>()
   private turnPreparers = new Set<TurnPreparer>()
+  private deferredToolGates = new Set<DeferredToolGate>()
   private toolFilters: Array<ToolFilter> = []
   private turnHolds = new Set<(event: AgentEvent) => void>()
   private compactionConfig: CompactionConfigSource
@@ -515,6 +543,12 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       frozenContext: (signal) => this.getRuntimeContext(signal, "request"),
       drainEvents: () => this.drainEvents("loop"),
       filterTools: (tools, context) => this.applyToolFilters(tools, context),
+      beforeDeferredCalls: async (signal) => {
+        for (const gate of [...this.deferredToolGates]) {
+          signal?.throwIfAborted()
+          await settledOrAborted(gate(signal), signal)
+        }
+      },
     }
     return new Agent(
       this.store,
@@ -536,6 +570,11 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   addTurnPreparer(prepare: TurnPreparer): () => void {
     this.turnPreparers.add(prepare)
     return () => { this.turnPreparers.delete(prepare) }
+  }
+
+  addDeferredToolGate(gate: DeferredToolGate): () => void {
+    this.deferredToolGates.add(gate)
+    return () => { this.deferredToolGates.delete(gate) }
   }
 
   async prepareTurn(signal?: AbortSignal): Promise<void> {

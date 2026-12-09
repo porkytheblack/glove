@@ -397,8 +397,9 @@ export interface Tool<I> {
    * is reported as ended. What each did is saved to history for the next turn
    * to read. A turn that is aborted or fails drops its queued calls.
    *
-   * Applies inside the agent loop. A caller that runs the executor itself (a
-   * realtime session) runs the tool at once unless it collects deferred calls.
+   * The agent loop, `GloveVoice`, `RealtimeSession` and `RealtimeAgent` all
+   * honour it. Any other caller that runs the executor itself runs the tool
+   * at once unless it passes a `deferral` to `executeToolStack`.
    */
   deferred?: boolean;
   /**
@@ -1076,7 +1077,11 @@ const DEFERRED_DROP_MESSAGES: Record<DeferredDropReason, string> = {
   abandoned: "Did not run: the turn it was queued in was suspended and never resumed.",
 };
 
-function deferredAcknowledgement(name: string): string {
+/**
+ * What the model is told when its call to a `deferred` tool is queued. For
+ * runtimes that answer tool calls without the Executor.
+ */
+export function deferredToolAcknowledgement(name: string): string {
   return `Queued: ${name} runs once this turn ends, after your final reply. It has not run yet, and you do not need to call it again.`;
 }
 
@@ -1371,7 +1376,7 @@ export class Executor {
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
-          result: { status: "success", data: deferredAcknowledgement(tool.name) },
+          result: { status: "success", data: deferredToolAcknowledgement(tool.name) },
           duration_ms: Date.now() - startedAt,
           deferred: true,
         });
@@ -1758,6 +1763,13 @@ export interface AgentFrameworkHooks {
    * tools the request is offered. Return tools from the ones given.
    */
   filterTools?: (tools: ReadonlyArray<Tool<unknown>>, context: ToolSelectionContext) => Promise<ReadonlyArray<Tool<unknown>>>;
+  /**
+   * Once per turn that queued calls to `deferred` tools, after the final
+   * response and before they run. Resolves when the reply has reached the
+   * person (a voice pipeline has finished speaking it). If the turn's signal
+   * aborts meanwhile, the queued calls are dropped.
+   */
+  beforeDeferredCalls?: (signal?: AbortSignal) => Promise<void>;
 }
 
 /**
@@ -1960,8 +1972,21 @@ export class Agent {
   }
 
   private async runDeferredCalls(handOver?: HandOverFunction, signal?: AbortSignal): Promise<void> {
+    if (!this.deferredCalls.length) return;
+    if (this.framework?.beforeDeferredCalls) {
+      try {
+        await this.framework.beforeDeferredCalls(signal);
+      } catch (error) {
+        const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
+        await this.dropDeferredCalls(aborted ? "aborted" : "failed").catch(() => undefined);
+        // The reply was cut short, not the turn: it still has its response.
+        if (aborted) return;
+        throw error;
+      }
+    }
+    // Interrupted while the reply was being delivered: the calls don't run.
+    if (signal?.aborted) return this.dropDeferredCalls("aborted");
     const calls = this.deferredCalls;
-    if (!calls.length) return;
     this.deferredCalls = [];
     for (const call of calls) this.executor.addToolCallToStack(call);
     const results = await this.executor.executeToolStack(handOver, signal, undefined, undefined, { settling: true });
