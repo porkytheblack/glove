@@ -25,7 +25,7 @@ export const posts: BlogPost[] = [
     summary:
       "Hanging up a call, handing off to a person, shutting itself down: some actions only make sense once the agent has stopped, and a tool call happens in the middle of its work. Deferred tools let the agent decide during the turn and act after its reply, in text, voice and realtime.",
     date: "2026-12-09",
-    readingTime: 9,
+    readingTime: 10,
     tags: ["glove-core", "voice", "realtime", "design"],
   },
   {

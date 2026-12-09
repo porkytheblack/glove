@@ -457,6 +457,108 @@ worker.addDeferredToolGate?.(async (signal) => {
 
       <p>The test is one question: would running this now cut off, or contradict, the reply that announces it?</p>
 
+      <h2 id="after-is-not-later">After is not later</h2>
+
+      <p>
+        &quot;After the reply&quot; is a moment in the same turn, a second or two away. &quot;Tomorrow at
+        nine&quot;, &quot;in thirty days&quot; and &quot;every Monday&quot; are a different kind of request, and
+        deferral is the wrong answer to them.
+      </p>
+
+      <p>
+        The reason is where the queue lives. A deferred call is held in memory, by the process running the turn,
+        until that turn ends. There is no job record and no retry. If the process stops between the reply and
+        the call, the call is gone. That is the right trade for hanging up: a process that died took the call
+        with it. It is the wrong trade for a refund check a customer was promised next week.
+      </p>
+
+      <p>
+        Work that has to happen at a time belongs in a scheduler, and the way to give it to an agent is a tool
+        that adds to the scheduler. That tool is an ordinary one. It runs when the model calls it, the job is
+        stored before the tool returns, and the result is something the reply can use: &quot;I&apos;ve booked
+        that for nine tomorrow&quot; is a true sentence by the time it is said.
+      </p>
+
+      <p>
+        Foundry makes this a tool you do not write. Every Foundry agent has{" "}
+        <code>glove_foundry_schedule</code>, which stores an activation and starts a new run of the agent when it
+        is due, once or on a repeat. The activation is written to your data adapter before it is armed, so with
+        an adapter that persists it is still there after a restart, and one that came due while the runtime was
+        down fires when it starts again. The agent can list,
+        change, pause and cancel its own schedules with <code>glove_foundry_schedules</code>, and{" "}
+        <code>glove_foundry_sleep</code> covers &quot;wait, then carry on in this conversation&quot;.
+      </p>
+
+      <p>
+        The two fit in one turn. A support agent that promises a follow-up and then ends the call makes two tool
+        calls, and they are different on purpose:
+      </p>
+
+      <CodeBlock
+        filename="one turn, two kinds of later"
+        language="typescript"
+        code={`// Runs now. Stored by Foundry, survives a restart, starts a new run tomorrow.
+glove_foundry_schedule({
+  timing: { kind: "at", at: "2026-12-10T09:00:00Z" },
+  message: "Check whether the refund on order 4417 has cleared and send Amina the result.",
+});
+
+// Deferred. Held in memory for this turn, runs once the goodbye has been heard.
+end_call({ reason: "follow-up booked" });`}
+      />
+
+      <div style={tableWrapStyle}>
+        <table style={{ minWidth: 620 }}>
+          <thead>
+            <tr>
+              <th></th>
+              <th>Deferred tool</th>
+              <th>Scheduled work</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>When</td>
+              <td>The end of this turn</td>
+              <td>A time: in an hour, on Friday, every morning</td>
+            </tr>
+            <tr>
+              <td>Where it waits</td>
+              <td>In memory, in the process running the turn</td>
+              <td>In your data store</td>
+            </tr>
+            <tr>
+              <td>If the process stops first</td>
+              <td>The call is lost</td>
+              <td>It runs when the runtime is back</td>
+            </tr>
+            <tr>
+              <td>What runs</td>
+              <td>The tool&apos;s <code>do</code>, with the input the model gave</td>
+              <td>A new run of the agent, with a message to act on</td>
+            </tr>
+            <tr>
+              <td>Can be changed or cancelled</td>
+              <td>Only by aborting the turn</td>
+              <td>Yes, by the agent or by you</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Outside Foundry the shape is the same with your own queue: a plain tool that inserts the job and returns
+        its id. Either way the rule is short. If losing the action in a crash would be a broken promise, schedule
+        it. If the action only matters while this process and this conversation are alive, defer it. Deferral is
+        deliberately the small one: no storage, no retries, no clock, one flag on a tool.
+      </p>
+
+      <p>
+        The self-destructing worker shows the line clearly. &quot;Shut down now that the job is done&quot; is
+        deferred. &quot;Delete this workspace in thirty days unless someone objects&quot; is a schedule, and the
+        run it starts can call <code>self_destruct</code> when the day comes.
+      </p>
+
       <h2 id="where">Where it runs</h2>
 
       <p>

@@ -448,6 +448,25 @@ await rt.start();`,
         effects, not for information.
       </p>
 
+      <h3 id="not-a-scheduler">Not a scheduler</h3>
+
+      <p>
+        Deferral means the end of this turn, not a time. The queue is held in memory by the process running the
+        turn, with no job record and no retry, so a process that stops between the reply and the call loses
+        it. That suits an action that only matters while the conversation is live,
+        like hanging up.
+      </p>
+
+      <p>
+        For &quot;tomorrow at nine&quot;, &quot;in thirty days&quot; or anything that must survive a restart, give
+        the agent an ordinary tool that adds to a scheduler. It runs when the model calls it, the job is stored
+        before it returns, and the reply can confirm it. A Foundry agent already has one:{" "}
+        <code>glove_foundry_schedule</code> stores an activation and starts a new run when it is due, and{" "}
+        <code>glove_foundry_sleep</code> continues the same conversation later. See{" "}
+        <Link href="/foundry/docs/automation#schedules">Schedules</Link> in the Foundry docs. The two combine in one
+        turn: schedule the follow-up, then call the deferred <code>end_call</code>.
+      </p>
+
       {/* ------------------------------------------------------------------ */}
       <h2 id="reference">Reference</h2>
 

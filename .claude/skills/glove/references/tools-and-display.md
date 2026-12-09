@@ -133,6 +133,7 @@ agent.fold({
 - The model is answered at once with an acknowledgement ("Queued: … runs once this turn ends"), so it finishes its reply. The tool then runs after that reply; what it did is saved to history for the next turn.
 - An interrupted or failed turn drops the call (a barge-in during the goodbye cancels `end_call`), and history records that it did not run.
 - Works in the text loop, `GloveVoice` (waits for playback), `RealtimeSession` and `RealtimeAgent`. For a text host that must wait for the reply to reach the client, `agent.addDeferredToolGate?.(async (signal) => …)`.
+- Not a scheduler: the queue is in memory for one turn (no persistence, no retry). Work at a time, or work that must survive a restart, goes through a normal tool that adds to a scheduler; in Foundry, the built-in `glove_foundry_schedule` / `glove_foundry_sleep`.
 - Never write `await sleep(3000)` in a tool to let the goodbye finish, and never parse the reply for a magic phrase after the turn. That is what `deferred` replaces.
 - Do not defer a tool whose result the model needs: during the turn it returns only the acknowledgement.
 

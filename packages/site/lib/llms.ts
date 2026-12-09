@@ -278,6 +278,7 @@ agent.fold({
 - Aborted or failed turn: queued calls are dropped and recorded as \`aborted\`. A suspended turn keeps them for \`resumeToolCalls\`.
 - \`agent.addDeferredToolGate?.(async (signal) => …)\` holds queued calls until the host says the reply was delivered (stream flushed, speech played). Returns a remover.
 - Voice: \`GloveVoice\` waits for playback (its own gate); \`RealtimeSession\` (glove-realtime) runs the call when the reply to the acknowledgement is over; \`RealtimeAgent\` (glove-voice-s2s) when the speech after the acknowledgement stops, or after \`deferredToolReplyMs\` (5000). A barge-in drops the call in all three.
+- Not a scheduler: the queue is in memory for one turn, with no persistence or retry. For work at a time ("tomorrow at 9", "in 30 days") or work that must survive a restart, use an ordinary tool that adds to a scheduler; Foundry agents have \`glove_foundry_schedule\` and \`glove_foundry_sleep\` built in.
 - Events: \`tool_use_deferred\` when queued; \`tool_use_start\` + \`tool_use_result\` when it runs (one result per call id).
 
 Docs: ${SITE_URL}/docs/deferred-tools
