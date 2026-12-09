@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { Displaymanager, Glove } from "glove-core";
+import { DisplayManager, Glove } from "glove-core";
 import { mountMesh } from "glove-mesh";
 import { agent, z } from "../../src/index.js";
 import { EchoModel } from "./echo-model.js";
@@ -39,7 +39,7 @@ export const meshSender = agent("mesh-sender")
     const glove = new Glove({
       store: ctx.store ?? undefined,
       model: new MeshSendingModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "mesh-sender",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);
@@ -66,7 +66,7 @@ export const meshReceiver = agent("mesh-receiver")
     const glove = new Glove({
       store: ctx.store ?? undefined,
       model: new EchoModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "mesh-receiver",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);

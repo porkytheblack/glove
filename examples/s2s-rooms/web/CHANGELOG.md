@@ -1,5 +1,12 @@
 # glove-s2s-rooms-web
 
+## 1.0.13
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-voice@3.6.12
+
 ## 1.0.12
 
 ### Patch Changes

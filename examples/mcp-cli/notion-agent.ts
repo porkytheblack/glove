@@ -10,7 +10,7 @@ import { stdin as input, stdout as output } from "node:process";
 
 import {
   Glove,
-  Displaymanager,
+  DisplayManager,
   OpenRouterAdapter,
   type Message,
   type StoreAdapter,
@@ -229,7 +229,7 @@ async function main() {
       model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-4.5",
       stream: true,
     }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt:
       "You are a Notion-savvy assistant. The user's Notion workspace is " +
       "available via the notion__* tools. Prefer reading before writing, and " +

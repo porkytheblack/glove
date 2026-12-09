@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Glove, Displaymanager, type ModelAdapter } from "../src/index";
+import { Glove, DisplayManager, type ModelAdapter } from "../src/index";
 
 function make(model: ModelAdapter) {
-  return new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Stable", compaction_config: { compaction_instructions: "Summarize" } });
+  return new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Stable", compaction_config: { compaction_instructions: "Summarize" } });
 }
 
 const echo = (seen: string[]): ModelAdapter => ({

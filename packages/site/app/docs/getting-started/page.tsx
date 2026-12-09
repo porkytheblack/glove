@@ -359,13 +359,13 @@ export default function Chat() {
       <CodeBlock
         filename="scripts/run-agent.ts"
         language="typescript"
-        code={`import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("local-session"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful weather assistant.",
   compaction_config: {
     // Runs automatically when the context gets long.

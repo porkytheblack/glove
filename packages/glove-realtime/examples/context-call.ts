@@ -1,4 +1,4 @@
-import { Displaymanager, Glove, MemoryStore, type StoreAdapter } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, type StoreAdapter } from "glove-core";
 import { z } from "zod";
 import { RealtimeSession, realtimeModel, type RealtimeAudioFormat } from "../src/index";
 
@@ -41,7 +41,7 @@ export async function startSupportCall(
       voiceInstructions: "You are a concise support assistant. Use the backend for order facts. Never invent results.",
     }),
     store,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "Help the caller with their order. Use lookup_order for its current status.",
     serverMode: true,
     compaction_config: { compaction_instructions: "Keep order facts and unfinished work." },

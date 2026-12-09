@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  Displaymanager,
+  DisplayManager,
   Glove,
   getToolJsonSchema,
   type AgentControls,
@@ -21,7 +21,7 @@ const model: ModelAdapter = {
 };
 
 test("subagents resolve a least-privilege tool projection from the assembled parent at invocation time", async () => {
-  const displayManager = new Displaymanager();
+  const displayManager = new DisplayManager();
   const parent = new Glove({
     model,
     displayManager,
@@ -95,7 +95,7 @@ test("subagents resolve a least-privilege tool projection from the assembled par
 });
 
 test("subagents mount their own layers and subscribers for one invocation", async () => {
-  const displayManager = new Displaymanager();
+  const displayManager = new DisplayManager();
   const parent = new Glove({
     model,
     displayManager,

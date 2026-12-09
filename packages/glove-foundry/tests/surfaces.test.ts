@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect } from "effect";
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { z } from "zod";
 import {
   defineLayer,
@@ -16,7 +16,7 @@ test("native layers and subscribers mount by file-routed id", async () => {
   const glove = new Glove({
     store: new MemoryStore("surface-test"),
     model: new FoundryEchoModel(),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "Test",
     serverMode: true,
     compaction_config: { compaction_instructions: "Test" },

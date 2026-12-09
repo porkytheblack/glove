@@ -272,6 +272,30 @@ export interface EnvTool {
    * anything" — a `run_script` may well not have — use `onVerb`'s `mutated`.
    */
   mutates: boolean;
+  /** The set this verb was mounted with — see {@link EnvToolGroup}. */
+  group?: EnvToolGroup;
+}
+
+/** What tool selection sees before a model request: glove-core's `ToolSelectionContext`, structurally. */
+export interface EnvToolSelectionContext {
+  messages: ReadonlyArray<unknown>;
+  /** Every registered tool, before any is left out. */
+  tools: ReadonlyArray<{ name: string; description: string }>;
+  signal?: AbortSignal;
+}
+
+/**
+ * glove-core's `ToolGroup`, structurally: choose which verbs each model
+ * request is offered. With neither function, every verb is.
+ */
+export interface EnvToolGroup {
+  /** Pointed at a single verb: asked per verb, before each model request. */
+  include?: (tool: { name: string; description: string }, context: EnvToolSelectionContext) => boolean | Promise<boolean>;
+  /** Over the whole set: given the verbs that passed `include`, return the ones to offer. Matched by name. */
+  filter?: (
+    tools: ReadonlyArray<{ name: string; description: string }>,
+    context: EnvToolSelectionContext,
+  ) => ReadonlyArray<{ name: string }> | Promise<ReadonlyArray<{ name: string }>>;
 }
 
 /**

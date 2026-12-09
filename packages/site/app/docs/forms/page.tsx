@@ -621,6 +621,16 @@ later: Travel (how they travelled, mileage or ticket) · Approval (cost centre, 
         </tbody>
       </table>
 
+      <p>
+        <code>useFormRunner</code> and <code>useFormReader</code> take{" "}
+        <code>tools: {"{ allow, deny }"}</code> to fix which of these are
+        folded. They also take <code>include(tool, ctx)</code> and{" "}
+        <code>filter(tools, ctx)</code>, which run before every model request,
+        after <code>tools</code>, and choose which folded form tools that
+        request is offered. With neither, all of them are. See{" "}
+        <a href="/docs/per-request">Per-request tools</a>.
+      </p>
+
       <h2 id="wiring">Wiring</h2>
 
       <CodeBlock

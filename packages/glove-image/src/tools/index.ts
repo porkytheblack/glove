@@ -3,6 +3,7 @@
 import z from "zod";
 import type {
   GloveFoldArgs,
+  ToolGroup,
   ModelAdapter,
   NotifySubscribersFunction,
   ToolResultData,
@@ -62,7 +63,8 @@ export interface ReviewConfig {
   rubric?: string;
 }
 
-export interface MountImageConfig {
+/** `include` / `filter` choose which of the mounted tools each model request is offered; neither, all of them. */
+export interface MountImageConfig extends ToolGroup {
   adapter: ImageModelAdapter;
   assets: ImageAssetStore;
   library: ImageLibraryAdapter;
@@ -1135,24 +1137,27 @@ export async function mountImage(
   };
   const gate = config.requirePermission ?? false;
 
-  glove.fold(buildGenerateTool(ctx, gate));
-  glove.fold(buildEditTool(ctx, gate));
-  glove.fold(buildRegenerateTool(ctx, gate));
-  glove.fold(buildImportTool(ctx));
-  glove.fold(buildDescribeTool(ctx));
-  glove.fold(buildAssetListTool(ctx));
-  glove.fold(buildAssembleTool(ctx));
-  glove.fold(buildUsageTool(ctx));
+  const group: ToolGroup = { include: config.include, filter: config.filter };
+  const fold = <I>(tool: GloveFoldArgs<I>) => glove.fold({ ...tool, group });
 
-  glove.fold(buildCharacterGetTool(ctx));
-  glove.fold(buildCharacterListTool(ctx));
-  glove.fold(buildSceneGetTool(ctx));
-  glove.fold(buildSceneListTool(ctx));
+  fold(buildGenerateTool(ctx, gate));
+  fold(buildEditTool(ctx, gate));
+  fold(buildRegenerateTool(ctx, gate));
+  fold(buildImportTool(ctx));
+  fold(buildDescribeTool(ctx));
+  fold(buildAssetListTool(ctx));
+  fold(buildAssembleTool(ctx));
+  fold(buildUsageTool(ctx));
+
+  fold(buildCharacterGetTool(ctx));
+  fold(buildCharacterListTool(ctx));
+  fold(buildSceneGetTool(ctx));
+  fold(buildSceneListTool(ctx));
 
   if (config.curate ?? true) {
-    glove.fold(buildCharacterSaveTool(ctx));
-    glove.fold(buildCharacterRemoveTool(ctx));
-    glove.fold(buildSceneSaveTool(ctx));
-    glove.fold(buildSceneRemoveTool(ctx));
+    fold(buildCharacterSaveTool(ctx));
+    fold(buildCharacterRemoveTool(ctx));
+    fold(buildSceneSaveTool(ctx));
+    fold(buildSceneRemoveTool(ctx));
   }
 }

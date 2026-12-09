@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Glove, MemoryStore, Displaymanager, type ModelAdapter, type StoreAdapter } from "../src/index";
+import { Glove, MemoryStore, DisplayManager, type ModelAdapter, type StoreAdapter } from "../src/index";
 
 const todo = { content: "Run tests", activeForm: "Running tests", status: "in_progress" };
 const model: ModelAdapter = {
@@ -15,7 +15,7 @@ function createGlove(store?: StoreAdapter, adapter = model) {
   return new Glove({
     store,
     model: adapter,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "Manage tasks",
     compaction_config: { compaction_instructions: "Summarize" },
   });

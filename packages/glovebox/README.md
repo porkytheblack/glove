@@ -35,7 +35,7 @@ The build CLI emits a Dockerfile, a `nixpacks.toml` (Railway-flavored alternativ
 ```ts
 // glovebox.ts — the entry the build CLI compiles
 import { Glove } from "glove-core/glove"
-import { Displaymanager } from "glove-core/display-manager"
+import { DisplayManager } from "glove-core/display-manager"
 import { SqliteStore } from "glove-core"
 import { createAdapter } from "glove-core/models/providers"
 import { z } from "zod"
@@ -50,7 +50,7 @@ const exec = promisify(execFile)
 const agent = new Glove({
   store: new SqliteStore({ dbPath: "/work/glove.db", sessionId: "trim" }),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt:
     "You trim media files. Inputs land in /input, write trimmed files to /output.",
   compaction_config: { compaction_instructions: "Summarize the conversation." },

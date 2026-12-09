@@ -43,3 +43,4 @@ export {
   type DiscoveryKind,
 } from "./discovery";
 export { closest, DEFAULT_ELIDE, elide, type ElideLimits, type ElideOptions } from "./shared";
+export { createFnScope, fnsInScope, type FnScope, type FnScopeOptions, type FnScopeResolver } from "./scope";

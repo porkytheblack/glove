@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import {
-  Displaymanager,
+  DisplayManager,
   Glove,
   MemoryStore,
   ToolPermissionDeferred,
@@ -36,7 +36,7 @@ function record(target: { addSubscriber(s: any): unknown }, modelRequests = fals
   return seen;
 }
 
-function make(model: ModelAdapter, store = new MemoryStore("observability"), displayManager = new Displaymanager()) {
+function make(model: ModelAdapter, store = new MemoryStore("observability"), displayManager = new DisplayManager()) {
   return new Glove({ model, store, displayManager, systemPrompt: "You help.", compaction_config: { compaction_instructions: "Summarize" } });
 }
 
@@ -122,7 +122,7 @@ test("calls that never run get a result but no tool_use_start", async () => {
   assert.deepEqual(seen.filter((e) => e.type === "tool_use_result").map((e) => e.data.id), ["missing", "invalid"]);
 });
 
-class DeferringDisplay extends Displaymanager {
+class DeferringDisplay extends DisplayManager {
   override async pushAndWait<I, O>(slot: Omit<Slot<I>, "id">): Promise<O> {
     if (slot.renderer !== "permission_request") return super.pushAndWait(slot);
     throw new ToolPermissionDeferred("Waiting for the person.", { approvalId: "approval-1" });

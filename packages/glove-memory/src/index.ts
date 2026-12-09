@@ -83,6 +83,7 @@ export {
   // Tool allowlisting
   selectTools,
   selectFoldArgs,
+  groupFoldArgs,
 } from "./tools";
 export type {
   ToolSelection,

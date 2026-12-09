@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { Glove, MemoryStore, Displaymanager, type ModelAdapter, type SubscriberEvent } from "../src/index";
+import { Glove, MemoryStore, DisplayManager, type ModelAdapter, type SubscriberEvent } from "../src/index";
 
 type Recorded = { type: SubscriberEvent["type"]; data: any };
 
 function make(model: ModelAdapter) {
-  return new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "You plan trips.", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 } });
+  return new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "You plan trips.", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 } });
 }
 
 test("model_request reports what each model call receives, and model_request_end how it ended", async () => {
@@ -74,7 +74,7 @@ test("an aborted model call ends as aborted", async () => {
 test("compaction requests say so", async () => {
   const store = new MemoryStore("compaction-request");
   await store.addTokens({ tokens_in: 500, tokens_out: 0 });
-  const builder = new Glove({ model: { name: "m", setSystemPrompt() {}, async prompt() { return { messages: [{ sender: "agent", text: "Summary" }], tokens_in: 1, tokens_out: 1 }; } }, displayManager: new Displaymanager(), systemPrompt: "S", compaction_config: { compaction_instructions: "Summarize now", compaction_context_limit: 100 } });
+  const builder = new Glove({ model: { name: "m", setSystemPrompt() {}, async prompt() { return { messages: [{ sender: "agent", text: "Summary" }], tokens_in: 1, tokens_out: 1 }; } }, displayManager: new DisplayManager(), systemPrompt: "S", compaction_config: { compaction_instructions: "Summarize now", compaction_context_limit: 100 } });
   const purposes: string[] = [];
   builder.addSubscriber({ modelRequests: true, async record(type, data: any) { if (type === "model_request") purposes.push(data.purpose); } });
   const agent = builder.build(store);

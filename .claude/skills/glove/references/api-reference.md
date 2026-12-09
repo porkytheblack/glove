@@ -27,13 +27,13 @@ import { Glove } from "glove-core";
 
 const agent = new Glove({
   store?: StoreAdapter,                   // Optional — defaults to a fresh MemoryStore. Can also be supplied later to .build(store).
-  model: ModelAdapter,                    // Required — LLM provider
-  displayManager: DisplayManagerAdapter,  // Required — UI slot management
+  model: ModelAdapter | (() => ModelAdapter), // Required — LLM provider, or a sync function asked before every model request
+  displayManager?: DisplayManagerAdapter, // Optional — defaults to a new DisplayManager
   systemPrompt: string,                   // Required — system instructions
   serverMode?: boolean,                   // Canonical "I am headless" flag — drives default permission gating + MCP discovery policy. Default: false.
   maxRetries?: number,                    // Tool retry limit (default: 3)
   maxConsecutiveErrors?: number,          // Reserved
-  compaction_config: {                    // Required
+  compaction_config: {                    // Required — or a sync function returning this, read each time a setting is used
     compaction_instructions: string,      // Summarization prompt
     max_turns?: number,                   // Turn limit (default: 120)
     compaction_context_limit?: number,    // Token threshold (default: 100k)
@@ -51,6 +51,9 @@ const agent = new Glove({
   .defineSkill(args)            // Register `/name` skill
   .defineSubAgent(args)         // Register a subagent the model routes to via glove_invoke_subagent
   .setDisplayManager(dm)        // Swap the display manager (chainable, also callable post-build)
+  .filterTools((tools, { messages, signal }) => tools.filter(...))
+                                // Narrow the tools offered to each model request (chainable; filters compose in order,
+                                // run after each tool's `include`, match by name and keep registration order)
   .addSubscriber(subscriber)    // Add event subscriber (chainable)
   .addContextProvider(fn)       // Transient live state at the model-input tail; returns an unregister function
   .addTurnPreparer(fn)          // Work before every turn (processRequest runs it first); returns an unregister function
@@ -63,7 +66,7 @@ await agent.getRuntimeContext(signal?, delivery?);       // resolve snapshots wi
 await agent.emitEvent({ id, source, kind?, content, whenIdle?, expiresAt?, metadata? }); // → "queued" | "woke" | "deferred" | "dropped" | "duplicate"
 agent.notifyUserActivity();                              // the user is present; the default policy defers instead of waking
 agent.addTurnPreparer(async (signal) => { … });          // runs inside the turn queue before every request AND event wake; a throw fails that turn
-agent.setModel(newModelAdapter);  // Hot-swap model at runtime
+agent.setModel(newModelAdapter);  // Hot-swap model at runtime — an adapter, or a function like `model` above
 agent.fold({ ... });              // Legal post-build — adds tools mid-session (used by the MCP discovery subagent)
 agent.rebuild(store?);            // Alias for build(store?) when re-binding to a new store post-construction
 
@@ -77,6 +80,27 @@ await hold.historyContext();                      // "history" context that chan
 await hold.release();                             // requests and wakes resume; leftover events go to the event policy
 ```
 
+### Model and compaction config as functions
+
+`model` and `compaction_config` take the value, or a sync function with no arguments that returns it:
+
+```typescript
+const agent = new Glove({
+  model: () => (session.plan === "pro" ? sonnet : haiku),
+  compaction_config: () => ({
+    compaction_instructions: "Summarise the work so far.",
+    compaction_context_limit: session.contextBudget,
+  }),
+  systemPrompt,
+}).build();
+```
+
+- **`model`** is called before every model request: each turn, each step between tools, and compaction's summary request. The adapter it returns is given the system prompt before the request, since it may differ from the last one. `glove.model` returns its current answer, and `setModel` takes either form.
+- **`compaction_config`** is called each time a setting is read: the turn limit before every model call, the token limit after each response and tool step, and the instructions when compaction runs. `observer.setMaxTurns()` and the other setters still win over it.
+- The function isn't called at construction. `build(store)` and `rebuild` keep it.
+
+**Sharing an adapter.** An adapter holds one system prompt, so Glove gives it the prompt immediately before every request, a static model included. Gloves with different prompts — a parent and its subagents, or concurrent runs — can share one adapter instance, even mid-request. That relies on one rule for custom adapters, which the built-in ones follow: read the system prompt synchronously when `prompt()` is called, before the first `await`.
+
 The runnable returned by `build()` exposes `model`, `displayManager`, and `serverMode` as read-only fields so subagents and dynamically-folded tools (e.g. MCP discovery) can inherit them.
 
 ### GloveFoldArgs<I>
@@ -89,11 +113,16 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   jsonSchema?: Record<string, unknown>,   // Raw JSON Schema. When set, executor skips local Zod validation. Used by bridgeMcpTool.
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),  // boolean gates every call; function form gates per-input (return true to require check, false to skip)
   unAbortable?: boolean,                  // When true, tool runs to completion even if abort signal fires (e.g. voice barge-in)
+  include?: (tool: GloveFoldArgs<I>, context: { messages, signal? }) => boolean | Promise<boolean>,
+                                          // Offer the tool to this model request? Checked before every model call; absent = always.
+                                          // Runs before filterTools. A tool left out of a request is refused if the model calls it.
+  group?: ToolGroup,                      // The set this tool was mounted with ({ include?, filter? }); see "Choosing tools per request".
   do: (
     input: I,
     display: DisplayManagerAdapter,
     glove: IGloveRunnable,
     signal?: AbortSignal,
+    selection?: ToolSelectionContext,
   ) => Promise<ToolResultData>,
   generateToolSummary?: (summaryArgs?: unknown) => Promise<string>,
   // ^ `glove` is the running Glove instance — used by subagent-folded tools (e.g. discovermcp's `activate`)
@@ -101,18 +130,55 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   // ^ `signal` is the active request's AbortSignal. Forward it into long-running internal work so abort
   //   propagates. Tools that ignore it still get the executor's abortable-promise unwind for free; tools
   //   marked `unAbortable: true` should ignore signal entirely.
+  // ^ `selection` is the `{ messages, tools, signal }` the calling model request chose its tools with —
+  //   the same object for every call from one response; absent when the tool runs outside the agent loop.
+  //   REPL mounts use it to work out their function scope once per request.
   // ^ `generateToolSummary` is called by the Executor when `do()` returns `generateSummaryArgs`. Returned
   //   string lands on `result.summary` and replaces `result.data` in older context when the Glove was
   //   constructed with `enableToolResultSummary: true`. See "Tool result summaries" further down.
 }
 ```
 
+### Choosing tools per request
+
+Before every model call — between tool steps too — Glove decides which registered tools the request is offered:
+
+1. **`include`, pointed at a single definition.** A tool's own `include(tool, ctx)`, then its group's `include(tool, ctx)`; both must return true.
+2. **Group `filter`, over a set.** Tools folded with the same `group` object are filtered together: `filter(tools, ctx)` runs once over the group's tools that passed `include` and returns the ones to keep.
+3. **`filterTools`, over everything.** The builder's filters run last, in the order added, over every tool still in play (built-ins included).
+
+`ctx` is `{ messages, tools, signal }` — the request's messages and every registered tool. Filters can only narrow: returned tools are matched by name and keep registration order. With no `include` or `filter` anywhere, every tool is offered. A tool left out of a request is refused if the model calls it from that request's response; an `include` or filter that throws fails the request.
+
+`glove.selectTools(tools, ctx)` runs the same three steps over a list you give it, registered or not: use it to hold tools reached another way (from a REPL, say) to the agent's choice for the request. Group filters see only the given tools of their group. A tool's `do` receives the request's `ctx` as its fifth argument.
+
+**Tool mounters** take the same two options and pass them as one group for everything they mount:
+
+```typescript
+await mountMcp(glove, { adapter, entries, include: (tool, { messages }) => !tool.name.startsWith("billing__") });
+useResourcesCurator(glove, adapter, { tools: { deny: ["remove"] }, filter: (tools) => readOnly ? tools.filter(isRead) : tools });
+mountWorkingEnvironment(glove, { env, filter: (tools) => tools.filter((t) => !mutating.has(t.name)) });
+```
+
+These support them: `mountDatabase`, `mountImage`, `mountVideo`, `mountClassifier`, `mountMesh`, `mountMcp` (one group across all its servers, reloaded and later-activated), `mountMcpToolSet` (`group`), glove-memory's `use*` helpers, `useFacts` (4th argument), `mountWorkingEnvironment`, and glove-react (`include` per `ToolConfig`, `filterTools` on `useGlove` / `GloveClient`). Static, fold-time options are separate and still apply first: glove-memory's `tools: { allow, deny }`, glove-mcp's `filterTools(def, entry)`.
+
+**REPL mounts** (`mountJs`, `mountPy`, `mountLisp`, and the script surface of `mountBrowser` / `mountSandbox`) apply `include` / `filter` to the registered **functions**, not to their tools: they decide what enters the REPL's scope for each request. `include(fn, ctx)` is asked per `ToolFn`, `filter(fns, ctx)` over those that passed; neither means every registered function. `execute_js` and the discovery tools stay offered (narrow those with `filterTools`).
+
+```typescript
+mountJs(glove, {
+  session,
+  include: (fn, { messages }) => fn.readOnlyHint !== false || userApprovedWrites(messages),
+  filter: (fns) => fns.filter((fn) => fn.server !== "billing"),
+});
+```
+
+The scope is worked out once per model request, from the same context the request's tools were chosen with, so a program and the discovery calls in one response see the same functions. `fns()` / `servers()` / `search()` / `describe()` (and `list_functions` and the other discovery tools) list only what is in scope; calling anything else fails with "… is not available in this request", including through a reference kept from an earlier program. A scoped mount primes progressive discovery: `discovery: "full"` throws, `"auto"` resolves to progressive. Lisp resources are not scoped. On `mountBrowser` / `mountSandbox` with `surface: "tools"`, each operation is its own tool, so `include` / `filter` (still given the operation as a `ToolFn`) choose which operation tools are offered. Outside the mounters, `createFnScope(list, { include, filter })` from `glove-scratchpad/fns` builds the resolver the sessions' `execute(code, { scope })` takes.
+
 ### DisplayManager
 
 ```typescript
-import { Displaymanager } from "glove-core";
+import { DisplayManager } from "glove-core";
 
-const dm = new Displaymanager();
+const dm = new DisplayManager();
 dm.subscribe((stack) => { /* stack changed */ });  // Returns unsubscribe fn
 
 // Non-blocking — returns slot ID
@@ -1709,7 +1775,7 @@ Protocol (matches LiveKit Agents' plugins — a glove agent is indistinguishable
 | `glove-core` | Everything (barrel) | Yes |
 | `glove-core/core` | Core types, Agent, PromptMachine, Executor, Observer | Yes |
 | `glove-core/glove` | Glove builder class | Yes |
-| `glove-core/display-manager` | Displaymanager | Yes |
+| `glove-core/display-manager` | DisplayManager | Yes |
 | `glove-core/tools/task-tool` | Task tool factory | Yes |
 | `glove-core/tools/inbox-tool` | Inbox tool factory | Yes |
 | `glove-core/models/anthropic` | AnthropicAdapter | No |
@@ -2075,7 +2141,7 @@ class Glove implements IGloveBuilder, IGloveRunnable {
 
 interface IGloveRunnable {
   processRequest(request: string | ContentPart[], signal?: AbortSignal): Promise<ModelPromptResult | Message>;
-  setModel(model: ModelAdapter): void;
+  setModel(model: ModelSource): void;    // ModelAdapter | (() => ModelAdapter)
   setSystemPrompt(prompt: string): void;
   getSystemPrompt(): string;
   /** Swap the display manager for this Glove. Useful for subagents that want to share the parent's display stack mid-run. */
@@ -2100,7 +2166,7 @@ interface IGloveRunnable {
   /** Re-bind to a new store post-construction. Equivalent to .build(store). */
   rebuild(store?: StoreAdapter): IGloveRunnable;
   readonly displayManager: DisplayManagerAdapter;
-  readonly model: ModelAdapter;
+  readonly model: ModelAdapter;          // the adapter a request would go to now (a model function's current answer)
   readonly serverMode: boolean;
 }
 ```
@@ -2178,13 +2244,13 @@ Behavioural details:
 ```ts
 interface GloveConfig {
   store: StoreAdapter;
-  model: ModelAdapter;
+  model: ModelSource;                    // ModelAdapter | (() => ModelAdapter)
   displayManager: DisplayManagerAdapter;
   systemPrompt: string;
   serverMode?: boolean;                  // new — canonical "I am headless" flag
   maxRetries?: number;
   maxConsecutiveErrors?: number;
-  compaction_config: CompactionConfig;
+  compaction_config: CompactionConfigSource; // CompactionConfig | (() => CompactionConfig)
   enableToolResultSummary?: boolean;     // opt-in older-tool-result compression. See "Tool result summaries".
 }
 ```

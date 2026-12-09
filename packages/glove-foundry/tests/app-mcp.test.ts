@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { JsSession } from "glove-js";
 import { z } from "zod";
 import { compileAgentDefinition } from "../src/agent-runtime.js";
@@ -47,7 +47,7 @@ function runnable() {
   return new Glove({
     model: new FoundryEchoModel(),
     store: new MemoryStore("foundry-app-mcp-test"),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     serverMode: true,
     systemPrompt: "Test",
     compaction_config: { compaction_instructions: "Test" },

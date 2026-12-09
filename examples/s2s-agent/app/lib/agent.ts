@@ -6,7 +6,7 @@
 // or take a note and you can see the tool call land on the page, which makes
 // "the voice model really is calling my Glove tools" verifiable by eye.
 
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { s2sDrivenModel, type CreateS2SAdapterArgs } from "glove-voice-s2s";
 import { z } from "zod";
 
@@ -42,7 +42,7 @@ export function buildAgent(s2s: CreateS2SAdapterArgs) {
     // typed turn-taking knobs — so RealtimeAgent derives the provider
     // session from the agent itself: new RealtimeAgent({ agent }).
     model: s2sDrivenModel({ label: "aria-demo", ...s2s }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: SYSTEM_PROMPT,
     compaction_config: {
       compaction_instructions: "Summarize the conversation so far.",

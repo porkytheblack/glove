@@ -289,6 +289,15 @@ classifiers.addSource("crm", { description: "Open CRM notes", load: loadNotes })
         single fixed judgement, use <code>defineClassifierTool()</code> instead,
         which asks your questions over the agent&apos;s input.
       </p>
+      <p>
+        <code>mountClassifier</code> also takes <code>include(tool, ctx)</code>{" "}
+        and <code>filter(tools, ctx)</code>. They run before every model request
+        and choose which of the four tools that request is offered, for example{" "}
+        <code>glove_classify_source</code> only while the user is working
+        through the inbox. With neither, all four are offered. Names follow{" "}
+        <code>prefix</code> when you set one. See{" "}
+        <a href="/docs/per-request">Per-request tools</a>.
+      </p>
 
       <h2 id="code">In code: REPLs and working environments</h2>
       <p>

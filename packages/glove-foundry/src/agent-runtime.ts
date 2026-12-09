@@ -8,6 +8,7 @@ import type {
   IGloveRunnable,
   InboxItem,
   ModelAdapter,
+  ModelSource,
   SubscriberAdapter,
   SubscriberEvent,
   SubscriberEventDataMap,
@@ -50,6 +51,8 @@ import {
   type FoundryMeshConfig,
   type FoundryExecutionContext,
   type Resolvable,
+  type PerRequest,
+  compactionConfigOf,
   hostedMeshOptions,
   isMeshTransport,
 } from "./definition.js";
@@ -526,7 +529,7 @@ async function executeDefinition(
 
     const [model, systemPrompt, displayManager, compactionLimit, compactionInstructions, maxTurns] =
       await Promise.all([
-        resolveOptional("model", definition.model, HANDLER_ONLY_MODEL),
+        resolveOptional<ModelSource>("model", definition.model, HANDLER_ONLY_MODEL),
         resolveOptional("systemPrompt", definition.systemPrompt, ""),
         resolveOptional(
           "displayManager",
@@ -543,9 +546,9 @@ async function executeDefinition(
             policy: readApprovalPolicy(process.env[FOUNDRY_APPROVAL_POLICY_ENV]),
           }),
         ),
-        resolveOptional<number | undefined>("compactionLimit", definition.compactionLimit, undefined),
-        resolveOptional("compactionInstructions", definition.compactionInstructions, "Preserve goals, decisions, unresolved work, tool results, and pending inbox items."),
-        resolveOptional<number | undefined>("maxTurns", definition.maxTurns, undefined),
+        resolveOptional<PerRequest<number> | undefined>("compactionLimit", definition.compactionLimit, undefined),
+        resolveOptional<PerRequest<string>>("compactionInstructions", definition.compactionInstructions, "Preserve goals, decisions, unresolved work, tool results, and pending inbox items."),
+        resolveOptional<PerRequest<number> | undefined>("maxTurns", definition.maxTurns, undefined),
       ]);
     // The controller owns durable idle wake/defer timers across process lifetimes.
     // A run never wakes itself: an event that arrives while no turn runs waits
@@ -576,7 +579,7 @@ async function executeDefinition(
         controls.emit({ type: "foundry.event.prepare.failed", data: { id: event.id, message: cause instanceof Error ? cause.message : String(cause) } });
       },
     } : undefined);
-    const base = new Glove({
+    const builder = new Glove({
       ...(runtimeStore ? { store: runtimeStore } : {}),
       events: { queue: eventQueue, policy: () => "defer", deferTimeoutMs: Infinity, formatter: formatRunEvents },
       model,
@@ -585,15 +588,16 @@ async function executeDefinition(
       serverMode: definition.serverMode ?? true,
       ...(definition.maxRetries !== undefined ? { maxRetries: definition.maxRetries } : {}),
       ...(definition.maxConsecutiveErrors !== undefined ? { maxConsecutiveErrors: definition.maxConsecutiveErrors } : {}),
-      compaction_config: {
-        compaction_instructions: compactionInstructions,
-        ...(maxTurns !== undefined ? { max_turns: maxTurns } : {}),
-        ...(compactionLimit !== undefined ? { compaction_context_limit: compactionLimit } : {}),
-      },
+      compaction_config: compactionConfigOf({ instructions: compactionInstructions, maxTurns, limit: compactionLimit }),
       ...(definition.enableToolResultSummary !== undefined
         ? { enableToolResultSummary: definition.enableToolResultSummary }
         : {}),
-    }).build();
+    });
+    const toolFilters = definition.filterTools === undefined
+      ? []
+      : typeof definition.filterTools === "function" ? [definition.filterTools] : definition.filterTools;
+    for (const filter of toolFilters) builder.filterTools((tools, context) => filter(tools, context, assemblyContext));
+    const base = builder.build();
     base.addSubscriber(subscriber);
     // Which step folded which tool, for the inspector's Composition view.
     const assembly = assemblyRecorder(base);
@@ -946,6 +950,10 @@ async function executeDefinition(
     const meshHosted = Boolean(hostedMesh && (hostedMesh.mount?.(assemblyContext) ?? true))
       && !(ownThread && isTakenOverBy(ownThread, request.agentId));
     if (hostedMesh && meshHosted) {
+      // One group, so the filter decides over the mesh tools together.
+      const meshGroup = hostedMesh.include || hostedMesh.filter
+        ? { include: hostedMesh.include, filter: hostedMesh.filter }
+        : undefined;
       for (const tool of createMeshTools({
         definitionId: id,
         agentId: request.agentId,
@@ -955,7 +963,7 @@ async function executeDefinition(
         call: callMesh,
         waitFrom,
         pending: pendingReply,
-      })) foldBuiltin(tool);
+      })) foldBuiltin(meshGroup ? { ...tool, group: meshGroup } : tool);
       controls.emit({
         type: "foundry.mesh.mounted",
         data: { open: assemblyContext.threads.length, thread: ownThread?.id ?? null },
@@ -989,6 +997,7 @@ async function executeDefinition(
       ...(repl ? { repl } : {}),
       deferRepl: Boolean(repl?.programmaticTools),
       apps: () => installedApps,
+      toolFilters: toolFilters.length > 0,
     });
     cleanups.push(workbench.dispose);
     assembly.mark("workbench", "Working environment");
@@ -1203,6 +1212,8 @@ async function executeDefinition(
         // Optional live mesh transport. Durable addressed delivery belongs to the controller journal.
         delivery: mesh.delivery ?? "inbox",
         ...(mesh.whenIdle ? { whenIdle: mesh.whenIdle } : {}),
+        ...(mesh.include ? { include: mesh.include } : {}),
+        ...(mesh.filter ? { filter: mesh.filter } : {}),
         adapter: mesh.adapter,
         identity: {
           id: mesh.identity?.id ?? request.agentId,

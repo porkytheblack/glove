@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect } from "effect";
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { z } from "zod";
 import {
   defineAgentApplication,
@@ -18,7 +18,7 @@ function runnable() {
   return new Glove({
     model: new FoundryEchoModel(),
     store: new MemoryStore("foundry-capability-test"),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     serverMode: true,
     systemPrompt: "Test",
     compaction_config: { compaction_instructions: "Test" },

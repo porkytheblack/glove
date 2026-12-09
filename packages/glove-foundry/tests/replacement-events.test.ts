@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import { Displaymanager, Glove, MemoryStore, type Message } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, type Message } from "glove-core";
 import { z } from "zod";
 import { compileAgentDefinition } from "../src/agent-runtime.js";
 import { defineAgent, FOUNDRY_EXECUTION_MARKER } from "../src/definition.js";
@@ -35,7 +35,7 @@ for (const eventTurn of [true, false]) test(`build ${mode} receives and acknowle
     build: (base) => mode === "wrapper" ? new Proxy(base, { get(target, key) {
       const value = Reflect.get(target, key);
       return typeof value === "function" ? value.bind(target) : value;
-    } }) : new Glove({ model, store, displayManager: new Displaymanager(), systemPrompt: "Replacement prompt", compaction_config: { compaction_instructions: "Summarize" },
+    } }) : new Glove({ model, store, displayManager: new DisplayManager(), systemPrompt: "Replacement prompt", compaction_config: { compaction_instructions: "Summarize" },
       ...(mode === "deferred policy" ? { events: { policy: () => "defer" as const, deferTimeoutMs: Infinity } } : {}),
     }).build(),
   });
@@ -70,7 +70,7 @@ for (const during of ["build", "tool execution"] as const) test(`replacement rec
     let calls = 0;
     const definition = defineAgent({ description: "Live replacement", systemPrompt: "Assembled", run: (_agent, ctx) => ctx.defaultRun(), build: async () => {
       if (during === "build") await arrive();
-      return new Glove({ displayManager: new Displaymanager(), systemPrompt: "Replacement", compaction_config: { compaction_instructions: "Summarize" },
+      return new Glove({ displayManager: new DisplayManager(), systemPrompt: "Replacement", compaction_config: { compaction_instructions: "Summarize" },
         model: { name: "mock", setSystemPrompt() {}, async prompt(request) {
           seen.push(structuredClone(request.messages));
           if (calls++ === 0 && during === "tool execution") return { messages: [{ sender: "agent" as const, text: "", tool_calls: [{ id: "wait", tool_name: "wait", input_args: {} }] }], tokens_in: 1, tokens_out: 1 };

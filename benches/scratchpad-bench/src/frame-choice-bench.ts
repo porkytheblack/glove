@@ -16,7 +16,7 @@
  */
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createAdapter, Glove, Displaymanager, MemoryStore, type ModelAdapter } from "glove-core";
+import { createAdapter, Glove, DisplayManager, MemoryStore, type ModelAdapter } from "glove-core";
 import { JsSession, buildExecuteJsTool, buildDiscoveryTools, type Frame } from "glove-js";
 import { fnsFromMcp } from "glove-scratchpad/fns/mcp";
 import { sampleResultShapes, fnSignature, type ToolFn } from "glove-scratchpad/fns";
@@ -134,7 +134,7 @@ function buildChoiceArm(model: ModelAdapter, fns: ToolFn[], order: Frame[], cfg:
   const glove = new Glove({
     store: new MemoryStore(`choice_${Math.floor(Math.random() * 1e9)}`),
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: `${preamble}\n\n${SHARED_ROLE}`,
     serverMode: true,
     maxRetries: 2,

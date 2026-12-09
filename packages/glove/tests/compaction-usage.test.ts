@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { z } from "zod";
 import {
   Context,
-  Displaymanager,
+  DisplayManager,
   Glove,
   MemoryStore,
   Observer,
@@ -92,7 +92,7 @@ describe("Compaction partway through a request", () => {
         return { messages: [{ sender: "agent", text: "Leo wants 8. Shall I say yes?" }], tokens_in: 1, tokens_out: 1 };
       },
     };
-    const builder = new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "You help Rosa.", compaction_config: { compaction_instructions: "Summarize", compaction_context_limit: 100 } });
+    const builder = new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "You help Rosa.", compaction_config: { compaction_instructions: "Summarize", compaction_context_limit: 100 } });
     builder.fold({ name: "read_mail", description: "Read mail", inputSchema: z.object({}), do: async () => ({ status: "success", data: "Leo: can we do 8?" }) });
     const agent = builder.build(store);
 

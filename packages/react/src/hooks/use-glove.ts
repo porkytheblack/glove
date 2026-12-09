@@ -9,9 +9,10 @@ import type {
   SubscriberEventDataMap,
   ContentPart,
   Message,
+  ToolFilter,
 } from "glove-core/core";
 import { Glove } from "glove-core/glove";
-import { Displaymanager } from "glove-core/display-manager";
+import { DisplayManager } from "glove-core/display-manager";
 import type {
   GloveState,
   ToolConfig,
@@ -74,6 +75,12 @@ export interface UseGloveConfig {
   // ── Agent config (all optional — falls back to GloveClient defaults) ───
   systemPrompt?: string;
   tools?: ToolConfig[];
+  /**
+   * Narrow the tools offered to each model request: given the tools still in
+   * play (after each tool's `include`), return the ones to keep. Read on every
+   * request, so a new function takes effect without rebuilding the agent.
+   */
+  filterTools?: ToolFilter;
   compaction?: CompactionConfig;
   /** Extra subscribers beyond the built-in state tracker */
   subscribers?: SubscriberAdapter[];
@@ -423,6 +430,8 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
   const tools = config?.tools ?? client?.tools;
   const compaction = config?.compaction ?? client?.compaction;
   const subscribers = config?.subscribers ?? client?.subscribers;
+  const filterToolsRef = useRef<ToolFilter | undefined>(undefined);
+  filterToolsRef.current = config?.filterTools ?? client?.filterTools;
 
   const getSessionId = config?.getSessionId ?? client?.getSessionId;
   const hasExternalStore = !!config?.store;
@@ -538,7 +547,7 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
 
   // Refs that persist across renders
   const gloveRef = useRef<ReturnType<Glove["build"]> | null>(null);
-  const dmRef = useRef<Displaymanager | null>(null);
+  const dmRef = useRef<DisplayManager | null>(null);
   const subscriberRef = useRef<ReactSubscriber | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -568,7 +577,7 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
     // Wait for async session ID to resolve before building
     if (!store) return;
 
-    const dm = new Displaymanager();
+    const dm = new DisplayManager();
     dmRef.current = dm;
 
     const reactSub = new ReactSubscriber(setState);
@@ -609,6 +618,10 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
     }
 
     // Register subscribers
+    builder.filterTools((available, context) =>
+      filterToolsRef.current ? filterToolsRef.current(available, context) : available,
+    );
+
     builder.addSubscriber(reactSub);
     if (subscribers) {
       for (const sub of subscribers) {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { GloveFoldArgs } from "glove-core";
+import type { GloveFoldArgs, ToolFilter, ToolInclude } from "glove-core";
 import type { AgentIdentity } from "glove-mesh";
 import { z } from "zod";
 import type { AgentAssemblyContext } from "./definition.js";
@@ -38,6 +38,13 @@ export interface FoundryMeshOptions {
    * run that must only read, such as scheduled research, from messaging anyone.
    */
   readonly mount?: (context: AgentAssemblyContext) => boolean;
+  /**
+   * Before each model request, whether one of the mounted mesh tools is
+   * offered. `mount` decides whether a run has the tools at all.
+   */
+  readonly include?: ToolInclude;
+  /** Before each model request, which of the mounted mesh tools are offered, decided over the set. */
+  readonly filter?: ToolFilter;
 }
 
 /** How an agent appears to its peers: from its instance data. */

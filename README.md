@@ -105,7 +105,7 @@ npm install glove-core
 
 ```typescript
 import { Glove } from "glove-core/glove";
-import { Displaymanager } from "glove-core/display-manager";
+import { DisplayManager } from "glove-core/display-manager";
 import { SqliteStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
@@ -122,7 +122,7 @@ const app = new Glove({
   store: new SqliteStore({ dbPath: "./glove.db", sessionId: "my-session" }),
   // Or use a simple in-memory store — see glove-core docs
   model,
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation so far.",

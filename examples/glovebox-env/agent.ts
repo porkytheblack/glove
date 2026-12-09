@@ -7,7 +7,7 @@
  * example: the deployment story should not need the agent to know it is being
  * deployed.
  */
-import { Displaymanager, Glove, createAdapter } from "glove-core";
+import { DisplayManager, Glove, createAdapter } from "glove-core";
 import { mountWorkingEnvironment, type WorkingEnvironment } from "glove-working-environment";
 
 const SYSTEM_PROMPT = `You are a document and motion studio running inside a Glovebox sandbox.
@@ -36,7 +36,7 @@ export function buildAgent(env: WorkingEnvironment) {
 
   const glove = new Glove({
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: SYSTEM_PROMPT,
     serverMode: true,
     compaction_config: {

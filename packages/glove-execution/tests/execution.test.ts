@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Glove, MemoryStore, Displaymanager, type ModelAdapter, type PromptRequest } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, type ModelAdapter, type PromptRequest } from "glove-core";
 import { HostSandboxAdapter } from "station-sandbox";
 import { stationBrowser, stationLocalSandbox, stationSandbox } from "../src/station";
 import { createSandboxAdapter, ExecutionError, mountBrowser, mountSandbox } from "../src/index";
@@ -12,7 +12,7 @@ const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 function model(seen: PromptRequest[] = []): ModelAdapter {
   return { name: "test", setSystemPrompt() {}, async prompt(request) { seen.push(request); return { messages: [{ sender: "agent", text: "done" }], tokens_in: 0, tokens_out: 0 }; } };
 }
-function agent(adapter = model()) { return new Glove({ model: adapter, store: new MemoryStore("execution-test"), displayManager: new Displaymanager(), systemPrompt: "test", compaction_config: { compaction_instructions: "preserve" } }).build(); }
+function agent(adapter = model()) { return new Glove({ model: adapter, store: new MemoryStore("execution-test"), displayManager: new DisplayManager(), systemPrompt: "test", compaction_config: { compaction_instructions: "preserve" } }).build(); }
 
 test("browser script composes open, inspection, action, verification and close in one call", async () => {
   const calls: Record<string, unknown>[] = [];

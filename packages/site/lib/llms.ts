@@ -196,13 +196,13 @@ pnpm add glove-core zod
 ## 3. Server-side agent (glove-core)
 
 \`\`\`ts
-import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514", stream: true }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation so far." },
 })
@@ -230,6 +230,33 @@ agent.addSubscriber({
   },
 });
 \`\`\`
+
+### Per-request control
+
+Before every model request (between tool steps too) Glove asks your functions
+which model, which compaction limits and which tools. Nothing is rebuilt.
+
+\`\`\`ts
+const agent = new Glove({
+  model: () => (user.stage === "power" ? strong : fast),       // sync; called per request
+  compaction_config: () => ({ compaction_instructions, compaction_context_limit: budget[user.plan] }),
+  systemPrompt,                                                 // displayManager is optional
+})
+  .fold({ ...exportCsv, include: (tool, { messages }) => user.plan !== "free" }) // one tool
+  .fold({ ...connectGmail, group: connectors })   // ToolGroup { include?, filter? }: a set, decided together
+  .filterTools((tools, ctx) => (user.stage === "onboarding" ? tools.filter(isOnboarding) : tools)) // everything, last
+  .build();
+\`\`\`
+
+- Order: each tool's \`include\`, then its group's \`include\` and \`filter\`, then \`filterTools\` in order added. ctx = { messages, tools, signal }. Filters only narrow; matched by name. A tool left out is refused if called. \`do\` gets ctx as its 5th argument.
+- Mounters (\`mountMcp\`, glove-memory \`use*\`, \`useFacts\` 4th arg, \`mountMesh\`, \`mountWorkingEnvironment\`, \`mountDatabase\`, \`mountClassifier\`, \`mountImage\`, \`mountVideo\`, goal/form runners) take \`include\` / \`filter\` as one group.
+- REPL mounts (\`mountJs\` / \`mountPy\` / \`mountLisp\`, browser/sandbox scripts) apply \`include(fn, ctx)\` / \`filter(fns, ctx)\` to the FUNCTIONS in scope per request; a scoped mount refuses \`discovery: "full"\`.
+- \`glove.selectTools(tools, ctx)\` runs the same selection over any list.
+- Adapters are primed with the system prompt before every request, so Gloves can share one adapter. Custom adapters: read the prompt before the first \`await\` in \`prompt()\`.
+- Stage-specific instructions: a runtime context provider, not a rebuilt system prompt.
+- Foundry: resolvers run per run; resolve \`model\` / \`maxTurns\` / \`compactionLimit\` / \`compactionInstructions\` to a function for per request. Definition \`filterTools(tools, ctx, run)\`. Programmatic REPL tools follow the agent's selection.
+
+Docs: ${SITE_URL}/docs/per-request
 
 ## 4. Full-stack (glove-next + glove-react)
 

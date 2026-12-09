@@ -1,5 +1,12 @@
 # glovebox-smoke
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glovebox-core@0.6.12
+
 ## 0.0.12
 
 ### Patch Changes

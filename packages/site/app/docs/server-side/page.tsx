@@ -112,7 +112,7 @@ export default function ServerSidePage() {
       </p>
 
       <CodeBlock
-        code={`import { Glove, Displaymanager, MemoryStore } from "glove-core";
+        code={`import { Glove, DisplayManager, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import z from "zod";
 
@@ -130,7 +130,7 @@ const model = createAdapter({
 
 // 3. Display manager — required, but can be empty if your
 //    tools don't need interactive UI
-const dm = new Displaymanager();
+const dm = new DisplayManager();
 
 // 4. Build the agent. Pass \`store\` explicitly, or omit it from GloveConfig
 //    and let Glove construct a fresh MemoryStore for you.
@@ -370,7 +370,7 @@ gloveBuilder.addSubscriber(new LogSubscriber());`}
         code={`import { WebSocketServer, WebSocket } from "ws";
 import { randomUUID } from "node:crypto";
 import {
-  Glove, Displaymanager, MemoryStore,
+  Glove, DisplayManager, MemoryStore,
   type SubscriberAdapter,
 } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
@@ -381,7 +381,7 @@ wss.on("connection", (ws) => {
   // Each connection gets its own agent instance.
   // Swap MemoryStore for your own StoreAdapter to persist across reconnects.
   const store = new MemoryStore(randomUUID());
-  const dm = new Displaymanager();
+  const dm = new DisplayManager();
 
   // Forward events to the WebSocket client
   const subscriber: SubscriberAdapter = {
@@ -440,10 +440,11 @@ wss.on("connection", (ws) => {
       <h2 id="display-manager">When You Need a Display Manager</h2>
 
       <p>
-        The <code>DisplayManager</code> is required in{" "}
-        <code>GloveConfig</code>, but for purely autonomous agents you can pass
-        an empty <code>new Displaymanager()</code> and never use it. It only
-        matters when tools need to interact with a user mid-execution.
+        <code>displayManager</code> is optional in <code>GloveConfig</code>.
+        Leave it out and the agent gets an empty{" "}
+        <code>new DisplayManager()</code>, which purely autonomous agents never
+        use. It only matters when tools need to interact with a user
+        mid-execution.
       </p>
 
       <PropTable
@@ -654,14 +655,14 @@ await agent.processRequest("Continue our conversation.");`}
 
       <CodeBlock
         code={`#!/usr/bin/env npx tsx
-import { Glove, Displaymanager, MemoryStore } from "glove-core";
+import { Glove, DisplayManager, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import z from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("cli"),
   model: createAdapter({ provider: "anthropic", stream: true }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You analyze code and report issues.",
   compaction_config: { compaction_instructions: "Summarize findings." },
 })
@@ -684,7 +685,7 @@ console.log(result.messages.at(-1)?.text);`}
       <h3>Background worker</h3>
 
       <CodeBlock
-        code={`import { Glove, Displaymanager } from "glove-core";
+        code={`import { Glove, DisplayManager } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { storeForJob } from "./store";
 
@@ -695,7 +696,7 @@ async function processJob(job: { id: string; prompt: string }) {
   const agent = new Glove({
     store,
     model: createAdapter({ provider: "openai", stream: false }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "You process data analysis jobs.",
     compaction_config: { compaction_instructions: "Summarize analysis." },
   })
@@ -805,7 +806,7 @@ while (true) {
 
       <p>
         You work directly with <code>glove-core</code>: the{" "}
-        <code>Glove</code> builder, <code>Displaymanager</code>, and model
+        <code>Glove</code> builder, <code>DisplayManager</code>, and model
         adapters from <code>createAdapter</code> or instantiated directly
         (e.g. <code>new AnthropicAdapter({"{ ... }"})</code>). For storage,
         either use the in-process <code>MemoryStore</code> from{" "}

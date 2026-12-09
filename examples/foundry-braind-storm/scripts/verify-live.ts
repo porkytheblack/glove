@@ -3,7 +3,7 @@ import { access, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Displaymanager, Glove, MemoryStore, createAdapter } from "glove-core";
+import { DisplayManager, Glove, MemoryStore, createAdapter } from "glove-core";
 import { runStorm } from "../lib/workforce.js";
 
 if (!process.env.GEMINI_API_KEY) throw new Error("Set GEMINI_API_KEY before running verify:live.");
@@ -11,7 +11,7 @@ const stormId = `live-check-${Date.now()}`;
 const lead = new Glove({
   store: new MemoryStore(`braind-live:${stormId}`),
   model: createAdapter({ provider: "gemini", model: process.env.BRAIND_TEXT_MODEL ?? "gemini-3.5-flash-lite", apiKey: process.env.GEMINI_API_KEY, stream: false, maxTokens: 12_000, reasoningEffort: "low" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You are Mara Vale, a decisive brand lead. Synthesize the shared team's work and make a clear recommendation.",
   serverMode: true,
   compaction_config: { compaction_instructions: "Retain decisions and artifact paths." },

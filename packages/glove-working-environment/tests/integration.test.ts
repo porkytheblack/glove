@@ -59,7 +59,7 @@ function scriptedModel(calls: ScriptedCall[], seen: { tools: string[] }) {
 }
 
 async function buildAgent(calls: ScriptedCall[]) {
-  const { Glove, Displaymanager, MemoryStore } = core!;
+  const { Glove, DisplayManager, MemoryStore } = core!;
   const env = await createWorkingEnvironment();
   const seen = { tools: [] as string[] };
   const results: Array<{ status: string; data: unknown; message?: string }> = [];
@@ -68,7 +68,7 @@ async function buildAgent(calls: ScriptedCall[]) {
   const glove = new (Glove as never as new (c: unknown) => any)({
     store: new (MemoryStore as never as new (id: string) => unknown)(`wenv_${calls.length}_${Math.random().toString(36).slice(2)}`),
     model: scriptedModel(calls, seen),
-    displayManager: new (Displaymanager as never as new () => unknown)(),
+    displayManager: new (DisplayManager as never as new () => unknown)(),
     systemPrompt: "You are a test agent.",
     serverMode: true,
     compaction_config: { compaction_instructions: "summarize" },

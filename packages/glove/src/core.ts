@@ -371,6 +371,17 @@ export interface Tool<I> {
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
   unAbortable?: boolean;
   /**
+   * Decide, before each model request, whether this tool is offered. Absent
+   * means always. A tool left out of a request is also refused if the model
+   * calls it from that request's response.
+   */
+  include?: (context: ToolSelectionContext) => boolean | Promise<boolean>;
+  /**
+   * Tools that share one group object are filtered together: its `filter`
+   * runs once per model request over the group's tools still in play.
+   */
+  group?: { readonly filter?: ToolFilter };
+  /**
    * Tool implementation.
    * Input is locally validated only when `input_schema` is provided. Raw
    * `jsonSchema` tools must validate in the implementation or bridged service.
@@ -382,11 +393,16 @@ export interface Tool<I> {
    * down. The executor already wraps `run()` with an abortable race so
    * tools that ignore `signal` still don't block the executor on abort.
    * Tools marked `unAbortable: true` should ignore `signal`.
+   *
+   * `selection` is the context the calling model request chose its tools
+   * with — every call from one response gets the same object. Absent when
+   * the tool runs outside the agent loop.
    */
   run(
     input: I,
     handOver?: (request: unknown) => Promise<unknown>,
     signal?: AbortSignal,
+    selection?: ToolSelectionContext,
   ): Promise<ToolResultData>;
   /**
    * 
@@ -394,6 +410,35 @@ export interface Tool<I> {
    * @returns 
    */
   generateSummary?: (args: unknown) => Promise<string>
+}
+
+/** What tool selection sees before a model request. */
+export interface ToolSelectionContext {
+  /** The messages the request is about to send, runtime context included. */
+  messages: ReadonlyArray<Message>;
+  /** Every registered tool, before any is left out. */
+  tools: ReadonlyArray<Tool<unknown>>;
+  signal?: AbortSignal;
+}
+
+/**
+ * Narrow a set of tools offered to a model request. Receives the tools still
+ * in play and returns the ones to keep. Tools are matched by name and keep
+ * their registration order; a name that is not in play is ignored.
+ */
+export type ToolFilter = (
+  tools: ReadonlyArray<Tool<unknown>>,
+  context: ToolSelectionContext,
+) => ReadonlyArray<{ readonly name: string }> | Promise<ReadonlyArray<{ readonly name: string }>>;
+
+/** The tools a filter kept: matched by name, in the order given. */
+export async function applyToolFilter<T extends { readonly name: string }>(
+  filter: ToolFilter,
+  tools: ReadonlyArray<T>,
+  context: ToolSelectionContext,
+): Promise<Array<T>> {
+  const kept = new Set((await filter(tools as unknown as ReadonlyArray<Tool<unknown>>, context)).map((tool) => tool.name));
+  return tools.filter((tool) => kept.has(tool.name));
 }
 
 /**
@@ -642,6 +687,32 @@ export interface ModelAdapter {
   setSystemPrompt(systemPrompt: string): void
 }
 
+/**
+ * A model adapter, or a sync function that returns one. The function is
+ * called before every model request — compaction's too — so it can choose a
+ * different adapter each time. Whichever adapter a request goes to is given
+ * the system prompt just before the call.
+ */
+export type ModelSource = ModelAdapter | (() => ModelAdapter);
+
+/** When and how the conversation is compacted. */
+export interface CompactionConfig {
+  /** The most model calls one request may make. Default 120. */
+  max_turns?: number;
+  /** What the model is asked when it summarises the conversation. */
+  compaction_instructions: string;
+  /** Tokens consumed before the conversation is compacted. Default 100 000. */
+  compaction_context_limit?: number;
+}
+
+/**
+ * A compaction config, or a sync function that returns one. The function is
+ * called each time a setting is read — the turn limit before every model
+ * call, the token limit after each response, the instructions when
+ * compaction runs.
+ */
+export type CompactionConfigSource = CompactionConfig | (() => CompactionConfig);
+
 // custom store for holding all data for the context component
 export interface StoreAdapter {
   identifier: string;
@@ -766,16 +837,44 @@ export class Context {
 export class PromptMachine {
   context: Context;
   systemPrompt: string;
-  model: ModelAdapter;
   subscribers: Array<SubscriberAdapter> = [];
   enableToolResultSummary: boolean = false
+  private source: ModelSource;
 
-  constructor(model: ModelAdapter, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean) {
+  constructor(model: ModelSource, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean) {
     this.context = ctx;
     this.systemPrompt = systemPrompt;
-    model.setSystemPrompt(systemPrompt);
-    this.model = model;
+    this.source = model;
+    if (typeof model !== "function") model.setSystemPrompt(systemPrompt);
     this.enableToolResultSummary = enableToolResultSummary ?? false
+  }
+
+  /** The adapter a request would go to now: the model function's answer, when one was given. */
+  get model(): ModelAdapter {
+    return typeof this.source === "function" ? this.source() : this.source;
+  }
+
+  /** Replace the model with an adapter, or with a function asked before every request. */
+  set model(model: ModelSource) {
+    this.source = model;
+    if (typeof model !== "function") model.setSystemPrompt(this.systemPrompt);
+  }
+
+  /** The model as it was given: the adapter, or the function. */
+  get modelSource(): ModelSource {
+    return this.source;
+  }
+
+  /**
+   * Send one request. The adapter is given this machine's system prompt in
+   * the same synchronous step as the call: an adapter can be shared — with a
+   * subagent, another run, or a model function's other callers — and holds
+   * one prompt at a time, which the built-in adapters read before their
+   * first await.
+   */
+  private send(adapter: ModelAdapter, request: PromptRequest, stream: NotifySubscribersFunction, signal?: AbortSignal) {
+    adapter.setSystemPrompt(this.systemPrompt);
+    return adapter.prompt(request, stream, signal);
   }
 
   addSubscriber(subscriber: SubscriberAdapter) {
@@ -839,13 +938,14 @@ export class PromptMachine {
     // requests run while its parent's tool call waits, on the same subscribers.
     const stream: NotifySubscribersFunction = (event_name, event_data) =>
       this.notifySubscribers(event_name, STREAMED_EVENTS.has(event_name) ? { ...event_data, request_id } as typeof event_data : event_data);
+    const adapter = this.model;
     const observers = this.subscribers.filter((s) => s.modelRequests);
-    if (!observers.length) return await this.model.prompt(request, stream, signal);
+    if (!observers.length) return await this.send(adapter, request, stream, signal);
 
     const notify: NotifySubscribersFunction = async (event_name, event_data) => {
       await Promise.all(observers.map((s) => s.record(event_name, event_data)));
     };
-    const model = this.model.name;
+    const model = adapter.name;
     await notify("model_request", {
       request_id,
       model,
@@ -857,7 +957,7 @@ export class PromptMachine {
     const started = Date.now();
     let result: ModelPromptResult;
     try {
-      result = await this.model.prompt(request, stream, signal);
+      result = await this.send(adapter, request, stream, signal);
     } catch (error) {
       const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
       // The model call's own error is the one to surface, not a subscriber's.
@@ -1033,10 +1133,22 @@ export class Executor {
     this.toolCallStack.push(call);
   }
 
-  async executeToolStack(handOver?: HandOverFunction, signal?: AbortSignal) {
+  /**
+   * Run the queued calls. `offered` names the tools the request that made
+   * them was given: a call to any other tool is answered as unknown, so a
+   * tool left out of a request cannot be called from its response. Omitted,
+   * every registered tool can run. `selection` is that request's selection
+   * context, handed to each tool's `run`.
+   */
+  async executeToolStack(handOver?: HandOverFunction, signal?: AbortSignal, offered?: ReadonlyArray<string>, selection?: ToolSelectionContext) {
     // can send error report back to the agent when it fails
 
     const toolResults: Array<ToolResult> = [];
+    const offeredNames = offered && new Set(offered.map((name) => name.toLowerCase()));
+    // Looked up live, so a tool replaced mid-stack runs as its newest version.
+    const callable = () => offeredNames
+      ? this.tools.filter((t) => offeredNames.has(t.name.toLowerCase()))
+      : this.tools;
 
     // Stamped centrally rather than at each of the seven places a result is
     // pushed: the duration belongs to the call, not to the outcome, and
@@ -1056,7 +1168,7 @@ export class Executor {
 
     for (const [index, call] of this.toolCallStack.entries()) {
       startedAt = Date.now();
-      const tool = this.tools.find(
+      const tool = callable().find(
         (t) => t.name.toLowerCase() == call.tool_name.toLowerCase(),
       );
 
@@ -1083,7 +1195,7 @@ export class Executor {
         // it guesses again, several times, before giving up on the capability
         // entirely. The list is what it already has in its tool definitions,
         // but repeating it here is cheap and lands at the moment of the miss.
-        const available = this.tools.map((t) => t.name);
+        const available = callable().map((t) => t.name);
         const near = available.filter(
           (n) => n.includes(call.tool_name) || call.tool_name.includes(n),
         );
@@ -1182,8 +1294,8 @@ export class Executor {
           // Only check abort signal for abortable tools
           if (signal?.aborted && !tool.unAbortable) throw new AbortError();
           const result = tool.unAbortable ?
-            await tool.run(validatedInput, handOver, signal) :
-            await abortablePromise(signal, tool.run(validatedInput, handOver, signal));
+            await tool.run(validatedInput, handOver, signal, selection) :
+            await abortablePromise(signal, tool.run(validatedInput, handOver, signal, selection));
 
           // add tool result summary to make future tool calls more efficient and less token consuming
           if (tool.generateSummary && result.generateSummaryArgs) {
@@ -1271,31 +1383,68 @@ export class Executor {
 }
 
 export class Observer {
-  MAX_TURNS: number = 120;
-  CONTEXT_COMPACTION_LIMIT = 100_000; // number of tokens probably needs to be configurable per ai
   ESCAPE_COMPACTION_THRESHOLD = 90 // for model tool calls and results to escape being compacted
-  COMPACTION_INSTRUCTIONS: string;
   store: StoreAdapter;
   context: Context;
   prompt: PromptMachine;
   subscribers: Array<SubscriberAdapter> = []
+  private config: CompactionConfigSource;
+  /** Values set on the observer itself, which win over the config. */
+  private overrides: Partial<CompactionConfig> = {};
 
+  /**
+   * `compaction` is the compaction instructions, with the turn and token
+   * limits after them; or a whole {@link CompactionConfigSource} — a config,
+   * or a function read each time a setting is needed — which takes the place
+   * of those three arguments.
+   */
   constructor(
     store: StoreAdapter,
     ctx: Context,
     prmpt: PromptMachine,
-    compaction_instructions: string,
+    compaction: string | CompactionConfigSource,
     max_turns?: number,
     context_compaction_limit?: number,
     escape_compaction_threshold?:number
   ) {
     this.store = store;
-    this.MAX_TURNS = max_turns ?? this.MAX_TURNS;
     this.context = ctx;
     this.prompt = prmpt;
-    this.COMPACTION_INSTRUCTIONS = compaction_instructions;
-    this.CONTEXT_COMPACTION_LIMIT = context_compaction_limit ?? this.CONTEXT_COMPACTION_LIMIT;
+    this.config = typeof compaction === "string"
+      ? { compaction_instructions: compaction, max_turns, compaction_context_limit: context_compaction_limit }
+      : compaction;
     this.ESCAPE_COMPACTION_THRESHOLD = escape_compaction_threshold ?? this.ESCAPE_COMPACTION_THRESHOLD
+  }
+
+  private get settings(): Partial<CompactionConfig> {
+    return (typeof this.config === "function" ? this.config() : this.config) ?? {};
+  }
+
+  /** The most model calls one request may make. */
+  get MAX_TURNS(): number {
+    return this.overrides.max_turns ?? this.settings.max_turns ?? 120;
+  }
+
+  set MAX_TURNS(value: number) {
+    this.overrides.max_turns = value;
+  }
+
+  /** Tokens consumed before the conversation is compacted. */
+  get CONTEXT_COMPACTION_LIMIT(): number {
+    return this.overrides.compaction_context_limit ?? this.settings.compaction_context_limit ?? 100_000;
+  }
+
+  set CONTEXT_COMPACTION_LIMIT(value: number) {
+    this.overrides.compaction_context_limit = value;
+  }
+
+  /** What the model is asked when it summarises the conversation. */
+  get COMPACTION_INSTRUCTIONS(): string {
+    return this.overrides.compaction_instructions ?? this.settings.compaction_instructions ?? "";
+  }
+
+  set COMPACTION_INSTRUCTIONS(value: string) {
+    this.overrides.compaction_instructions = value;
   }
 
   addSubscriber(subscriber: SubscriberAdapter) {
@@ -1467,6 +1616,11 @@ export interface AgentFrameworkHooks {
    * messages (events that arrived mid-loop) are saved once, right after them.
    */
   drainEvents?: (signal?: AbortSignal) => Promise<Array<Message>>;
+  /**
+   * Before every model call, after each tool's own `include`: narrow the
+   * tools the request is offered. Return tools from the ones given.
+   */
+  filterTools?: (tools: ReadonlyArray<Tool<unknown>>, context: ToolSelectionContext) => Promise<ReadonlyArray<Tool<unknown>>>;
 }
 
 /**
@@ -1474,6 +1628,47 @@ export interface AgentFrameworkHooks {
  * Matched by reference, then by content, because stores may return copies.
  * If compaction removed the message, the context goes after the summary.
  */
+/**
+ * The tools of `tools` a request with `context` is offered: each tool's
+ * `include`, then each group's filter over its members still in play, then
+ * `filter` over what is left. Order is kept; nothing is added.
+ */
+export async function selectToolsFor(
+  tools: ReadonlyArray<Tool<unknown>>,
+  context: ToolSelectionContext,
+  filter?: (tools: ReadonlyArray<Tool<unknown>>, context: ToolSelectionContext) => Promise<ReadonlyArray<Tool<unknown>>>,
+): Promise<Array<Tool<unknown>>> {
+  const { signal } = context;
+  const included = await Promise.all(tools.map((tool) => tool.include ? tool.include(context) : true));
+  if (signal?.aborted) throw new AbortError();
+  let selected = tools.filter((_, index) => included[index]);
+
+  const groups = new Map<NonNullable<Tool<unknown>["group"]>, Array<Tool<unknown>>>();
+  for (const tool of selected) {
+    if (tool.group?.filter) groups.set(tool.group, [...groups.get(tool.group) ?? [], tool]);
+  }
+  if (groups.size) {
+    const dropped = new Set<Tool<unknown>>();
+    await Promise.all([...groups].map(async ([group, members]) => {
+      const kept = new Set(await applyToolFilter(group.filter!, members, context));
+      for (const member of members) if (!kept.has(member)) dropped.add(member);
+    }));
+    if (signal?.aborted) throw new AbortError();
+    selected = selected.filter((tool) => !dropped.has(tool));
+  }
+
+  if (!filter) return selected;
+  const filtered = [...await filter(selected, context)];
+  if (signal?.aborted) throw new AbortError();
+  return filtered;
+}
+
+/** The tools one model request is offered, and the context they were chosen with. */
+interface ToolSelection {
+  tools: Array<Tool<unknown>>;
+  context: ToolSelectionContext;
+}
+
 function insertBeforeTrigger(messages: Array<Message>, trigger: Message | undefined, frozen: Array<Message>): Array<Message> {
   let index = -1;
   for (let i = messages.length - 1; trigger && i >= 0; i--) {
@@ -1572,6 +1767,16 @@ export class Agent {
     return this.loop({ trigger, frozen, pendingBlockingMessage, toolsFirst: true }, handOver, signal);
   }
 
+  /**
+   * The tools a model request is offered: each tool's `include`, then each
+   * group's filter over its tools still in play, then the framework's filter.
+   */
+  private async selectTools(messages: ReadonlyArray<Message>, signal?: AbortSignal): Promise<ToolSelection> {
+    const registered = [...this.executor.tools];
+    const context: ToolSelectionContext = { messages, tools: registered, signal };
+    return { tools: await selectToolsFor(registered, context, this.framework?.filterTools), context };
+  }
+
   private async loop(
     state: { readonly trigger?: Message; readonly frozen: Array<Message>; pendingBlockingMessage: Message | null; readonly toolsFirst?: boolean },
     handOver?: HandOverFunction,
@@ -1588,6 +1793,8 @@ export class Agent {
 
     while (true) {
       if (signal?.aborted) throw new AbortError();
+      // The tools this step's model call was offered; its calls may use only these.
+      let offered: ToolSelection | undefined;
 
       if (!toolsFirst) {
         let messages = await this.context.getMessages();
@@ -1599,10 +1806,11 @@ export class Agent {
           messages.push(pendingBlockingMessage)
         }
 
-        if (requestTurns >= this.observer.MAX_TURNS) {
+        const maxTurns = this.observer.MAX_TURNS;
+        if (requestTurns >= maxTurns) {
           const errorMsg: Message = {
             sender: "agent",
-            text: `Reached the maximum number of turns (${this.observer.MAX_TURNS}) for this request. Please send a new message to continue.`,
+            text: `Reached the maximum number of turns (${maxTurns}) for this request. Please send a new message to continue.`,
           };
           await this.context.appendMessages([errorMsg]);
           return { messages: [errorMsg], tokens_in: 0, tokens_out: 0 } as ModelPromptResult;
@@ -1613,9 +1821,10 @@ export class Agent {
         if (this.runtimeContext) messages.push(...await this.runtimeContext(signal));
         if (signal?.aborted) throw new AbortError();
 
+        offered = await this.selectTools(messages, signal);
         let results = await this.prompt_machine.run(
           messages,
-          this.executor.tools,
+          offered.tools,
           signal,
         );
 
@@ -1660,10 +1869,12 @@ export class Agent {
         }
       }
       toolsFirst = false;
+      // A resumed turn made no model call here: select against history as it stands.
+      offered ??= await this.selectTools(await this.context.getMessages(), signal);
 
       let tool_results: Array<ToolResult>;
       try {
-        tool_results = await this.executor.executeToolStack(handOver, signal);
+        tool_results = await this.executor.executeToolStack(handOver, signal, offered.tools.map((tool) => tool.name), offered.context);
       } catch (error) {
         // The calls that ran before the deferred one keep their results in history.
         if (isTurnSuspended(error) && error.completed.length) {

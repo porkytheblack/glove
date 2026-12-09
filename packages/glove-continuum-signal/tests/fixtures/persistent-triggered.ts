@@ -1,4 +1,4 @@
-import { Displaymanager, Glove } from "glove-core";
+import { DisplayManager, Glove } from "glove-core";
 import { agent, z } from "../../src/index.js";
 import { EchoModel } from "./echo-model.js";
 import { FileStore } from "./file-store.js";
@@ -22,7 +22,7 @@ export const persistentTriggered = agent("persistent-triggered")
     return new Glove({
       store: ctx.store ?? undefined,
       model: new EchoModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "persistent",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);

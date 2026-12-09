@@ -76,7 +76,7 @@ intent + beats + characters + scene + references
 ## Quick start
 
 ```ts
-import { Glove, Displaymanager, MemoryStore, createAdapter } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, createAdapter } from "glove-core";
 import {
   InMemoryVideoAssetStore,
   InMemoryVideoFlowStore,
@@ -125,7 +125,7 @@ const videos: VideoModelAdapter = {
 const agent = new Glove({
   store: new MemoryStore("video-studio"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: [
     "You are an autonomous video director. Own routine creative decisions.",
     "Treat every generated video as an internal draft.",

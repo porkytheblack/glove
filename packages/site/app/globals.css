@@ -31,8 +31,8 @@
   --success: #8CC494;
   --warn: #E4B879;
 
-  --mono: 'JetBrains Mono', monospace;
-  --sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: var(--font-mono), 'JetBrains Mono', monospace;
+  --sans: var(--font-sans), 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 
   --radius: 12px;
   --radius-lg: 16px;
@@ -1427,6 +1427,47 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
 .dg-bp-write .dg-layer-name { color: var(--warn); }
 .docs-content .dg-bp-write ul { margin: 0.6rem 0 0; padding-left: 1.1rem; }
 .docs-content .dg-bp-write li { font-size: 0.82rem; line-height: 1.5; margin-bottom: 0.35rem; }
+
+/* lifecycle figures (components/lifecycle-diagrams.tsx) */
+.docs-content ol.lc-stages, ol.lc-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+.docs-content .lc-stages li.lc-stage, .lc-stage { margin: 0; border: 1px solid var(--border-subtle); border-top: 2px solid var(--accent-line); border-radius: 8px; background: var(--bg-elevated); padding: 0.85rem 0.9rem 0.95rem; }
+.docs-content .lc-stages li.lc-stage:last-child, .lc-stage:last-child { border-top-color: var(--accent); }
+.lc-stage-head { display: flex; align-items: baseline; gap: 0.5rem; }
+.lc-n { font-family: var(--mono); font-size: 0.7rem; color: var(--accent); }
+.lc-name { font-size: 0.98rem; font-weight: 500; color: var(--text-primary); }
+.docs-content p.lc-moment, .lc-moment { margin: 0.35rem 0 0.75rem; font-size: 0.8rem; line-height: 1.5; color: var(--text-secondary); }
+.lc-rows { margin: 0; font-size: 0.78rem; }
+.lc-rows dt { margin-top: 0.65rem; font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-tertiary); }
+.lc-rows dt:first-child { margin-top: 0; }
+.lc-rows dd { margin: 0.25rem 0 0; color: var(--text-primary); line-height: 1.45; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.lc-rows dd.lc-tools { flex-direction: column; align-items: flex-start; }
+.lc-rows dd.lc-tools > span:last-child { color: var(--text-secondary); }
+.lc-pips { display: inline-flex; gap: 3px; vertical-align: middle; }
+.lc-pips span { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--border-strong); }
+.lc-pips span.on { background: var(--accent); border-color: var(--accent); }
+.lc-meter { display: inline-grid; grid-template-columns: repeat(16, 5px); gap: 2px; }
+.lc-meter span { height: 10px; border-radius: 1px; background: var(--bg-surface-2); }
+.lc-meter span.on { background: var(--accent); }
+@media (max-width: 900px) { .docs-content ol.lc-stages, ol.lc-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .docs-content ol.lc-stages, ol.lc-stages { grid-template-columns: minmax(0, 1fr); } }
+
+.lc-matrix-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border-subtle); border-radius: var(--radius); background: var(--bg-elevated); }
+.docs-content table.lc-matrix, table.lc-matrix { width: 100%; min-width: 640px; margin: 0; border-collapse: collapse; font-size: 0.82rem; }
+.docs-content .lc-matrix th, .docs-content .lc-matrix td { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--border-subtle); text-align: left; white-space: nowrap; vertical-align: middle; }
+.docs-content .lc-matrix thead th { font-size: 0.64rem; letter-spacing: 0.08em; color: var(--text-tertiary); font-weight: 400; }
+.docs-content .lc-matrix tbody th { font-family: var(--sans); font-size: 0.86rem; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-primary); }
+.docs-content .lc-matrix td { color: var(--text-primary); }
+.lc-matrix td .lc-pips { margin-right: 0.45rem; }
+.docs-content .lc-matrix td.capped > span:last-child { color: var(--text-tertiary); }
+.docs-content .lc-matrix tbody tr:last-child th, .docs-content .lc-matrix tbody tr:last-child td { border-bottom: 0; }
+.docs-content .lc-matrix td.lc-mono { font-family: var(--mono); font-size: 0.75rem; color: var(--text-secondary); }
+
+.lc-lane { fill: var(--bg-surface); stroke: var(--border-strong); stroke-width: 1; }
+.lc-lane.on { fill: rgb(var(--accent-rgb) / 0.12); stroke: rgb(var(--accent-rgb) / 0.45); }
+.dg-label.lc-lane-on-label { fill: var(--accent); }
+.lc-marker { stroke: var(--warn); stroke-width: 1.4; stroke-dasharray: 3 4; }
+.dg-label.lc-marker-label { fill: var(--warn); }
+.dg-group-label.lc-svg-label { fill: var(--text-tertiary); }
 
 /* build ladder */
 .dg-ladder { list-style: none; margin: 1.5rem 0 2rem; padding: 0; display: grid; gap: 0.4rem; }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { Glove, MemoryStore, Displaymanager, type ModelAdapter, type ToolResult } from "../src/index";
+import { Glove, MemoryStore, DisplayManager, type ModelAdapter, type ToolResult } from "../src/index";
 
 function run(gate: (input: { path: string }) => boolean | Promise<boolean>) {
   const results: ToolResult[] = [];
@@ -12,7 +12,7 @@ function run(gate: (input: { path: string }) => boolean | Promise<boolean>) {
     return { messages: [{ sender: "agent", text: "done" }], tokens_in: 1, tokens_out: 1 };
   } };
   const store = new MemoryStore("gate");
-  const builder = new Glove({ model, store, displayManager: new Displaymanager(), systemPrompt: "s", compaction_config: { compaction_instructions: "c" } });
+  const builder = new Glove({ model, store, displayManager: new DisplayManager(), systemPrompt: "s", compaction_config: { compaction_instructions: "c" } });
   builder.fold({ name: "write", description: "Write", inputSchema: z.object({ path: z.string() }), requiresPermission: gate,
     do: async () => { ran++; return { status: "success", data: "written" }; } });
   return { agent: builder.build(), store, results, ran: () => ran };

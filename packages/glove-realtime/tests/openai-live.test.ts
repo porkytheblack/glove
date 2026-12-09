@@ -128,7 +128,7 @@ test("continuous transcripts are fragments; interrupt mutes until the user speak
 });
 
 test("GPT-Live session refreshes context at host speech boundaries and exposes overlapping captions", async () => {
-  const { Glove, Displaymanager, MemoryStore } = await import("glove-core");
+  const { Glove, DisplayManager, MemoryStore } = await import("glove-core");
   const { realtimeModel } = await import("../src/create-adapter");
   const { RealtimeSession } = await import("../src/session");
   const { tick } = await import("./fakes");
@@ -137,7 +137,7 @@ test("GPT-Live session refreshes context at host speech boundaries and exposes o
   const agent = new Glove({
     model: realtimeModel({ provider: "openai-live", apiKey: "sk-test" }),
     store,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "Help the caller.",
     compaction_config: { compaction_instructions: "summarize" },
   }).build();
@@ -200,13 +200,13 @@ test("GPT-Live session refreshes context at host speech boundaries and exposes o
 });
 
 test("a GPT-Live finalization failure rejects session.stop and releases Glove's turn queue", async () => {
-  const { Glove, Displaymanager } = await import("glove-core");
+  const { Glove, DisplayManager } = await import("glove-core");
   const { RealtimeSession } = await import("../src/session");
   const agent = new Glove({
     model: { name: "text", setSystemPrompt() {}, async prompt() {
       return { messages: [{ sender: "agent" as const, text: "ok" }], tokens_in: 0, tokens_out: 0 };
     } },
-    displayManager: new Displaymanager(), systemPrompt: "Help.",
+    displayManager: new DisplayManager(), systemPrompt: "Help.",
     compaction_config: { compaction_instructions: "summarize" },
   }).build();
   const adapter = new OpenAILiveAdapter({
@@ -225,7 +225,7 @@ test("a GPT-Live finalization failure rejects session.stop and releases Glove's 
 });
 
 test("concurrent stops wait for the same GPT-Live final usage", async () => {
-  const { Glove, Displaymanager } = await import("glove-core");
+  const { Glove, DisplayManager } = await import("glove-core");
   const { RealtimeSession } = await import("../src/session");
   const { realtimeModel } = await import("../src/create-adapter");
   const { tick } = await import("./fakes");
@@ -238,7 +238,7 @@ test("concurrent stops wait for the same GPT-Live final usage", async () => {
   });
   const agent = new Glove({
     model: realtimeModel({ provider: "openai-live", apiKey: "sk-test" }),
-    displayManager: new Displaymanager(), systemPrompt: "Help.",
+    displayManager: new DisplayManager(), systemPrompt: "Help.",
     compaction_config: { compaction_instructions: "summarize" },
   }).build();
   const session = new RealtimeSession({ agent, adapter });
@@ -257,7 +257,7 @@ test("concurrent stops wait for the same GPT-Live final usage", async () => {
 });
 
 test("GPT-Live backend tools use Glove permissions and refresh iteration context before continuing", async () => {
-  const { Glove, Displaymanager, MemoryStore } = await import("glove-core");
+  const { Glove, DisplayManager, MemoryStore } = await import("glove-core");
   const { RealtimeSession } = await import("../src/session");
   const { realtimeModel } = await import("../src/create-adapter");
   const { z } = await import("zod");
@@ -268,7 +268,7 @@ test("GPT-Live backend tools use Glove permissions and refresh iteration context
   const store = new MemoryStore("live-tools");
   const agent = new Glove({
     model: realtimeModel({ provider: "openai-live", apiKey: "sk-test" }),
-    store, displayManager: new Displaymanager(), systemPrompt: "Help.",
+    store, displayManager: new DisplayManager(), systemPrompt: "Help.",
     compaction_config: { compaction_instructions: "summarize" },
   }).fold({
     name: "update_order", description: "Update the order.", inputSchema: z.object({ confirmed: z.boolean() }),

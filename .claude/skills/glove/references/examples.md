@@ -461,13 +461,13 @@ For agents with server-side tools (file I/O, bash, git), use glove-core directly
 
 ```typescript
 // server.ts
-import { Glove, Displaymanager, createAdapter } from "glove-core";
+import { Glove, DisplayManager, createAdapter } from "glove-core";
 import { SqliteStore } from "glove-sqlite";
 
 function createSession(sessionId: string, cwd: string) {
   const store = new SqliteStore({ dbPath: "./agent.db", sessionId });
   const model = createAdapter({ provider: "anthropic", stream: true });
-  const display = new Displaymanager();
+  const display = new DisplayManager();
 
   const glove = new Glove({
     store, model, displayManager: display,
@@ -638,7 +638,7 @@ glove.fold({
   name: "bash",
   description: "Execute a shell command",
   inputSchema: z.object({ command: z.string(), timeout: z.number().optional() }),
-  requiresPermission: true,  // Triggers Displaymanager pushAndWait for approval
+  requiresPermission: true,  // Triggers DisplayManager pushAndWait for approval
   async do(input) {
     const timeout = (input.timeout ?? 30) * 1000;
     const { stdout, stderr, code } = await execAsync(input.command, { timeout });
@@ -686,7 +686,7 @@ through silently.
 ```tsx
 import {
   type SubscriberAdapter,
-  Displaymanager,
+  DisplayManager,
   AnthropicAdapter,
   Glove,
   MemoryStore,
@@ -702,7 +702,7 @@ const model = new AnthropicAdapter({
   stream: true,
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
-const display = new Displaymanager();
+const display = new DisplayManager();
 
 const glove = new Glove({
   store, model, displayManager: display,
@@ -1267,7 +1267,7 @@ swallow. Host-side or mesh resolution goes through `runner.resolveCheckpoint(...
 `glove-mesh` reuses the inbox primitive to wire agents together. Each agent keeps its own `StoreAdapter`; `mountMesh` registers identity, subscribes to inbound, and folds four `glove_mesh_*` tools.
 
 ```typescript
-import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import { mountMesh, MeshNetwork, InMemoryMeshAdapter } from "glove-mesh";
 
 // One shared bus for the in-process demo.
@@ -1278,7 +1278,7 @@ async function makeAgent(id: string, name: string, description: string) {
   const glove = new Glove({
     store,
     model: createAdapter({ provider: "anthropic" }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: `You are ${name}. ${description} You can send messages to other agents via glove_mesh_*. Use glove_mesh_list_agents to see who's available.`,
     serverMode: true,
     compaction_config: { compaction_instructions: "Summarize the conversation." },
@@ -1441,7 +1441,7 @@ const { sendMessage } = useGlove({
 Define a subagent the main agent can route a self-contained task to via the auto-registered `glove_invoke_subagent` tool. The factory builds a fresh child `Glove` per invocation; the dispatcher runs it and returns its final agent text as the tool result. The Executor brackets the call with `subagent_invoked` / `subagent_completed` events, guaranteed 1:1 even on abort.
 
 ```typescript
-import { Glove, MemoryStore, Displaymanager, createAdapter } from "glove-core";
+import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
 import z from "zod";
 
 const searchTool = {
@@ -1467,7 +1467,7 @@ const fetchTool = {
 const parent = new Glove({
   store: new MemoryStore("parent"),
   model: createAdapter({ provider: "anthropic", stream: true }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt:
     "You are a research assistant. When the user @-mentions @researcher or asks " +
     "for deep research, route to the researcher subagent via glove_invoke_subagent.",
@@ -1941,7 +1941,7 @@ glove/
 Smallest possible MCP-enabled agent. Static catalogue of one entry, in-memory adapter, env-var token. Use when you have a long-lived API key for a single integration.
 
 ```ts
-import { Glove, Displaymanager, AnthropicAdapter, MemoryStore } from "glove-core";
+import { Glove, DisplayManager, AnthropicAdapter, MemoryStore } from "glove-core";
 import {
   mountMcp,
   type McpAdapter,
@@ -1976,7 +1976,7 @@ class EnvAdapter implements McpAdapter {
 const glove = new Glove({
   store: new MemoryStore("convo-1"),
   model: new AnthropicAdapter({ model: "claude-sonnet-4.5", stream: true }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "Linear assistant. Help triage and update issues.",
   serverMode: true,
   compaction_config: { compaction_instructions: "Summarise." },
@@ -2168,7 +2168,7 @@ Adding a new node class, relationship, episode kind, or optional property is alw
 The lead architectural recommendation in `glove-memory`: don't attach entity / episodic / resources tools directly to your main Glove. Build subagents — one per retrieval task — and register them on the main agent. Each subagent attaches only the adapter slice it needs; the main agent stays small and routes via `glove_invoke_subagent`. `useContext` is the exception — it stays on the main agent.
 
 ```ts
-import { Glove, Displaymanager, MemoryStore, createAdapter } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, createAdapter } from "glove-core";
 import {
   useMemoryReader, useEpisodicReader, useResourcesReader, useContext,
 } from "glove-memory";
@@ -2241,7 +2241,7 @@ const main = useContext(
   new Glove({
     store: new MemoryStore("convo-1"),
     model,
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt:
       "You are an assistant. Route lookups about people / orgs to the lookup " +
       "subagent, recall of past events to the recall subagent, and research " +
@@ -2270,7 +2270,7 @@ The shape generalises. Any subagent — for any role, not just memory — picks 
 Same advice on the write side. A parent curator that routes to specialised write-side subagents — entity-linker, episode-recorder, resource-filer — beats a single curator with every write tool attached. Each subagent attaches only the adapter slice it needs, so its tool descriptions render only the schema slice for its role.
 
 ```ts
-import { Glove, Displaymanager } from "glove-core";
+import { Glove, DisplayManager } from "glove-core";
 import {
   useMemoryReader, useMemoryCurator,
   useEpisodicReader, useEpisodicCurator,
@@ -2340,7 +2340,7 @@ const filerFactory = ({ parentStore, parentControls }) => {
 const curator = new Glove({
   store: curatorStore,
   model,
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt:
     "You orchestrate memory extraction from conversation history. Route work to " +
     "your subagents in sequence: linker (entities + relationships), recorder " +
@@ -2364,7 +2364,7 @@ Adapters are still shared. The linker's `addNode` becomes immediately visible to
 `useContext` folds four context tools onto the agent and registers a live context provider. Before every model iteration, Glove calls `adapter.render()` and appends the result at the model-input tail. A `glove_context_set` write appears on the next iteration of the same turn, without changing the system prompt or persisted history.
 
 ```ts
-import { Glove, Displaymanager, MemoryStore, createAdapter } from "glove-core";
+import { Glove, DisplayManager, MemoryStore, createAdapter } from "glove-core";
 import { MemorySchema, InMemoryContextAdapter, useContext } from "glove-memory";
 
 const schema = new MemorySchema();      // context doesn't need node / episode / resource definitions
@@ -2374,7 +2374,7 @@ const main = useContext(
   new Glove({
     store: new MemoryStore("convo-1"),
     model: createAdapter({ provider: "anthropic", stream: true }),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt:
       "You are a helpful assistant. When the user says 'remember that…' or " +
       "tells you a preference, call glove_context_set with section: \"preferences\" " +
@@ -2418,7 +2418,7 @@ Spins up a `ContinuumRunner` with two `.concurrent()` agents. Both mount `glove-
 ```typescript
 // agents/mesh-pair.ts — fixture both subprocesses load
 import { join } from "node:path";
-import { Displaymanager, Glove, MemoryStore } from "glove-core";
+import { DisplayManager, Glove, MemoryStore } from "glove-core";
 import { mountMesh } from "glove-mesh";
 import { agent, z } from "glove-continuum-signal";
 import { FilesystemMeshAdapter } from "./fs-mesh-adapter.js"; // see package tests/fixtures/
@@ -2445,7 +2445,7 @@ export const meshSender = agent("mesh-sender")
     const glove = new Glove({
       store: ctx.store ?? undefined,
       model: createMyModelThatCallsMeshSend(), // e.g. real LLM or a test SendingModel
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt:
         "On every prompt, call glove_mesh_send_message with {to, content} parsed from the user input.",
       compaction_config: { compaction_instructions: "n/a" },
@@ -2467,7 +2467,7 @@ export const meshReceiver = agent("mesh-receiver")
     const glove = new Glove({
       store: ctx.store ?? undefined,
       model: createMyEchoModel(),
-      displayManager: new Displaymanager(),
+      displayManager: new DisplayManager(),
       systemPrompt: "mesh-receiver",
       compaction_config: { compaction_instructions: "n/a" },
     }).build(ctx.store ?? undefined);

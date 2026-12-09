@@ -514,10 +514,10 @@ export const gloveClient = new GloveClient({
       <CodeBlock
         filename="lib/swap-display.ts"
         language="typescript"
-        code={`import { Glove, Displaymanager } from "glove-core";
+        code={`import { Glove, DisplayManager } from "glove-core";
 
-const sidebar = new Displaymanager();
-const modal = new Displaymanager();
+const sidebar = new DisplayManager();
+const modal = new DisplayManager();
 
 const agent = new Glove({
   store, model, displayManager: sidebar, systemPrompt,

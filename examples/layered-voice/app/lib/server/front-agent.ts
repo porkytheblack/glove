@@ -7,7 +7,7 @@
 // signals speech with <speech>…</speech> tags — only in-tag text is streamed to
 // TTS (parsed live by speech-parser.ts); everything else stays silent.
 
-import { Glove, Displaymanager, type IGloveRunnable, type StoreAdapter } from "glove-core";
+import { Glove, DisplayManager, type IGloveRunnable, type StoreAdapter } from "glove-core";
 import { z } from "zod";
 import { buildModel } from "./models";
 import { ASSISTANT_NAME, rosterForPrompt } from "./speakers";
@@ -75,7 +75,7 @@ export function buildFrontAgent(store: StoreAdapter, modelOverride?: string): IG
   const agent = new Glove({
     store,
     model: buildModel("front", true, modelOverride),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: FRONT_SYSTEM_PROMPT,
     serverMode: true,
     compaction_config: { compaction_instructions: "Summarize the conversation briefly, preserving who said what and any pending requests." },

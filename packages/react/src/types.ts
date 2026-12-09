@@ -1,6 +1,6 @@
 import type { Task, InboxItem, ContentPart, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolResultData } from "glove-core/core";
 import type { Slot } from "glove-core/display-manager";
-import type { IGloveRunnable } from "glove-core/glove";
+import type { IGloveRunnable, ToolInclude } from "glove-core/glove";
 import type z from "zod";
 import type { ReactNode } from "react";
 
@@ -149,6 +149,12 @@ export interface ToolConfig<I = any> {
    */
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
   unAbortable?: boolean;
+  /**
+   * Decide, before each model request, whether this tool is offered. Called
+   * with the tool's definition and `{ messages, tools, signal }`; absent
+   * means always. A tool left out is refused if the model calls it anyway.
+   */
+  include?: ToolInclude;
   displayStrategy?: SlotDisplayStrategy;
   do: (input: I, display: ToolDisplay) => Promise<ToolResultData>;
   /** Colocated renderer for this tool's display slots. When present, the tool

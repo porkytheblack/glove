@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { Glove, MemoryStore, Displaymanager, type Message, type ModelAdapter } from "../src/index";
+import { Glove, MemoryStore, DisplayManager, type Message, type ModelAdapter } from "../src/index";
 
 function make(model: ModelAdapter) {
-  return new Glove({ model, displayManager: new Displaymanager(), systemPrompt: "Stable instructions", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 } });
+  return new Glove({ model, displayManager: new DisplayManager(), systemPrompt: "Stable instructions", compaction_config: { compaction_instructions: "Summarize", max_turns: 5 } });
 }
 
 test("runtime context refreshes after tools at the input tail without changing the system or persisted prefix", async () => {
@@ -33,7 +33,8 @@ test("runtime context refreshes after tools at the input tail without changing t
   } });
   const agent = builder.build(store); const setterCalls = prompts.length;
   await agent.processRequest("Continue");
-  assert.equal(calls, 2); assert.equal(prompts.length, setterCalls);
+  // The adapter is primed before each call, always with the unchanged system prompt.
+  assert.equal(calls, 2); assert.deepEqual(prompts.slice(setterCalls), ["Stable instructions", "Stable instructions"]);
   assert.equal(agent.getSystemPrompt(), "Stable instructions");
   assert.deepEqual(traces.map(m => m[0].text), ["Goals: pending", "Goals: complete"]);
   assert.ok(snapshots[1].at(-2)?.tool_results?.length, "context follows a complete tool result, never splitting tool call/result pairs");

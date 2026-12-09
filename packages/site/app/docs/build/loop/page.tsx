@@ -30,7 +30,7 @@ export ANTHROPIC_API_KEY=sk-ant-...`} />
       <CodeBlock
         filename="release.ts"
         language="typescript"
-        code={`import { Glove, Displaymanager, MemoryStore } from "glove-core";
+        code={`import { Glove, DisplayManager, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
 
@@ -44,7 +44,7 @@ const merged = [
 const agent = new Glove({
   store: new MemoryStore("release-assistant"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt:
     "You help a software team ship releases. Use tools for facts about the code; never guess.",
   compaction_config: {

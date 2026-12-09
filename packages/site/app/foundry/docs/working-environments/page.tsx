@@ -145,6 +145,15 @@ export function makerTree(instanceId: string) {
   },
 }),`} />
       <p>
+        Selected tools follow the agent&apos;s tool selection, request by request: a tool&apos;s
+        own <code>include</code>, its group&apos;s <code>filter</code> and the definition&apos;s{" "}
+        <code>filterTools</code>. Code can call a tool only in a request where the model would
+        be offered it, including a tool kept out of the direct list; otherwise the call fails
+        with &quot;… is not available in this request&quot;. When any selected tool could be
+        narrowed this way, the REPL discovers functions as it goes, so{" "}
+        <code>discovery: &quot;full&quot;</code> is refused.
+      </p>
+      <p>
         A tool that needs approval always stays direct, whatever you select, and calling it
         from code is refused. See{" "}
         <Link href="/foundry/docs/capabilities#app-mcp">apps backed by an MCP server</Link>.

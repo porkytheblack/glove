@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  Displaymanager,
+  DisplayManager,
   ToolPermissionDeferred,
   permissionKey,
   type DisplayManagerAdapter,
@@ -336,7 +336,7 @@ async function waitForResolution(
   }
 }
 
-export class FoundryApprovalDisplayManager extends Displaymanager implements DisplayManagerAdapter {
+export class FoundryApprovalDisplayManager extends DisplayManager implements DisplayManagerAdapter {
   constructor(
     private readonly context: {
       readonly directory?: string;

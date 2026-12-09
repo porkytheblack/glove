@@ -1,4 +1,4 @@
-import { Glove, Displaymanager, type IGloveRunnable, type SubscriberAdapter } from "glove-core";
+import { Glove, DisplayManager, type IGloveRunnable, type SubscriberAdapter } from "glove-core";
 
 /** Real Glove runtime with a deterministic provider, including a post-tool turn. */
 export function preparationAgent(infer: (data: any, signal?: AbortSignal) => unknown | Promise<unknown>, subscriber?: SubscriberAdapter): IGloveRunnable {
@@ -18,7 +18,7 @@ export function preparationAgent(infer: (data: any, signal?: AbortSignal) => unk
         return { messages: [{ sender: "agent", text: "", tool_calls: [call] }], tokens_in: 10, tokens_out: 2 };
       },
     },
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: "Prepare workflow evidence.",
     compaction_config: { compaction_instructions: "Summarize", max_turns: 4 },
   }).build();

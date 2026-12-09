@@ -7,7 +7,7 @@
 // NEVER acknowledges — an ack would resolve the front agent's pending reminder
 // before any results exist.
 
-import { Glove, Displaymanager, type IGloveRunnable, type StoreAdapter, type ToolResultData } from "glove-core";
+import { Glove, DisplayManager, type IGloveRunnable, type StoreAdapter, type ToolResultData } from "glove-core";
 import { z } from "zod";
 import { buildModel } from "./models";
 import * as db from "../data/queries";
@@ -50,7 +50,7 @@ export function buildWorkerAgent(store: StoreAdapter): IGloveRunnable {
   const agent = new Glove({
     store,
     model: buildModel("worker", true),
-    displayManager: new Displaymanager(),
+    displayManager: new DisplayManager(),
     systemPrompt: WORKER_SYSTEM_PROMPT,
     serverMode: true,
     compaction_config: { compaction_instructions: "Summarize the delegated requests handled and their outcomes." },

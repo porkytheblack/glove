@@ -375,9 +375,9 @@ export default function LandingPage() {
           <div className="lp-hero-scrim" />
         </div>
         <div className="lp-hero-inner">
-          <a className="lp-announce" href="/docs/v4">
-            <span className="lp-announce-tag">v4</span>
-            <span>Live context, Foundry &amp; new guides</span>
+          <a className="lp-announce" href="/blog/agent-lifecycles">
+            <span className="lp-announce-tag">4.9</span>
+            <span>The model and tools, chosen per request</span>
             {arrow}
           </a>
           <GloveLogo className="lp-hero-logo" />
@@ -558,12 +558,12 @@ export default function LandingPage() {
           <CodeBlock
             filename="agent.ts"
             language="typescript"
-            code={`import { Glove, Displaymanager, createAdapter } from "glove-core";
+            code={`import { Glove, DisplayManager, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new Displaymanager(),
+  displayManager: new DisplayManager(),
   systemPrompt: "You help people find running shoes.",
   compaction_config: { compaction_instructions: "Keep the shopper's preferences." },
 })

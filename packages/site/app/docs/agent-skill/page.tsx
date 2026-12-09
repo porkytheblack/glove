@@ -184,7 +184,7 @@ export default async function AgentSkillPage() {
         </li>
         <li>
           <strong>The rules that prevent silent bugs.</strong> Such as the{" "}
-          <code>Displaymanager</code> casing, event key differences, permissions
+          <code>DisplayManager</code> casing, event key differences, permissions
           keyed on tool and input, goals living in{" "}
           <code>glove-memory/goals</code>, and every Foundry run being a fresh
           process that forgets an in-memory store.
