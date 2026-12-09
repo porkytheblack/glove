@@ -1,6 +1,6 @@
 {
   "name": "glove-realtime",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Run Glove agents on realtime multimodal models (OpenAI Realtime, GPT-Live, Gemini Live, ElevenLabs Realtime): provider adapters own tools, context and compaction; Glove owns the session",
   "type": "module",
   "license": "MIT",

@@ -1,5 +1,12 @@
 # glove-site
 
+## 3.0.14
+
+### Patch Changes
+
+- Updated dependencies [[`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a), [`cce629d`](https://github.com/porkytheblack/glove/commit/cce629d592ebacad0505fdc7ab2f038f07fcb301)]:
+  - glove-react@4.2.0
+
 ## 3.0.13
 
 ### Patch Changes

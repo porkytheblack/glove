@@ -1,5 +1,16 @@
 # glove-livekit-rooms
 
+## 1.0.16
+
+### Patch Changes
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`1f2dc14`](https://github.com/porkytheblack/glove/commit/1f2dc14da91d656c392f76e6529786d35fecab3a), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+  - glove-voice-s2s@0.6.0
+  - glove-mesh@0.3.1
+  - glove-voice-avatar@0.1.16
+  - glove-voice-livekit@0.1.16
+
 ## 1.0.15
 
 ### Patch Changes

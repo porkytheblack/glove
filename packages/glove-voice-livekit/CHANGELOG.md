@@ -1,5 +1,13 @@
 # glove-voice-livekit
 
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`1f2dc14`](https://github.com/porkytheblack/glove/commit/1f2dc14da91d656c392f76e6529786d35fecab3a)]:
+  - glove-voice-s2s@0.6.0
+  - glove-voice-avatar@0.1.16
+
 ## 0.1.15
 
 ### Patch Changes

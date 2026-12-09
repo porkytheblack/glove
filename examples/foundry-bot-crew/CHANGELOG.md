@@ -1,5 +1,17 @@
 # glove-foundry-bot-crew
 
+## 1.0.9
+
+### Patch Changes
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+  - glove-foundry@0.14.1
+  - glove-js@0.6.1
+  - glove-memory@2.4.1
+  - glove-working-environment@0.8.0
+  - glove-foundry-web-kit@1.0.9
+
 ## 1.0.8
 
 ### Patch Changes
