@@ -147,7 +147,14 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
       // earlier approval is not for this checkout (see `confirms`). A run
       // that resumes a checkout it did not ask for has no such time and
       // orders nothing; the barista asks again.
-      requiresPermission() {
+      //
+      // Both times have millisecond precision, so the call first lets the
+      // clock pass the millisecond it arrived in. An approval requested
+      // before this call, even within that millisecond, is then strictly
+      // earlier than `askedAt`.
+      async requiresPermission() {
+        const arrived = Date.now();
+        while (Date.now() <= arrived) await new Promise((resolve) => setTimeout(resolve, 1));
         askedAt = Date.now();
         return true;
       },

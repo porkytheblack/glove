@@ -104,13 +104,13 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   const tool = (name: string) => tools.find((t) => t.name === name)!.do as (input: unknown) => Promise<{ status: string; data: unknown }>;
   // A checkout as Glove runs it: the permission gate first, where the call
   // notes when it asked, then the customer's answer, then the tool.
-  const ask = tools.find((t) => t.name === "checkout")!.requiresPermission as () => boolean;
+  const ask = tools.find((t) => t.name === "checkout")!.requiresPermission as () => Promise<boolean>;
   const orders = () => (entries.get(visitKey("retry")) as Visit).orders;
   const currentBag = () => (entries.get(visitKey("retry")) as Visit).bag;
   // The checkout asks, its approval is requested, and the customer confirms
   // what is in the bag now, as the shop's page records it.
-  const confirm = (lines = currentBag().lines, confirmedAt?: string, requestedAt?: string) => {
-    ask();
+  const confirm = async (lines = currentBag().lines, confirmedAt?: string, requestedAt?: string) => {
+    await ask();
     const now = new Date().toISOString();
     entries.set(confirmationKey("retry"), {
       approvalId: "approval",
@@ -126,22 +126,32 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   // confirmed on the shop's page, and a confirmation is used once.
   const unseen = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(unseen.status, "error", "no confirmation, no order");
-  confirm([{ productId: "colombian-huila", qty: 1 }]);
+  await confirm([{ productId: "colombian-huila", qty: 1 }]);
   const changed = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(changed.status, "error", "a confirmation of another bag orders nothing");
   assert.equal(entries.get(confirmationKey("retry")), null, "and is spent");
-  confirm(currentBag().lines, new Date(Date.now() - CONFIRMATION_TTL_MS - 1000).toISOString());
+  await confirm(currentBag().lines, new Date(Date.now() - CONFIRMATION_TTL_MS - 1000).toISOString());
   assert.equal((await tool("checkout")({ grind: "Whole Bean" })).status, "error", "nor does one that is too old");
-  confirm(currentBag().lines, undefined, new Date(Date.now() - 1000).toISOString());
+  await confirm(currentBag().lines, undefined, new Date(Date.now() - 1000).toISOString());
   assert.equal(
     (await tool("checkout")({ grind: "Whole Bean" })).status,
     "error",
     "nor one given for an approval that was requested before this checkout asked",
   );
+  // An approval requested in the millisecond this checkout arrived in is
+  // still an earlier one: the gate waits that millisecond out before it
+  // notes when it asked.
+  const sameMillisecond = new Date().toISOString();
+  await confirm(currentBag().lines, undefined, sameMillisecond);
+  assert.equal(
+    (await tool("checkout")({ grind: "Whole Bean" })).status,
+    "error",
+    "nor one given for an approval requested in the millisecond this checkout arrived",
+  );
   assert.equal(entries.has(visitKey("retry")) && orders().length, 0);
   assert.equal(currentBag().lines.length, 1, "the bag is left as it was");
 
-  confirm();
+  await confirm();
   await assert.rejects(tool("checkout")({ grind: "Whole Bean" }), /stored, then failed/);
   const retried = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(retried.status, "success", "the retry reports the order that was placed");
@@ -157,10 +167,10 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   // checkout is a new order, not the earlier one reported again.
   failures = 1;
   await tool("add_to_cart")({ product_id: "kenyan-aa", quantity: 1 });
-  confirm();
+  await confirm();
   await assert.rejects(tool("checkout")({ grind: "Whole Bean" }), /stored, then failed/);
   await tool("add_to_cart")({ product_id: "colombian-huila", quantity: 2 });
-  confirm();
+  await confirm();
   const next = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(next.status, "success");
   assert.match(String(next.data), /Huila/);
