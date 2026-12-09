@@ -113,6 +113,7 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   jsonSchema?: Record<string, unknown>,   // Raw JSON Schema. When set, executor skips local Zod validation. Used by bridgeMcpTool.
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),  // boolean gates every call; function form gates per-input (return true to require check, false to skip)
   unAbortable?: boolean,                  // When true, tool runs to completion even if abort signal fires (e.g. voice barge-in)
+  deferred?: boolean,                     // When true, `do` runs when the turn ends, not when the model calls it (e.g. end a call). See "Deferred tools"
   include?: (tool: GloveFoldArgs<I>, context: { messages, signal? }) => boolean | Promise<boolean>,
                                           // Offer the tool to this model request? Checked before every model call; absent = always.
                                           // Runs before filterTools. A tool left out of a request is refused if the model calls it.
@@ -392,6 +393,7 @@ type SubscriberEvent =
   | { type: "model_response"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
   | { type: "tool_use_result"; tool_name: string; call_id?: string; result: ToolResultData; id?: string; name?: string; duration_ms?: number }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number; summary_message: Message }
@@ -432,6 +434,7 @@ interface SubscriberAdapter {
 | `model_response` | Adapter (non-streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Complete non-streaming response |
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |
 | `tool_use_start` | Core (Executor) | `{ id?, name, input, waited_ms }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
+| `tool_use_deferred` | Core (Executor) | `{ id?, name, input }` | A call to a `deferred` tool was checked and queued. Its `tool_use_start` and `tool_use_result` arrive when it runs: after the final response, before `turn_end` |
 | `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, result, id?, name?, duration_ms? }` | Tool execution finished |
 | `compaction_start` | Core (Observer) | `{ current_token_consumption }` | Compaction begun |
 | `compaction_end` | Core (Observer) | `{ current_token_consumption, summary_message }` | Compaction finished |
@@ -451,7 +454,7 @@ interface SubscriberAdapter {
 - Non-streaming: emit `model_response` once per prompt call
 - Streaming: emit `text_delta` per chunk, `tool_use` per tool call, `model_response_complete` once at end
 - Use `?? undefined` to coerce null `stop_reason` from provider SDKs
-- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_result`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
+- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
 - Don't set `request_id` yourself: core tags what the adapter streams with the request it belongs to
 
 #### Subagent bracket symmetry
@@ -868,6 +871,32 @@ const tool = defineTool<I, D, R>({
 - `renderResult()` receives `renderData` from the tool result for history rendering
 - Raw return values from `do()` are auto-wrapped into `{ status: "success", data: value }`
 - `displayPropsSchema` is optional but recommended — use raw `ToolConfig` for tools without display
+
+### Deferred tools
+
+`deferred: true` on a tool (`fold`, `defineTool`, `ToolConfig`) runs its `do` when the turn ends instead of when the model calls it. Use it for actions that must come after the reply: ending a call, handing off, closing a session.
+
+```typescript
+glove.fold({
+  name: "end_call",
+  description: "End the call. Call it, then say goodbye: it runs after your reply.",
+  inputSchema: z.object({ reason: z.string() }),
+  deferred: true,
+  async do({ reason }) {
+    await room.disconnect(reason);
+    return { status: "success", data: "The call ended." };
+  },
+});
+```
+
+- **At call time**: permission and input are checked as usual (a refusal or bad input reaches the model). A call that passes is queued and answered with an acknowledgement — a `ToolResult` with `deferred: true`. The loop carries on.
+- **At turn end**: queued calls run in call order, after the final response, before `turn_end` and before `processRequest` resolves. Permission is not asked again; `do` gets no `selection`. A failing call does not fail the turn.
+- **History**: what each call did is saved as a `framework_context: "deferred_tools"` message — escaped text for the model, `deferred_tool_results: ToolResult[]` for hosts. `isDeferredToolResultsMessage(message)` recognises it even when a store drops `framework_context`.
+- **Aborted or failed turn**: queued calls are dropped (`tool_use_result` with status `aborted`, no start) and the saved message says they did not run. A barge-in during the goodbye therefore cancels `end_call`.
+- **Suspended turn** (`TurnSuspended`): the queue waits for `resumeToolCalls`, across a restart too. If a new request arrives instead, the calls are dropped.
+- **Events**: `tool_use_deferred` when queued; `tool_use_start` + `tool_use_result` when it runs — one result per call id.
+- **Only in the agent loop**: `Executor.executeToolStack(handOver, signal, offered, selection, deferral?)` runs a deferred tool at once unless given `{ queue }`. glove-realtime sessions call the executor themselves, so a deferred tool runs when called there.
+- **Voice**: the tool runs as the loop ends, which can be before TTS finishes speaking. Wait for playback to drain inside `do` before hanging up.
 
 ### unAbortable Tools
 

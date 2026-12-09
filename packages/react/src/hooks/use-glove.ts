@@ -11,6 +11,7 @@ import type {
   Message,
   ToolFilter,
 } from "glove-core/core";
+import { isDeferredToolResultsMessage } from "glove-core/core";
 import { Glove } from "glove-core/glove";
 import { DisplayManager } from "glove-core/display-manager";
 import type {
@@ -312,6 +313,7 @@ const SAVED_CONTEXT = /^<context key="[^"]*">\n[\s\S]*\n<\/context>$|^<context k
  */
 function isFrameworkInput(msg: Message): boolean {
   if (msg.framework_context === "runtime" || msg.framework_context === "event") return true;
+  if (isDeferredToolResultsMessage(msg)) return true;
   if (msg.framework_context) return false;
   return SAVED_CONTEXT.test(msg.text) || (msg.text.startsWith(`${EVENTS_OPEN}\n`) && msg.text.endsWith("\n</events>"));
 }
@@ -330,6 +332,13 @@ function messagesToTimeline(messages: Message[]): TimelineEntry[] {
       if (tr.call_id) {
         resultsByCallId.set(tr.call_id, tr.result);
       }
+    }
+  }
+  // A deferred tool's call is first answered with an acknowledgement. What it
+  // did when the turn ended is reported later and is the result to show.
+  for (const msg of messages) {
+    for (const tr of msg.deferred_tool_results ?? []) {
+      if (tr.call_id) resultsByCallId.set(tr.call_id, tr.result);
     }
   }
 

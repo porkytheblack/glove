@@ -80,6 +80,7 @@ const tool = defineTool({
   displayStrategy?: SlotDisplayStrategy,
   requiresPermission?: boolean | ((input: z.infer<I>) => boolean),  // function form gates per-input (e.g. only writes, not reads)
   unAbortable?: boolean,                 // Tool runs to completion even if abort signal fires (e.g. voice barge-in)
+  deferred?: boolean,                    // do() runs when the turn ends, not when the model calls it (e.g. end a call)
   do(input, display): Promise<ToolResultData>,  // display is TypedDisplay<D, R>
   render?({ props, resolve, reject }): ReactNode,
   renderResult?({ data, output, status }): ReactNode,

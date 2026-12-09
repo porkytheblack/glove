@@ -77,6 +77,15 @@ export interface GloveFoldArgs<I> {
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),
   unAbortable?: boolean,
   /**
+   * Run `do` when the turn ends instead of when the model calls the tool:
+   * for actions that must come after the model's reply, such as ending a
+   * call. The call's permission and input are checked at once and the model
+   * is told it is queued. Queued calls run in order after the final response,
+   * before `processRequest` resolves, and what each did is saved to history.
+   * A turn that is aborted or fails drops them. `do` gets no `selection`.
+   */
+  deferred?: boolean,
+  /**
    * Decide, before each model request, whether the model is offered this
    * tool. Called with these fold args and the request's messages; absent
    * means always. Runs before the Glove's `filterTools` filters, which can
@@ -932,6 +941,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       jsonSchema: args.jsonSchema,
       requiresPermission: args.requiresPermission,
       unAbortable: args.unAbortable,
+      deferred: args.deferred,
       include: includeFor(args),
       group: args.group?.filter ? args.group : undefined,
       async run(input: I, _handOver, signal?: AbortSignal, selection?: ToolSelectionContext) {

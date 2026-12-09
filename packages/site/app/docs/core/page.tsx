@@ -340,6 +340,11 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "When true, the tool runs to completion even if the abort signal fires (e.g. from voice barge-in). Use for mutation-critical tools. Defaults to false.",
           ],
           [
+            "deferred?",
+            "boolean",
+            "When true, do runs when the turn ends instead of when the model calls the tool: for actions that must come after the reply, such as ending a call. The model is told the call is queued. See Deferred tools. Defaults to false.",
+          ],
+          [
             "include?",
             "(tool: GloveFoldArgs<I>, context: { messages, signal }) => boolean | Promise<boolean>",
             "Decide before each model request whether the tool is offered; absent means always. Re-evaluated before every model call, including between tool steps. Runs before filterTools, which can narrow further but not bring the tool back. A tool left out of a request is refused if the model calls it.",
@@ -1145,6 +1150,74 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       </p>
 
       {/* ================================================================== */}
+      {/* DEFERRED TOOLS                                                     */}
+      {/* ================================================================== */}
+      <h2 id="deferred-tools">Deferred tools</h2>
+
+      <p>
+        Some actions have to come after the model&apos;s reply: ending a call, handing the
+        conversation to someone else, closing a session. Run when the model calls them, they
+        cut the reply off. Fold the tool with <code>deferred: true</code> and its{" "}
+        <code>do</code> runs when the turn ends instead.
+      </p>
+
+      <CodeBlock
+        code={`agent.fold({
+  name: "end_call",
+  description: "End the call. Call it, then say goodbye: it runs after your reply.",
+  inputSchema: z.object({ reason: z.string() }),
+  deferred: true,
+  async do({ reason }) {
+    await room.disconnect(reason);
+    return { status: "success", data: "The call ended." };
+  },
+});`}
+        language="typescript"
+      />
+
+      <ul>
+        <li>
+          <strong>When the model calls it</strong>, the call&apos;s permission and input are
+          checked as usual, so a refusal or a bad input reaches the model while it can still
+          react. A call that passes is queued, and the model is answered with an
+          acknowledgement that says so (a <code>ToolResult</code> with{" "}
+          <code>deferred: true</code>). The loop carries on.
+        </li>
+        <li>
+          <strong>When the turn ends</strong>, the queued calls run in the order they were
+          made: after the final response, before <code>turn_end</code> and before{" "}
+          <code>processRequest</code> resolves. Permission is not asked for again, and{" "}
+          <code>do</code> gets no <code>selection</code>. A call that fails does not fail the
+          turn.
+        </li>
+        <li>
+          <strong>What each call did</strong> is saved to history as a message with{" "}
+          <code>framework_context: &quot;deferred_tools&quot;</code>. Its text tells the model
+          on the next turn; its <code>deferred_tool_results</code> are the same results for
+          your UI. <code>isDeferredToolResultsMessage</code> recognises it with any store.
+        </li>
+        <li>
+          <strong>A turn that is aborted or fails</strong> drops its queued calls, and the
+          saved message says they did not run. A caller who interrupts the goodbye is not
+          hung up on.
+        </li>
+        <li>
+          <strong>A turn suspended at a deferred permission</strong> keeps its queued calls
+          for <code>resumeToolCalls</code>, in a new process too. If the conversation moves
+          on instead, they are dropped at the next request.
+        </li>
+      </ul>
+
+      <p>
+        Subscribers get <code>tool_use_deferred</code> when a call is queued, and its{" "}
+        <code>tool_use_start</code> and <code>tool_use_result</code> when it runs, so each
+        call still has exactly one result. The tool runs as the loop ends, which can be before
+        a voice pipeline has finished speaking the reply: a tool that ends a call should wait
+        for playback to drain inside <code>do</code>. Deferral belongs to the agent loop. A
+        realtime session runs its tools itself and runs a deferred tool when it is called.
+      </p>
+
+      {/* ================================================================== */}
       {/* MODEL ADAPTER                                                      */}
       {/* ================================================================== */}
       <h2 id="model-adapter">ModelAdapter</h2>
@@ -1264,6 +1337,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[];
       stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
   | { type: "tool_use_result"; tool_name: string; call_id?: string;
       result: ToolResultData; id?: string; name?: string; duration_ms?: number }
   | { type: "compaction_start"; current_token_consumption: number }
@@ -1328,6 +1402,11 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "tool_use_start",
             "Executor",
             "A tool call started running, after the calls ahead of it in the step, its permission check and input validation. waited_ms is the time the permission check (including a person deciding) and validation took. Calls that never run (denied, invalid, unknown, aborted) get a tool_use_result without one.",
+          ],
+          [
+            "tool_use_deferred",
+            "Executor",
+            "A call to a deferred tool passed its permission check and validation and was queued. Its tool_use_start and tool_use_result arrive when it runs: after the final response, before turn_end. If the turn is aborted or fails, its tool_use_result is aborted and there is no start.",
           ],
           [
             "tool_use_result",
@@ -1898,6 +1977,11 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
             "unAbortable?",
             "boolean",
             "When true, the tool runs to completion despite abort signals. Essential for tools that perform mutations the user has committed to (e.g. checkout, payment).",
+          ],
+          [
+            "deferred?",
+            "boolean",
+            "When true, the agent loop queues calls to this tool and runs them when the turn ends. A caller that runs the Executor itself runs the tool at once unless it passes a deferral to executeToolStack.",
           ],
           [
             "run(input, handOver?, signal?, selection?)",
