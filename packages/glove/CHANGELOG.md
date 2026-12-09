@@ -1,5 +1,20 @@
 # glove-core
 
+## 4.10.0
+
+### Minor Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Deferred tools: fold a tool with `deferred: true` and its `do` runs when the turn ends instead of when the model calls it — for actions that must come after the reply, such as ending a call. The call's permission and input are checked when the model makes it, and the model is answered with an acknowledgement (a `ToolResult` with `deferred: true`) so it can finish its reply. Queued calls run in order after the final response, before `turn_end` and before `processRequest` resolves. What each did is saved to history as a `framework_context: "deferred_tools"` message (`deferred_tool_results` for hosts, escaped text for the model), so the next turn knows. A turn that is aborted or fails drops its queued calls and records that they did not run; a turn suspended at a deferred permission keeps them for `resumeToolCalls`, across a restart too. New `tool_use_deferred` event; a deferred call's `tool_use_start` and `tool_use_result` arrive when it runs. `addDeferredToolGate(gate)` on the runnable holds queued calls until a host says the reply has been delivered (a stream flushed, speech played); an abort while a gate waits drops the calls and the turn keeps its reply. `Executor.executeToolStack` takes a `deferral` argument (`{ queue }` to collect deferred calls, `{ settling: true }` to run collected ones); callers that omit it run deferred tools at once, as before. `deferredToolAcknowledgement` and `deferredToolResultsMessage` are exported for runtimes that run tools themselves.
+
+### Patch Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Deferred tools: close the gaps a review found before the first release.
+
+  - **glove-core**: a queue rebuilt from history after a restart leaves out calls that already have a recorded outcome, so one cannot run twice. A suspended turn that is abandoned after a restart still gets its "did not run" report. A queued call is refused if its tool was replaced (`replaceTools`) after it was acknowledged, since the check it passed was for the old tool.
+  - **glove-voice**: if the reply's speech synthesis fails, the calls waiting on it are dropped instead of running after a goodbye nobody heard.
+  - **glove-realtime**: queued calls wait for the response to end (not only its speech), are dropped when that response fails, are not queued until their acknowledgement is ready to send, keep the order the model made them in, and stop when a call ahead of them ends the session.
+  - **glove-voice-s2s**: queued batches run one at a time, in order, and an interruption or `stop()` while one call runs drops the calls behind it.
+
 ## 4.9.0
 
 ### Minor Changes

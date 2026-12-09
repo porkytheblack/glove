@@ -1,5 +1,20 @@
 # glove-react
 
+## 4.2.0
+
+### Minor Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `deferred` on `defineTool` and `ToolConfig`: the tool runs when the turn ends instead of when the model calls it. A timeline hydrated from history shows what a deferred call did rather than its acknowledgement, and the message that reports it is not shown as something the user typed.
+
+- [#239](https://github.com/porkytheblack/glove/pull/239) [`cce629d`](https://github.com/porkytheblack/glove/commit/cce629d592ebacad0505fdc7ab2f038f07fcb301) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The optional `glove-voice` peer dependency is published as a caret range (`^x.y.z`) instead of an exact version, so a new minor release of `glove-voice` satisfies it.
+
+  `useGloveVoice` returns `speakers`, `dominantSpeaker()` and `nameSpeaker()` for pipelines whose STT adapter labels speakers (`ElevenLabsSTTAdapter({ diarize: true })`).
+
+### Patch Changes
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+
 ## 4.1.0
 
 ### Minor Changes

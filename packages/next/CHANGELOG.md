@@ -1,5 +1,12 @@
 # glove-next
 
+## 3.2.7
+
+### Patch Changes
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+
 ## 3.2.6
 
 ### Patch Changes

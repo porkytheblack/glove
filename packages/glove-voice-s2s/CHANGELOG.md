@@ -1,5 +1,23 @@
 # glove-voice-s2s
 
+## 0.6.0
+
+### Minor Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`1f2dc14`](https://github.com/porkytheblack/glove/commit/1f2dc14da91d656c392f76e6529786d35fecab3a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `RealtimeAgent` honours `deferred` tools, so a speech-to-speech agent can end its own call after saying goodbye. A call to a deferred tool is validated and answered at once with an acknowledgement; the tool runs when the speech that follows stops, or after `deferredToolReplyMs` (default 5000) if the model says nothing. A caller who interrupts keeps the call: the queued tool is dropped and the model is told, silently, that it did not run. `onToolCall` and `tool_started` / `tool_finished` fire when the tool runs. A deferred tool may call `rt.stop()` itself.
+
+### Patch Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Deferred tools: close the gaps a review found before the first release.
+
+  - **glove-core**: a queue rebuilt from history after a restart leaves out calls that already have a recorded outcome, so one cannot run twice. A suspended turn that is abandoned after a restart still gets its "did not run" report. A queued call is refused if its tool was replaced (`replaceTools`) after it was acknowledged, since the check it passed was for the old tool.
+  - **glove-voice**: if the reply's speech synthesis fails, the calls waiting on it are dropped instead of running after a goodbye nobody heard.
+  - **glove-realtime**: queued calls wait for the response to end (not only its speech), are dropped when that response fails, are not queued until their acknowledgement is ready to send, keep the order the model made them in, and stop when a call ahead of them ends the session.
+  - **glove-voice-s2s**: queued batches run one at a time, in order, and an interruption or `stop()` while one call runs drops the calls behind it.
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+
 ## 0.5.1
 
 ### Patch Changes

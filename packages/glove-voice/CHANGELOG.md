@@ -1,5 +1,46 @@
 # glove-voice
 
+## 3.7.0
+
+### Minor Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`1f2dc14`](https://github.com/porkytheblack/glove/commit/1f2dc14da91d656c392f76e6529786d35fecab3a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Deferred tools wait for the speech: `GloveVoice` registers a deferred tool gate with the agent, so a tool folded with `deferred: true` (ending the call, handing off) runs after the reply has finished playing, not when the model stops generating it. A barge-in during that reply drops the call, and the conversation records that it did not run. Needs a glove-core with `addDeferredToolGate`; with an older one deferred tools run as the loop ends, as before.
+
+- [#239](https://github.com/porkytheblack/glove/pull/239) [`d373dc3`](https://github.com/porkytheblack/glove/commit/d373dc3319c3b22c3500860b86e71f9aafdcc4e2) Thanks [@porkytheblack](https://github.com/porkytheblack)! - ElevenLabs Scribe v3 Live and Scribe v3.
+
+  - **`ElevenLabsSTTAdapter` defaults to `scribe_v3_live`.** Set `model: "scribe_v2_realtime"` to keep the previous model.
+  - **New realtime options:** `commitStrategy` (`"manual"`, `"vad"` or `"turn_prediction"`), `diarize`, `multilangMode`, `secondaryLanguages`, `keyterms`, `includeTimestamps`, `includeLanguageDetection`, `noVerbatim`, `filterBackgroundAudio`, `previousText`, `keepaliveIntervalMs` and `extraParams`. `language: null` lets Scribe detect the language.
+  - **Scribe events on `adapter.scribe`:** `diarized` (speaker turns for each committed segment, with merges applied), `speakers_merged`, `turn_probability`, `committed` (with word timings and language when requested), `session_started` and `warning`. The adapter keeps the plain `STTAdapter` events, so `GloveVoice` is unchanged. `resolveSpeaker(id)` follows merges.
+  - **All Scribe error messages are reported.** `quota_exceeded`, `auth_error`, `rate_limited`, `session_time_limit_exceeded` and the other error types now emit `error`; previously only `error` and `invalid_request` did. `commit_throttled` and `insufficient_audio_activity` emit `warning`.
+  - **No duplicate commits under server-side commit strategies.** With `vad` or `turn_prediction`, `flushUtterance()` sends nothing when Scribe has already committed the audio.
+  - **`transcribeWithElevenLabs` in `glove-voice/server`.** Batch transcription with Scribe v3 (`scribe_v3`) from a file, a URL or cloud storage, returning the text, the words and speaker turns.
+  - **`turnMode: "stt"` lets the STT provider end turns.** With `ElevenLabsSTTAdapter({ commitStrategy: "turn_prediction" })`, Scribe v3 Live decides when the speaker is done. The local VAD still gates audio and handles barge-in but never commits. Audio keeps flowing through the pause so Scribe can judge it, and if Scribe hasn't committed `sttTurnTimeoutMs` (default 2500) after the VAD heard speech end, GloveVoice commits. `STTAdapter` gains an optional `detectsTurns`; `start()` throws in `"stt"` mode without it.
+  - **Push-to-talk warning.** `GloveVoice` warns at `start()` when `turnMode` is `"manual"` and the adapter ends turns on its own (`detectsTurns: true`), since the provider would split a push-to-talk hold into several turns.
+  - **`ProviderTurnDetector` and `turnProbability`.** Scribe v3 Live sends an end-of-turn probability with every partial, under every commit strategy. `ElevenLabsSTTAdapter.turnProbability` holds the latest one (`STTAdapter` gains an optional `turnProbability`). `ProviderTurnDetector` wraps another `TurnDetectorAdapter` and uses it at each VAD boundary: P ≥ 0.9 caps the hold at 400ms (a dictation hold is kept), P < 0.2 raises it to at least 1500ms. Engines that commit themselves keep `commitStrategy: "manual"` and still get Scribe's turn prediction.
+  - **Speaker awareness.** With `diarize: true`, `GloveVoice` tells the agent who said what. One speaker gets plain text; from the second speaker on, each line the agent reads starts with `[Speaker A]` (or a name), and a request-time context note says who is in the room, each speaker's share of the talking and any merged labels. It waits up to 350ms for Scribe's settled labels, then falls back to draft labels and plain text. New: `voice.speakers`, `voice.dominantSpeaker(windowMs?)`, `voice.nameSpeaker()`, the `speakers` and `speaker_turns` events, the `speakers` config option (`false`, or `{ label, waitMs, names, format }`), `SpeakerTracker`, `createNameSpeakerTool`, and an optional `speakers` source (`SpeakerSource`) on `STTAdapter`.
+  - **Multichannel batch transcripts** are merged in the order things were said. `text`, `words` and `turns` follow word timings across channels, speakers are named by channel when the channels reuse speaker ids, and `channels` holds each channel's own transcript.
+  - **`RemoteTurnDetector`** keeps its timeout armed while the response body is read, so a stalled body falls back as documented. `looksLikeDictation(transcript)` is exported; `ProviderTurnDetector` uses it so a spelled-out code keeps its long hold whatever reason the inner detector reports.
+  - **Reconnects.** When the STT session reconnects, speaker ids start over: the adapter drops earlier merges and `SpeakerSource` listeners get `reset()`. `GloveVoice` clears its speaker list and tells the agent that labels start over.
+  - **`sttKeepAliveMs`.** While the speech gate is closed, `GloveVoice` can send one captured mic frame to STT at an interval so the provider's idle timeout (Scribe: 15s without audio) does not close the session. Default 8000 when the adapter labels speakers, otherwise off.
+  - **`transcribeWithElevenLabs` refuses `extra: { webhook: true }`**, which would return before the transcript exists.
+  - **Words left over after a provider commit.** When Scribe ends a turn itself and commits only the first part of what its last partial showed, the adapter keeps the rest as the current partial and emits it, so `turnMode: "stt"` still commits those words if Scribe sends nothing more.
+  - **A failed `start()` leaves nothing behind.** `GloveVoice.start()` now runs the full teardown when STT or the microphone cannot be opened. Before, its listeners stayed on the STT adapter, so a retry with the same adapter sent every utterance to the agent twice.
+  - **`ElevenLabsSTTAdapter` can be started again after `disconnect()`.** `connect()` begins a fresh session: it reconnects on a drop and reports a close as on first use, and words from the earlier session are gone. A socket closed by `disconnect()` no longer affects the next session. A `disconnect()` while `connect()` is still fetching its token stops that attempt: no socket is opened afterwards.
+  - **`ProviderTurnDetector` cuts short replies short.** At a confident end of turn it keeps the inner hold only when the transcript ends on something spelled out (a letter, a digit, "0-0-7"). A short last word ("No.", "OK.") no longer counts as dictation there.
+  - **Speaker labels that arrive after an STT reconnect are dropped**, so ids from the old session never label people in the new one.
+
+### Patch Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Deferred tools: close the gaps a review found before the first release.
+
+  - **glove-core**: a queue rebuilt from history after a restart leaves out calls that already have a recorded outcome, so one cannot run twice. A suspended turn that is abandoned after a restart still gets its "did not run" report. A queued call is refused if its tool was replaced (`replaceTools`) after it was acknowledged, since the check it passed was for the old tool.
+  - **glove-voice**: if the reply's speech synthesis fails, the calls waiting on it are dropped instead of running after a goodbye nobody heard.
+  - **glove-realtime**: queued calls wait for the response to end (not only its speech), are dropped when that response fails, are not queued until their acknowledgement is ready to send, keep the order the model made them in, and stop when a call ahead of them ends the session.
+  - **glove-voice-s2s**: queued batches run one at a time, in order, and an interruption or `stop()` while one call runs drops the calls behind it.
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+
 ## 3.6.12
 
 ### Patch Changes

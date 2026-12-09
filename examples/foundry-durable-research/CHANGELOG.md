@@ -1,5 +1,15 @@
 # glove-foundry-durable-research
 
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [[`1f2dc14`](https://github.com/porkytheblack/glove/commit/1f2dc14da91d656c392f76e6529786d35fecab3a), [`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a), [`abaea23`](https://github.com/porkytheblack/glove/commit/abaea23fd115d4089e84a28799fa1f86dc2ee2f1)]:
+  - glove-realtime@0.2.0
+  - glove-core@4.10.0
+  - glove-foundry@0.14.1
+  - glove-memory@2.4.1
+
 ## 0.0.9
 
 ### Patch Changes

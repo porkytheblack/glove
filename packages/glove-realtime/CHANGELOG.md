@@ -1,5 +1,32 @@
 # glove-realtime
 
+## 0.2.0
+
+### Minor Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`1f2dc14`](https://github.com/porkytheblack/glove/commit/1f2dc14da91d656c392f76e6529786d35fecab3a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `RealtimeSession` honours `deferred` tools. A call to one is checked and acknowledged when the model makes it, and runs once the model's reply to the acknowledgement is over: no response in flight or expected, nothing being spoken, no other tool running. If the person speaks over that reply, or the session is stopped first, the call is dropped. Either way the outcome is saved to the store as the same `deferred_tools` message a text turn writes, and given to the live model silently. `tool_finished` for a deferred call fires when it runs or is dropped, not when it is acknowledged. A deferred tool may call `session.stop()` itself.
+
+- [#244](https://github.com/porkytheblack/glove/pull/244) [`abaea23`](https://github.com/porkytheblack/glove/commit/abaea23fd115d4089e84a28799fa1f86dc2ee2f1) Thanks [@porkytheblack](https://github.com/porkytheblack)! - ElevenLabs Realtime as a provider.
+
+  - **`provider: "elevenlabs"`** in `realtimeModel` and `createRealtimeAdapter` runs an agent on ElevenLabs' Realtime API with `eleven_realtime_v1_mini` (the default) or `eleven_realtime_v1_max`. `REALTIME_PROVIDER=elevenlabs` selects it from the environment, and `ELEVENLABS_API_KEY` alone selects it when no OpenAI or Gemini key is set.
+  - **`ElevenLabsRealtimeAdapter`** extends `OpenAIRealtimeAdapter`: ElevenLabs speaks OpenAI's Realtime protocol. The API key mints a client secret for each session and only the secret goes over the socket. In a browser, pass `getClientSecret(session)`.
+  - **Options:** `model`, `voice`, `language`, `turnDetection`, `pacing`, `temperature`, `maxDurationSeconds`, `maxResponseOutputTokens`, `toolResponseTimeoutSecs`, `truncation`, `conversationEditing`, `clientSecretTtlSeconds`, `url`, `apiUrl`.
+  - **Capabilities** cover what ElevenLabs documents: audio and text in, audio out at 24 kHz, live tool and instruction updates, turn transcripts. Keyed injections append, compaction is left to the provider and images are refused, unless `conversationEditing: true` turns OpenAI-style item editing on.
+  - **`check:elevenlabs`** runs a short session against the real API and reports what it accepted. The adapter has not been run against the live API yet.
+  - `OpenAIRealtimeAdapter` is unchanged in behaviour. Its connection, session payload and interruption steps are now overridable by a subclass.
+
+### Patch Changes
+
+- [#243](https://github.com/porkytheblack/glove/pull/243) [`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Deferred tools: close the gaps a review found before the first release.
+
+  - **glove-core**: a queue rebuilt from history after a restart leaves out calls that already have a recorded outcome, so one cannot run twice. A suspended turn that is abandoned after a restart still gets its "did not run" report. A queued call is refused if its tool was replaced (`replaceTools`) after it was acknowledged, since the check it passed was for the old tool.
+  - **glove-voice**: if the reply's speech synthesis fails, the calls waiting on it are dropped instead of running after a goodbye nobody heard.
+  - **glove-realtime**: queued calls wait for the response to end (not only its speech), are dropped when that response fails, are not queued until their acknowledgement is ready to send, keep the order the model made them in, and stop when a call ahead of them ends the session.
+  - **glove-voice-s2s**: queued batches run one at a time, in order, and an interruption or `stop()` while one call runs drops the calls behind it.
+
+- Updated dependencies [[`485efed`](https://github.com/porkytheblack/glove/commit/485efedad7f2126da72bd6b5115cadb0e8a8ae6b), [`98b8e00`](https://github.com/porkytheblack/glove/commit/98b8e00ce658d7ce270380523cf7cdf6ebf07f9a)]:
+  - glove-core@4.10.0
+
 ## 0.1.4
 
 ### Patch Changes
