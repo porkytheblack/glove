@@ -11,7 +11,7 @@ import { createFoundryClient } from "glove-foundry/client";
 import { baristaTools } from "../agents/barista/tools.js";
 import { CONFIRMATION_TTL_MS, confirmationKey, sameBag, totals, visitKey, type Bag, type Confirmation, type Visit } from "../lib/bag.js";
 import { PRODUCTS } from "../lib/catalog.js";
-import { confirmCheckout } from "../lib/confirmation.js";
+import { confirmCheckout, confirmationFor } from "../lib/confirmation.js";
 import { SHOP, type TurnPayload } from "../lib/shop.js";
 
 // One visit to the shop, end to end, over the same HTTP API the web app
@@ -67,7 +67,7 @@ async function confirmationOf(conversationId: string): Promise<Confirmation | nu
 }
 
 /** The customer presses "Place order" on the card: what the shop's approval route does with it. */
-async function placeOrder(approval: { id: string; conversationId: string }): Promise<void> {
+async function placeOrder(approval: { id: string; conversationId: string; requestedAt: string }): Promise<void> {
   await confirmCheckout(foundry, SHOP.workspaceId, approval, (await visitOf(approval.conversationId)).bag);
 }
 
@@ -102,11 +102,23 @@ async function checkoutAfterFailedWrite(): Promise<void> {
     controls: { emit() {} },
   } as unknown as AgentAssemblyContext);
   const tool = (name: string) => tools.find((t) => t.name === name)!.do as (input: unknown) => Promise<{ status: string; data: unknown }>;
+  // A checkout as Glove runs it: the permission gate first, where the call
+  // notes when it asked, then the customer's answer, then the tool.
+  const ask = tools.find((t) => t.name === "checkout")!.requiresPermission as () => boolean;
   const orders = () => (entries.get(visitKey("retry")) as Visit).orders;
   const currentBag = () => (entries.get(visitKey("retry")) as Visit).bag;
-  // The customer confirms what is in the bag now, as the shop's page records it.
-  const confirm = (lines = currentBag().lines, confirmedAt = new Date().toISOString()) =>
-    entries.set(confirmationKey("retry"), { approvalId: "approval", lines, confirmedAt } satisfies Confirmation);
+  // The checkout asks, its approval is requested, and the customer confirms
+  // what is in the bag now, as the shop's page records it.
+  const confirm = (lines = currentBag().lines, confirmedAt?: string, requestedAt?: string) => {
+    ask();
+    const now = new Date().toISOString();
+    entries.set(confirmationKey("retry"), {
+      approvalId: "approval",
+      requestedAt: requestedAt ?? now,
+      lines,
+      confirmedAt: confirmedAt ?? now,
+    } satisfies Confirmation);
+  };
 
   await tool("add_to_cart")({ product_id: "kenyan-aa", quantity: 1 });
 
@@ -120,6 +132,12 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   assert.equal(entries.get(confirmationKey("retry")), null, "and is spent");
   confirm(currentBag().lines, new Date(Date.now() - CONFIRMATION_TTL_MS - 1000).toISOString());
   assert.equal((await tool("checkout")({ grind: "Whole Bean" })).status, "error", "nor does one that is too old");
+  confirm(currentBag().lines, undefined, new Date(Date.now() - 1000).toISOString());
+  assert.equal(
+    (await tool("checkout")({ grind: "Whole Bean" })).status,
+    "error",
+    "nor one given for an approval that was requested before this checkout asked",
+  );
   assert.equal(entries.has(visitKey("retry")) && orders().length, 0);
   assert.equal(currentBag().lines.length, 1, "the bag is left as it was");
 
@@ -382,16 +400,14 @@ try {
   // is approved, and the confirmed lines are not left behind.
   await assert.rejects(placeOrder(declined), /already denied/);
   assert.equal(await confirmationOf(visit.id), null, "a confirmation whose approval was refused is withdrawn");
-  // Even one that was left behind is not used by the next checkout: asking
-  // drops it, so approving that checkout from the Foundry API orders nothing.
-  await foundry.putWorkspaceEntry(SHOP.workspaceId, confirmationKey(visit.id), {
-    approvalId: declined.id,
-    lines: afterDecline.bag.lines,
-    confirmedAt: new Date().toISOString(),
-  } satisfies Confirmation);
+  // The same press, slower: its lines are stored only after the next checkout
+  // is already waiting, and that checkout is approved from the Foundry API
+  // before they are withdrawn. They name the declined approval, which was
+  // requested before the new checkout asked, so nothing is ordered.
   const third = await foundry.send(SHOP.agentId, visit.id, "check out", {});
   const unseenByCustomer = await until(async () => (await foundry.approvals({ runId: third.id, status: "pending" }))[0], "the third approval");
   assert.notEqual(unseenByCustomer.id, declined.id);
+  await foundry.putWorkspaceEntry(SHOP.workspaceId, confirmationKey(visit.id), confirmationFor(declined, afterDecline.bag));
   await foundry.resolveApproval(unseenByCustomer.id, "approve");
   assert.equal((await third.wait({ timeoutMs: 60_000 })).status, "completed");
   const afterStale = await visitOf(visit.id);

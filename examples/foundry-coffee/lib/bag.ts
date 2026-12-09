@@ -45,6 +45,8 @@ export const visitKey = (conversationId: string): string => `visit:${conversatio
  */
 export interface Confirmation {
   readonly approvalId: string;
+  /** When Foundry recorded that approval's request. */
+  readonly requestedAt: string;
   readonly lines: readonly BagLine[];
   readonly confirmedAt: string;
 }
@@ -55,8 +57,24 @@ export const confirmationKey = (conversationId: string): string => `confirmed:${
  *  this belongs to a checkout that never ran. */
 export const CONFIRMATION_TTL_MS = 2 * 60_000;
 
-export function confirms(confirmation: Confirmation | null | undefined, bag: Bag, now = Date.now()): boolean {
-  if (!confirmation || !Array.isArray(confirmation.lines)) return false;
+/**
+ * Whether `confirmation` lets the checkout that asked at `askedAt` order `bag`.
+ *
+ * Glove does not tell a tool which approval released it, so the two are tied
+ * by time. A checkout notes when it asks; Foundry records its approval after
+ * that, and the run waits on that approval alone. A confirmation given for an
+ * approval requested before the checkout asked is therefore another
+ * checkout's, however late it was stored.
+ */
+export function confirms(
+  confirmation: Confirmation | null | undefined,
+  bag: Bag,
+  askedAt: number | undefined,
+  now = Date.now(),
+): boolean {
+  if (!confirmation || !Array.isArray(confirmation.lines) || askedAt === undefined) return false;
+  const requestedAt = Date.parse(confirmation.requestedAt);
+  if (!(requestedAt >= askedAt)) return false;
   const age = now - Date.parse(confirmation.confirmedAt);
   return age >= 0 && age <= CONFIRMATION_TTL_MS && sameBag({ lines: confirmation.lines }, bag);
 }

@@ -30,6 +30,8 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
 
   // A checkout whose write threw, so it is not known whether it was stored.
   let unconfirmed: Order | undefined;
+  // When the checkout now waiting asked for the customer's answer.
+  let askedAt: number | undefined;
   const placed = (order: Order) => ({
     status: "success" as const,
     data: `Order placed: ${describeBag({ lines: order.lines })}\nGrind: ${order.grind}.`,
@@ -140,11 +142,13 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         email: z.string().optional().describe("Where to send the receipt, if they gave one"),
       }),
       // Foundry stores this call as an approval and holds the run until the
-      // customer answers it in the web app. Asking drops any confirmation
-      // left from an earlier checkout first, so the only one this call can
-      // find is one stored after it asked.
-      async requiresPermission() {
-        await clearConfirmation(data, workspaceId, conversationId);
+      // customer answers it in the web app. The call notes when it asks: its
+      // approval is requested after this, so a confirmation given for an
+      // earlier approval is not for this checkout (see `confirms`). A run
+      // that resumes a checkout it did not ask for has no such time and
+      // orders nothing; the barista asks again.
+      requiresPermission() {
+        askedAt = Date.now();
         return true;
       },
       async do(input: { grind: string; name?: string; email?: string }) {
@@ -159,6 +163,7 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         // the order was stored. Before treating this as a new checkout, see
         // whether the last attempt's order is already there. A bag with
         // something in it is a new order, whatever happened to the last one.
+        //
         // The customer confirmed a bag on screen, and that bag is the only one
         // this call may order. A confirmation is used once, whatever comes of it.
         const confirmation = await readConfirmation(data, workspaceId, conversationId);
@@ -182,7 +187,7 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         // API, where nobody was shown the bag. Without the lines the customer
         // confirmed on the shop's page, or with a bag that has changed since,
         // nothing is ordered.
-        if (!confirms(confirmation, bag)) {
+        if (!confirms(confirmation, bag, askedAt)) {
           await spend();
           return {
             status: "error" as const,

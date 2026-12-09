@@ -2,6 +2,17 @@ import type { createFoundryClient } from "glove-foundry/client";
 import { confirmationKey, type Bag, type Confirmation } from "./bag.js";
 
 type Foundry = Pick<ReturnType<typeof createFoundryClient>, "putWorkspaceEntry" | "resolveApproval">;
+type CheckoutApproval = { readonly id: string; readonly conversationId: string; readonly requestedAt: string };
+
+/** What is stored when the customer confirms `seen` for `approval`. */
+export function confirmationFor(approval: CheckoutApproval, seen: Bag): Confirmation {
+  return {
+    approvalId: approval.id,
+    requestedAt: approval.requestedAt,
+    lines: seen.lines.map((line) => ({ productId: line.productId, qty: line.qty, ...(line.for ? { for: line.for } : {}) })),
+    confirmedAt: new Date().toISOString(),
+  };
+}
 
 /**
  * Approve a checkout for the bag the customer was shown. The confirmed lines
@@ -9,22 +20,20 @@ type Foundry = Pick<ReturnType<typeof createFoundryClient>, "putWorkspaceEntry" 
  * and orders only that bag. Resolving the approval alone (from the inspector
  * or the Foundry API) therefore orders nothing.
  *
- * If the approval cannot be resolved (it was answered elsewhere meanwhile),
- * the confirmation is withdrawn, so it cannot serve a later checkout.
+ * The stored lines name the approval and when it was requested, and checkout
+ * accepts them only for an approval requested after it asked. So they cannot
+ * serve another checkout, even if this approval was answered elsewhere in the
+ * meantime and a new checkout is already waiting. In that case resolving
+ * fails and the lines are withdrawn.
  */
 export async function confirmCheckout(
   foundry: Foundry,
   workspaceId: string,
-  approval: { readonly id: string; readonly conversationId: string },
+  approval: CheckoutApproval,
   seen: Bag,
 ): Promise<void> {
-  const confirmation: Confirmation = {
-    approvalId: approval.id,
-    lines: seen.lines.map((line) => ({ productId: line.productId, qty: line.qty, ...(line.for ? { for: line.for } : {}) })),
-    confirmedAt: new Date().toISOString(),
-  };
   const key = confirmationKey(approval.conversationId);
-  await foundry.putWorkspaceEntry(workspaceId, key, confirmation);
+  await foundry.putWorkspaceEntry(workspaceId, key, confirmationFor(approval, seen));
   try {
     await foundry.resolveApproval(approval.id, "approve");
   } catch (error) {
