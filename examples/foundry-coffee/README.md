@@ -114,6 +114,8 @@ the same keyterms) and handed to the barista with a line per speaker.
 - Checkout: say or type "check out". The run pauses on an approval; the
   order summary appears with **Place order** / **Not yet**. Nothing is ordered
   until you confirm. While it waits, speech is not treated as an interruption.
+  Approve one from the inspector instead: the run continues and nothing is
+  ordered, because nobody confirmed the bag on the card.
 - Interrupt the barista mid-sentence. The run is cancelled in Foundry and the
   next thing you say starts a new one.
 - Open the inspector, pick a spoken run, and look at its model request: the
@@ -148,7 +150,7 @@ agents/barista/prompt.ts    instructions; extra sections when spoken, and when s
 agents/barista/tools.ts     show_products, add_to_cart, checkout (needs approval), name_speaker…
 agents/barista/voice.ts     reads the spoken turn's payload
 foundry.application.ts      the shop's barista instance; data in .data/foundry.json
-lib/                        catalogue, bag, model choice, scripted barista, transcript store
+lib/                        catalogue, bag, checkout confirmation, model choice, scripted barista, transcript store
 app/api/turn/route.ts       one turn: send to Foundry, relay the run as server-sent events
 app/api/transcribe/route.ts recorded orders with batch Scribe v3
 app/lib/voice.ts            the Scribe v3 Live adapter and its settings
@@ -164,15 +166,19 @@ Delete it to start clean.
 
 - One shop, no sign-in: anyone who can open the page is a customer. Foundry
   stays on loopback and only the Next.js server talks to it.
-- Made to run on your own machine. Nothing checks who is calling: a
-  conversation id is enough to read that conversation's bag and orders, and
-  the transcription and voice token routes spend your ElevenLabs key for
-  anyone who can reach them. Put sign-in and a rate limit in front of the
-  app before exposing it.
+- Made to run on your own machine, and the web app listens on `127.0.0.1`
+  only (`-H 127.0.0.1` in `package.json`), as Foundry does. Nothing checks
+  who is calling: a conversation id is enough to read that conversation's bag
+  and orders, and the transcription and voice token routes spend your
+  ElevenLabs key for whoever reaches them. Put sign-in and a rate limit in
+  front of the app before you change that host.
 - A checkout confirmation is good for a minute. After that the card can no
-  longer be answered and the barista has to be asked again. Foundry keeps
-  the approval open for longer; answered from the inspector or the API, it
-  orders the bag as it stands then.
+  longer be answered and the barista has to be asked again.
+- Checkout orders only the bag the customer confirmed on the card. The page
+  stores the confirmed lines with its answer and `checkout` compares them
+  with the bag before it orders. Foundry keeps an approval open for longer
+  than the card; approved from the inspector or the Foundry API, where nobody
+  was shown the bag, it orders nothing and the barista asks again.
 - Speaker labels are per voice session. They start over if the page reloads
   or the speech connection restarts, and the barista is told when that
   happens.

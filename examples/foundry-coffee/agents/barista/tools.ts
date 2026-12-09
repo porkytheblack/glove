@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { GloveFoldArgs } from "glove-core";
 import type { AgentAssemblyContext } from "glove-foundry";
 import { z } from "zod";
-import { addLine, describeBag, removeLine, totals, EMPTY_BAG, type Order } from "../../lib/bag.js";
-import { readVisit, writeVisit } from "../../lib/bag-data.js";
+import { addLine, confirms, describeBag, removeLine, totals, EMPTY_BAG, type Order } from "../../lib/bag.js";
+import { clearConfirmation, readConfirmation, readVisit, writeVisit } from "../../lib/bag-data.js";
 import { GRIND_OPTIONS, PRODUCTS, formatPrice, getProductById, type Product } from "../../lib/catalog.js";
 import { voiceTurn } from "./voice.js";
 
@@ -154,13 +154,38 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         // the order was stored. Before treating this as a new checkout, see
         // whether the last attempt's order is already there. A bag with
         // something in it is a new order, whatever happened to the last one.
+        // The customer confirmed a bag on screen, and that bag is the only one
+        // this call may order. A confirmation is used once, whatever comes of it.
+        const confirmation = await readConfirmation(data, workspaceId, conversationId);
+        const spend = async () => {
+          if (confirmation) await clearConfirmation(data, workspaceId, conversationId);
+        };
         if (unconfirmed) {
           const stored = visit.orders.find((order) => order.id === unconfirmed!.id);
           unconfirmed = undefined;
-          if (stored && bag.lines.length === 0) return placed(stored);
+          if (stored && bag.lines.length === 0) {
+            await spend();
+            return placed(stored);
+          }
         }
         if (bag.lines.length === 0) {
+          await spend();
           return { status: "error" as const, data: null, message: "The bag is empty, so there is nothing to order." };
+        }
+        // The approval alone is not enough. Foundry keeps it open after the
+        // run stops waiting, and it can be answered from the inspector or the
+        // API, where nobody was shown the bag. Without the lines the customer
+        // confirmed on the shop's page, or with a bag that has changed since,
+        // nothing is ordered.
+        if (!confirms(confirmation, bag)) {
+          await spend();
+          return {
+            status: "error" as const,
+            data: null,
+            message: confirmation
+              ? "The bag is not the one the customer confirmed, so nothing was ordered. Tell them, then call checkout again so they can confirm what is in it now."
+              : "The customer has not confirmed this bag on the shop's page, so nothing was ordered. Call checkout again and ask them to confirm on screen.",
+          };
         }
         const order: Order = {
           id: `order-${randomUUID()}`,
@@ -176,6 +201,7 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         unconfirmed = order;
         await writeVisit(data, workspaceId, conversationId, { bag: EMPTY_BAG, orders: [...visit.orders, order] });
         unconfirmed = undefined;
+        await spend();
         return placed(order);
       },
     },

@@ -1,4 +1,5 @@
 import { sameBag, type Bag } from "../../../../lib/bag";
+import { confirmCheckout } from "../../../../lib/confirmation";
 import { SHOP } from "../../../../lib/shop";
 import { foundry, unavailable } from "../../../lib/server/foundry";
 import { visitOf } from "../../../lib/server/visit";
@@ -8,6 +9,10 @@ import { visitOf } from "../../../lib/server/visit";
  * carries the bag they were shown (`seen`); if the stored bag is not exactly
  * that, line for line, nothing is approved and they are asked to look again.
  * So a card drawn from a stale or failed refresh cannot place an order.
+ *
+ * The confirmed lines are stored with the approval's answer, and checkout
+ * compares them with the bag once more before it orders. That second check is
+ * what covers an answer that reaches the run late.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
@@ -20,9 +25,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (approval.workspaceId !== SHOP.workspaceId) return Response.json({ error: "Not found." }, { status: 404 });
     if (decision === "approve") {
       // Foundry keeps an approval open after its run stops waiting, and a
-      // late answer resumes in a new run, behind anything sent since. Only a
-      // run that is still waiting holds the conversation, so only then is the
-      // bag read here the bag checkout will order.
+      // late answer resumes in a new run, behind anything sent since. The
+      // card can no longer be answered then; the customer checks out again.
       if (approval.suspendedAt) {
         return Response.json({ error: "That confirmation timed out. Ask the barista to check out again." }, { status: 409 });
       }
@@ -30,6 +34,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!Array.isArray(seen?.lines) || !sameBag(seen, bag)) {
         return Response.json({ error: "Your bag changed. Check the order and confirm again." }, { status: 409 });
       }
+      await confirmCheckout(foundry(), SHOP.workspaceId, approval, seen);
+      return Response.json({ ok: true });
     }
     await foundry().resolveApproval(id, decision);
     return Response.json({ ok: true });

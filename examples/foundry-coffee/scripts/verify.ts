@@ -9,8 +9,9 @@ import { Effect } from "effect";
 import type { AgentAssemblyContext } from "glove-foundry";
 import { createFoundryClient } from "glove-foundry/client";
 import { baristaTools } from "../agents/barista/tools.js";
-import { sameBag, totals, visitKey, type Bag, type Visit } from "../lib/bag.js";
+import { CONFIRMATION_TTL_MS, confirmationKey, sameBag, totals, visitKey, type Bag, type Confirmation, type Visit } from "../lib/bag.js";
 import { PRODUCTS } from "../lib/catalog.js";
+import { confirmCheckout } from "../lib/confirmation.js";
 import { SHOP, type TurnPayload } from "../lib/shop.js";
 
 // One visit to the shop, end to end, over the same HTTP API the web app
@@ -59,6 +60,11 @@ async function visitOf(conversationId: string): Promise<Visit> {
   return (entries.find((item) => item.key === visitKey(conversationId))?.value as Visit | undefined) ?? { bag: { lines: [] }, orders: [] };
 }
 
+/** The customer presses "Place order" on the card: what the shop's approval route does with it. */
+async function placeOrder(approval: { id: string; conversationId: string }): Promise<void> {
+  await confirmCheckout(foundry, SHOP.workspaceId, approval, (await visitOf(approval.conversationId)).bag);
+}
+
 /**
  * The same shop through the voice pipeline: the real GloveVoice and the
  * bridge the web app gives it (app/lib/foundry-runnable.ts), with a scripted
@@ -76,10 +82,10 @@ async function checkoutAfterFailedWrite(): Promise<void> {
       Effect.sync(() => (entries.has(key) ? { value: entries.get(key) } : undefined)),
     putWorkspaceEntry: (entry: { key: string; value: unknown }) =>
       Effect.promise(async () => {
-        const before = (entries.get(entry.key) as Visit | undefined)?.orders.length ?? 0;
+        const before = (entries.get(entry.key) as Visit | undefined)?.orders?.length ?? 0;
         entries.set(entry.key, entry.value);
         // Fails the write that stores an order, after storing it.
-        if ((entry.value as Visit).orders.length > before && failures-- > 0) throw new Error("stored, then failed");
+        if (entry.key === visitKey("retry") && (entry.value as Visit).orders.length > before && failures-- > 0) throw new Error("stored, then failed");
       }),
   };
   const tools = baristaTools({
@@ -91,13 +97,33 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   } as unknown as AgentAssemblyContext);
   const tool = (name: string) => tools.find((t) => t.name === name)!.do as (input: unknown) => Promise<{ status: string; data: unknown }>;
   const orders = () => (entries.get(visitKey("retry")) as Visit).orders;
+  const currentBag = () => (entries.get(visitKey("retry")) as Visit).bag;
+  // The customer confirms what is in the bag now, as the shop's page records it.
+  const confirm = (lines = currentBag().lines, confirmedAt = new Date().toISOString()) =>
+    entries.set(confirmationKey("retry"), { approvalId: "approval", lines, confirmedAt } satisfies Confirmation);
 
   await tool("add_to_cart")({ product_id: "kenyan-aa", quantity: 1 });
+
+  // An approval is not enough: checkout orders only the bag the customer
+  // confirmed on the shop's page, and a confirmation is used once.
+  const unseen = await tool("checkout")({ grind: "Whole Bean" });
+  assert.equal(unseen.status, "error", "no confirmation, no order");
+  confirm([{ productId: "colombian-huila", qty: 1 }]);
+  const changed = await tool("checkout")({ grind: "Whole Bean" });
+  assert.equal(changed.status, "error", "a confirmation of another bag orders nothing");
+  assert.equal(entries.get(confirmationKey("retry")), null, "and is spent");
+  confirm(currentBag().lines, new Date(Date.now() - CONFIRMATION_TTL_MS - 1000).toISOString());
+  assert.equal((await tool("checkout")({ grind: "Whole Bean" })).status, "error", "nor does one that is too old");
+  assert.equal(entries.has(visitKey("retry")) && orders().length, 0);
+  assert.equal(currentBag().lines.length, 1, "the bag is left as it was");
+
+  confirm();
   await assert.rejects(tool("checkout")({ grind: "Whole Bean" }), /stored, then failed/);
   const retried = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(retried.status, "success", "the retry reports the order that was placed");
   assert.match(String(retried.data), /Order placed/);
   assert.equal(orders().length, 1, "and places no second one");
+  assert.equal(entries.get(confirmationKey("retry")), null, "the confirmation went with the order");
 
   const again = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(again.status, "error", "a later checkout of the empty bag is still refused");
@@ -107,8 +133,10 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   // checkout is a new order, not the earlier one reported again.
   failures = 1;
   await tool("add_to_cart")({ product_id: "kenyan-aa", quantity: 1 });
+  confirm();
   await assert.rejects(tool("checkout")({ grind: "Whole Bean" }), /stored, then failed/);
   await tool("add_to_cart")({ product_id: "colombian-huila", quantity: 2 });
+  confirm();
   const next = await tool("checkout")({ grind: "Whole Bean" });
   assert.equal(next.status, "success");
   assert.match(String(next.data), /Huila/);
@@ -280,8 +308,20 @@ try {
   const approval = await until(async () => (await foundry.approvals({ runId: checkout.id, status: "pending" }))[0], "the checkout approval");
   assert.equal(approval.toolName, "checkout");
   assert.equal((await visitOf(visit.id)).orders.length, 0, "nothing is ordered before the customer confirms");
+  // Approved from the inspector or the Foundry API, where nobody was shown the
+  // bag, the checkout runs and orders nothing.
   await foundry.resolveApproval(approval.id, "approve");
-  const placed = await checkout.wait({ timeoutMs: 60_000 });
+  assert.equal((await checkout.wait({ timeoutMs: 60_000 })).status, "completed");
+  const unconfirmed = await visitOf(visit.id);
+  assert.equal(unconfirmed.orders.length, 0, "an approval without the customer's confirmation orders nothing");
+  assert.equal(unconfirmed.bag.lines.length, 2, "and leaves the bag");
+  console.log("> check out (approved outside the shop page)\n  orders: 0");
+
+  // Confirmed on the card, it does.
+  const confirmed = await foundry.send(SHOP.agentId, visit.id, "check out", {});
+  const onScreen = await until(async () => (await foundry.approvals({ runId: confirmed.id, status: "pending" }))[0], "the confirmed checkout");
+  await placeOrder(onScreen);
+  const placed = await confirmed.wait({ timeoutMs: 60_000 });
   assert.equal(placed.status, "completed", placed.error);
 
   const afterCheckout = await visitOf(visit.id);
@@ -302,7 +342,7 @@ try {
       `the ${which} checkout of the run`,
     );
     answered.add(approval.id);
-    await foundry.resolveApproval(approval.id, "approve");
+    await placeOrder(approval);
   }
   assert.equal((await twice.wait({ timeoutMs: 60_000 })).status, "completed");
   const afterTwice = await visitOf(visit.id);
@@ -318,7 +358,7 @@ try {
   // makes a repeat harmless.
   const replay = await foundry.send(SHOP.agentId, visit.id, "check out", {});
   const replayApproval = await until(async () => (await foundry.approvals({ runId: replay.id, status: "pending" }))[0], "the repeated checkout");
-  await foundry.resolveApproval(replayApproval.id, "approve");
+  await placeOrder(replayApproval);
   assert.equal((await replay.wait({ timeoutMs: 60_000 })).status, "completed");
   assert.equal((await visitOf(visit.id)).orders.length, 3, "a repeated checkout places no second order");
 

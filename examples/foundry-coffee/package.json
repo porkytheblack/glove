@@ -6,9 +6,9 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:foundry": "glove foundry dev",
-    "dev:web": "next dev -p 3010",
+    "dev:web": "next dev -H 127.0.0.1 -p 3010",
     "build": "next build",
-    "start": "next start -p 3010",
+    "start": "next start -H 127.0.0.1 -p 3010",
     "typecheck": "tsc --noEmit",
     "verify": "node --env-file-if-exists=.env --import tsx scripts/verify.ts"
   },

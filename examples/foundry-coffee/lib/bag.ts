@@ -37,6 +37,30 @@ export const EMPTY_BAG: Bag = { lines: [] };
 export const EMPTY_VISIT: Visit = { bag: EMPTY_BAG, orders: [] };
 export const visitKey = (conversationId: string): string => `visit:${conversationId}`;
 
+/**
+ * The bag a customer confirmed on the shop's page, for the checkout that is
+ * waiting on them. The page's server stores it when they press "Place order";
+ * checkout orders the bag only while it still matches, and uses it once. So a
+ * checkout approved any other way, or after the bag changed, orders nothing.
+ */
+export interface Confirmation {
+  readonly approvalId: string;
+  readonly lines: readonly BagLine[];
+  readonly confirmedAt: string;
+}
+
+export const confirmationKey = (conversationId: string): string => `confirmed:${conversationId}`;
+
+/** A run waits a minute for the customer's answer. A confirmation older than
+ *  this belongs to a checkout that never ran. */
+export const CONFIRMATION_TTL_MS = 2 * 60_000;
+
+export function confirms(confirmation: Confirmation | null | undefined, bag: Bag, now = Date.now()): boolean {
+  if (!confirmation || !Array.isArray(confirmation.lines)) return false;
+  const age = now - Date.parse(confirmation.confirmedAt);
+  return age >= 0 && age <= CONFIRMATION_TTL_MS && sameBag({ lines: confirmation.lines }, bag);
+}
+
 const sameLine = (line: BagLine, productId: string, who?: string): boolean =>
   line.productId === productId && (line.for ?? "") === (who ?? "");
 
