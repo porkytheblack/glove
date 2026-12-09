@@ -1171,10 +1171,8 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
 
 .foundry-sidebar { padding-top: 1.4rem; }
 .foundry-sidebar-brand { display: flex; align-items: center; gap: .7rem; padding: .75rem; margin-bottom: 1.5rem; color: var(--text-primary); text-decoration: none; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--bg-elevated); }
-.foundry-mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; background: var(--accent); color: var(--bg); font-family: var(--mono); font-weight: 600; }
-.foundry-sidebar-brand strong, .foundry-sidebar-brand small { display: block; }
-.foundry-sidebar-brand strong { font-size: .8rem; }
-.foundry-sidebar-brand small { font-family: var(--mono); color: var(--text-tertiary); font-size: .55rem; text-transform: uppercase; letter-spacing: .08em; }
+.foundry-mark { width: 22px; height: 22px; flex: none; color: var(--accent); }
+.foundry-sidebar-brand strong { font-size: .88rem; font-weight: 500; }
 .foundry-sidebar-label { cursor: default; }
 .foundry-sidebar-machine { margin: 2rem .5rem 0; padding-top: 1rem; border-top: 1px solid var(--border-subtle); display: grid; gap: .4rem; }
 .foundry-sidebar-machine span { font-family: var(--mono); text-transform: uppercase; letter-spacing: .1em; font-size: .55rem; color: var(--text-tertiary); }
