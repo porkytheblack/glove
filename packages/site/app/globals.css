@@ -307,10 +307,39 @@ section { padding: 6rem clamp(1.25rem, 4vw, 2rem); max-width: var(--maxw); margi
 .arch-layer-desc strong { color: var(--text-primary); font-weight: 500; }
 
 /* ─── Code Block (docs code fences) ─── */
-.code-block { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius); overflow: hidden; max-width: 100%; }
-.code-block-header { padding: 0.7rem 1.1rem; border-bottom: 1px solid var(--border-subtle); font-family: var(--mono); font-size: 0.7rem; color: var(--text-tertiary); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; background: rgb(var(--surface-rgb) / 0.4); }
-.code-block-header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-block { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius); overflow: clip; max-width: 100%; }
+.docs-content .code-block { margin: 1.5rem 0; }
+/* The bar names the snippet and holds the copy button. It sticks under the nav
+   while a long snippet scrolls past, so copying never means scrolling back up.
+   (overflow: clip on the block, not hidden: hidden would trap the sticky bar.) */
+.code-block-header { position: sticky; top: var(--nav-h); z-index: 2; padding: 0.4rem 0.5rem 0.4rem 1rem; border-bottom: 1px solid var(--border-subtle); border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; font-family: var(--mono); font-size: 0.72rem; color: var(--text-tertiary); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; background: linear-gradient(rgb(var(--surface-rgb) / 0.55), rgb(var(--surface-rgb) / 0.55)), var(--bg-elevated); }
+.code-block-title { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--text-secondary); }
+.code-block-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-block-icon { flex: none; color: var(--text-tertiary); }
+.code-block-tools { display: flex; align-items: center; gap: 0.75rem; flex: none; }
+.code-block-lang { font-size: 0.66rem; letter-spacing: 0.04em; color: var(--text-tertiary); }
 .code-block pre { padding: 1rem 1.25rem; overflow-x: auto; font-family: var(--mono); font-size: 0.8rem; line-height: 1.6; color: var(--text-secondary); }
+
+/* Copy: a real button, the same wherever it appears. */
+.copy-btn { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; font-family: var(--mono); font-size: 0.68rem; font-weight: 500; line-height: 1; color: var(--text-secondary); background: rgb(var(--bg-rgb) / 0.35); border: 1px solid var(--border); border-radius: 7px; padding: 0.42rem 0.6rem; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease; }
+.copy-btn:hover { color: var(--text-primary); border-color: var(--border-strong); background: rgb(var(--surface-rgb) / 0.9); }
+.copy-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.copy-btn[data-copied] { color: var(--success); border-color: rgb(var(--accent-rgb) / 0.4); }
+.copy-btn-label { display: inline-grid; }
+.copy-btn-label > span { grid-area: 1 / 1; text-align: left; }
+.copy-btn-label > span:last-child { visibility: hidden; }
+.copy-btn[data-copied] .copy-btn-label > span:first-child { visibility: hidden; }
+.copy-btn[data-copied] .copy-btn-label > span:last-child { visibility: visible; }
+@media (max-width: 480px) { .copy-btn { padding: 0.45rem; } .copy-btn-label { display: none; } }
+
+/* Tabs: the files of one example in one block. */
+.code-tabs .code-block-header { padding-left: 0.4rem; }
+.code-tabs-list { display: flex; align-items: center; gap: 0.15rem; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.code-tabs-list::-webkit-scrollbar { display: none; }
+.code-tab { flex: none; font-family: var(--mono); font-size: 0.72rem; color: var(--text-tertiary); background: none; border: 1px solid transparent; border-radius: 7px; padding: 0.42rem 0.65rem; cursor: pointer; white-space: nowrap; transition: color 0.15s ease, background 0.15s ease; }
+.code-tab:hover { color: var(--text-primary); }
+.code-tab[aria-selected="true"] { color: var(--text-primary); background: rgb(var(--bg-rgb) / 0.5); border-color: var(--border); }
+.code-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ─── Shiki syntax highlighting ─── */
 .code-block-content { overflow: hidden; }
@@ -549,7 +578,7 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
   .code-block { border-radius: 8px; }
   .code-block pre { font-size: 0.75rem; padding: 0.75rem 1rem; }
   .code-block-content pre.shiki { font-size: 0.75rem; padding: 0.75rem 1rem; }
-  .code-block-header { padding: 0.6rem 1rem; font-size: 0.65rem; }
+  .code-block-header { padding: 0.35rem 0.4rem 0.35rem 0.85rem; }
 
   .start-grid { grid-template-columns: 1fr; gap: 2rem; margin-top: 2.5rem; }
 
@@ -583,7 +612,7 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
   .docs-sidebar.open { transform: translateX(0); }
   .docs-sidebar-link { min-height: 42px; padding: 0.5rem 0.75rem; }
   .docs-main { padding: 2rem 1.5rem 6rem; }
-  .docs-content { max-width: 100%; overflow-x: hidden; }
+  .docs-content { max-width: 100%; overflow-x: clip; }
   .docs-content h1 { font-size: 1.75rem; }
   .docs-content h2 { font-size: 1.3rem; margin-top: 2.5rem; }
   .docs-content h3 { font-size: 1.05rem; }
@@ -614,7 +643,8 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
 
   .code-block pre { font-size: 0.7rem; padding: 0.65rem 0.85rem; }
   .code-block-content pre.shiki { font-size: 0.7rem; padding: 0.65rem 0.85rem; }
-  .code-block-header { padding: 0.5rem 0.85rem; }
+  .code-block-header { padding: 0.3rem 0.35rem 0.3rem 0.75rem; }
+  .code-block-lang { display: none; }
 
   .cap-card { padding: 1.25rem; }
   .arch-layer { padding: 1rem; }
@@ -1141,10 +1171,8 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
 
 .foundry-sidebar { padding-top: 1.4rem; }
 .foundry-sidebar-brand { display: flex; align-items: center; gap: .7rem; padding: .75rem; margin-bottom: 1.5rem; color: var(--text-primary); text-decoration: none; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--bg-elevated); }
-.foundry-mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; background: var(--accent); color: var(--bg); font-family: var(--mono); font-weight: 600; }
-.foundry-sidebar-brand strong, .foundry-sidebar-brand small { display: block; }
-.foundry-sidebar-brand strong { font-size: .8rem; }
-.foundry-sidebar-brand small { font-family: var(--mono); color: var(--text-tertiary); font-size: .55rem; text-transform: uppercase; letter-spacing: .08em; }
+.foundry-mark { width: 22px; height: 22px; flex: none; color: var(--accent); }
+.foundry-sidebar-brand strong { font-size: .88rem; font-weight: 500; }
 .foundry-sidebar-label { cursor: default; }
 .foundry-sidebar-machine { margin: 2rem .5rem 0; padding-top: 1rem; border-top: 1px solid var(--border-subtle); display: grid; gap: .4rem; }
 .foundry-sidebar-machine span { font-family: var(--mono); text-transform: uppercase; letter-spacing: .1em; font-size: .55rem; color: var(--text-tertiary); }
@@ -1534,3 +1562,16 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
 @media (prefers-reduced-motion: reduce) {
   .fs-box rect, .fs-box text, .fs-edge path { transition: none; }
 }
+
+/* ─── Social cards (app/og-card, photographed by scripts/og/render.mjs) ─── */
+.og-card { position: fixed; top: 0; left: 0; z-index: 10000; width: 1200px; height: 630px; overflow: hidden; background: #F6F8F7; color: #10201A; font-family: var(--sans); }
+/* Paper behind the words, shader showing through on the right and the edges. */
+.og-scrim { position: absolute; inset: 0; background: radial-gradient(120% 130% at 18% 55%, rgb(246 248 247 / 0.94) 0%, rgb(246 248 247 / 0.82) 34%, rgb(246 248 247 / 0.2) 62%, transparent 78%); }
+.og-body { position: absolute; inset: 0; padding: 56px 68px 52px; display: flex; flex-direction: column; justify-content: space-between; }
+.og-brand { display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 500; letter-spacing: -0.02em; color: #10201A; }
+.og-logo { width: 36px; height: 36px; color: #1F7A54; }
+.og-words { max-width: 880px; }
+.og-kicker { font-family: var(--mono); font-size: 19px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: #1F7A54; margin-bottom: 22px; }
+.og-card h1 { margin: 0; font-weight: 500; letter-spacing: -0.035em; line-height: 1.04; color: #10201A; text-wrap: balance; }
+.og-card p { margin: 26px 0 0; max-width: 860px; text-wrap: balance; font-size: 30px; font-weight: 400; line-height: 1.35; letter-spacing: -0.01em; color: #44574D; }
+.og-foot { font-family: var(--mono); font-size: 19px; letter-spacing: 0.02em; color: #5C6F64; }

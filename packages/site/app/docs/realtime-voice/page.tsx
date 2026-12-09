@@ -458,6 +458,61 @@ rt.inject("The courier confirmed delivery before 4pm.", { respond: true }); // s
         than replace, and a voice change needs a new session.
       </p>
 
+      <h3 id="ending-the-call">Letting the agent end the call</h3>
+
+      <p>
+        A speech-to-speech model follows the conversation well enough to know
+        when it is over. Give it a tool for that, and mark the tool{" "}
+        <code>deferred: true</code> so it runs after the goodbye instead of in
+        the middle of it:
+      </p>
+
+      <CodeBlock
+        filename="voice-agent.ts"
+        language="typescript"
+        code={`const agent = new Glove({ model: s2sDrivenModel({ provider: "openai" }), systemPrompt, store, displayManager, compaction_config })
+  .fold({
+    name: "end_call",
+    description: "End the call. Call it when the caller is done, then say goodbye: it runs after you finish speaking.",
+    inputSchema: z.object({ reason: z.string() }),
+    deferred: true,
+    async do({ reason }) {
+      await rt.stop();                 // the tool may stop its own session
+      await room.close(reason);
+      return { status: "success", data: "The call ended." };
+    },
+  })
+  .build();
+
+const rt = new RealtimeAgent({ agent, deferredToolReplyMs: 5_000 });
+await rt.start();`}
+      />
+
+      <ul>
+        <li>
+          The model is answered at once with an acknowledgement, so it goes on
+          to speak. The tool runs when that speech stops.
+        </li>
+        <li>
+          If the model says nothing after the acknowledgement, the tool runs
+          after <code>deferredToolReplyMs</code> (default 5 seconds).
+        </li>
+        <li>
+          A caller who interrupts the goodbye keeps the call. The queued tool
+          is dropped and the model is told, silently, that it did not run.
+        </li>
+        <li>
+          On a server-side socket the provider finishes sending audio before
+          the caller finishes hearing it. If your transport buffers audio,
+          wait for the buffer to drain inside <code>do</code>.
+        </li>
+      </ul>
+
+      <p>
+        <a href="/docs/deferred-tools">Deferred Tools</a> has the full rules
+        and the other runtimes.
+      </p>
+
       <h3 id="configuration">Configuration</h3>
 
       <table>

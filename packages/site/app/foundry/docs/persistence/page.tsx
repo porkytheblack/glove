@@ -18,13 +18,23 @@ export default function PersistencePage() {
         does not make an in-memory transcript store durable, and neither saves an
         agent&apos;s files. The starter templates persist none of the four.
       </p>
+      <div className="docs-note"><span className="docs-note-icon">◆</span><p>
+        <strong>Bring your own data adapter.</strong> Foundry does not own your storage: it talks
+        to it through <code>FoundryDataAdapter</code>, an interface you implement over the
+        database you already run. <code>FileFoundryDataAdapter</code>, which new projects start
+        with, is a simple default so that a fresh project keeps its state between restarts. It
+        is one JSON file on one machine. Plan to replace it with your own adapter before real
+        users depend on the system.
+      </p></div>
       <p>
-        In production, put runtime data and transcripts in a real database. PostgreSQL is the
-        recommended choice, and there is a tested reference implementation below; Redis, MongoDB
-        and DynamoDB work too when they meet the requirements in{" "}
+        In production, put runtime data and transcripts in a real database, behind your own
+        adapter. PostgreSQL is the recommended choice, and there is a{" "}
+        <a href="#postgres">tested reference implementation</a> to copy; Redis, MongoDB and
+        DynamoDB work too when they meet the requirements in{" "}
         <Link href="/foundry/docs/durability">Durability</Link>, which explains what Foundry
-        guarantees and what each store must provide. Files and SQLite are for development and
-        single-machine deployments.
+        guarantees and what each store must provide. <a href="#custom-adapter">Writing a
+        database adapter</a> lists the methods. The bundled file adapter and SQLite are for
+        development and small single-machine deployments.
       </p>
 
       <h2 id="four-boundaries">Four boundaries</h2>
@@ -37,7 +47,7 @@ export default function PersistencePage() {
             <td><strong>1. Foundry runtime data</strong>: agent instances, conversation records, playbook subscriptions, inbound delivery claims, schedule/sleep activations, workspace entries, shared inbox, tasks, environment values, VFS snapshots</td>
             <td><code>defineApplication({"{ data }"})</code>, a <code>FoundryDataAdapter</code></td>
             <td><code>MemoryFoundryDataAdapter</code> (a fresh one is used when <code>data</code> is omitted)</td>
-            <td>A database adapter: PostgreSQL (the <a href="#postgres">reference below</a>), or Redis, MongoDB or DynamoDB meeting the <Link href="/foundry/docs/durability#database-requirements">requirements</Link>. <code>FileFoundryDataAdapter</code> on one host</td>
+            <td>A database adapter: PostgreSQL (the <a href="#postgres">reference below</a>), or Redis, MongoDB or DynamoDB meeting the <Link href="/foundry/docs/durability#database-requirements">requirements</Link>. The bundled <code>FileFoundryDataAdapter</code> is a simple default for development and one small host, not the production choice</td>
           </tr>
           <tr>
             <td><strong>2. Glove conversation transcripts</strong>: the exact <code>Message</code> history, turn and token counters</td>
@@ -171,8 +181,11 @@ export default defineAgent({
       <span id="complete-example" />
       <p>
         Without a database server, these five files persist all four boundaries under one data
-        directory on a persistent disk. They suit development and single-machine deployments, and
-        are what most examples use. They were run against a real runtime: history, workspace
+        directory on a persistent disk. This is the simple default, and what most examples use
+        so that they run with nothing to set up. It suits development and a single small
+        machine. It is not where a production system should stay: when you have a database,
+        write a <a href="#custom-adapter">data adapter</a> for it, or copy the{" "}
+        <a href="#postgres">PostgreSQL reference</a>. They were run against a real runtime: history, workspace
         entries and VFS files carry across turns and across a full restart.
       </p>
       <div className="docs-note"><span className="docs-note-icon">◆</span><p>
@@ -346,7 +359,13 @@ export default defineAgent({
         volume (see the <Link href="/foundry/docs/deploy#container">container recipe</Link>).
       </p>
 
-      <h2 id="data-adapters">The bundled adapters: memory and file</h2>
+      <h2 id="data-adapters">The bundled defaults: memory and file</h2>
+      <p>
+        Foundry ships two data adapters so that a project runs before you have chosen a
+        database. Neither is meant to be the last one you use. The interface they implement,{" "}
+        <code>FoundryDataAdapter</code>, is the real product: implement it over your own storage
+        (<a href="#custom-adapter">below</a>) and the rest of Foundry does not change.
+      </p>
       <table>
         <thead><tr><th></th><th><code>MemoryFoundryDataAdapter</code></th><th><code>FileFoundryDataAdapter</code></th></tr></thead>
         <tbody>
@@ -356,7 +375,7 @@ export default defineAgent({
           <tr><td>Default identifier</td><td><code>foundry-memory-data</code></td><td><code>foundry-file:&lt;file&gt;</code></td></tr>
           <tr><td><code>compareAndSetWorkspaceEntry</code></td><td>Yes</td><td>Yes</td></tr>
           <tr><td>Pending inbound events</td><td>Yes (lost with the process)</td><td>Yes (delivered again after a restart)</td></tr>
-          <tr><td>Use for</td><td>Tests and throwaway demos</td><td>Single-host deployments and serious local development</td></tr>
+          <tr><td>Use for</td><td>Tests and throwaway demos</td><td>Local development, examples and one small host, until you bring your own adapter</td></tr>
         </tbody>
       </table>
       <h3 id="file-adapter-options">FileFoundryDataAdapter options</h3>
@@ -425,7 +444,8 @@ export default defineApplication({
 
       <h2 id="custom-adapter">Writing a database adapter</h2>
       <p>
-        Implement <code>FoundryDataAdapter</code> (exported from <code>glove-foundry</code>), or
+        This is the intended path for anything beyond a single small machine: your data, in
+        your database, behind an adapter you own. Implement <code>FoundryDataAdapter</code> (exported from <code>glove-foundry</code>), or
         start from the <a href="#postgres">PostgreSQL reference</a>. Every method returns an{" "}
         <code>Effect</code> whose error channel is <code>unknown</code>. Records must round-trip
         through JSON. The optional methods are what make the guarantees in{" "}

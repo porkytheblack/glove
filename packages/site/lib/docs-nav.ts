@@ -7,6 +7,8 @@
 // serves (loop & tools, context & state, workspace, surface, team, media) →
 // showcase → resources. lib/primitives.ts names those parts.
 
+import type { Metadata } from "next";
+
 export type DocsBadge = "voice" | "beta" | "new" | "deprecated";
 
 export interface DocsNavItem {
@@ -232,6 +234,14 @@ export const docsSections: DocsNavSection[] = [
         summary:
           "Choose the model, compaction limits and tools before every model request: include, tool groups, filterTools and the REPL's scope.",
         packages: ["glove-core"],
+      },
+      {
+        label: "Deferred Tools",
+        href: "/docs/deferred-tools",
+        badge: "new",
+        summary:
+          "Run a tool after the reply instead of when the model calls it: end a call, hand off, shut down. In the text loop, GloveVoice and both realtime runtimes.",
+        packages: ["glove-core", "glove-voice", "glove-realtime", "glove-voice-s2s"],
       },
       {
         label: "Hooks, Skills & Subagents",
@@ -609,10 +619,32 @@ export function sectionFor(href: string): DocsNavSection | undefined {
  * Page metadata from the nav entry, so a page's title and description match
  * what the sidebar, search and llms.txt already say about it.
  */
-export function docsMetadata(href: string): { title: string; description?: string } {
+export function docsMetadata(href: string): Metadata {
   for (const section of docsSections) {
     const item = section.items.find((entry) => entry.href === href);
-    if (item) return { title: item.label, ...(item.summary ? { description: item.summary } : {}) };
+    if (!item) continue;
+    const description = item.summary;
+    // Without these a shared docs link shows the site's card and the site's
+    // name; with them it shows the page's own title over the docs card.
+    return {
+      title: item.label,
+      ...(description ? { description } : {}),
+      alternates: { canonical: href },
+      openGraph: {
+        type: "article",
+        siteName: "Glove",
+        title: item.label,
+        ...(description ? { description } : {}),
+        url: href,
+        images: [{ url: "/og/docs.jpg", width: 1200, height: 630, alt: "Glove docs: build your harness the right way" }],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: item.label,
+        ...(description ? { description } : {}),
+        images: ["/og/docs.jpg"],
+      },
+    };
   }
   throw new Error(`docsMetadata: ${href} is not registered in lib/docs-nav.ts`);
 }

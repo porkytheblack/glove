@@ -1,71 +1,105 @@
 /**
- * Renders public/og.png from og.html.
+ * Renders the social cards into public/.
  *
- * The card is drawn in a real browser rather than composed in a raster
- * tool, so it uses the site's own fonts (DM Sans, JetBrains Mono) and CSS
- * effects — glow, masks, blend modes — exactly as the site does. It is
- * shot at 2× and downscaled with Lanczos, which is what keeps the hairline
- * grid and the dashed trajectories from crawling.
+ * Each card is a page of the site itself (/og-card?id=…, see lib/og.ts and
+ * app/og-card), drawn with the landing page's shaders, the site's fonts and
+ * its light palette. This script opens each one in a real browser and takes
+ * its picture: public/og.jpg for the site, public/og/<id>.jpg for the rest.
+ * JPEG, because film grain is the one thing PNG cannot compress: the same
+ * card is over a megabyte as a PNG.
+ * The images are committed, so nothing is rendered at request time.
  *
- * Not wired into the site build: this runs by hand when the card changes,
- * and its two dependencies are deliberately NOT devDependencies of
- * glove-site (they would be installed on every Vercel build for a script
- * that runs once a year). Run it from a workspace package that already has
- * them — glove-env-motion has playwright-core, glove-image has sharp:
+ * Run it when a blog post is added or a card's words change:
  *
- *   cp packages/site/scripts/og/render.mjs packages/glove-env-motion/r.mjs
- *   pnpm --filter glove-env-motion exec node r.mjs
- *   rm packages/glove-env-motion/r.mjs
+ *   pnpm --filter glove-site dev            # in one terminal
+ *   node packages/site/scripts/og/render.mjs [id …]
  *
- * The glyph paths in og.html are copied verbatim from
- * components/glove-logo.tsx — re-copy them if the mark ever changes.
+ * With no ids it renders every card. OG_BASE points it at another origin.
+ *
+ * It needs Playwright (or playwright-core with CHROMIUM_PATH) and, for the
+ * sharper 2× → 1× downscale, sharp. Neither is a dependency of glove-site:
+ * they would be installed on every Vercel build for a script run by hand.
+ * Without sharp the cards are shot at 1×. The script resolves both from the
+ * directory it is run in, so run it from somewhere that has them. In this
+ * workspace glove-env-motion has playwright-core (give it a browser with
+ * CHROMIUM_PATH):
+ *
+ *   CHROMIUM_PATH=/path/to/chrome pnpm --filter glove-env-motion exec node ../site/scripts/og/render.mjs
  */
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { mkdir, unlink } from "node:fs/promises";
+import { statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { chromium } from "playwright-core";
-import sharp from "sharp";
+import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const html = resolve(here, "og.html");
-const out = resolve(here, "../../public/og.png");
-const tmp = resolve(here, "og-2x.tmp.png");
+const publicDir = resolve(here, "../../public");
+const base = process.env.OG_BASE ?? "http://localhost:4000";
+// Resolve from where the script is run, so a workspace package can lend its dependencies.
+const require = createRequire(resolve(process.cwd(), "noop.js"));
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH || "/opt/pw-browsers/chromium",
-});
-const page = await browser.newPage({
-  viewport: { width: 1200, height: 630 },
-  deviceScaleFactor: 2,
-});
+function optional(...names) {
+  for (const name of names) {
+    try { return require(name); } catch { /* try the next one */ }
+  }
+  return undefined;
+}
 
-const errors = [];
-page.on("pageerror", (e) => errors.push(String(e)));
+const playwright = optional("playwright", "playwright-core");
+if (!playwright) throw new Error("Playwright is not installed where this script was run from.");
+const sharp = optional("sharp");
 
-await page.goto(`file://${html}`, { waitUntil: "networkidle" });
-await page.evaluate(() => document.fonts.ready);
+const wanted = process.argv.slice(2);
+const ids = wanted.length ? wanted : await (await fetch(`${base}/og-card/list`)).json();
 
-// Fail loudly rather than shipping a card set in a fallback font.
-const fontsLoaded = await page.evaluate(
-  () =>
-    document.fonts.check('500 104px "DM Sans"') &&
-    document.fonts.check('500 14px "JetBrains Mono"'),
+const browser = await playwright.chromium.launch(
+  process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
 );
-if (!fontsLoaded) throw new Error("Brand fonts did not load — check network access to Google Fonts.");
-if (errors.length) throw new Error(`Page errors: ${errors.join("; ")}`);
+const context = await browser.newContext({
+  viewport: { width: 1200, height: 630 },
+  deviceScaleFactor: sharp ? 2 : 1,
+  colorScheme: "light",
+});
 
-await page.waitForTimeout(500);
-await page.screenshot({ path: tmp });
+for (const id of ids) {
+  const out = resolve(publicDir, id === "home" ? "og.jpg" : `og/${id}.jpg`);
+  await mkdir(dirname(out), { recursive: true });
+
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  const response = await page.goto(`${base}/og-card?id=${encodeURIComponent(id)}`, { waitUntil: "networkidle" });
+  if (!response?.ok()) throw new Error(`${id}: the card page answered ${response?.status()}`);
+  // The dev server's own overlay is not part of the card.
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await page.evaluate(() => document.fonts.ready);
+
+  // Fail loudly rather than commit a card set in a fallback font or with no backdrop.
+  const ready = await page.evaluate(() => {
+    const title = document.querySelector("#og-card h1");
+    const canvas = document.querySelector("#og-card canvas");
+    if (!title || !canvas) return false;
+    // The computed family is the declared list whatever was drawn, so ask the
+    // document whether the first family's face actually loaded.
+    const bare = (name) => name.trim().replace(/^["']|["']$/g, "");
+    const family = bare(getComputedStyle(title).fontFamily.split(",")[0]);
+    return [...document.fonts].some((face) => bare(face.family) === family && face.status === "loaded");
+  });
+  if (!ready) throw new Error(`${id}: the card did not render (missing title, shader canvas or font).`);
+  if (errors.length) throw new Error(`${id}: ${errors.join("; ")}`);
+  await page.waitForTimeout(800); // one settled shader frame
+
+  const card = page.locator("#og-card");
+  if (sharp) {
+    const tmp = `${out}.2x.tmp.png`;
+    await card.screenshot({ path: tmp });
+    await sharp(tmp).resize(1200, 630, { kernel: "lanczos3" }).jpeg({ quality: 88, mozjpeg: true }).toFile(out);
+    await unlink(tmp);
+  } else {
+    await card.screenshot({ path: out, type: "jpeg", quality: 90 });
+  }
+  await page.close();
+  console.log(`${id.padEnd(54)} ${(statSync(out).size / 1024).toFixed(0)}KB`);
+}
+
 await browser.close();
-
-await sharp(tmp)
-  .resize(1200, 630, { kernel: "lanczos3" })
-  .png({ compressionLevel: 9 })
-  .toFile(out);
-
-const { size } = await sharp(out).metadata().then(async (m) => ({
-  size: (await import("node:fs")).statSync(out).size,
-  ...m,
-}));
-await (await import("node:fs/promises")).unlink(tmp);
-
-console.log(`wrote ${out} — 1200x630, ${(size / 1024).toFixed(0)}KB`);

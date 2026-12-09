@@ -258,6 +258,32 @@ const agent = new Glove({
 
 Docs: ${SITE_URL}/docs/per-request
 
+### Deferred tools
+
+\`deferred: true\` on a tool (\`fold\`, \`defineTool\`, \`ToolConfig\`) runs its \`do\` after the reply instead of when the model calls it. For effects that must come last: end a call, hand off, sign out, shut down. Not for tools whose result the model needs to answer.
+
+\`\`\`ts
+agent.fold({
+  name: "end_call",
+  description: "End the call. Call it, then say goodbye: it runs after your reply.",
+  inputSchema: z.object({ reason: z.string() }),
+  deferred: true,
+  async do({ reason }) { await room.disconnect(reason); return { status: "success", data: "The call ended." }; },
+});
+\`\`\`
+
+- \`RealtimeAgent\` does not check \`requiresPermission\` for any tool (it runs tools directly): keep gated tools out with \`excludeTools\`, or use \`RealtimeSession\`. A deferred tool that calls \`voice.stop()\` in \`GloveVoice\` should also set \`unAbortable: true\`, or its own result is recorded as aborted.
+- At call time: permission and input are checked; the call is queued and answered with "Queued: end_call runs once this turn ends…" (a \`ToolResult\` with \`deferred: true\`). The loop carries on.
+- At turn end: queued calls run in call order, after the final reply, before \`turn_end\` and before \`processRequest\` resolves. Permission is not asked again. A failing call does not fail the turn.
+- The outcome is saved as a \`framework_context: "deferred_tools"\` message (\`<deferred_tool_results>\` text for the model, \`deferred_tool_results: ToolResult[]\` for hosts); \`isDeferredToolResultsMessage(message)\` recognises it.
+- Aborted or failed turn: queued calls are dropped and recorded as \`aborted\`. A suspended turn keeps them for \`resumeToolCalls\`.
+- \`agent.addDeferredToolGate?.(async (signal) => …)\` holds queued calls until the host says the reply was delivered (stream flushed, speech played). Returns a remover.
+- Voice: \`GloveVoice\` waits for playback (its own gate); \`RealtimeSession\` (glove-realtime) runs the call when the reply to the acknowledgement is over; \`RealtimeAgent\` (glove-voice-s2s) when the speech after the acknowledgement stops, or after \`deferredToolReplyMs\` (5000). A barge-in drops the call in all three.
+- Not a scheduler: the queue is in memory for one turn, with no persistence and nothing that runs a lost call after a restart (within the turn, a queued call that throws is still retried up to \`maxRetries\`). For work at a time ("tomorrow at 9", "in 30 days") or work that must survive a restart, use an ordinary tool that adds to a scheduler; Foundry agents have \`glove_foundry_schedule\` and \`glove_foundry_sleep\` built in.
+- Events: \`tool_use_deferred\` when queued; \`tool_use_start\` + \`tool_use_result\` when it runs (one result per call id).
+
+Docs: ${SITE_URL}/docs/deferred-tools
+
 ## 4. Full-stack (glove-next + glove-react)
 
 \`\`\`ts

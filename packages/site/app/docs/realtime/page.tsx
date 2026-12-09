@@ -177,6 +177,19 @@ camera.on("frame", (jpeg) => session.sendVideoFrame(jpeg));`}
           <code>serverMode</code> agent.
         </li>
         <li>
+          <strong>
+            <a href="/docs/deferred-tools">Deferred tools</a>
+          </strong>{" "}
+          (<code>deferred: true</code>) are checked and acknowledged when the
+          model calls them, and run once its reply to the acknowledgement is
+          over: no response in flight, nothing being spoken, no other tool
+          running. That is how <code>end_call</code> lets the goodbye finish.
+          If the person speaks over that reply, or the session is stopped
+          first, the call is dropped. Either way the outcome is saved to the
+          store and given to the live model silently. A deferred tool may call{" "}
+          <code>session.stop()</code> itself.
+        </li>
+        <li>
           <strong>The store</strong> gets each turn, each tool call together
           with its result, and compaction summaries. A fresh provider session
           is seeded from it, so text turns and calls share one history.

@@ -255,6 +255,11 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
   private speakerEpoch = 0;
   /** When audio last went to STT, for `sttKeepAliveMs`. */
   private lastSttAudioAt = 0;
+  /** The current turn's TTS sessions: each settles once its audio has all been generated, or never will be. */
+  private speech: Array<Promise<void>> = [];
+  /** Part of the current turn's reply could not be spoken (TTS failed to open or errored). */
+  private speechFailed = false;
+  private removeDeferredToolGate: (() => void) | null = null;
 
   // Bound handlers for listener cleanup
   private sttHandlers: { partial: (t: string) => void; final: (t: string) => void; error: (e: Error) => void } | null = null;
@@ -298,6 +303,10 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
       ? this.cfg.audio.createPlayer(this.sampleRate)
       : new AudioPlayer(this.sampleRate);
     await this.player.init();
+
+    // A deferred tool (one that ends the call, say) runs when the turn ends,
+    // which is before the reply has been spoken. Hold it until it has.
+    this.removeDeferredToolGate = this.glove.addDeferredToolGate?.((signal) => this.speechFinished(signal)) ?? null;
 
     // Create bound handlers so we can remove them on stop()
     this.sttHandlers = {
@@ -550,6 +559,8 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
     this.sttFallbackSuspended = false;
     for (const cleanup of this.speakerCleanup.splice(0)) cleanup();
     this.speakerSource = null;
+    this.removeDeferredToolGate?.();
+    this.removeDeferredToolGate = null;
 
     // Remove all listeners we registered
     if (this.sttHandlers) {
@@ -624,6 +635,30 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
     if (this.gate?.isPending) this.gate.cancel();
 
     if (this.mode !== "idle") this.setMode("listening");
+  }
+
+  /**
+   * Resolves once everything the current turn said has finished playing.
+   * Rejects if the turn is interrupted first, so the tools held behind it
+   * are dropped rather than run over the person who spoke.
+   */
+  private speechFinished(signal?: AbortSignal): Promise<void> {
+    const played = Promise.all(this.speech).then(() => new Promise<void>((resolve, reject) => {
+      // A reply that was not spoken was not delivered: what waits on it is
+      // dropped. An abort, so the turn itself still ends with its response.
+      if (this.speechFailed) reject(new DOMException("The reply could not be spoken.", "AbortError"));
+      else if (this.player) this.player.onDrained(resolve);
+      else resolve();
+    }));
+    // Whichever of this and the abort settles second has nobody listening.
+    played.catch(() => undefined);
+    if (!signal) return played;
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason ?? new DOMException("interrupted", "AbortError"));
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      void played.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   /**
@@ -931,6 +966,9 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
     this.setMode("thinking");
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
+    const speech: Array<Promise<void>> = [];
+    this.speech = speech;
+    this.speechFailed = false;
 
     // ── Streaming TTS ────────────────────────────────────────────────────────
     // Text tokens stream through SentenceBuffer → TTS in real-time.
@@ -951,6 +989,8 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
       const tts = this.cfg.createTTS();
       stream.tts = tts;
       this.activeTTS = tts;
+      let generated!: () => void;
+      speech.push(new Promise<void>((resolve) => { generated = resolve; }));
 
       tts.on("audio_chunk", (chunk) => {
         if (stale()) return;
@@ -961,6 +1001,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
       // Only the LAST TTS adapter's done event triggers the listening transition.
       // Earlier adapters (from intermediate model responses) finish on their own.
       tts.on("done", () => {
+        generated();
         if (ttsGeneration !== myGen || stale()) return;
         this.player!.onDrained(() => {
           if (this.mode !== "idle") this.setMode("listening");
@@ -968,13 +1009,20 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
       });
 
       tts.on("error", (err) => {
+        if (!stale()) this.speechFailed = true;
+        generated();
         this.emit("error", err);
         if (this.mode !== "idle") this.setMode("listening");
       });
 
       stream.ttsReady = tts.open().then(
         () => { console.debug(`[GloveVoice] TTS ready`); return true; },
-        (err) => { console.error(`[GloveVoice] TTS open failed:`, err); return false; },
+        (err) => {
+          console.error(`[GloveVoice] TTS open failed:`, err);
+          if (!stale()) this.speechFailed = true;
+          generated();
+          return false;
+        },
       );
     };
 

@@ -5,7 +5,8 @@ export const dynamic = "force-static";
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: [{ userAgent: "*", allow: "/" }],
+    // /og-card is the page the social cards are photographed from, not a page to read.
+    rules: [{ userAgent: "*", allow: "/", disallow: "/og-card" }],
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,
   };

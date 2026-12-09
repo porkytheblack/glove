@@ -2183,6 +2183,52 @@ function ChatApp() {
         barge-in works naturally.
       </p>
 
+      <h3 id="ending-a-conversation">Ending the Conversation: Deferred Tools</h3>
+
+      <p>
+        A tool that ends the conversation (<code>end_call</code>,{" "}
+        <code>hand_off</code>) must not run when the model calls it, or the
+        user never hears the goodbye. Mark it <code>deferred: true</code>.
+        GloveVoice holds the call until the reply&apos;s speech has finished
+        playing, then runs it. You wire nothing: the pipeline registers itself
+        with the agent as the judge of when the reply has been delivered.
+      </p>
+
+      <CodeBlock
+        filename="tools.tsx"
+        language="tsx"
+        code={`const endCall = defineTool({
+  name: "end_call",
+  description: "End the conversation. Call it, then say goodbye: it runs after you finish speaking.",
+  inputSchema: z.object({ reason: z.string() }),
+  deferred: true,                 // runs after the goodbye has played
+  unAbortable: true,              // voice.stop() ends the turn this runs in; keep the result
+  async do({ reason }) {
+    await voice.stop();
+    return { status: "success", data: \`Ended: \${reason}\` };
+  },
+});`}
+      />
+
+      <ul>
+        <li>
+          <strong>Barge-in cancels it.</strong> If the user speaks over the
+          goodbye, the turn is aborted and the queued call is dropped. The
+          model reads on the next turn that it did not run, and can call it
+          again when the conversation is really over.
+        </li>
+        <li>
+          <strong>Do not sleep in the tool.</strong> A <code>setTimeout</code>{" "}
+          guess at how long the goodbye takes is what <code>deferred</code>{" "}
+          replaces.
+        </li>
+        <li>
+          The same field works on a realtime model. See{" "}
+          <a href="/docs/deferred-tools#voice">Deferred Tools</a> for each
+          runtime.
+        </li>
+      </ul>
+
       {/* ------------------------------------------------------------------ */}
       <h2 id="react-native">React Native &amp; Expo (glove-voice-native)</h2>
 

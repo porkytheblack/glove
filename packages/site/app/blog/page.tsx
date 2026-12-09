@@ -13,13 +13,13 @@ export const metadata = {
     title: "The Glove blog",
     description,
     url: "/blog",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "The Glove blog" }],
+    images: [{ url: "/og/blog.jpg", width: 1200, height: 630, alt: "The Glove blog" }],
   },
   twitter: {
     card: "summary_large_image" as const,
     title: "The Glove blog",
     description,
-    images: ["/og.png"],
+    images: ["/og/blog.jpg"],
   },
 };
 

@@ -77,7 +77,10 @@ pnpm dev`} />
         So <code>foundry.application.ts</code> uses the bundled file adapter, and{" "}
         <code>lib/file-store.ts</code> is a file-backed transcript store. Both write under{" "}
         <code>.data/</code>, which the starter already git-ignores. You don&apos;t need to change
-        either; this is the essence of what they do:
+        either for this tutorial; this is the essence of what they do. They are simple defaults,
+        there so the project works with nothing to set up. A production system brings its own
+        data adapter over its own database: see{" "}
+        <Link href="/foundry/docs/persistence">Persistence</Link>.
       </p>
       <CodeBlock filename="foundry.application.ts (already in your project)" language="typescript" code={`import { FileFoundryDataAdapter, defineApplication } from "glove-foundry";
 import { fileURLToPath } from "node:url";

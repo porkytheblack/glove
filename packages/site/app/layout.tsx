@@ -44,10 +44,10 @@ export const metadata: Metadata = {
     url: siteUrl,
     images: [
       {
-        url: "/og.png",
+        url: "/og.jpg",
         width: 1200,
         height: 630,
-        alt: "Glove — a toolkit for multi-agent orchestration systems",
+        alt: "Glove: agents that do cool things. A framework with primitives for all your agent\u2019s needs.",
       },
     ],
   },
@@ -55,7 +55,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Glove",
     description,
-    images: ["/og.png"],
+    images: ["/og.jpg"],
   },
 };
 

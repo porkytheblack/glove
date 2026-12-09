@@ -1,6 +1,7 @@
 import { Effect, Either } from "effect";
 import z from "zod";
 import { splitAtLastCompaction, abortablePromise } from "./utils";
+import { escapeXml } from "./events";
 
 // call model
 // model may return tool call requests or text
@@ -32,6 +33,7 @@ import { splitAtLastCompaction, abortablePromise } from "./utils";
  * - `model_response_complete` — Final model response after streaming completes
  *
  * **Executor events** (emitted during tool execution):
+ * - `tool_use_deferred` — A call to a `deferred` tool was queued until the turn ends
  * - `tool_use_start` — A tool began running, after its permission check and input validation
  * - `tool_use_result` — Result of a tool execution (success, error, or aborted)
  *
@@ -122,6 +124,14 @@ export type SubscriberEvent =
    * aborted) get a `tool_use_result` without one.
    */
   | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
+  /**
+   * A call to a `deferred` tool passed its permission check and input
+   * validation and was queued. It runs when the turn ends, which is when its
+   * `tool_use_start` and `tool_use_result` arrive: after the model's final
+   * response and before `turn_end`. A turn that is aborted or fails drops the
+   * call, and its `tool_use_result` is `aborted` without a `tool_use_start`.
+   */
+  | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
   /**
    * `id` and `name` are ALIASES of `call_id` and `tool_name`, carrying
    * identical values, and they are the pair to prefer.
@@ -347,6 +357,12 @@ export interface ToolResult {
    * report per-tool latency without wrapping every tool it folds.
    */
   duration_ms?: number
+  /**
+   * True on the acknowledgement a `deferred` tool's call is answered with:
+   * the call is queued, not run. What it did when the turn ended is in the
+   * `deferred_tool_results` of a later message.
+   */
+  deferred?: boolean
 }
 
 export interface Tool<I> {
@@ -370,6 +386,22 @@ export interface Tool<I> {
    */
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
   unAbortable?: boolean;
+  /**
+   * Run this tool when the turn ends instead of when the model calls it: for
+   * actions that must come after the model's reply, such as ending a call or
+   * handing the conversation to someone else.
+   *
+   * The call's permission and input are checked when the model makes it, and
+   * the model is told the call is queued, so it can finish its reply. The
+   * queued calls then run in order after the final response, before the turn
+   * is reported as ended. What each did is saved to history for the next turn
+   * to read. A turn that is aborted or fails drops its queued calls.
+   *
+   * The agent loop, `GloveVoice`, `RealtimeSession` and `RealtimeAgent` all
+   * honour it. Any other caller that runs the executor itself runs the tool
+   * at once unless it passes a `deferral` to `executeToolStack`.
+   */
+  deferred?: boolean;
   /**
    * Decide, before each model request, whether this tool is offered. Absent
    * means always. A tool left out of a request is also refused if the model
@@ -396,7 +428,8 @@ export interface Tool<I> {
    *
    * `selection` is the context the calling model request chose its tools
    * with — every call from one response gets the same object. Absent when
-   * the tool runs outside the agent loop.
+   * the tool runs outside the agent loop, and for a `deferred` tool, which
+   * runs after the turn's last request.
    */
   run(
     input: I,
@@ -528,7 +561,7 @@ export interface InboxItem {
 export interface Message {
   sender: "user" | "agent";
   /** Framework-supplied state, not a human turn. Wire roles remain adapter-compatible. */
-  framework_context?: "runtime" | "inbox" | "event";
+  framework_context?: "runtime" | "inbox" | "event" | "deferred_tools";
   /**
    * Model input only, never persisted (runtime snapshots, the blocking-inbox
    * reminder). Adapters keep prompt-cache breakpoints off these messages so
@@ -543,6 +576,13 @@ export interface Message {
   pre_modified_text?: string;
   content?: Array<ContentPart>;
   tool_results?: Array<ToolResult>;
+  /**
+   * What the turn's `deferred` tool calls did when it ended, on the message
+   * that reports them (`framework_context: "deferred_tools"`). The model reads
+   * that message's `text`; these are the same results for a host or UI, and
+   * are never sent as tool results.
+   */
+  deferred_tool_results?: Array<ToolResult>;
   tool_calls?: Array<ToolCall>;
   is_compaction?: boolean;
   is_compaction_request?: boolean
@@ -1016,6 +1056,70 @@ export type HandOverFunction = (input: unknown) => Promise<unknown>;
  */
 export const SUBAGENT_DISPATCH_TOOL_NAME = "glove_invoke_subagent";
 
+/**
+ * How one pass over the tool stack treats `deferred` tools. With `queue`, a
+ * call to one is checked and acknowledged, then handed over instead of run.
+ * With `settling`, the stack holds calls queued that way: they run now, and
+ * the permission decided when they were queued is not asked for again.
+ * With neither, a deferred tool runs like any other.
+ */
+export interface ToolDeferral {
+  queue?: (call: ToolCall) => void;
+  settling?: boolean;
+}
+
+/** Why a turn's queued calls did not run. */
+export type DeferredDropReason = "aborted" | "failed" | "abandoned";
+
+const DEFERRED_DROP_MESSAGES: Record<DeferredDropReason, string> = {
+  aborted: "Did not run: the turn it was queued in was aborted before it ended.",
+  failed: "Did not run: the turn it was queued in failed before it ended.",
+  abandoned: "Did not run: the turn it was queued in was suspended and never resumed.",
+};
+
+/**
+ * What the model is told when its call to a `deferred` tool is queued. For
+ * runtimes that answer tool calls without the Executor.
+ */
+export function deferredToolAcknowledgement(name: string): string {
+  return `Queued: ${name} runs once this turn ends, after your final reply. It has not run yet, and you do not need to call it again.`;
+}
+
+const DEFERRED_RESULTS_OPEN = `<deferred_tool_results note="Tool calls queued during the turn above. Each one ran, or was dropped, when that turn ended.">`;
+const DEFERRED_RESULTS_CLOSE = "</deferred_tool_results>";
+
+/** True for the message that reports what a turn's deferred tool calls did, with any store. */
+export function isDeferredToolResultsMessage(message: Pick<Message, "framework_context" | "text">): boolean {
+  if (message.framework_context) return message.framework_context === "deferred_tools";
+  // Stores that drop `framework_context` still keep the whole wrapper.
+  return message.text.startsWith(`${DEFERRED_RESULTS_OPEN}\n`) && message.text.endsWith(`\n${DEFERRED_RESULTS_CLOSE}`);
+}
+
+/**
+ * The message that tells the model what its queued calls did. Results are
+ * escaped so a tool's output cannot close the tags or pose as framework markup.
+ */
+export function deferredToolResultsMessage(results: ReadonlyArray<ToolResult>): Message {
+  const entries = results.map(({ tool_name, call_id, result }) => {
+    const attrs = [
+      `tool="${escapeXml(tool_name)}"`,
+      ...(call_id ? [`call_id="${escapeXml(call_id)}"`] : []),
+      `status="${result.status}"`,
+    ].join(" ");
+    const data = result.data == null ? "" : typeof result.data === "string" ? result.data : JSON.stringify(result.data);
+    const body = [result.message, data].filter(Boolean).join("\n");
+    // Element text: quotes stay as they are, so JSON output stays readable.
+    const text = body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<deferred_tool_result ${attrs}>\n${text}\n</deferred_tool_result>`;
+  });
+  return {
+    sender: "user",
+    framework_context: "deferred_tools",
+    text: [DEFERRED_RESULTS_OPEN, ...entries, DEFERRED_RESULTS_CLOSE].join("\n"),
+    deferred_tool_results: [...results],
+  };
+}
+
 export class Executor {
   tools: Array<Tool<any>> = [];
   toolCallStack: Array<ToolCall> = [];
@@ -1134,13 +1238,21 @@ export class Executor {
   }
 
   /**
+   * The implementation each call this executor queued was checked against.
+   * Another executor (a resumed turn in a new agent, a restart) has no entry
+   * for the call and runs it by name.
+   */
+  private acknowledgedTools = new WeakMap<ToolCall, Tool<any>>();
+
+  /**
    * Run the queued calls. `offered` names the tools the request that made
    * them was given: a call to any other tool is answered as unknown, so a
    * tool left out of a request cannot be called from its response. Omitted,
    * every registered tool can run. `selection` is that request's selection
-   * context, handed to each tool's `run`.
+   * context, handed to each tool's `run`. `deferral` says what happens to
+   * `deferred` tools; without it they run like any other.
    */
-  async executeToolStack(handOver?: HandOverFunction, signal?: AbortSignal, offered?: ReadonlyArray<string>, selection?: ToolSelectionContext) {
+  async executeToolStack(handOver?: HandOverFunction, signal?: AbortSignal, offered?: ReadonlyArray<string>, selection?: ToolSelectionContext, deferral?: ToolDeferral) {
     // can send error report back to the agent when it fails
 
     const toolResults: Array<ToolResult> = [];
@@ -1216,9 +1328,27 @@ export class Executor {
         continue;
       }
 
+      // The queue-time permission was given to one implementation. If the
+      // name now resolves to another (`replaceTools` ran in between), that
+      // decision does not carry over, and nobody is left to ask.
+      const acknowledged = deferral?.settling ? this.acknowledgedTools.get(call) : undefined;
+      if (acknowledged && acknowledged !== tool) {
+        toolResults.push({
+          tool_name: call.tool_name,
+          call_id: call.id,
+          result: {
+            status: "error",
+            data: null,
+            message: `Did not run: the tool "${call.tool_name}" was replaced after this call was queued, so the check it passed no longer applies.`,
+          },
+        });
+        await emitResult();
+        continue;
+      }
+
       let permitted: boolean;
       try {
-        permitted = await this.checkPermission(tool, call.input_args, handOver, call.id);
+        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, call.id);
       } catch (error) {
         if (!isToolPermissionDeferred(error)) throw error;
         // Nothing past this call runs. The ones before it keep their results.
@@ -1261,6 +1391,27 @@ export class Executor {
           continue;
         }
         validatedInput = parsed_input.data;
+      }
+
+      if (tool.deferred && deferral?.queue) {
+        // Checked and validated now, so the model hears of a refusal or a bad
+        // input while it can still react. The run waits for the turn's end,
+        // and so does the call's `tool_use_result`.
+        this.acknowledgedTools.set(call, tool);
+        deferral.queue(call);
+        toolResults.push({
+          tool_name: call.tool_name,
+          call_id: call.id,
+          result: { status: "success", data: deferredToolAcknowledgement(tool.name) },
+          duration_ms: Date.now() - startedAt,
+          deferred: true,
+        });
+        await this.notifySubscribers("tool_use_deferred", {
+          ...(call.id ? { id: call.id } : {}),
+          name: call.tool_name,
+          input: validatedInput,
+        });
+        continue;
       }
 
       // Fire the open-bracket for subagent invocations here — once we've
@@ -1379,6 +1530,23 @@ export class Executor {
     this.toolCallStack = [];
 
     return toolResults;
+  }
+
+  /**
+   * Answer queued calls that will not run, because their turn did not end
+   * normally. Each gets an `aborted` result, reported as `tool_use_result`.
+   */
+  async dropDeferredCalls(calls: ReadonlyArray<ToolCall>, reason: DeferredDropReason): Promise<Array<ToolResult>> {
+    const results: Array<ToolResult> = calls.map((call) => ({
+      tool_name: call.tool_name,
+      call_id: call.id,
+      result: { status: "aborted", message: DEFERRED_DROP_MESSAGES[reason], data: null },
+      duration_ms: 0,
+    }));
+    for (const result of results) {
+      await this.notifySubscribers("tool_use_result", { ...result, id: result.call_id, name: result.tool_name });
+    }
+    return results;
   }
 }
 
@@ -1621,6 +1789,13 @@ export interface AgentFrameworkHooks {
    * tools the request is offered. Return tools from the ones given.
    */
   filterTools?: (tools: ReadonlyArray<Tool<unknown>>, context: ToolSelectionContext) => Promise<ReadonlyArray<Tool<unknown>>>;
+  /**
+   * Once per turn that queued calls to `deferred` tools, after the final
+   * response and before they run. Resolves when the reply has reached the
+   * person (a voice pipeline has finished speaking it). If the turn's signal
+   * aborts meanwhile, the queued calls are dropped.
+   */
+  beforeDeferredCalls?: (signal?: AbortSignal) => Promise<void>;
 }
 
 /**
@@ -1669,6 +1844,39 @@ interface ToolSelection {
   context: ToolSelectionContext;
 }
 
+/**
+ * The calls a turn queued, read back from history: every call after the
+ * turn's `trigger` whose result is a deferred tool's acknowledgement. Calls
+ * without an id can't be matched to their results and are left out.
+ */
+function queuedCallsSince(messages: ReadonlyArray<Message>, trigger?: Message): Array<ToolCall> {
+  const turn = trigger ? messages.slice(messages.lastIndexOf(trigger) + 1) : messages;
+  const calls = new Map<string, ToolCall>();
+  for (const message of turn) {
+    for (const call of message.tool_calls ?? []) if (call.id) calls.set(call.id, call);
+  }
+  // A call with a recorded outcome already ran or was dropped. The slice can
+  // reach back past an event-woken turn, whose trigger is not a user message.
+  const settled = new Set<string>();
+  for (const message of turn) {
+    for (const result of message.deferred_tool_results ?? []) if (result.call_id) settled.add(result.call_id);
+  }
+  const queued: Array<ToolCall> = [];
+  for (const message of turn) {
+    for (const result of message.tool_results ?? []) {
+      const call = result.deferred && result.call_id && !settled.has(result.call_id) ? calls.get(result.call_id) : undefined;
+      if (call) queued.push(call);
+    }
+  }
+  return queued;
+}
+
+/** The message that started the latest turn a person asked for. */
+function latestTrigger(messages: ReadonlyArray<Message>): Message | undefined {
+  return [...messages].reverse().find((m) =>
+    m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request);
+}
+
 function insertBeforeTrigger(messages: Array<Message>, trigger: Message | undefined, frozen: Array<Message>): Array<Message> {
   let index = -1;
   for (let i = messages.length - 1; trigger && i >= 0; i--) {
@@ -1685,6 +1893,8 @@ export class Agent {
   context: Context;
   observer: Observer;
   prompt_machine: PromptMachine;
+  /** Calls to `deferred` tools the current turn has queued, in call order. */
+  private deferredCalls: Array<ToolCall> = [];
 
   constructor(
     store: StoreAdapter,
@@ -1703,6 +1913,15 @@ export class Agent {
   }
 
   async ask(message: Message, handOver?: HandOverFunction, signal?: AbortSignal, onMessageSaved?: () => Promise<void>) {
+
+    // A suspended turn nobody resumed still holds its queued calls. The
+    // conversation is moving on without it, so they will not run. After a
+    // restart they are only in history, and are read back to be reported.
+    if (!this.deferredCalls.length && (await this.pendingToolCalls()).length) {
+      const messages = await this.context.getMessages();
+      this.deferredCalls = queuedCallsSince(messages, latestTrigger(messages));
+    }
+    await this.dropDeferredCalls("abandoned");
 
     // Inbox: inject resolved items (persisted) and build transient blocking reminder
     await this.injectResolvedInboxItems("request");
@@ -1761,10 +1980,72 @@ export class Agent {
     const frozen = this.framework?.frozenContext ? await this.framework.frozenContext(signal) : [];
     if (signal?.aborted) throw new AbortError();
     const messages = await this.context.getMessages();
-    const trigger = [...messages].reverse().find((m) =>
-      m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request);
+    const trigger = latestTrigger(messages);
+    // After a restart the queue is gone, but the acknowledgements are in history.
+    if (!this.deferredCalls.length) this.deferredCalls = queuedCallsSince(messages, trigger);
     for (const call of pending) this.executor.addToolCallToStack(call);
     return this.loop({ trigger, frozen, pendingBlockingMessage, toolsFirst: true }, handOver, signal);
+  }
+
+  /**
+   * Run the turn's steps, then settle the calls to `deferred` tools it
+   * queued: they run once the turn has its final response, and are dropped
+   * when it is aborted or fails. A suspended turn is not over, so its queue
+   * waits for `resumeToolCalls`.
+   */
+  private async loop(
+    state: { readonly trigger?: Message; readonly frozen: Array<Message>; pendingBlockingMessage: Message | null; readonly toolsFirst?: boolean },
+    handOver?: HandOverFunction,
+    signal?: AbortSignal,
+  ): Promise<ModelPromptResult> {
+    let result: ModelPromptResult;
+    try {
+      result = await this.steps(state, handOver, signal);
+    } catch (error) {
+      if (!isTurnSuspended(error)) {
+        const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
+        // The turn's own error is the one to surface.
+        await this.dropDeferredCalls(aborted ? "aborted" : "failed").catch(() => undefined);
+      }
+      throw error;
+    }
+    await this.runDeferredCalls(handOver, signal);
+    return result;
+  }
+
+  private async runDeferredCalls(handOver?: HandOverFunction, signal?: AbortSignal): Promise<void> {
+    if (!this.deferredCalls.length) return;
+    if (this.framework?.beforeDeferredCalls) {
+      try {
+        await this.framework.beforeDeferredCalls(signal);
+      } catch (error) {
+        const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
+        await this.dropDeferredCalls(aborted ? "aborted" : "failed").catch(() => undefined);
+        // The reply was cut short, not the turn: it still has its response.
+        if (aborted) return;
+        throw error;
+      }
+    }
+    // Interrupted while the reply was being delivered: the calls don't run.
+    if (signal?.aborted) return this.dropDeferredCalls("aborted");
+    const calls = this.deferredCalls;
+    this.deferredCalls = [];
+    for (const call of calls) this.executor.addToolCallToStack(call);
+    const results = await this.executor.executeToolStack(handOver, signal, undefined, undefined, { settling: true });
+    // An abort while one call runs stops the stack: the calls behind it never start.
+    if (results.length < calls.length) {
+      results.push(...await this.executor.dropDeferredCalls(calls.slice(results.length), "aborted"));
+    }
+    await this.context.appendMessages([deferredToolResultsMessage(results)]);
+  }
+
+  private async dropDeferredCalls(reason: DeferredDropReason): Promise<void> {
+    const calls = this.deferredCalls;
+    if (!calls.length) return;
+    this.deferredCalls = [];
+    const results = await this.executor.dropDeferredCalls(calls, reason);
+    // Saved so the next turn knows the calls it was told were queued never ran.
+    await this.context.appendMessages([deferredToolResultsMessage(results)]);
   }
 
   /**
@@ -1777,7 +2058,7 @@ export class Agent {
     return { tools: await selectToolsFor(registered, context, this.framework?.filterTools), context };
   }
 
-  private async loop(
+  private async steps(
     state: { readonly trigger?: Message; readonly frozen: Array<Message>; pendingBlockingMessage: Message | null; readonly toolsFirst?: boolean },
     handOver?: HandOverFunction,
     signal?: AbortSignal,
@@ -1874,7 +2155,9 @@ export class Agent {
 
       let tool_results: Array<ToolResult>;
       try {
-        tool_results = await this.executor.executeToolStack(handOver, signal, offered.tools.map((tool) => tool.name), offered.context);
+        tool_results = await this.executor.executeToolStack(handOver, signal, offered.tools.map((tool) => tool.name), offered.context, {
+          queue: (call) => { this.deferredCalls.push(call); },
+        });
       } catch (error) {
         // The calls that ran before the deferred one keep their results in history.
         if (isTurnSuspended(error) && error.completed.length) {

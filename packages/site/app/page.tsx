@@ -616,7 +616,7 @@ await agent.processRequest("Running shoes under $100");`}
           <ClosingGrain />
           <div className="lp-closing-scrim" />
           <div className="lp-closing-body">
-            <h2>Build something that works while you don&apos;t.</h2>
+            <h2>Build your harness the right way.</h2>
             <p>Open source, MIT licensed, ready to build on.</p>
             <div className="lp-hero-actions">
               <a href="https://github.com/porkytheblack/glove" target="_blank" rel="noopener noreferrer" className="btn-primary">

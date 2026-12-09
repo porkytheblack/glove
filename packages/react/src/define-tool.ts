@@ -31,6 +31,12 @@ interface DefineToolConfig<
   requiresPermission?: boolean | ((input: z.infer<I>) => boolean | Promise<boolean>);
   unAbortable?: boolean;
   /**
+   * Run `do` when the turn ends instead of when the model calls the tool:
+   * for actions that must come after the reply, such as ending a call. The
+   * model is told the call is queued; an aborted or failed turn drops it.
+   */
+  deferred?: boolean;
+  /**
    * Decide, before each model request, whether this tool is offered. Called
    * with the tool's definition and `{ messages, tools, signal }`; absent
    * means always. A tool left out is refused if the model calls it anyway.
@@ -65,6 +71,7 @@ export function defineTool<
     inputSchema: config.inputSchema as any,
     requiresPermission: config.requiresPermission,
     unAbortable: config.unAbortable,
+    deferred: config.deferred,
     include: config.include,
     displayStrategy: config.displayStrategy,
 
