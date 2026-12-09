@@ -49,6 +49,7 @@ Loop ends when the model answers with text.
 | provider SDK glue, a streaming parser, tool-call translation per provider | Model adapters | `createAdapter({ provider, model, cache: true, reasoning? })` from `glove-core/models/providers` | `glove-core` |
 | teardown/rebuild to switch models or prompts | Hot-swap | `glove.setModel(adapter)` · `glove.setSystemPrompt(text)` (between requests) | `glove-core` |
 | cancellation flags threaded through tools | Abort + un-abortable tools | `processRequest(text, signal)` · `fold({ …, unAbortable: true })` | `glove-core` |
+| `await sleep()` in a tool so the goodbye finishes, or parsing the reply for "[END]" after the turn | Deferred tools | `fold({ …, deferred: true })` runs `do` after the reply (end a call, hand off, sign out, shut down); a barge-in cancels it · `agent.addDeferredToolGate?.(gate)` | `glove-core` |
 | wrappers to stream text, log tool calls, count tokens | Subscribers | `glove.addSubscriber({ async record(type, data) {…} })` | `glove-core` |
 | JSON schemas, input validation and a dispatch switch | Tools | `glove.fold({ name, description, inputSchema, do })` | `glove-core` |
 | confirm-before-delete logic inside tools | Permission gates | `fold({ …, requiresPermission: true \| (input) => boolean })` | `glove-core` |

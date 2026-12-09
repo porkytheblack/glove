@@ -258,6 +258,30 @@ const agent = new Glove({
 
 Docs: ${SITE_URL}/docs/per-request
 
+### Deferred tools
+
+\`deferred: true\` on a tool (\`fold\`, \`defineTool\`, \`ToolConfig\`) runs its \`do\` after the reply instead of when the model calls it. For effects that must come last: end a call, hand off, sign out, shut down. Not for tools whose result the model needs to answer.
+
+\`\`\`ts
+agent.fold({
+  name: "end_call",
+  description: "End the call. Call it, then say goodbye: it runs after your reply.",
+  inputSchema: z.object({ reason: z.string() }),
+  deferred: true,
+  async do({ reason }) { await room.disconnect(reason); return { status: "success", data: "The call ended." }; },
+});
+\`\`\`
+
+- At call time: permission and input are checked; the call is queued and answered with "Queued: end_call runs once this turn ends…" (a \`ToolResult\` with \`deferred: true\`). The loop carries on.
+- At turn end: queued calls run in call order, after the final reply, before \`turn_end\` and before \`processRequest\` resolves. Permission is not asked again. A failing call does not fail the turn.
+- The outcome is saved as a \`framework_context: "deferred_tools"\` message (\`<deferred_tool_results>\` text for the model, \`deferred_tool_results: ToolResult[]\` for hosts); \`isDeferredToolResultsMessage(message)\` recognises it.
+- Aborted or failed turn: queued calls are dropped and recorded as \`aborted\`. A suspended turn keeps them for \`resumeToolCalls\`.
+- \`agent.addDeferredToolGate?.(async (signal) => …)\` holds queued calls until the host says the reply was delivered (stream flushed, speech played). Returns a remover.
+- Voice: \`GloveVoice\` waits for playback (its own gate); \`RealtimeSession\` (glove-realtime) runs the call when the reply to the acknowledgement is over; \`RealtimeAgent\` (glove-voice-s2s) when the speech after the acknowledgement stops, or after \`deferredToolReplyMs\` (5000). A barge-in drops the call in all three.
+- Events: \`tool_use_deferred\` when queued; \`tool_use_start\` + \`tool_use_result\` when it runs (one result per call id).
+
+Docs: ${SITE_URL}/docs/deferred-tools
+
 ## 4. Full-stack (glove-next + glove-react)
 
 \`\`\`ts

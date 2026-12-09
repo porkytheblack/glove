@@ -255,7 +255,7 @@ tools/*.tool.ts       tools an instance installs`}
         <thead><tr><th>Option</th><th>Purpose</th></tr></thead>
         <tbody>
           <tr><td><code>name</code></td><td>Required, non-empty</td></tr>
-          <tr><td><code>data</code></td><td><code>FoundryDataAdapter</code> for instances, conversations, installations, playbooks, subscriptions, activations, workspace entries, inbox, tasks and VFS snapshots. Default <code>MemoryFoundryDataAdapter</code> (lost on restart); <code>FileFoundryDataAdapter</code> for one host</td></tr>
+          <tr><td><code>data</code></td><td><code>FoundryDataAdapter</code> for instances, conversations, installations, playbooks, subscriptions, activations, workspace entries, inbox, tasks and VFS snapshots. Bring your own, over your database (see <Link href="/foundry/docs/persistence#custom-adapter">Persistence</Link>). Default <code>MemoryFoundryDataAdapter</code> (lost on restart); the bundled <code>FileFoundryDataAdapter</code> is a simple one-file default for development</td></tr>
           <tr><td><code>conversationStore</code></td><td><code>(scope) =&gt; StoreAdapter</code> used for transcripts when a definition has no <code>store</code> of its own</td></tr>
           <tr><td><code>requestAuthorization</code></td><td><code>{"{"} identifier, challenge?, authorize(request) {"}"}</code> returning <code>Effect&lt;boolean&gt;</code>; gates every HTTP request and is required to bind a non-loopback host</td></tr>
           <tr><td><code>accounts</code>, <code>routes</code>, <code>bindings</code></td><td>Integration topology from <code>defineAccount</code>, <code>defineInboundRoute</code>/<code>defineOutboundRoute</code>, <code>defineBinding</code>; duplicate ids throw</td></tr>
@@ -276,10 +276,14 @@ const supportEu = defineAgentInstance(support, {
 
 export default defineApplication({
   name: "Support desk",
+  // The simple default: one JSON file. Swap in your own FoundryDataAdapter for production.
   // Seeds are inserted only when the file has no instance with that id.
   data: new FileFoundryDataAdapter({ file: ".data/foundry.json", agents: [supportEu] }),
 });`} />
       <p>
+        <code>data</code> is where your own storage plugs in. The file adapter above is what a
+        new project starts with, so it keeps state with nothing to set up; a production system
+        passes an adapter over its own database instead.
         Agent definitions do not belong here; they are discovered from <code>agents/</code>.
         See <Link href="/foundry/docs/persistence">Persistence</Link> and{" "}
         <Link href="/foundry/docs/deploy">Deploy &amp; security</Link>.

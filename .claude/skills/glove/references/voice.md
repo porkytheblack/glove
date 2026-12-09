@@ -245,6 +245,7 @@ const voice = useGloveVoice({
 - **Return descriptive text in `data`** — the LLM reads it to formulate spoken responses
 - **Add a voice-specific system prompt** — instruct the agent to narrate results concisely
 - **Use `narrate()` for slot narration** — read display content aloud from within tool handlers
+- **End the conversation with a `deferred` tool** — `end_call` / `hand_off` with `deferred: true` run after the goodbye has been spoken, in `GloveVoice`, `RealtimeAgent` and `RealtimeSession` alike. A barge-in during the goodbye cancels the call. Do not sleep inside the tool to wait for speech. See [api-reference.md](api-reference.md#deferred-tools)
 
 ### Supported Voice Providers
 
@@ -284,6 +285,8 @@ rt.adapter.on("audio", (pcm, fmt) => {});   // agent speech out (24 kHz)
 rt.adapter.on("interrupted", () => {});     // barge-in — flush your playback
 rt.inject("<text>", { respond: true });     // typed lines / worker results into the live session
 ```
+
+**Letting the model end the call**: fold `end_call` with `deferred: true`. `RealtimeAgent` answers the call with an acknowledgement, the model says goodbye, and the tool runs when that speech stops (or after `deferredToolReplyMs`, default 5000, if it says nothing). `interrupted` drops it and tells the model silently. The tool may call `rt.stop()` itself. On a server-side socket "speech stopped" means the provider finished sending audio: wait for your transport's buffer inside `do` if it has one.
 
 The proven layering (examples/s2s-rooms onward): the S2S model is a THIN front agent; heavy lookups delegate to a capable worker over `glove-mesh`, and each call is a station signal run.
 
@@ -361,6 +364,7 @@ session.inject({ kind: "user", text: "worker result to relay" });
 How primitives translate:
 - Tools run through the Executor (validation, summaries, subagent events, `tool_use_result`). `maxToolRetries` defaults to 0. Tools folded mid-call, and system-prompt changes a tool makes, reach the provider before the result does.
 - `requiresPermission` is enforced: the store's decision first, then the `permissions` policy.
+- `deferred` tools are acknowledged when called and run once the model's reply to the acknowledgement is over (no response in flight, nothing spoken, no other tool running). Speaking over that reply, or `session.stop()`, drops them. The outcome is saved to the store and injected silently. A deferred tool may call `session.stop()` itself.
 - The store gets turns, tool call/result pairs and `is_compaction` summaries. Fresh provider sessions are seeded from it.
 - Runtime context follows each provider's `delivery`. `"iteration"` context goes in on open, after tools and at each user turn; `"request"` context is read on open and at each user turn only. Both form one snapshot, and on OpenAI a snapshot replaces the previous one. `"history"` context is saved to the store when it changes and told to the call once. Image parts go in as media. The inbox is injected on the same schedule.
 - Events (`agent.emitEvent`, Foundry delegation updates) join the call: the session holds the agent's turn queue (`holdTurns`), so they never wake the placeholder text model. They go in silently at the next user turn or tool result, or are spoken about at the next pause, and are saved to the store once. `events: false` leaves them to the agent's event policy. Speaking calls `notifyUserActivity()`. While the call holds the queue, `processRequest` on the same agent waits for it to end.

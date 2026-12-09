@@ -353,6 +353,16 @@ export const primitives: Primitive[] = [
     href: "/docs/image",
   },
 
+  {
+    name: "Deferred tools",
+    part: "tools",
+    api: "glove.fold({ ..., deferred: true })",
+    pkg: "glove-core",
+    gives: "A tool that runs after the reply instead of when the model calls it: end a call, hand off, shut down. Dropped if the reply is interrupted, and recorded for the next turn either way.",
+    insteadOf: "sleeping inside the tool, or parsing the reply for a magic phrase after the turn",
+    href: "/docs/deferred-tools",
+  },
+
   // ── Context ──────────────────────────────────────────────────────────────
   {
     name: "Runtime context providers",

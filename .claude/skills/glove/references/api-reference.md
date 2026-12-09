@@ -895,8 +895,21 @@ glove.fold({
 - **Aborted or failed turn**: queued calls are dropped (`tool_use_result` with status `aborted`, no start) and the saved message says they did not run. A barge-in during the goodbye therefore cancels `end_call`.
 - **Suspended turn** (`TurnSuspended`): the queue waits for `resumeToolCalls`, across a restart too. If a new request arrives instead, the calls are dropped.
 - **Events**: `tool_use_deferred` when queued; `tool_use_start` + `tool_use_result` when it runs — one result per call id.
-- **Only in the agent loop**: `Executor.executeToolStack(handOver, signal, offered, selection, deferral?)` runs a deferred tool at once unless given `{ queue }`. glove-realtime sessions call the executor themselves, so a deferred tool runs when called there.
-- **Voice**: the tool runs as the loop ends, which can be before TTS finishes speaking. Wait for playback to drain inside `do` before hanging up.
+- **Reply delivered** (`addDeferredToolGate`): the loop ends when the model has written the reply, which can be before the person has it. `const remove = agent.addDeferredToolGate?.(async (signal) => { await stream.flushed({ signal }) })` holds queued calls until the gate resolves. Gates run once per turn, after the final reply, only when something is queued. Abort while a gate waits → calls dropped, the turn still returns its reply. A gate that throws otherwise drops the calls and fails the turn.
+- **Voice and realtime** all honour `deferred`; nothing to wire:
+
+| Runtime | The queued call runs | Dropped when | Record |
+|---|---|---|---|
+| `GloveVoice` (glove-voice) | after the reply's speech has finished playing (it registers its own gate) | barge-in, `stop()` | saved to the store by the loop |
+| `RealtimeSession` (glove-realtime) | when the model's reply to the acknowledgement is over: no response in flight, nothing spoken, no other tool running | the person speaks over the reply, `stop()` | saved to the store + injected into the live model silently |
+| `RealtimeAgent` (glove-voice-s2s) | when the speech after the acknowledgement stops; after `deferredToolReplyMs` (5000) if the model stays silent | caller `interrupted`, `stop()` | injected silently; nothing is written to the store |
+
+- A deferred tool may stop its own session (`session.stop()`, `rt.stop()`): stop drops calls still queued but does not abort the one that called it.
+- **Server-side sockets**: the provider finishes *sending* audio before the caller finishes *hearing* it. If the transport buffers audio (phone bridge), wait for that buffer inside `do`. WebRTC and `GloveVoice` already wait for real playback.
+- **Custom executors**: `Executor.executeToolStack(handOver, signal, offered, selection, deferral?)` runs a deferred tool at once unless given `{ queue }` (collect instead of run); `{ settling: true }` runs collected calls without re-asking permission. `deferredToolAcknowledgement(name)` and `deferredToolResultsMessage(results)` (`glove-core/core`) build the acknowledgement and the report.
+- **Describe it to the model**: say in the tool description that it runs after the reply ("Call it, then say goodbye"). A model that expects it to act at once skips the goodbye.
+- **Do not defer** a tool whose result the model needs to answer: during the turn it returns only the acknowledgement. Deferral is for effects (end call, hand off, sign out, archive/shut down the agent), not information.
+- Not a deferred *permission* (`TurnSuspended`): that delays the decision, this delays the run.
 
 ### unAbortable Tools
 

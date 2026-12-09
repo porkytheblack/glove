@@ -3,10 +3,27 @@ import Link from "next/link";
 import { CodeBlock } from "@/components/code-block";
 import { GloveLogo } from "@/components/glove-logo";
 
+const title = "Glove Foundry — the framework for agent systems";
+const description =
+  "Write agents as TypeScript files. Foundry runs them as a service: persisted instances and conversations, a typed client, an OpenAI-compatible API, schedules, webhooks, approvals and a built-in inspector.";
+
 export const metadata: Metadata = {
-  title: "Glove Foundry — the framework for agent systems",
-  description:
-    "Write agents as TypeScript files. Foundry runs them as a service: persisted instances and conversations, a typed client, an OpenAI-compatible API, schedules, webhooks, approvals and a built-in inspector.",
+  title,
+  description,
+  openGraph: {
+    type: "website",
+    siteName: "Glove",
+    title,
+    description,
+    url: "/foundry",
+    images: [{ url: "/og/foundry.jpg", width: 1200, height: 630, alt: "Glove Foundry: agentic systems that do cool things" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: ["/og/foundry.jpg"],
+  },
 };
 
 const features: { title: string; text: string; api: string; href: string }[] = [

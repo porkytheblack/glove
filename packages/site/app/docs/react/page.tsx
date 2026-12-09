@@ -651,6 +651,11 @@ function DebugPanel() {
             "When true, the tool runs to completion even if the abort signal fires (e.g. from voice barge-in or manual interrupt). Use for mutation-critical tools like checkout forms. Defaults to false.",
           ],
           [
+            "deferred?",
+            "boolean",
+            "Run the tool when the turn ends instead of when the model calls it, for actions that must come after the reply (sign out, end a call, hand off). The timeline shows what it did on the tool call. See Deferred Tools.",
+          ],
+          [
             "include?",
             "(tool, ctx) => boolean | Promise<boolean>",
             "Asked before each model request with the tool's definition and { messages, tools, signal }: return false to leave the tool out of that request. Absent means always offered. A tool left out is refused if the model calls it anyway.",
@@ -679,6 +684,13 @@ const weatherTool: ToolConfig<{ city: string }> = {
         <code>useGlove</code> or <code>GloveClient</code> then narrows what is
         left. <code>defineTool</code> takes <code>include</code> too. See{" "}
         <a href="/docs/per-request">Per-request tools</a>.
+      </p>
+
+      <p>
+        Set <code>deferred: true</code> on a tool whose effect must come after
+        the reply, such as signing the user out. Its <code>do</code> runs when
+        the turn ends, and the timeline shows the outcome on the tool call. See{" "}
+        <a href="/docs/deferred-tools">Deferred Tools</a>.
       </p>
 
       {/* ------------------------------------------------------------------ */}
@@ -746,6 +758,11 @@ const weatherTool: ToolConfig<{ city: string }> = {
             "unAbortable?",
             "boolean",
             "Tool runs to completion even if the abort signal fires. Use for mutation-critical tools like checkout.",
+          ],
+          [
+            "deferred?",
+            "boolean",
+            "Run the tool when the turn ends instead of when the model calls it, for actions that must come after the reply (sign out, end a call, hand off). The timeline shows what it did on the tool call. See Deferred Tools.",
           ],
           [
             "include?",

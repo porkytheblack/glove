@@ -499,9 +499,11 @@ the CLI uses the in-memory adapter.
 
 ## 16. Persistence — four separate boundaries
 
-1. Foundry runtime data: FoundryDataAdapter (MemoryFoundryDataAdapter in dev;
-   FileFoundryDataAdapter({ file, agents?, conversations?, subscriptions? }) for one
-   host — advisory lock + atomic rename; a transactional adapter for many hosts).
+1. Foundry runtime data: bring your own FoundryDataAdapter over your database
+   (PostgreSQL reference: examples/foundry-postgres). The bundled ones are simple
+   defaults, not the production choice: MemoryFoundryDataAdapter in dev and tests;
+   FileFoundryDataAdapter({ file, agents?, conversations?, subscriptions? }) for
+   development and one small host — one JSON file, advisory lock + atomic rename.
 2. Conversation transcripts: the agent store / application conversationStore.
    A plain MemoryStore starts empty on every run (each run is a new process), and
    GET /api/conversations/:id/messages then reports persisted: true with no

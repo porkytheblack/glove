@@ -20,6 +20,15 @@ export interface BlogPost {
 
 export const posts: BlogPost[] = [
   {
+    slug: "the-last-thing-an-agent-does",
+    title: "The last thing an agent does",
+    summary:
+      "Hanging up a call, handing off to a person, shutting itself down: some actions only make sense once the agent has stopped, and a tool call happens in the middle of its work. Deferred tools let the agent decide during the turn and act after its reply, in text, voice and realtime.",
+    date: "2026-12-09",
+    readingTime: 9,
+    tags: ["glove-core", "voice", "realtime", "design"],
+  },
+  {
     slug: "agent-lifecycles",
     title: "Agent lifecycles: the right model and tools for each stage",
     summary:
@@ -188,7 +197,8 @@ export function getPost(slug: string): BlogPost | undefined {
  * actually is. Setting them per post is the fix, and it lives here so every
  * future post gets it by construction rather than by remembering.
  *
- * The card image stays the site's `/og.png`; only the text is per post.
+ * Each post has its own card image, public/og/blog/<slug>.jpg, drawn from its
+ * title by scripts/og/render.mjs. Run that script when you add a post.
  */
 export function postMetadata(post: BlogPost): Metadata {
   const url = `/blog/${post.slug}`;
@@ -207,7 +217,7 @@ export function postMetadata(post: BlogPost): Metadata {
       tags: post.tags,
       images: [
         {
-          url: "/og.png",
+          url: `/og/blog/${post.slug}.jpg`,
           width: 1200,
           height: 630,
           alt: post.title,
@@ -218,7 +228,7 @@ export function postMetadata(post: BlogPost): Metadata {
       card: "summary_large_image",
       title: post.title,
       description: post.summary,
-      images: ["/og.png"],
+      images: [`/og/blog/${post.slug}.jpg`],
     },
   };
 }

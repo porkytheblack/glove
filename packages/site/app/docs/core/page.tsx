@@ -390,6 +390,11 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Optional. Carry on a turn that stopped at a deferred permission. See Deferred permissions below.",
           ],
           [
+            "addDeferredToolGate?(gate)",
+            "(gate: (signal?: AbortSignal) => void | Promise<void>) => () => void",
+            "Optional. Hold the turn's queued deferred tool calls until gate resolves, for a host that knows when the reply has been delivered. Returns a function that removes the gate. See Deferred tools below.",
+          ],
+          [
             "fold<I>(args: GloveFoldArgs<I>)",
             "IGloveRunnable",
             "Fold a tool. Legal at any time, including after build.",
@@ -1158,7 +1163,8 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
         Some actions have to come after the model&apos;s reply: ending a call, handing the
         conversation to someone else, closing a session. Run when the model calls them, they
         cut the reply off. Fold the tool with <code>deferred: true</code> and its{" "}
-        <code>do</code> runs when the turn ends instead.
+        <code>do</code> runs when the turn ends instead. This section is the reference; the{" "}
+        <a href="/docs/deferred-tools">Deferred Tools</a> guide walks through it.
       </p>
 
       <CodeBlock
@@ -1211,10 +1217,46 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       <p>
         Subscribers get <code>tool_use_deferred</code> when a call is queued, and its{" "}
         <code>tool_use_start</code> and <code>tool_use_result</code> when it runs, so each
-        call still has exactly one result. The tool runs as the loop ends, which can be before
-        a voice pipeline has finished speaking the reply: a tool that ends a call should wait
-        for playback to drain inside <code>do</code>. Deferral belongs to the agent loop. A
-        realtime session runs its tools itself and runs a deferred tool when it is called.
+        call still has exactly one result.
+      </p>
+
+      <h3 id="deferred-tool-gates">Waiting for the reply to be delivered</h3>
+
+      <p>
+        The loop ends when the model has written its reply, which can be before the person has
+        received it. A gate holds the queued calls until your host says the reply has landed:
+      </p>
+
+      <CodeBlock
+        filename="server.ts"
+        code={`const removeGate = agent.addDeferredToolGate?.(async (signal) => {
+  await stream.flushed({ signal });   // resolve when the reply has reached the client
+});`}
+      />
+
+      <p>
+        Gates run once per turn, after the final reply, and only when a call is queued. If the
+        turn is aborted while a gate waits, the queued calls are dropped and the turn still
+        returns its reply.
+      </p>
+
+      <h3 id="deferred-tools-voice">Voice and realtime</h3>
+
+      <p>
+        <code>GloveVoice</code> registers a gate of its own, so a deferred tool runs after the
+        reply&apos;s speech has finished playing. <code>RealtimeSession</code> and{" "}
+        <code>RealtimeAgent</code> run their tools themselves and queue deferred calls the same
+        way: the model is acknowledged, the call runs when the reply that follows has been
+        spoken, and a caller who interrupts that reply cancels it. The{" "}
+        <a href="/docs/deferred-tools">Deferred Tools</a> guide covers each runtime, the
+        cases where a queued call does not run, and what to defer.
+      </p>
+
+      <p>
+        A caller that drives the <code>Executor</code> directly opts in with the last argument
+        of <code>executeToolStack</code>: <code>{"{ queue }"}</code> collects deferred calls
+        instead of running them, and <code>{"{ settling: true }"}</code> runs collected calls
+        without asking permission again. Without it a deferred tool runs at once.
       </p>
 
       {/* ================================================================== */}
@@ -1981,7 +2023,7 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           [
             "deferred?",
             "boolean",
-            "When true, the agent loop queues calls to this tool and runs them when the turn ends. A caller that runs the Executor itself runs the tool at once unless it passes a deferral to executeToolStack.",
+            "When true, calls to this tool are queued and run when the turn ends. The agent loop, GloveVoice, RealtimeSession and RealtimeAgent all honour it. A caller that runs the Executor itself runs the tool at once unless it passes a deferral to executeToolStack.",
           ],
           [
             "run(input, handOver?, signal?, selection?)",

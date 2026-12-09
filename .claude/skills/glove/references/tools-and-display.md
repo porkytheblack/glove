@@ -107,10 +107,36 @@ interface ToolConfig<I = any> {
   displayStrategy?: SlotDisplayStrategy;
   requiresPermission?: boolean | ((input: I) => boolean);  // function form gates per-input
   unAbortable?: boolean;
+  deferred?: boolean;                   // do() runs when the turn ends, not when the model calls it
 }
 ```
 
 **`jsonSchema` vs `inputSchema`:** Pass exactly one. `inputSchema` (Zod) gets local validation before `do()` runs. `jsonSchema` (raw JSON Schema) is forwarded verbatim to the model and the executor skips Zod validation — the source of truth lives elsewhere. Used by `bridgeMcpTool` where the MCP server defines the schema, but you can use it directly when wrapping any external tool catalogue.
+
+### Deferred tools — act after the reply
+
+`deferred: true` (on `fold`, `defineTool`, `ToolConfig`) makes `do` run when the turn ends instead of when the model calls it. Use it for an effect that would cut off or contradict the reply that announces it: end a call, hand off to a person, sign the user out, archive or shut down the agent.
+
+```typescript
+agent.fold({
+  name: "end_call",
+  description: "End the call. Call it, then say goodbye: it runs after your reply.",
+  inputSchema: z.object({ reason: z.string() }),
+  deferred: true,
+  async do({ reason }) {
+    await room.disconnect(reason);
+    return { status: "success", data: "The call ended." };
+  },
+});
+```
+
+- The model is answered at once with an acknowledgement ("Queued: … runs once this turn ends"), so it finishes its reply. The tool then runs after that reply; what it did is saved to history for the next turn.
+- An interrupted or failed turn drops the call (a barge-in during the goodbye cancels `end_call`), and history records that it did not run.
+- Works in the text loop, `GloveVoice` (waits for playback), `RealtimeSession` and `RealtimeAgent`. For a text host that must wait for the reply to reach the client, `agent.addDeferredToolGate?.(async (signal) => …)`.
+- Never write `await sleep(3000)` in a tool to let the goodbye finish, and never parse the reply for a magic phrase after the turn. That is what `deferred` replaces.
+- Do not defer a tool whose result the model needs: during the turn it returns only the acknowledgement.
+
+Full rules: [api-reference.md](api-reference.md#deferred-tools).
 
 ### `glove.fold` after `build()`
 

@@ -26,7 +26,7 @@ const inventory: { need: string; get: string; api: string; href: string }[] = [
   { need: "Browsers and sandboxes", get: "Mounted browser sessions and persistent coding containers on one managed Station.", api: "mountBrowser, mountSandbox, stationDaemon", href: "/foundry/docs/browser-and-sandbox" },
   { need: "Guided conversations", get: "Goals, facts and forms mounted as first-class lazy fields.", api: "defineGoals, defineFacts, defineForms", href: "/foundry/docs/guidance" },
   { need: "See what happened", get: "An inspector and WebChat at localhost:4141, and a correlated event stream.", api: "glove foundry dev, /api/events", href: "/foundry/docs/observability" },
-  { need: "Keep state across restarts", get: "Swappable data adapters, including a single-host file adapter.", api: "FileFoundryDataAdapter, FoundryDataAdapter", href: "/foundry/docs/persistence" },
+  { need: "Keep state across restarts", get: "Bring your own data adapter over your database. A one-file adapter is the simple default.", api: "FoundryDataAdapter, FileFoundryDataAdapter", href: "/foundry/docs/persistence" },
 ];
 
 export default function FoundryOverviewPage() {
