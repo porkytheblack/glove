@@ -83,7 +83,7 @@ export function buildLlmsTxt(): string {
   out.push(`- [Primitives map](${SITE_URL}/docs/primitives): every primitive, grouped by part, with what it replaces.`);
   out.push(`- [Build it up](${SITE_URL}/docs/build/loop): eight steps from one tool to a deployed Foundry system on Kuiper.`);
   out.push(`- [Harness blueprints](${SITE_URL}/docs/harnesses): coding, personal, support, voice, research and multi-agent harnesses as bills of primitives.`);
-  out.push(`- [Realtime agents](${SITE_URL}/docs/realtime): start new realtime voice or multimodal agents with glove-realtime; includes goal-driven sales discovery, spontaneous events and GPT-Live host integration.`);
+  out.push(`- [Realtime agents](${SITE_URL}/docs/realtime): start new realtime voice or multimodal agents with glove-realtime (OpenAI Realtime, Gemini Live, GPT-Live, ElevenLabs Realtime); includes goal-driven sales discovery, spontaneous events and GPT-Live host integration.`);
   out.push(`- [Foundry tutorial](${SITE_URL}/foundry/docs/tutorial): a complete multi-tenant support agent, step by step.`);
   out.push(`- [Deploy on Kuiper](${SITE_URL}/foundry/docs/kuiper): state on /data, an authorizer, the model gateway, email, browsers and sandboxes.`);
   out.push(`- [Glove full reference](${SITE_URL}/llms-full.txt), [Foundry index](${SITE_URL}/foundry/llms.txt) and [Foundry full reference](${SITE_URL}/foundry/llms-full.txt)`);
@@ -1089,7 +1089,11 @@ written to the store, fresh sessions are seeded from it, runtime context and the
 inbox are injected, and session subscribers get the usual SubscriberEvents.
 Providers: "openai" (audio/text/image in; compacts in place), "gemini"
 (audio/text/image/video in; resumption handles, goAway, reconnect to change
-tools), "openai-live" (audio/text input, audio output, provider-managed context). Goals and forms
+tools), "openai-live" (audio/text input, audio output, provider-managed context), "elevenlabs"
+(ElevenLabs Realtime, eleven_realtime_v1_mini / _max: OpenAI's Realtime protocol, audio/text in,
+audio out, 24 kHz; the API key mints a client secret per session; sessions end after
+maxDurationSeconds, default 600, and reconnect from the store; item editing is off unless
+conversationEditing is set). Goals and forms
 register per-turn preparation with \`addTurnPreparer\`; the session runs
 \`agent.prepareTurn()\` before opening and at each user turn, and forwards its
 events to the agent's own subscribers via \`notifySubscribers\`. Context
