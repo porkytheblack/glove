@@ -65,7 +65,7 @@ Read the [Foundry handbook](https://glove.dterminal.net/foundry/docs) or run the
 | [`glove-voice`](packages/glove-voice) | Voice pipeline — STT/TTS/VAD adapters, ElevenLabs integration, speech-gated noise robustness | [![npm](https://img.shields.io/npm/v/glove-voice)](https://www.npmjs.com/package/glove-voice) |
 | [`glove-voice-native`](packages/glove-voice-native) | React Native / Expo audio backends — on-device mic capture, PCM playback, Silero VAD (onnxruntime-react-native) | [![npm](https://img.shields.io/npm/v/glove-voice-native)](https://www.npmjs.com/package/glove-voice-native) |
 | [`glove-voice-s2s`](packages/glove-voice-s2s) | Speech-to-speech — run a Glove agent on realtime S2S models (OpenAI Realtime / Gemini Live / GPT-Live): `RealtimeAgent`, config-carrying `s2sDrivenModel`, provider-specific turn-taking and continuous audio | — |
-| [`glove-realtime`](packages/glove-realtime) | Realtime multimodal agents (OpenAI Realtime / Gemini Live / GPT-Live): adapters own tool registration, context injection and compaction; `RealtimeSession` runs the agent's tools, store, permissions, context and subscribers on the live session, with reconnect and resumption | — |
+| [`glove-realtime`](packages/glove-realtime) | Realtime multimodal agents (OpenAI Realtime / Gemini Live / GPT-Live / ElevenLabs Realtime): adapters own tool registration, context injection and compaction; `RealtimeSession` runs the agent's tools, store, permissions, context and subscribers on the live session, with reconnect and resumption | — |
 | [`glove-voice-avatar`](packages/glove-voice-avatar) | Live avatars — a face over the S2S stack: `AvatarAdapter` contract + conformance suite, Tavus echo and Anam audio-passthrough adapters, `attachAvatar` bridge | — |
 | [`glove-voice-livekit`](packages/glove-voice-livekit) | LiveKit as an adapter — `LiveKitTransport` room leg for realtime agents, plus Tavus/Anam avatars that join your LiveKit room via the avatar datastream protocol | — |
 | [`glove-mcp`](packages/glove-mcp) | Model Context Protocol integration — bridge MCP servers' tools, on-demand discovery, opt-in OAuth runner | [![npm](https://img.shields.io/npm/v/glove-mcp)](https://www.npmjs.com/package/glove-mcp) |
@@ -439,9 +439,9 @@ const voice = useGloveVoice({ runnable, voice: { stt, createTTS } });
 // voice.mode: "idle" | "listening" | "thinking" | "speaking"
 ```
 
-Two turn modes: **VAD** (hands-free with barge-in) and **Manual** (push-to-talk). Token-based auth keeps API keys server-side.
+Three turn modes: **VAD** (hands-free with barge-in), **Manual** (push-to-talk) and **STT** (the speech-to-text provider decides when the speaker is done, e.g. ElevenLabs Scribe v3 Live turn prediction). Token-based auth keeps API keys server-side.
 
-**Noise robustness** — in VAD mode, mic audio is speech-gated: it only reaches the STT provider once the VAD confirms speech (with a pre-roll buffer), so background noise is never transcribed. With Silero, short noise bursts are discarded and barge-in only fires on confirmed speech. On by default.
+**Noise robustness** — in VAD and STT modes, mic audio is speech-gated: it only reaches the STT provider once the VAD confirms speech (with a pre-roll buffer), so noise between utterances is not sent for transcription. With Silero, short noise bursts are discarded and barge-in only fires on confirmed speech. On by default.
 
 **React Native / Expo** — the pipeline is platform-neutral; only mic capture and playback are platform edges. `glove-voice-native` supplies them for iOS/Android (backed by `react-native-audio-api` and `onnxruntime-react-native`):
 
@@ -635,6 +635,15 @@ An e-commerce coffee ordering experience with product catalog, cart, checkout, a
 
 ```bash
 cd examples/coffee && pnpm dev
+```
+
+### Coffee Shop on Foundry
+
+The same shop as a Glove Foundry app: the barista is a Foundry agent, each customer a conversation, the bag lives in the shop's workspace and checkout is an approval. The browser runs `GloveVoice` with ElevenLabs Scribe v3 Live and drives the Foundry agent with it: Scribe ends the turns (`turnMode: "stt"`), tells the people at the counter apart, and transcribes recorded orders. A panel shows what Scribe sends as it sends it.
+
+```bash
+pnpm --filter glove-foundry-coffee verify   # a typed and a spoken visit, offline
+cd examples/foundry-coffee && pnpm dev      # shop on :3010, Foundry inspector on :4310
 ```
 
 ### Lola

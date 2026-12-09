@@ -285,7 +285,9 @@ export const POST = createChatHandler({
           The classic pipeline — VAD → STT → agent → TTS — with barge-in,
           push-to-talk, narration control and speech-gated noise robustness (mic
           audio only reaches the STT provider once the VAD confirms speech).
-          ElevenLabs adapters ship in the box; the contracts are open.
+          ElevenLabs adapters ship in the box, including Scribe v3 Live
+          speech-to-text with turn prediction and live diarization, and batch
+          Scribe v3 transcription of recordings; the contracts are open.
         </p>
         <CodeBlock
           filename="terminal"
@@ -380,7 +382,7 @@ rt.inject("The order shipped.", { respond: true });`}
       <Pkg name="glove-realtime" tag="realtime multimodal">
         <p>
           Run a built Glove agent on a realtime multimodal model (OpenAI
-          Realtime, Gemini Live, GPT-Live). The adapter owns what lives on the
+          Realtime, Gemini Live, GPT-Live, ElevenLabs Realtime). The adapter owns what lives on the
           provider&apos;s side: tool registration, context injection,
           compaction, and audio, text, image and video input.{" "}
           <code>RealtimeSession</code> runs the agent&apos;s tools through the

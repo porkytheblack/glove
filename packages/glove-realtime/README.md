@@ -1,8 +1,9 @@
 # glove-realtime
 
 Run a built Glove agent on a realtime multimodal model — OpenAI Realtime,
-GPT-Live, Gemini Live — with the agent's tools, store, permissions, context
-providers, inbox and subscribers all working on the live session.
+GPT-Live, Gemini Live, ElevenLabs Realtime — with the agent's tools, store,
+permissions, context providers, inbox and subscribers all working on the live
+session.
 
 Start with the runnable [GPT-Live sales call demo](examples/live-goals/README.md)
 to see a goal-driven conversation: the agent initiates, discovers customer
@@ -88,18 +89,18 @@ different interfaces and are not interchangeable.
 
 ## Providers
 
-| | OpenAI Realtime (`openai`) | Gemini Live (`gemini`) | GPT-Live (`openai-live`) |
-| --- | --- | --- | --- |
-| input | audio, text, image | audio, text, image, video | audio, text |
-| output | audio or text | audio or text | audio |
-| audio in / out | 24 kHz / 24 kHz | 16 kHz / 24 kHz | 16 or 24 kHz |
-| tool changes | live `session.update` | reconnect with resumption handle | live (backend tools) |
-| non-blocking tools | — | `NON_BLOCKING` + scheduling | — |
-| context injection | system items; keyed items **replace** the previous one | open client turn (appends) | thinking / commentary / instructions appends |
-| compaction | **in place**: delete items, insert summary; model writes the summary out of band | **reconnect** seeded with summary; native sliding window on by default | provider-managed only |
-| resumption | — | handles + `goAway` | — |
-| transcripts | turns | turns | continuous fragments; host reports playback |
-| runs in | Node 22+, browser (ephemeral token) | Node 22+, browser | server only (`ws`, auth header) |
+| | OpenAI Realtime (`openai`) | Gemini Live (`gemini`) | GPT-Live (`openai-live`) | ElevenLabs Realtime (`elevenlabs`) |
+| --- | --- | --- | --- | --- |
+| input | audio, text, image | audio, text, image, video | audio, text | audio, text |
+| output | audio or text | audio or text | audio | audio |
+| audio in / out | 24 kHz / 24 kHz | 16 kHz / 24 kHz | 16 or 24 kHz | 24 kHz / 24 kHz |
+| tool changes | live `session.update` | reconnect with resumption handle | live (backend tools) | live `session.update` |
+| non-blocking tools | — | `NON_BLOCKING` + scheduling | — | — |
+| context injection | system items; keyed items **replace** the previous one | open client turn (appends) | thinking / commentary / instructions appends | system items (appends; replaces with `conversationEditing`) |
+| compaction | **in place**: delete items, insert summary; model writes the summary out of band | **reconnect** seeded with summary; native sliding window on by default | provider-managed only | provider-managed (in place with `conversationEditing`) |
+| resumption | — | handles + `goAway` | — | — |
+| transcripts | turns | turns | continuous fragments; host reports playback | turns |
+| runs in | Node 22+, browser (ephemeral token) | Node 22+, browser | server only (`ws`, auth header) | Node 22+ (mints a client secret), browser (`getClientSecret`) |
 
 Create adapters directly, or through the factory (explicit args first,
 environment second, credentials checked when the adapter is built):
@@ -111,14 +112,15 @@ createRealtimeAdapter();                                     // REALTIME_PROVIDE
 createRealtimeAdapter({ provider: "openai", turnDetection: { type: "semantic_vad", eagerness: "low" } });
 createRealtimeAdapter({ provider: "gemini", realtimeInput: { activityHandling: "NO_INTERRUPTION" } });
 createRealtimeAdapter({ provider: "openai-live", backendModel: "gpt-5.6-luna" });
+createRealtimeAdapter({ provider: "elevenlabs", model: "eleven_realtime_v1_max", language: "en" });
 ```
 
 | env | meaning |
 | --- | --- |
-| `REALTIME_PROVIDER` | `openai` \| `openai-live` \| `gemini`. Unset: whichever key exists, OpenAI first |
-| `REALTIME_MODEL` | model id; unset = `gpt-realtime` / `gpt-live-1` / `models/gemini-3.1-flash-live-preview` |
+| `REALTIME_PROVIDER` | `openai` \| `openai-live` \| `gemini` \| `elevenlabs`. Unset: whichever key exists, in the order OpenAI, Gemini, ElevenLabs |
+| `REALTIME_MODEL` | model id; unset = `gpt-realtime` / `gpt-live-1` / `models/gemini-3.1-flash-live-preview` / `eleven_realtime_v1_mini` |
 | `REALTIME_VOICE` | provider voice name |
-| `OPENAI_API_KEY` / `GEMINI_API_KEY` | the credential when no `apiKey` / `getToken` is passed |
+| `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ELEVENLABS_API_KEY` | the credential when no `apiKey` / `getToken` is passed |
 
 ### GPT-Live host integration
 
@@ -158,6 +160,62 @@ GPT-Live manages its own compaction. Client delegation is not implemented.
 See OpenAI's [session guide](https://developers.openai.com/api/docs/guides/live-conversations)
 and [Responses delegation guide](https://developers.openai.com/api/docs/guides/live-delegation).
 
+### ElevenLabs Realtime
+
+Select `provider: "elevenlabs"`. The models are `eleven_realtime_v1_mini`
+(the default: fastest and cheapest) and `eleven_realtime_v1_max` (reasons
+before it answers; better at multi-step tool use). ElevenLabs' Realtime API
+speaks OpenAI's Realtime protocol, so `ElevenLabsRealtimeAdapter` extends
+`OpenAIRealtimeAdapter` and changes what ElevenLabs does differently.
+
+```ts
+const agent = new Glove({
+  model: realtimeModel({
+    provider: "elevenlabs",              // ELEVENLABS_API_KEY, server side
+    model: "eleven_realtime_v1_max",
+    language: "en",
+    turnDetection: { eagerness: "low" },
+    maxDurationSeconds: 1800,
+    toolResponseTimeoutSecs: 60,
+  }),
+  systemPrompt, displayManager, compaction_config,
+}).fold(lookupOrder).build();
+```
+
+- **Auth.** The API key mints a short-lived client secret
+  (`POST /v1/convai/realtime/client_secrets`) for each session, and only the
+  secret goes over the socket. The agent's instructions and tools are part of
+  the mint. In a browser, pass `getClientSecret(session)` and mint on your
+  server with the `session` it hands you; the adapter refuses to mint with a
+  key in a browser.
+- **Audio** is mono PCM16 at 24 kHz both ways, paced in real time, silence
+  included (`pacing: "bursty"` for a file streamed faster than it plays).
+- **Sessions end.** ElevenLabs closes a session after `maxDurationSeconds`
+  (600 unless you set it). `RealtimeSession` treats that as a drop and opens a
+  new session seeded from the store, so set it to cover your longest call.
+- **Tool timeouts.** ElevenLabs waits 20 seconds for a tool's result. Raise
+  `toolResponseTimeoutSecs` (up to 120, or -1 for no limit) when a tool waits
+  on a person, as `requiresPermission` tools do.
+- **What it does not claim.** ElevenLabs documents the voice conversation and
+  function tools in the session. It does not document deleting or truncating
+  conversation items, out-of-band responses, text output or image input. So
+  keyed injections append, compaction is left to the provider, an interrupted
+  reply is not rewritten to what was heard, and `sendImage` throws.
+  `conversationEditing: true` turns the item editing on (keyed injections
+  replace, `compact()` works in place, interruptions truncate) for a
+  workspace where you have checked that it works.
+- **Access.** Realtime models are rolling out by workspace. A workspace
+  without them is refused at connect (close code 4003), and `start()` rejects
+  with that reason.
+
+`pnpm --filter glove-realtime check:elevenlabs` runs one short session against
+the real API with `ELEVENLABS_API_KEY`, prints every event type ElevenLabs
+sent, and reports which of the above it accepted: typed turns, seeded
+history, a function tool, silent context, an instruction change, an interrupt
+and token usage. `ELEVENLABS_CHECK_EDITING=1` also probes
+`conversationEditing`. `ELEVENLABS_CHECK_PCM=<24 kHz s16le file>` speaks a
+recording into it.
+
 ## How Glove primitives work on a session
 
 - **Tools** (`fold`, `replaceTools`) are registered with the provider at
@@ -187,8 +245,8 @@ and [Responses delegation guide](https://developers.openai.com/api/docs/guides/l
   `"iteration"` context (the default) is read on open, after each tool and
   when the user starts speaking or sends typed input. `"request"` context is
   read at those turn boundaries and on open, and frozen in between. The two form one snapshot,
-  skipped when it hasn't changed. On OpenAI it replaces the previous snapshot
-  item. Elsewhere it is appended and says it supersedes the last one. Image
+  skipped when it hasn't changed. On OpenAI (and on ElevenLabs with
+  `conversationEditing`) it replaces the previous snapshot item. Elsewhere it is appended and says it supersedes the last one. Image
   parts are sent as media, once each, to providers that take images.
   `"history"` context is saved to the store when its value changes, as a
   request saves it, and told to the call once. Fresh provider sessions are
@@ -326,3 +384,9 @@ are not yet checked against a live session:
   `usageMetadata` totals.
 - **OpenAI.** Check out-of-band `conversation: "none"` summaries and
   client-chosen item ids.
+- **ElevenLabs.** Nothing has been run against the live API yet. The adapter
+  follows the published session schema and the documented browser flow; run
+  `check:elevenlabs` (above) with a key before relying on it. In particular:
+  the client secret riding the `openai-insecure-api-key` subprotocol from
+  Node, function tools, system-role and assistant-role items, `response.cancel`,
+  and whether `response.done` carries token usage.
