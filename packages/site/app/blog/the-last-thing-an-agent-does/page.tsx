@@ -148,7 +148,9 @@ if (hangUpAfterTurn) await room.disconnect("agent ended the call");`,
         <li>
           <strong>It is checked when the model calls it.</strong> Permission is asked and the input is validated
           at call time. A refused or malformed call goes back to the model while it can still do something about
-          it. Nothing is discovered to be wrong after the goodbye.
+          it. Nothing is discovered to be wrong after the goodbye. (The speech-to-speech{" "}
+          <code>RealtimeAgent</code> is the exception on permission: it runs tools without asking, so keep tools
+          that need approval out of that call.)
         </li>
         <li>
           <strong>The model is told the truth.</strong> The call is answered with &quot;Queued: end_call runs once
@@ -161,7 +163,9 @@ if (hangUpAfterTurn) await room.disconnect("agent ended the call");`,
         </li>
         <li>
           <strong>It is written down.</strong> What the call did, or that it was dropped, is saved to the
-          conversation. The model reads it on the next turn. Your UI reads the same results as data.
+          conversation. The model reads it on the next turn. Your UI reads the same results as data. (
+          <code>RealtimeAgent</code> keeps no history of its own: it tells the live model, and the record is
+          yours to keep.)
         </li>
       </ul>
 
@@ -241,6 +245,14 @@ model    says "Of course. What's the address?"`}
         flight and nothing is being spoken. <code>RealtimeAgent</code> waits for the speech that follows the
         acknowledgement to stop, and runs the tool anyway after five seconds if the model says nothing. You mark
         the tool and pick the runtime; the waiting is not yours to write.
+      </p>
+
+      <p>
+        One caveat belongs to the transport. A provider reached over a server-side socket reports speech as
+        finished when it has <em>sent</em> the audio, not when the caller has heard it. If what carries the audio
+        to the caller buffers it (a phone bridge, a jitter buffer), wait for that buffer to drain inside the
+        tool before closing the room. With WebRTC, and with <code>GloveVoice</code>, the runtime waits for real
+        playback.
       </p>
 
       <h2 id="shutdown-sequences">Shutdown sequences</h2>
@@ -467,8 +479,8 @@ worker.addDeferredToolGate?.(async (signal) => {
 
       <p>
         The reason is where the queue lives. A deferred call is held in memory, by the process running the turn,
-        until that turn ends. There is no job record and no retry. If the process stops between the reply and
-        the call, the call is gone. That is the right trade for hanging up: a process that died took the call
+        until that turn ends. There is no durable job record. If the process stops between the reply and the
+        call, the call is gone, and nothing runs it after a restart. That is the right trade for hanging up: a process that died took the call
         with it. It is the wrong trade for a refund check a customer was promised next week.
       </p>
 
@@ -550,7 +562,8 @@ end_call({ reason: "follow-up booked" });`}
         Outside Foundry the shape is the same with your own queue: a plain tool that inserts the job and returns
         its id. Either way the rule is short. If losing the action in a crash would be a broken promise, schedule
         it. If the action only matters while this process and this conversation are alive, defer it. Deferral is
-        deliberately the small one: no storage, no retries, no clock, one flag on a tool.
+        deliberately the small one: no storage, no clock, nothing to run it again after a crash, one flag on a
+        tool.
       </p>
 
       <p>

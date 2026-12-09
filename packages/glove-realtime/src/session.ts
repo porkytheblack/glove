@@ -298,6 +298,13 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
   private queuedCalls: ToolCall[] = [];
   /** Queued calls that are running now. */
   private settling: AbortController | null = null;
+  /** A response the provider opened (`response.started`) and has not closed yet. */
+  private responseOpen = false;
+  /** Counts replies cut short, so a call acknowledged across one is not queued behind the next reply. */
+  private replyInterruptions = 0;
+  /** Tool calls seen, and the count at which each queued call arrived. */
+  private arrivals = 0;
+  private readonly queuedOrder = new WeakMap<ToolCall, number>();
 
   /** Forwards the Glove's own subscriber events (skills, subagent runs) into this session's subscribers. */
   private readonly gloveBridge: SubscriberAdapter = {
@@ -504,6 +511,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
     this.agentBusy = false;
     this.agentSpeaking = false;
     this.queuedCalls = [];
+    this.responseOpen = false;
     this.expectingResponse = false;
     clearTimeout(this.expectTimer);
     ++this.epoch;
@@ -678,11 +686,15 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
         this.flushEventsWhenQuiet();
         break;
       case "response.started":
+        this.responseOpen = true;
         this.responseStarted();
         break;
       case "response.done":
+        this.responseOpen = false;
         this.agentBusy = false;
         if (event.status === "interrupted") this.interruptQueuedCalls();
+        // A reply that failed was not delivered: what waited on it does not run.
+        else if (event.status === "failed") this.interruptQueuedCalls("failed");
         this.settleQueuedCallsWhenQuiet();
         this.flushEventsWhenQuiet();
         break;
@@ -830,6 +842,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
     const controller = new AbortController();
     const pending: PendingCall = { controller, epoch, cancelled: false };
     this.pending.set(callId, pending);
+    const arrival = ++this.arrivals;
     const startedAt = Date.now();
     let input: unknown = {};
     let result: ToolResult;
@@ -887,9 +900,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
     ]);
 
     const live = () => !pending.cancelled && epoch === this.epoch && (this._state === "open" || this._state === "reconnecting");
-    this.queuedCalls.push(...queued);
-    // The acknowledgement has nowhere to go, so no reply will follow it.
-    if (queued.length && !live()) void this.dropQueuedCalls().catch((error) => { this.emit("error", asError(error)); });
+    const interruptions = this.replyInterruptions;
     if (live()) {
       // A tool may have folded new tools or changed state: register the new
       // surface (waiting out a provider that reconnects to apply it) and
@@ -900,10 +911,24 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
       // Events that arrived during the call join here, as they join a text
       // turn at its tool-step boundary; the result's response covers them.
       try { await this.deliverEvents("loop", false); } catch (error) { this.emit("error", asError(error)); }
-      if (live()) {
-        this.expectResponse();
-        this.deliver(epoch, () => this.adapter.sendToolResult({ callId, name, output: toWireResult(result.result) }));
+    }
+    if (queued.length) {
+      // Queued only now: until the acknowledgement goes out, the end of an
+      // earlier response must not be taken for the reply these calls wait on.
+      for (const call of queued) this.queuedOrder.set(call, arrival);
+      this.queuedCalls.push(...queued);
+      // Calls prepare their acknowledgements side by side and can finish out
+      // of turn; they run in the order the model made them.
+      this.queuedCalls.sort((a, b) => (this.queuedOrder.get(a) ?? 0) - (this.queuedOrder.get(b) ?? 0));
+      // The acknowledgement has nowhere to go, or the person spoke over the
+      // reply while it was being prepared: no reply these calls can follow.
+      if (!live() || interruptions !== this.replyInterruptions) {
+        void this.dropQueuedCalls().catch((error) => { this.emit("error", asError(error)); });
       }
+    }
+    if (live()) {
+      this.expectResponse();
+      this.deliver(epoch, () => this.adapter.sendToolResult({ callId, name, output: toWireResult(result.result) }));
     }
 
     if (this.compactWhenIdle && this.pending.size === 0) {
@@ -929,7 +954,9 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
    */
   private settleQueuedCallsWhenQuiet(): void {
     if (!this.queuedCalls.length || this.settling) return;
-    const quiet = this._state === "open" && !this.agentBusy && !this.agentSpeaking &&
+    // Speech can stop before its response does, and the rest of that response
+    // may still call a tool or fail.
+    const quiet = this._state === "open" && !this.agentBusy && !this.agentSpeaking && !this.responseOpen &&
       !this.expectingResponse && this.pending.size === 0;
     if (!quiet) return;
     const calls = this.queuedCalls.splice(0);
@@ -944,31 +971,41 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
   }
 
   private async runQueuedCalls(calls: ToolCall[], signal: AbortSignal): Promise<void> {
+    const epoch = this.epoch;
     const executor = new Executor(this.cfg.maxToolRetries ?? 0);
     executor.tools = this.tools as Tool<unknown>[];
     executor.addSubscriber(this.executorBridge);
-    for (const call of calls) executor.addToolCallToStack(call);
-    // Permission was decided when each call was acknowledged.
-    const results = await executor.executeToolStack(this.handOver, signal, undefined, undefined, { settling: true });
-    // An interruption while one call runs stops the ones behind it.
+    const results: ToolResult[] = [];
+    // One at a time: a call that stops the session (or an interruption while
+    // it runs) ends the batch, and the calls behind it never start. The call
+    // that stopped the session keeps its own result.
+    for (const call of calls) {
+      if (signal.aborted || epoch !== this.epoch) break;
+      executor.addToolCallToStack(call);
+      // Permission was decided when each call was acknowledged.
+      const [result] = await executor.executeToolStack(this.handOver, signal, undefined, undefined, { settling: true });
+      if (!result) break;
+      results.push(result);
+    }
     if (results.length < calls.length) {
       results.push(...await executor.dropDeferredCalls(calls.slice(results.length), "aborted"));
     }
     this.reportQueuedCalls(calls, results);
   }
 
-  /** The person spoke over the reply: nothing queued runs, and a running call is told to stop. */
-  private interruptQueuedCalls(): void {
+  /** The reply was cut short or failed: nothing queued runs, and a running call is told to stop. */
+  private interruptQueuedCalls(reason: "aborted" | "failed" = "aborted"): void {
+    this.replyInterruptions += 1;
     this.settling?.abort();
-    void this.dropQueuedCalls().catch((error) => { this.emit("error", asError(error)); });
+    void this.dropQueuedCalls(reason).catch((error) => { this.emit("error", asError(error)); });
   }
 
-  private async dropQueuedCalls(): Promise<void> {
+  private async dropQueuedCalls(reason: "aborted" | "failed" = "aborted"): Promise<void> {
     const calls = this.queuedCalls.splice(0);
     if (!calls.length) return;
     const executor = new Executor(0);
     executor.addSubscriber(this.executorBridge);
-    this.reportQueuedCalls(calls, await executor.dropDeferredCalls(calls, "aborted"));
+    this.reportQueuedCalls(calls, await executor.dropDeferredCalls(calls, reason));
   }
 
   /** Save what the queued calls did, as a text turn does, and tell the model if the call is still up. */

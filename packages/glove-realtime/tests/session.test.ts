@@ -649,6 +649,63 @@ test("an interruption while a deferred tool runs tells it to stop", async () => 
   await session.stop();
 });
 
+test("a deferred tool waits for the response to end, not only for its speech", async () => {
+  const { adapter, session, ran } = deferredCall();
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  await settle();
+  adapter.fire({ type: "response.started" });
+  adapter.fire({ type: "output.speech_started" });
+  // The audio is done, but the response can still call a tool or fail.
+  adapter.fire({ type: "output.speech_stopped" });
+  await settle();
+  assert.deepEqual(ran, []);
+
+  adapter.fire({ type: "response.done", status: "completed" });
+  await settle();
+  assert.deepEqual(ran, ["end_call done"]);
+  await session.stop();
+});
+
+test("a reply that fails drops a deferred tool", async () => {
+  const { adapter, session, ran, finished, reports } = deferredCall();
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  await settle();
+  adapter.fire({ type: "response.started" });
+  adapter.fire({ type: "response.done", status: "failed" });
+  await settle();
+
+  assert.deepEqual(ran, [], "the goodbye was never said: the call stays up");
+  assert.deepEqual(finished, [["end_call", "aborted"]]);
+  assert.deepEqual((await reports()).map((r) => [r.call_id, r.result.status]), [["c1", "aborted"]]);
+  await session.stop();
+});
+
+test("a deferred tool that ends the call stops the queued calls behind it", async () => {
+  let session!: RealtimeSession;
+  const call = deferredCall({ endCall: async () => { await session.stop("agent hung up"); return "The call ended."; } });
+  session = call.session;
+  call.agent.fold({
+    name: "send_survey",
+    description: "Send the caller a survey after the call.",
+    inputSchema: z.object({}),
+    deferred: true,
+    async do() { call.ran.push("send_survey"); return { status: "success", data: "sent" }; },
+  });
+  await session.start();
+  call.adapter.fire({ type: "tool.call", callId: "c1", name: "end_call", arguments: '{"reason":"done"}' });
+  call.adapter.fire({ type: "tool.call", callId: "c2", name: "send_survey", arguments: "{}" });
+  await settle();
+  call.adapter.fire({ type: "response.started" });
+  call.adapter.fire({ type: "response.done", status: "completed" });
+  await settle(12);
+
+  assert.equal(session.state, "closed");
+  assert.deepEqual(call.ran, ["end_call done"], "nothing starts on a session that has stopped");
+  assert.deepEqual((await call.reports()).map((r) => [r.call_id, r.result.status]), [["c1", "success"], ["c2", "aborted"]]);
+});
+
 test("a deferred tool still runs when the model says nothing after the acknowledgement", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { adapter, session, ran } = deferredCall();

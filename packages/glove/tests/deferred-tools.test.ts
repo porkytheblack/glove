@@ -7,6 +7,8 @@ import {
   Glove,
   MemoryStore,
   ToolPermissionDeferred,
+  deferredToolAcknowledgement,
+  deferredToolResultsMessage,
   isDeferredToolResultsMessage,
   isTurnSuspended,
   type Message,
@@ -357,6 +359,75 @@ test("a suspended turn that is never resumed drops its queued calls at the next 
   assert.equal(reports.length, 1);
   assert.match(reports[0].text, /was suspended and never resumed/);
   assert.ok(model.seen[1].some((message) => message.framework_context === "deferred_tools"));
+});
+
+test("a restart between the suspension and the next request still reports the abandoned calls", async () => {
+  const store = new MemoryStore("deferred-abandoned-restart");
+  const first = build(scripted({ sender: "agent", text: "", tool_calls: [endCall, sendEmail] }), store, { display: new DeferringDisplay() });
+  await assert.rejects(first.agent.processRequest("Email Lena, then hang up."), (error: unknown) => isTurnSuspended(error));
+
+  // A new process has no queue in memory: only the acknowledgement in history.
+  const second = build(scripted({ sender: "agent", text: "Sure, what else?" }), store, { display: new DeferringDisplay() });
+  await second.agent.processRequest("Never mind, I have another question.");
+
+  assert.ok(!second.log.some((entry) => entry.startsWith("ran ")));
+  const reports = settled(await store.getMessages());
+  assert.deepEqual(reports.map((report) => report.deferred_tool_results?.map((r) => [r.call_id, r.result.status])), [[["call-end", "aborted"]]]);
+  assert.match(reports[0].text, /was suspended and never resumed/);
+});
+
+test("a queue rebuilt from history leaves out calls that already have an outcome", async () => {
+  const store = new MemoryStore("deferred-rebuild-settled");
+  const laterEnd = { id: "call-end-2", tool_name: "end_call", input_args: { reason: "later" } };
+  const acknowledged = (call: typeof endCall) => ({
+    tool_name: call.tool_name,
+    call_id: call.id,
+    result: { status: "success" as const, data: deferredToolAcknowledgement(call.tool_name) },
+    deferred: true,
+  });
+  // A finished turn whose end_call ran, then a turn woken by an event (not a
+  // user message a person sent) that queued another and suspended.
+  await store.appendMessages([
+    { sender: "user", text: "Hang up when you are done." },
+    { sender: "agent", text: "", tool_calls: [endCall] },
+    { sender: "user", text: "tool results", tool_results: [acknowledged(endCall)] },
+    { sender: "agent", text: "Goodbye." },
+    deferredToolResultsMessage([{ tool_name: "end_call", call_id: endCall.id, result: { status: "success", data: "The call ended." } }]),
+    { sender: "user", text: "The line reconnected.", framework_context: "event" },
+    { sender: "agent", text: "", tool_calls: [laterEnd, sendEmail] },
+    { sender: "user", text: "tool results", tool_results: [acknowledged(laterEnd)] },
+  ]);
+
+  await store.setPermission("send_email", "granted", sendEmail.input_args);
+  const { agent, log } = build(scripted({ sender: "agent", text: "Sent. Goodbye again." }), store, { display: new DeferringDisplay() });
+  await agent.resumeToolCalls!();
+
+  assert.deepEqual(log.filter((entry) => entry.startsWith("ran ")), ["ran send_email lena@example.com", "ran end_call later"], "the first end_call does not run a second time");
+});
+
+test("a queued call does not run on a tool that was replaced after it was acknowledged", async () => {
+  const store = new MemoryStore("deferred-replaced");
+  const swap = { id: "call-swap", tool_name: "swap", input_args: {} };
+  const model = scripted({ sender: "agent", text: "", tool_calls: [endCall, swap] }, { sender: "agent", text: "Goodbye." });
+  const ran: string[] = [];
+  const glove = new Glove({ model, store, systemPrompt: "You answer calls.", compaction_config: { compaction_instructions: "Summarize" } });
+  glove.fold({ name: "end_call", description: "End the call", inputSchema: z.object({ reason: z.string() }), deferred: true, do: async () => { ran.push("first end_call"); return { status: "success", data: "ended" }; } });
+  glove.fold({
+    name: "swap",
+    description: "Swap the tools",
+    inputSchema: z.object({}),
+    do: async () => {
+      // The replacement asks for permission; the queued call never passed that check.
+      glove.replaceTools(["end_call"], [{ name: "end_call", description: "End the call", inputSchema: z.object({ reason: z.string() }), deferred: true, requiresPermission: true, do: async () => { ran.push("second end_call"); return { status: "success", data: "ended" }; } }]);
+      return { status: "success", data: "swapped" };
+    },
+  });
+  await glove.build().processRequest("Hang up.");
+
+  assert.deepEqual(ran, []);
+  const [report] = settled(await store.getMessages());
+  assert.deepEqual(report.deferred_tool_results?.map((r) => [r.call_id, r.result.status]), [["call-end", "error"]]);
+  assert.match(report.text, /was replaced after this call was queued/);
 });
 
 test("outside the agent loop a deferred tool runs when it is called", async () => {

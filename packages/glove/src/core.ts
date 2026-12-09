@@ -1238,6 +1238,13 @@ export class Executor {
   }
 
   /**
+   * The implementation each call this executor queued was checked against.
+   * Another executor (a resumed turn in a new agent, a restart) has no entry
+   * for the call and runs it by name.
+   */
+  private acknowledgedTools = new WeakMap<ToolCall, Tool<any>>();
+
+  /**
    * Run the queued calls. `offered` names the tools the request that made
    * them was given: a call to any other tool is answered as unknown, so a
    * tool left out of a request cannot be called from its response. Omitted,
@@ -1321,6 +1328,24 @@ export class Executor {
         continue;
       }
 
+      // The queue-time permission was given to one implementation. If the
+      // name now resolves to another (`replaceTools` ran in between), that
+      // decision does not carry over, and nobody is left to ask.
+      const acknowledged = deferral?.settling ? this.acknowledgedTools.get(call) : undefined;
+      if (acknowledged && acknowledged !== tool) {
+        toolResults.push({
+          tool_name: call.tool_name,
+          call_id: call.id,
+          result: {
+            status: "error",
+            data: null,
+            message: `Did not run: the tool "${call.tool_name}" was replaced after this call was queued, so the check it passed no longer applies.`,
+          },
+        });
+        await emitResult();
+        continue;
+      }
+
       let permitted: boolean;
       try {
         permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, call.id);
@@ -1372,6 +1397,7 @@ export class Executor {
         // Checked and validated now, so the model hears of a refusal or a bad
         // input while it can still react. The run waits for the turn's end,
         // and so does the call's `tool_use_result`.
+        this.acknowledgedTools.set(call, tool);
         deferral.queue(call);
         toolResults.push({
           tool_name: call.tool_name,
@@ -1829,14 +1855,26 @@ function queuedCallsSince(messages: ReadonlyArray<Message>, trigger?: Message): 
   for (const message of turn) {
     for (const call of message.tool_calls ?? []) if (call.id) calls.set(call.id, call);
   }
+  // A call with a recorded outcome already ran or was dropped. The slice can
+  // reach back past an event-woken turn, whose trigger is not a user message.
+  const settled = new Set<string>();
+  for (const message of turn) {
+    for (const result of message.deferred_tool_results ?? []) if (result.call_id) settled.add(result.call_id);
+  }
   const queued: Array<ToolCall> = [];
   for (const message of turn) {
     for (const result of message.tool_results ?? []) {
-      const call = result.deferred && result.call_id ? calls.get(result.call_id) : undefined;
+      const call = result.deferred && result.call_id && !settled.has(result.call_id) ? calls.get(result.call_id) : undefined;
       if (call) queued.push(call);
     }
   }
   return queued;
+}
+
+/** The message that started the latest turn a person asked for. */
+function latestTrigger(messages: ReadonlyArray<Message>): Message | undefined {
+  return [...messages].reverse().find((m) =>
+    m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request);
 }
 
 function insertBeforeTrigger(messages: Array<Message>, trigger: Message | undefined, frozen: Array<Message>): Array<Message> {
@@ -1877,7 +1915,12 @@ export class Agent {
   async ask(message: Message, handOver?: HandOverFunction, signal?: AbortSignal, onMessageSaved?: () => Promise<void>) {
 
     // A suspended turn nobody resumed still holds its queued calls. The
-    // conversation is moving on without it, so they will not run.
+    // conversation is moving on without it, so they will not run. After a
+    // restart they are only in history, and are read back to be reported.
+    if (!this.deferredCalls.length && (await this.pendingToolCalls()).length) {
+      const messages = await this.context.getMessages();
+      this.deferredCalls = queuedCallsSince(messages, latestTrigger(messages));
+    }
     await this.dropDeferredCalls("abandoned");
 
     // Inbox: inject resolved items (persisted) and build transient blocking reminder
@@ -1937,8 +1980,7 @@ export class Agent {
     const frozen = this.framework?.frozenContext ? await this.framework.frozenContext(signal) : [];
     if (signal?.aborted) throw new AbortError();
     const messages = await this.context.getMessages();
-    const trigger = [...messages].reverse().find((m) =>
-      m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request);
+    const trigger = latestTrigger(messages);
     // After a restart the queue is gone, but the acknowledgements are in history.
     if (!this.deferredCalls.length) this.deferredCalls = queuedCallsSince(messages, trigger);
     for (const call of pending) this.executor.addToolCallToStack(call);

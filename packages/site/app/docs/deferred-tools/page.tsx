@@ -136,6 +136,13 @@ export const handOff: ToolConfig<{ queue: string }> = {
         model can correct it. A call that passes both is put in a queue and answered with an acknowledgement:
       </p>
 
+      <p>
+        One runtime differs on permission. <code>RealtimeAgent</code> (<code>glove-voice-s2s</code>) runs tools
+        directly and does not check <code>requiresPermission</code> for any tool, deferred or not. Keep tools
+        that need approval out of that call with <code>excludeTools</code>, or use{" "}
+        <code>RealtimeSession</code>, which does check.
+      </p>
+
       <CodeBlock
         filename="what the model reads"
         language="text"
@@ -226,6 +233,16 @@ for (const message of await store.getMessages()) {
             "The turn failed (the model or a tool threw)",
             "Dropped",
             "aborted: did not run, the turn failed",
+          ],
+          [
+            "The reply was not delivered (GloveVoice: speech synthesis failed; RealtimeSession: the response failed)",
+            "Dropped",
+            "aborted: did not run",
+          ],
+          [
+            "The tool was replaced (replaceTools) after the call was queued",
+            "Not run: the check it passed was for the old tool",
+            "error: the tool was replaced after this call was queued",
           ],
           [
             "An abort arrived while a queued call was running",
@@ -339,7 +356,8 @@ removeGate?.();`}
             code: `import { GloveVoice } from "glove-voice";
 
 // The agent folded end_call with deferred: true. Nothing else to wire:
-// GloveVoice holds the call until the goodbye has played.
+// GloveVoice holds the call until the goodbye has played. If end_call calls
+// voice.stop(), also mark it unAbortable: stopping ends the turn it runs in.
 const voice = new GloveVoice(agent, { stt, createTTS, turnMode: "vad" });
 await voice.start();`,
           },
@@ -368,10 +386,11 @@ await session.start();`,
           {
             label: "RealtimeAgent",
             filename: "call.ts",
-            code: `import { RealtimeAgent } from "glove-voice-s2s";
+            code: `import { RealtimeAgent, createS2SAdapter } from "glove-voice-s2s";
 
 const rt = new RealtimeAgent({
   agent,                        // folded end_call with deferred: true
+  adapter: createS2SAdapter({ provider: "openai" }),
   deferredToolReplyMs: 5_000,   // run anyway if the model stays silent this long
 });
 await rt.start();`,
@@ -452,8 +471,9 @@ await rt.start();`,
 
       <p>
         Deferral means the end of this turn, not a time. The queue is held in memory by the process running the
-        turn, with no job record and no retry, so a process that stops between the reply and the call loses
-        it. That suits an action that only matters while the conversation is live,
+        turn, with no durable job record, so a process that stops between the reply and the call loses it and
+        nothing runs it after a restart. (Within the turn a queued call that throws is still retried like any
+        other tool, up to <code>maxRetries</code>.) That suits an action that only matters while the conversation is live,
         like hanging up.
       </p>
 

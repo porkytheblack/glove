@@ -457,6 +457,72 @@ test("a caller who interrupts the reply keeps the call: the deferred tool is dro
   await rt.stop();
 });
 
+/** Two deferred tools; the first waits until the test lets it finish. */
+function twoQueuedAgent() {
+  const ran: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const tool = (name: string, run: () => Promise<void>) => ({
+    name,
+    description: name,
+    input_schema: z.object({}),
+    deferred: true,
+    run: async () => { ran.push(`${name} started`); await run(); ran.push(`${name} finished`); return { status: "success", data: "ok" }; },
+  });
+  return { ran, release, agent: fakeAgent([tool("transfer_call", () => held), tool("leave_call", async () => {})]) };
+}
+
+test("an interruption while a queued call runs drops the calls behind it", async () => {
+  const adapter = new FakeAdapter();
+  const { ran, release, agent } = twoQueuedAgent();
+  const rt = new RealtimeAgent({ agent, adapter });
+  await rt.start();
+
+  adapter.emit("tool_call", { callId: "c1", name: "transfer_call", arguments: "{}" });
+  adapter.emit("tool_call", { callId: "c2", name: "leave_call", arguments: "{}" });
+  await flush();
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+  assert.deepEqual(ran, ["transfer_call started"]);
+
+  // The caller speaks while the transfer is in progress.
+  adapter.emit("interrupted");
+  release();
+  await flush();
+
+  assert.deepEqual(ran, ["transfer_call started", "transfer_call finished"], "leave_call never starts");
+  assert.ok(adapter.injected.some((told) => /tool="leave_call" call_id="c2" status="aborted"/.test(told.text)));
+  await rt.stop();
+});
+
+test("a call queued while another runs waits its turn", async () => {
+  const adapter = new FakeAdapter();
+  const { ran, release, agent } = twoQueuedAgent();
+  const rt = new RealtimeAgent({ agent, adapter });
+  await rt.start();
+
+  adapter.emit("tool_call", { callId: "c1", name: "transfer_call", arguments: "{}" });
+  await flush();
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+  assert.deepEqual(ran, ["transfer_call started"]);
+
+  // The model calls the second tool and replies to it while the first still runs.
+  adapter.emit("tool_call", { callId: "c2", name: "leave_call", arguments: "{}" });
+  await flush();
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await flush();
+  assert.deepEqual(ran, ["transfer_call started"], "not before the first has finished");
+
+  release();
+  await flush();
+  assert.deepEqual(ran, ["transfer_call started", "transfer_call finished", "leave_call started", "leave_call finished"]);
+  await rt.stop();
+});
+
 test("a deferred tool runs anyway when the model says nothing after the acknowledgement", async () => {
   const adapter = new FakeAdapter();
   const { ran, agent } = endCallAgent();

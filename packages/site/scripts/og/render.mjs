@@ -19,10 +19,12 @@
  * It needs Playwright (or playwright-core with CHROMIUM_PATH) and, for the
  * sharper 2× → 1× downscale, sharp. Neither is a dependency of glove-site:
  * they would be installed on every Vercel build for a script run by hand.
- * Without sharp the cards are shot at 1×. To pick both up from the
- * workspace, run it from a package that has them, e.g.
+ * Without sharp the cards are shot at 1×. The script resolves both from the
+ * directory it is run in, so run it from somewhere that has them. In this
+ * workspace glove-env-motion has playwright-core (give it a browser with
+ * CHROMIUM_PATH):
  *
- *   pnpm --filter glove-image exec node ../site/scripts/og/render.mjs
+ *   CHROMIUM_PATH=/path/to/chrome pnpm --filter glove-env-motion exec node ../site/scripts/og/render.mjs
  */
 import { createRequire } from "node:module";
 import { mkdir, unlink } from "node:fs/promises";
@@ -76,7 +78,12 @@ for (const id of ids) {
   const ready = await page.evaluate(() => {
     const title = document.querySelector("#og-card h1");
     const canvas = document.querySelector("#og-card canvas");
-    return Boolean(title && canvas) && !getComputedStyle(title).fontFamily.startsWith("sans-serif");
+    if (!title || !canvas) return false;
+    // The computed family is the declared list whatever was drawn, so ask the
+    // document whether the first family's face actually loaded.
+    const bare = (name) => name.trim().replace(/^["']|["']$/g, "");
+    const family = bare(getComputedStyle(title).fontFamily.split(",")[0]);
+    return [...document.fonts].some((face) => bare(face.family) === family && face.status === "loaded");
   });
   if (!ready) throw new Error(`${id}: the card did not render (missing title, shader canvas or font).`);
   if (errors.length) throw new Error(`${id}: ${errors.join("; ")}`);

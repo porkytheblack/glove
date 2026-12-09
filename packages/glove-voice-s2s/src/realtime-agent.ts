@@ -185,6 +185,8 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
   /** A deferred tool was acknowledged and the reply to that hasn't started. */
   private awaitingReply = false;
   private replyTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A batch of queued calls is running. */
+  private settlingQueued = false;
 
   constructor(private readonly cfg: RealtimeAgentConfig) {
     super();
@@ -449,29 +451,44 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
 
   /** The reply is over: run the queued calls in order, then tell the model what they did. */
   private async runQueued(): Promise<void> {
-    const calls = this.queued.splice(0);
-    if (!calls.length) return;
+    // One batch at a time, so a call queued while another runs waits its turn.
+    if (this.settlingQueued || !this.queued.length) return;
+    this.settlingQueued = true;
     const generation = this.sessionGeneration;
+    const live = () => this.started && generation === this.sessionGeneration;
     const results: ToolResult[] = [];
-    for (const { callId, tool, input } of calls) {
-      this.cfg.onToolCall?.(tool.name, "start", input);
-      this.emit("tool_started", tool.name, input);
-      let result: ToolResultData;
-      try {
-        result = await tool.run(input, undefined, undefined);
-        this.cfg.onToolCall?.(tool.name, "done", result);
-        this.emit("tool_finished", tool.name, result);
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        this.cfg.onToolCall?.(tool.name, "error", error);
-        this.emit("error", error);
-        result = { status: "error", data: null, message: error.message };
+    try {
+      // A call leaves the queue only when it starts. An interruption or
+      // stop() while one runs empties the queue, so the calls behind it are
+      // dropped there and never start here.
+      for (const queued of [...this.queued]) {
+        const index = live() ? this.queued.indexOf(queued) : -1;
+        if (index < 0) break;
+        this.queued.splice(index, 1);
+        const { callId, tool, input } = queued;
+        this.cfg.onToolCall?.(tool.name, "start", input);
+        this.emit("tool_started", tool.name, input);
+        let result: ToolResultData;
+        try {
+          result = await tool.run(input, undefined, undefined);
+          this.cfg.onToolCall?.(tool.name, "done", result);
+          this.emit("tool_finished", tool.name, result);
+        } catch (err) {
+          const error = err instanceof Error ? err : new Error(String(err));
+          this.cfg.onToolCall?.(tool.name, "error", error);
+          this.emit("error", error);
+          result = { status: "error", data: null, message: error.message };
+        }
+        const { renderData: _rd, summary: _s, generateSummaryArgs: _gsa, ...wire } = result;
+        results.push({ tool_name: tool.name, call_id: callId, result: wire });
       }
-      const { renderData: _rd, summary: _s, generateSummaryArgs: _gsa, ...wire } = result;
-      results.push({ tool_name: tool.name, call_id: callId, result: wire });
+    } finally {
+      this.settlingQueued = false;
     }
     // The tool may have ended the call; then there is nobody to tell.
-    if (this.started && generation === this.sessionGeneration) this.reportQueued(results);
+    if (results.length && live()) this.reportQueued(results);
+    // Calls queued during the batch whose own reply has already finished.
+    if (this.started && this.queued.length && !this.awaitingReply && !this.agentSpeaking) void this.runQueued();
   }
 
   /** The caller spoke over the reply: the queued calls don't run, and the model is told so. */

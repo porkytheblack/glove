@@ -82,7 +82,14 @@ async function until(condition: () => boolean, what: string): Promise<void> {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-async function call(store: MemoryStore) {
+/** A voice whose synthesis fails before any audio comes out. */
+class FailingTTS extends FakeTTS {
+  override flush() {
+    queueMicrotask(() => this.emit("error", new Error("synthesis failed")));
+  }
+}
+
+async function call(store: MemoryStore, createTTS: () => FakeTTS = () => new FakeTTS()) {
   const ran: string[] = [];
   const agent = new Glove({
     model: streaming(
@@ -101,7 +108,7 @@ async function call(store: MemoryStore) {
   const audio = { createCapture: () => new FakeCapture(), createPlayer: () => player } as unknown as AudioIO;
   const voice = new GloveVoice(agent, {
     stt: stt as unknown as STTAdapter,
-    createTTS: () => new FakeTTS() as unknown as TTSAdapter,
+    createTTS: () => createTTS() as unknown as TTSAdapter,
     turnMode: "manual",
     audio,
   });
@@ -143,4 +150,53 @@ test("interrupting the reply drops the deferred tool", async () => {
   assert.deepEqual(ran, [], "the caller spoke over the goodbye: the call stays up");
   assert.deepEqual(dropped.map((result) => [result.tool_name, result.result.status]), [["end_call", "aborted"]]);
   await voice.stop();
+});
+
+test("a reply that could not be spoken drops the deferred tool", async () => {
+  const store = new MemoryStore("voice-deferred-tts-failed");
+  const { voice, stt, ran } = await call(store, () => new FailingTTS());
+  voice.on("error", () => {});
+
+  stt.emit("final", "That's all, thanks.");
+  let dropped: Awaited<ReturnType<typeof reports>> = [];
+  for (let i = 0; i < 100 && !dropped.length; i++) {
+    await settle();
+    dropped = await reports(store);
+  }
+
+  assert.deepEqual(ran, [], "nobody heard the goodbye: the call stays up");
+  assert.deepEqual(dropped.map((result) => [result.tool_name, result.result.status]), [["end_call", "aborted"]]);
+  await voice.stop();
+});
+
+test("an unAbortable deferred tool can stop the voice it runs on and keep its result", async () => {
+  const store = new MemoryStore("voice-deferred-stops-itself");
+  let voice!: GloveVoice;
+  const agent = new Glove({
+    model: streaming(
+      { sender: "agent", text: "", tool_calls: [{ id: "call-end", tool_name: "end_call", input_args: {} }] },
+      { sender: "agent", text: "Goodbye, Lena." },
+    ),
+    store,
+    systemPrompt: "You answer calls.",
+    compaction_config: { compaction_instructions: "Summarize" },
+  })
+    // stop() ends the turn the tool is running in; unAbortable lets it finish.
+    .fold({ name: "end_call", description: "End the call", jsonSchema: { type: "object", properties: {} }, deferred: true, unAbortable: true, do: async () => { await voice.stop(); return { status: "success", data: "ended" }; } })
+    .build();
+  const stt = new FakeSTT();
+  const player = new FakePlayer();
+  const audio = { createCapture: () => new FakeCapture(), createPlayer: () => player } as unknown as AudioIO;
+  voice = new GloveVoice(agent, { stt: stt as unknown as STTAdapter, createTTS: () => new FakeTTS() as unknown as TTSAdapter, turnMode: "manual", audio });
+  await voice.start();
+
+  stt.emit("final", "That's all, thanks.");
+  await until(() => player.playing, "the goodbye to start playing");
+  player.drain();
+  let settled: Awaited<ReturnType<typeof reports>> = [];
+  for (let i = 0; i < 100 && !settled.length; i++) {
+    await settle();
+    settled = await reports(store);
+  }
+  assert.deepEqual(settled.map((result) => [result.tool_name, result.result.status, result.result.data]), [["end_call", "success", "ended"]]);
 });

@@ -257,6 +257,8 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
   private lastSttAudioAt = 0;
   /** The current turn's TTS sessions: each settles once its audio has all been generated, or never will be. */
   private speech: Array<Promise<void>> = [];
+  /** Part of the current turn's reply could not be spoken (TTS failed to open or errored). */
+  private speechFailed = false;
   private removeDeferredToolGate: (() => void) | null = null;
 
   // Bound handlers for listener cleanup
@@ -641,19 +643,21 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
    * are dropped rather than run over the person who spoke.
    */
   private speechFinished(signal?: AbortSignal): Promise<void> {
-    const played = Promise.all(this.speech).then(() => new Promise<void>((resolve) => {
-      if (this.player) this.player.onDrained(resolve);
+    const played = Promise.all(this.speech).then(() => new Promise<void>((resolve, reject) => {
+      // A reply that was not spoken was not delivered: what waits on it is
+      // dropped. An abort, so the turn itself still ends with its response.
+      if (this.speechFailed) reject(new DOMException("The reply could not be spoken.", "AbortError"));
+      else if (this.player) this.player.onDrained(resolve);
       else resolve();
     }));
+    // Whichever of this and the abort settles second has nobody listening.
+    played.catch(() => undefined);
     if (!signal) return played;
     return new Promise<void>((resolve, reject) => {
       const onAbort = () => reject(signal.reason ?? new DOMException("interrupted", "AbortError"));
       if (signal.aborted) return onAbort();
       signal.addEventListener("abort", onAbort, { once: true });
-      void played.then(() => {
-        signal.removeEventListener("abort", onAbort);
-        resolve();
-      });
+      void played.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
     });
   }
 
@@ -964,6 +968,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
     const signal = this.abortController.signal;
     const speech: Array<Promise<void>> = [];
     this.speech = speech;
+    this.speechFailed = false;
 
     // ── Streaming TTS ────────────────────────────────────────────────────────
     // Text tokens stream through SentenceBuffer → TTS in real-time.
@@ -1004,6 +1009,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
       });
 
       tts.on("error", (err) => {
+        if (!stale()) this.speechFailed = true;
         generated();
         this.emit("error", err);
         if (this.mode !== "idle") this.setMode("listening");
@@ -1011,7 +1017,12 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
 
       stream.ttsReady = tts.open().then(
         () => { console.debug(`[GloveVoice] TTS ready`); return true; },
-        (err) => { console.error(`[GloveVoice] TTS open failed:`, err); generated(); return false; },
+        (err) => {
+          console.error(`[GloveVoice] TTS open failed:`, err);
+          if (!stale()) this.speechFailed = true;
+          generated();
+          return false;
+        },
       );
     };
 

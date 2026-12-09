@@ -2202,6 +2202,7 @@ function ChatApp() {
   description: "End the conversation. Call it, then say goodbye: it runs after you finish speaking.",
   inputSchema: z.object({ reason: z.string() }),
   deferred: true,                 // runs after the goodbye has played
+  unAbortable: true,              // voice.stop() ends the turn this runs in; keep the result
   async do({ reason }) {
     await voice.stop();
     return { status: "success", data: \`Ended: \${reason}\` };
