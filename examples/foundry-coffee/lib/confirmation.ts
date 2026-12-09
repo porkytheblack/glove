@@ -8,6 +8,9 @@ type Foundry = Pick<ReturnType<typeof createFoundryClient>, "putWorkspaceEntry" 
  * are stored first, then the approval is resolved: checkout reads them back
  * and orders only that bag. Resolving the approval alone (from the inspector
  * or the Foundry API) therefore orders nothing.
+ *
+ * If the approval cannot be resolved (it was answered elsewhere meanwhile),
+ * the confirmation is withdrawn, so it cannot serve a later checkout.
  */
 export async function confirmCheckout(
   foundry: Foundry,
@@ -20,6 +23,12 @@ export async function confirmCheckout(
     lines: seen.lines.map((line) => ({ productId: line.productId, qty: line.qty, ...(line.for ? { for: line.for } : {}) })),
     confirmedAt: new Date().toISOString(),
   };
-  await foundry.putWorkspaceEntry(workspaceId, confirmationKey(approval.conversationId), confirmation);
-  await foundry.resolveApproval(approval.id, "approve");
+  const key = confirmationKey(approval.conversationId);
+  await foundry.putWorkspaceEntry(workspaceId, key, confirmation);
+  try {
+    await foundry.resolveApproval(approval.id, "approve");
+  } catch (error) {
+    await foundry.putWorkspaceEntry(workspaceId, key, null).catch(() => undefined);
+    throw error;
+  }
 }

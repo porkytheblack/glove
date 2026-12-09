@@ -140,8 +140,13 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         email: z.string().optional().describe("Where to send the receipt, if they gave one"),
       }),
       // Foundry stores this call as an approval and holds the run until the
-      // customer answers it in the web app.
-      requiresPermission: true,
+      // customer answers it in the web app. Asking drops any confirmation
+      // left from an earlier checkout first, so the only one this call can
+      // find is one stored after it asked.
+      async requiresPermission() {
+        await clearConfirmation(data, workspaceId, conversationId);
+        return true;
+      },
       async do(input: { grind: string; name?: string; email?: string }) {
         // The customer's answer is for this checkout only. Glove remembers an
         // answer per tool and input for the rest of the run, so without this

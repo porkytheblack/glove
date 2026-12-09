@@ -24,6 +24,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const approval = await foundry().approval(id);
     if (approval.workspaceId !== SHOP.workspaceId) return Response.json({ error: "Not found." }, { status: 404 });
     if (decision === "approve") {
+      // Only a checkout that is still waiting can be confirmed. Anything
+      // else would leave confirmed lines behind with no checkout to use them.
+      if (approval.toolName !== "checkout" || approval.status !== "pending") {
+        return Response.json({ error: "That checkout is no longer waiting. Ask the barista to check out again." }, { status: 409 });
+      }
       // Foundry keeps an approval open after its run stops waiting, and a
       // late answer resumes in a new run, behind anything sent since. The
       // card can no longer be answered then; the customer checks out again.

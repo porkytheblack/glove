@@ -60,6 +60,12 @@ async function visitOf(conversationId: string): Promise<Visit> {
   return (entries.find((item) => item.key === visitKey(conversationId))?.value as Visit | undefined) ?? { bag: { lines: [] }, orders: [] };
 }
 
+/** The lines a customer confirmed for the checkout that is waiting, if any. */
+async function confirmationOf(conversationId: string): Promise<Confirmation | null> {
+  const entries = await foundry.workspaceEntries(SHOP.workspaceId);
+  return (entries.find((item) => item.key === confirmationKey(conversationId))?.value as Confirmation | null | undefined) ?? null;
+}
+
 /** The customer presses "Place order" on the card: what the shop's approval route does with it. */
 async function placeOrder(approval: { id: string; conversationId: string }): Promise<void> {
   await confirmCheckout(foundry, SHOP.workspaceId, approval, (await visitOf(approval.conversationId)).bag);
@@ -371,6 +377,27 @@ try {
   const afterDecline = await visitOf(visit.id);
   assert.equal(afterDecline.orders.length, 3, "a declined checkout orders nothing");
   assert.equal(afterDecline.bag.lines.length, 1, "and keeps the bag");
+
+  // "Place order" pressed for the checkout that was already declined: nothing
+  // is approved, and the confirmed lines are not left behind.
+  await assert.rejects(placeOrder(declined), /already denied/);
+  assert.equal(await confirmationOf(visit.id), null, "a confirmation whose approval was refused is withdrawn");
+  // Even one that was left behind is not used by the next checkout: asking
+  // drops it, so approving that checkout from the Foundry API orders nothing.
+  await foundry.putWorkspaceEntry(SHOP.workspaceId, confirmationKey(visit.id), {
+    approvalId: declined.id,
+    lines: afterDecline.bag.lines,
+    confirmedAt: new Date().toISOString(),
+  } satisfies Confirmation);
+  const third = await foundry.send(SHOP.agentId, visit.id, "check out", {});
+  const unseenByCustomer = await until(async () => (await foundry.approvals({ runId: third.id, status: "pending" }))[0], "the third approval");
+  assert.notEqual(unseenByCustomer.id, declined.id);
+  await foundry.resolveApproval(unseenByCustomer.id, "approve");
+  assert.equal((await third.wait({ timeoutMs: 60_000 })).status, "completed");
+  const afterStale = await visitOf(visit.id);
+  assert.equal(afterStale.orders.length, 3, "another checkout's confirmation orders nothing");
+  assert.equal(afterStale.bag.lines.length, 1, "and the bag is kept");
+  console.log("> check out (approved outside the shop page, with an earlier checkout's confirmation)\n  orders: 3");
 
   await spokenVisit();
 

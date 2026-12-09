@@ -178,7 +178,9 @@ Delete it to start clean.
   stores the confirmed lines with its answer and `checkout` compares them
   with the bag before it orders. Foundry keeps an approval open for longer
   than the card; approved from the inspector or the Foundry API, where nobody
-  was shown the bag, it orders nothing and the barista asks again.
+  was shown the bag, it orders nothing and the barista asks again. A
+  confirmation belongs to the checkout that was waiting when it was given:
+  each checkout drops what an earlier one left before it asks.
 - Speaker labels are per voice session. They start over if the page reloads
   or the speech connection restarts, and the barista is told when that
   happens.
