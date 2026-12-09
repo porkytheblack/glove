@@ -1498,13 +1498,17 @@ The whole agent on a realtime multimodal model. Adapters own the provider's half
 ```typescript
 import {
   RealtimeSession, realtimeModel, createRealtimeAdapter,
-  OpenAIRealtimeAdapter, GeminiLiveAdapter, OpenAILiveAdapter,
+  OpenAIRealtimeAdapter, GeminiLiveAdapter, OpenAILiveAdapter, ElevenLabsRealtimeAdapter,
 } from "glove-realtime";
 
 realtimeModel(config?: CreateRealtimeAdapterArgs & { label?: string }): RealtimeModel   // model slot carrying the config
 createRealtimeAdapter(args?: CreateRealtimeAdapterArgs): RealtimeAdapter
-// args: { provider?: "openai" | "openai-live" | "gemini", apiKey?, getToken?, model?, voice?, ...that adapter's config }
-// env: REALTIME_PROVIDER, REALTIME_MODEL, REALTIME_VOICE, OPENAI_API_KEY / GEMINI_API_KEY
+// args: { provider?: "openai" | "openai-live" | "gemini" | "elevenlabs", apiKey?, getToken?, model?, voice?, ...that adapter's config }
+// env: REALTIME_PROVIDER, REALTIME_MODEL, REALTIME_VOICE, OPENAI_API_KEY / GEMINI_API_KEY / ELEVENLABS_API_KEY
+// elevenlabs config: model ("eleven_realtime_v1_mini" | "eleven_realtime_v1_max"), language, turnDetection
+//   ({ type?: "semantic_vad" | "server_vad", eagerness?, create_response?, interrupt_response?, ... }), pacing,
+//   temperature, maxDurationSeconds, maxResponseOutputTokens, toolResponseTimeoutSecs, truncation,
+//   conversationEditing, getClientSecret(session), clientSecretTtlSeconds, url, apiUrl
 
 new RealtimeSession({
   agent: IGloveRunnable,

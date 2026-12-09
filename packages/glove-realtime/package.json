@@ -1,7 +1,7 @@
 {
   "name": "glove-realtime",
   "version": "0.1.4",
-  "description": "Run Glove agents on realtime multimodal models (OpenAI Realtime, GPT-Live, Gemini Live): provider adapters own tools, context and compaction; Glove owns the session",
+  "description": "Run Glove agents on realtime multimodal models (OpenAI Realtime, GPT-Live, Gemini Live, ElevenLabs Realtime): provider adapters own tools, context and compaction; Glove owns the session",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -29,7 +29,8 @@
     "test": "node --test --import tsx tests/*.test.ts",
     "demo:live": "node --env-file=../../.env.local --import tsx examples/live-goals/server.ts",
     "test:live": "node --env-file=../../.env.local --import tsx examples/live-goals/smoke.ts",
-    "typecheck:demo": "tsc --noEmit -p examples/live-goals/tsconfig.json"
+    "typecheck:demo": "tsc --noEmit -p examples/live-goals/tsconfig.json",
+    "check:elevenlabs": "node --env-file-if-exists=../../.env.local --import tsx examples/elevenlabs-check.ts"
   },
   "keywords": [
     "realtime",
@@ -37,6 +38,7 @@
     "speech-to-speech",
     "gemini-live",
     "openai-realtime",
+    "elevenlabs-realtime",
     "agent"
   ],
   "dependencies": {

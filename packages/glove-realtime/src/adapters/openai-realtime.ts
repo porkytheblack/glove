@@ -111,7 +111,9 @@ function itemId(): string {
 }
 
 export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapter {
-  readonly provider = "openai";
+  readonly provider: string = "openai";
+  /** Names the provider in errors. */
+  protected readonly label: string = "OpenAI Realtime";
   readonly model: string;
   readonly inputFormat = PCM24;
   readonly outputFormat = PCM24;
@@ -128,7 +130,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
   };
 
   private ws: WebSocketLike | null = null;
-  private opened = false;
+  protected opened = false;
   private cancelOpen: ((error: Error) => void) | null = null;
   /**
    * One response can call several tools. Answering each result with its own
@@ -140,7 +142,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
    */
   private toolBatches = new Map<string, { calls: Set<string>; results: Set<string>; done: boolean; respond: boolean }>();
   private callBatch = new Map<string, string>();
-  private responseInFlight = false;
+  protected responseInFlight = false;
   private responseQueued = false;
   /** The unacknowledged create request, for correlating recoverable errors. */
   private responseCreateEventId: string | null = null;
@@ -157,13 +159,13 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
   private outOfBandResponses = new Set<string>();
   /** Keep identity after a summary promise times out, until response.done. */
   private outOfBandRequests = new Set<string>();
-  private speaking = false;
+  protected speaking = false;
   private transcript = "";
   private text = "";
   /** The item being spoken, for syncing the model to what was actually heard. */
   private spokenItem: { id: string; emittedMs: number; firstDeltaAt: number } | null = null;
 
-  constructor(private readonly cfg: OpenAIRealtimeConfig) {
+  constructor(protected readonly cfg: OpenAIRealtimeConfig) {
     super();
     this.model = cfg.model ?? "gpt-realtime";
   }
@@ -198,10 +200,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {
-      const token = await Promise.race([Promise.resolve(this.cfg.getToken()), cancelled]);
-      const base = (this.cfg.url ?? "wss://api.openai.com/v1/realtime").replace(/\/$/, "");
-      const url = `${base}?model=${encodeURIComponent(this.model)}`;
-      const protocols = ["realtime", `openai-insecure-api-key.${token}`];
+      const { url, protocols } = await Promise.race([this.endpoint(this.spec), cancelled]);
       const socket = this.cfg.socketFactory ? this.cfg.socketFactory(url, protocols) : defaultSocket(url, protocols);
       ws = socket;
       this.ws = socket;
@@ -229,7 +228,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
           }
           if (pending && event.type === "error") {
             pending = false;
-            refuse(new Error(`OpenAI Realtime rejected the session: ${event.error?.message ?? "unknown error"}`));
+            refuse(new Error(`${this.label} rejected the session: ${event.error?.message ?? "unknown error"}`));
             return;
           }
           this.handle(event);
@@ -241,23 +240,24 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
           // Setup failed: open() rejects. It never opened, so there is no
           // session to report closed.
           pending = false;
-          refuse(new Error(`OpenAI Realtime closed during setup (${ev?.code ?? "?"})${ev?.reason ? `: ${ev.reason}` : ""}`));
+          const hint = this.closeHint(ev?.code);
+          refuse(new Error(`${this.label} closed during setup (${ev?.code ?? "?"})${ev?.reason ? `: ${ev.reason}` : ""}${hint ? `. ${hint}` : ""}`));
           return;
         }
         this.release(ev?.reason || (ev?.code !== undefined ? `closed (${ev.code})` : undefined));
       });
       socket.addEventListener("error", () => {
-        if (generation === this.generation && this.opened) this.fail("OpenAI Realtime socket error");
+        if (generation === this.generation && this.opened) this.fail(`${this.label} socket error`);
       });
 
       const timeoutMs = this.cfg.connectTimeoutMs ?? 15_000;
-      await Promise.race([awaitOpen(socket, timeoutMs, "OpenAI Realtime"), cancelled]);
+      await Promise.race([awaitOpen(socket, timeoutMs, this.label), cancelled]);
       this.send({ type: "session.update", session: this.sessionPayload(this.spec, true) });
       await Promise.race([
         accepted,
         cancelled,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("OpenAI Realtime session setup timed out")), timeoutMs);
+          timer = setTimeout(() => reject(new Error(`${this.label} session setup timed out`)), timeoutMs);
         }),
       ]);
     } catch (error) {
@@ -276,12 +276,28 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
     this.emit({ type: "session.opened", resumed: false });
   }
 
+  /** Where to connect and how the credential rides the handshake. The spec
+   *  WebSocket (browser, Node 22+) can't set headers, so auth is a subprotocol. */
+  protected async endpoint(_spec: RealtimeSessionSpec): Promise<{ url: string; protocols: string[] }> {
+    const token = await this.cfg.getToken();
+    const base = (this.cfg.url ?? "wss://api.openai.com/v1/realtime").replace(/\/$/, "");
+    return {
+      url: `${base}?model=${encodeURIComponent(this.model)}`,
+      protocols: ["realtime", `openai-insecure-api-key.${token}`],
+    };
+  }
+
+  /** What a close code during setup means, when the provider documents it. */
+  protected closeHint(_code?: number): string | undefined {
+    return undefined;
+  }
+
   async close(): Promise<void> {
     if (this.cancelOpen) {
       const cancel = this.cancelOpen;
       this.cancelOpen = null;
       ++this.generation;
-      cancel(new OpenCancelled("OpenAI Realtime"));
+      cancel(new OpenCancelled(this.label));
     }
     if (!this.ws) return;
     this.expectClose = true;
@@ -300,7 +316,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
     this.expectClose = false;
     this.speaking = false;
     this.spokenItem = null;
-    for (const pending of this.outOfBand.values()) pending.reject(new Error("OpenAI Realtime session closed"));
+    for (const pending of this.outOfBand.values()) pending.reject(new Error(`${this.label} session closed`));
     this.outOfBand.clear();
     this.outOfBandResponses.clear();
     this.outOfBandRequests.clear();
@@ -326,6 +342,9 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
   }
 
   sendMedia(media: RealtimeMedia): void {
+    if (!this.capabilities.input.includes("image")) {
+      throw new Error(`${this.label} takes ${this.capabilities.input.join(" and ")} only.`);
+    }
     if (media.kind !== "image") {
       // Each frame would become a conversation item and the window would be
       // gone in seconds. Send selected frames as images instead.
@@ -356,7 +375,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
 
   inject(injection: RealtimeInjection): void {
     if (!this.opened) return;
-    if (injection.key) {
+    if (injection.key && this.capabilities.context.supersede) {
       const previous = this.keyed.get(injection.key);
       if (previous) this.send({ type: "conversation.item.delete", item_id: previous });
     }
@@ -422,13 +441,22 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
   }
 
   interrupt(): void {
-    this.send({ type: "response.cancel" });
-    this.truncateToHeard();
+    this.cancelOutput("interrupt");
     this.flushOutput();
   }
 
+  /**
+   * Stop the reply on the provider's side: cancel it and rewrite it to what
+   * was heard. `barge_in` is the user starting to speak, `interrupt` the host
+   * asking.
+   */
+  protected cancelOutput(_cause: "barge_in" | "interrupt"): void {
+    this.send({ type: "response.cancel" });
+    this.truncateToHeard();
+  }
+
   async compact(request: RealtimeCompaction): Promise<RealtimeCompactionOutcome> {
-    if (!this.opened) return "unsupported";
+    if (!this.opened || this.capabilities.compaction.apply !== "in_place") return "unsupported";
     for (const id of this.items) this.send({ type: "conversation.item.delete", item_id: id });
     this.items = [];
     this.keyed.clear();
@@ -439,13 +467,14 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
   }
 
   summarize(instructions: string): Promise<string> {
-    if (!this.opened) return Promise.reject(new Error("OpenAI Realtime session is not open"));
+    if (!this.capabilities.compaction.summarize) return Promise.reject(new Error(`${this.label} can't summarize its own context`));
+    if (!this.opened) return Promise.reject(new Error(`${this.label} session is not open`));
     const tag = itemId();
     this.outOfBandRequests.add(tag);
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.outOfBand.delete(tag);
-        reject(new Error("OpenAI Realtime summary timed out"));
+        reject(new Error(`${this.label} summary timed out`));
       }, this.cfg.summarizeTimeoutMs ?? 30_000);
       this.outOfBand.set(tag, {
         resolve: (text) => { clearTimeout(timer); resolve(text); },
@@ -468,7 +497,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
 
   // ── internals ─────────────────────────────────────────────────────────────
 
-  private send(event: Record<string, unknown>): void {
+  protected send(event: Record<string, unknown>): void {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(event));
   }
 
@@ -488,7 +517,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
 
   /** `full` is the first-frame setup; patches carry only what changed (a
    *  voice is locked once the model has spoken, so it is never re-sent). */
-  private sessionPayload(spec: RealtimeSessionSpec, full: boolean): Record<string, unknown> {
+  protected sessionPayload(spec: RealtimeSessionSpec, full: boolean): Record<string, unknown> {
     const session: Record<string, unknown> = { type: "realtime" };
     if (spec.instructions !== undefined) session.instructions = spec.instructions;
     if (spec.tools !== undefined) {
@@ -538,7 +567,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
    * the whole reply and never repeats the part that was cut. Heard ≈ wall
    * clock since the first delta, clamped to what was emitted.
    */
-  private truncateToHeard(): void {
+  protected truncateToHeard(): void {
     const item = this.spokenItem;
     this.spokenItem = null;
     if (!item || item.emittedMs <= 0) return;
@@ -574,8 +603,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
         if (this.bargeInEnabled()) {
           // The provider can't see the host's playback queue, so user speech
           // is always a potential interruption: cancel, sync, flush.
-          this.send({ type: "response.cancel" });
-          this.truncateToHeard();
+          this.cancelOutput("barge_in");
           this.flushOutput();
         }
         break;
@@ -692,7 +720,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
           this.responseCreateEventId = null;
           this.responseInFlight = false;
         }
-        this.fail(error.message ?? "OpenAI Realtime error");
+        this.fail(error.message ?? `${this.label} error`);
         this.flushResponse();
         break;
       }
@@ -711,7 +739,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
       this.outOfBandResponses.delete(String(response.id));
       if (usage) this.emit({ type: "usage", usage });
       if (response.status && response.status !== "completed") {
-        pending?.reject(new Error(`OpenAI Realtime summary ${response.status}`));
+        pending?.reject(new Error(`${this.label} summary ${response.status}`));
       } else {
         pending?.resolve(outputText(response));
       }
@@ -728,7 +756,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
       response.status === "cancelled" && reason === "turn_detected" ? "interrupted"
       : response.status === "cancelled" || response.status === "failed" || response.status === "incomplete" ? response.status
       : "completed";
-    if (status === "failed") this.fail(response.status_details?.error?.message ?? "OpenAI Realtime response failed");
+    if (status === "failed") this.fail(response.status_details?.error?.message ?? `${this.label} response failed`);
     if (response.id && this.toolBatches.has(String(response.id))) {
       this.toolBatches.get(String(response.id))!.done = true;
     }

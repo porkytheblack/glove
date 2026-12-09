@@ -36,4 +36,10 @@ export {
   type GeminiRealtimeInputConfig,
 } from "./adapters/gemini-live";
 export { OpenAILiveAdapter, type OpenAILiveConfig } from "./adapters/openai-live";
+export {
+  ElevenLabsRealtimeAdapter,
+  type ElevenLabsRealtimeConfig,
+  type ElevenLabsRealtimeModel,
+  type ElevenLabsTurnDetection,
+} from "./adapters/elevenlabs-realtime";
 export { AdapterBase, base64ToInt16, int16ToBase64, type WebSocketLike } from "./wire";

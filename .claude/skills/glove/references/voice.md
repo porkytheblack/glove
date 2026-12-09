@@ -336,7 +336,7 @@ and await `stop()` for final usage. Context delivery is not a guarantee of speec
 import { RealtimeSession, realtimeModel } from "glove-realtime";
 
 const agent = new Glove({
-  model: realtimeModel({ provider: "gemini", voice: "Puck" }),   // "openai" | "openai-live" | "gemini"
+  model: realtimeModel({ provider: "gemini", voice: "Puck" }),   // "openai" | "openai-live" | "gemini" | "elevenlabs"
   store, displayManager, systemPrompt, compaction_config,
 }).fold(lookupOrder).fold(refund).build();
 
@@ -368,6 +368,6 @@ How primitives translate:
 - Subscribers on the agent (`agent.addSubscriber`) see the call's events through `notifySubscribers`. `session.addSubscriber` adds one that only hears this session.
 - Not translated: `/hook` and `/skill` directives in `say()` text.
 
-Providers: `openai` (audio/text/image in, audio or text out, compacts in place and summarises itself), `gemini` (audio/text/image/video in, resumption handles and `goAway`, reconnects to change tools, `NON_BLOCKING` tools), `openai-live` (audio only, provider-managed context, server only). `createRealtimeAdapter` reads `REALTIME_PROVIDER`, `REALTIME_MODEL`, `REALTIME_VOICE` and the provider key. Avatars, LiveKit and Foundry `voiceCall` are built on `glove-voice-s2s` and still use `RealtimeAgent`. API in [api-reference.md](api-reference.md#glove-realtime).
+Providers: `openai` (audio/text/image in, audio or text out, compacts in place and summarises itself), `gemini` (audio/text/image/video in, resumption handles and `goAway`, reconnects to change tools, `NON_BLOCKING` tools), `openai-live` (audio only, provider-managed context, server only), `elevenlabs` (ElevenLabs Realtime, `eleven_realtime_v1_mini` / `eleven_realtime_v1_max`: OpenAI's Realtime protocol, audio/text in, audio out at 24 kHz; `ELEVENLABS_API_KEY` mints a client secret per session, or pass `getClientSecret` in a browser; a session ends after `maxDurationSeconds`, default 600, and reconnects from the store; raise `toolResponseTimeoutSecs` above ElevenLabs' 20s for tools that wait on a person; item deletion, in-place compaction and truncation stay off unless `conversationEditing: true`; no image input or text output). `createRealtimeAdapter` reads `REALTIME_PROVIDER`, `REALTIME_MODEL`, `REALTIME_VOICE` and the provider key. Avatars, LiveKit and Foundry `voiceCall` are built on `glove-voice-s2s` and still use `RealtimeAgent`. API in [api-reference.md](api-reference.md#glove-realtime).
 
 For GPT-Live on `RealtimeSession`, feed host input boundaries through `await session.notifyUserSpeech(true/false)` to run turn preparers and refresh request/history context. Use local VAD or application boundaries, never transcript packet gaps. Keep sending paced PCM including silence. Report actual playback with `notifyPlayback`, preserve overlapping timed `transcript` events, and use `resumeOutput()` after a manual interruption when ready. `say()` also prepares and refreshes context. `start()` waits for the agent turn queue; concurrent `stop()` calls wait for the same finalization, and final usage failures reject after cleanup.

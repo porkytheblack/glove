@@ -3,7 +3,7 @@ import { CodeBlock } from "@/components/code-block";
 export const metadata = {
   title: "Realtime Agents",
   description:
-    "Run a Glove agent on OpenAI Realtime, Gemini Live or GPT-Live with its tools, permissions, store, context and goals intact.",
+    "Run a Glove agent on OpenAI Realtime, Gemini Live, GPT-Live or ElevenLabs Realtime with its tools, permissions, store, context and goals intact.",
 };
 
 export default function RealtimePage() {
@@ -13,12 +13,13 @@ export default function RealtimePage() {
 
       <p>
         <code>glove-realtime</code> runs a built Glove agent on a realtime
-        multimodal model: OpenAI Realtime, Gemini Live or GPT-Live. The agent
+        multimodal model: OpenAI Realtime, Gemini Live, GPT-Live or ElevenLabs
+        Realtime. The agent
         is authored as usual. Its tools, permission gates, store, context
         providers, inbox, goals and subscribers all work on the live session.
         Depending on the provider, the session takes audio, typed text, images
-        and camera frames, and answers in speech or text. GPT-Live accepts
-        audio and typed text and produces audio.
+        and camera frames, and answers in speech or text. GPT-Live and
+        ElevenLabs Realtime accept audio and typed text and produce audio.
       </p>
 
       <div className="docs-note">
@@ -47,7 +48,7 @@ export default function RealtimePage() {
 import { RealtimeSession, realtimeModel } from "glove-realtime";
 
 const agent = new Glove({
-  model: realtimeModel({ provider: "gemini", voice: "Puck" }),   // or "openai", "openai-live"
+  model: realtimeModel({ provider: "gemini", voice: "Puck" }),   // or "openai", "openai-live", "elevenlabs"
   store: new MemoryStore("call-42"),
   displayManager: new DisplayManager(),
   systemPrompt: "You are Nova, a support agent. Speak briefly.",
@@ -131,15 +132,16 @@ camera.on("frame", (jpeg) => session.sendVideoFrame(jpeg));`}
             <th>OpenAI Realtime</th>
             <th>Gemini Live</th>
             <th>GPT-Live</th>
+            <th>ElevenLabs Realtime</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td>Input</td><td>audio, text, image</td><td>audio, text, image, video</td><td>audio, text</td></tr>
-          <tr><td>Output</td><td>audio or text</td><td>audio or text</td><td>audio</td></tr>
-          <tr><td>Tool changes</td><td>live</td><td>reconnect with resumption handle</td><td>live (backend tools)</td></tr>
-          <tr><td>Compaction</td><td>in place, self-summarised</td><td>reconnect seeded with summary</td><td>provider-managed only</td></tr>
-          <tr><td>Resumption</td><td>—</td><td>handles and <code>goAway</code></td><td>—</td></tr>
-          <tr><td>Runs in</td><td>Node 22+, browser (ephemeral token)</td><td>Node 22+, browser</td><td>server only</td></tr>
+          <tr><td>Input</td><td>audio, text, image</td><td>audio, text, image, video</td><td>audio, text</td><td>audio, text</td></tr>
+          <tr><td>Output</td><td>audio or text</td><td>audio or text</td><td>audio</td><td>audio</td></tr>
+          <tr><td>Tool changes</td><td>live</td><td>reconnect with resumption handle</td><td>live (backend tools)</td><td>live</td></tr>
+          <tr><td>Compaction</td><td>in place, self-summarised</td><td>reconnect seeded with summary</td><td>provider-managed only</td><td>provider-managed</td></tr>
+          <tr><td>Resumption</td><td>—</td><td>handles and <code>goAway</code></td><td>—</td><td>—</td></tr>
+          <tr><td>Runs in</td><td>Node 22+, browser (ephemeral token)</td><td>Node 22+, browser</td><td>server only</td><td>Node 22+, browser (client secret)</td></tr>
         </tbody>
       </table>
 
@@ -321,6 +323,60 @@ session.respond("Greet the caller in one short sentence.");
 await session.say("typed message from the chat box");
 session.sendImage(pngBytes, "image/png");`}
       />
+
+      <h2 id="elevenlabs">ElevenLabs Realtime</h2>
+
+      <p>
+        Select <code>provider: &quot;elevenlabs&quot;</code>. The models are{" "}
+        <code>eleven_realtime_v1_mini</code> (the default) and{" "}
+        <code>eleven_realtime_v1_max</code>, which reasons before it answers.
+        ElevenLabs&apos; Realtime API speaks OpenAI&apos;s Realtime protocol,
+        so the adapter extends the OpenAI one and behaves the same on a
+        session: turn-based transcripts, live tool and instruction updates,
+        provider-side turn detection.
+      </p>
+      <CodeBlock
+        filename="agent.ts"
+        language="typescript"
+        code={`const agent = new Glove({
+  model: realtimeModel({
+    provider: "elevenlabs",            // ELEVENLABS_API_KEY, server side
+    model: "eleven_realtime_v1_max",
+    language: "en",
+    maxDurationSeconds: 1800,          // ElevenLabs ends a session after 600s unless set
+    toolResponseTimeoutSecs: 60,       // ElevenLabs waits 20s for a tool result unless set
+  }),
+  systemPrompt, displayManager, compaction_config,
+}).fold(lookupOrder).build();`}
+      />
+      <ul>
+        <li>
+          The API key mints a short-lived client secret for each session and
+          only the secret goes over the socket. In a browser, pass{" "}
+          <code>getClientSecret(session)</code> and mint on your server.
+        </li>
+        <li>
+          Audio is mono PCM16 at 24 kHz both ways, paced in real time.
+        </li>
+        <li>
+          When a session reaches <code>maxDurationSeconds</code> ElevenLabs
+          closes it. The session reconnects and seeds the new one from the
+          store.
+        </li>
+        <li>
+          ElevenLabs does not document editing the conversation, text output
+          or image input, so the adapter does not claim them: keyed context
+          appends, compaction is left to the provider and{" "}
+          <code>sendImage</code> throws.{" "}
+          <code>conversationEditing: true</code> turns item editing on once
+          you have checked it against your workspace.
+        </li>
+        <li>
+          Realtime models are rolling out by workspace. Run{" "}
+          <code>pnpm --filter glove-realtime check:elevenlabs</code> with your
+          key to see what your workspace accepts.
+        </li>
+      </ul>
 
       <h2 id="gpt-live">GPT-Live host integration</h2>
 

@@ -380,7 +380,7 @@ rt.inject("The order shipped.", { respond: true });`}
       <Pkg name="glove-realtime" tag="realtime multimodal">
         <p>
           Run a built Glove agent on a realtime multimodal model (OpenAI
-          Realtime, Gemini Live, GPT-Live). The adapter owns what lives on the
+          Realtime, Gemini Live, GPT-Live, ElevenLabs Realtime). The adapter owns what lives on the
           provider&apos;s side: tool registration, context injection,
           compaction, and audio, text, image and video input.{" "}
           <code>RealtimeSession</code> runs the agent&apos;s tools through the
