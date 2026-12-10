@@ -359,6 +359,7 @@ export function studioReportTask(options: StudioTaskOptions = {}): BenchTask {
     ...(sources.preflight ? { preflight: sources.preflight } : {}),
     defaultVariant: "everything",
     defaultTimeoutS: 1800,
+    statesTimeLimit: true,
     deliverables: [REPORT_PATH],
     prompt: withVision(REPORT_PROMPT, options.vision),
     settings: {
@@ -391,6 +392,7 @@ export function studioSiteTask(options: StudioTaskOptions = {}): BenchTask {
     ...(sources.preflight ? { preflight: sources.preflight } : {}),
     defaultVariant: "everything",
     defaultTimeoutS: 1800,
+    statesTimeLimit: true,
     deliverables: [SITE_DIR],
     prompt: withVision(SITE_PROMPT, options.vision),
     settings: {

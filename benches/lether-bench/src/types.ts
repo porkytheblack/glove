@@ -87,6 +87,12 @@ export interface BenchTask {
   defaultVariant?: string;
   /** The time limit per attempt, in seconds, when none is given. */
   defaultTimeoutS?: number;
+  /**
+   * Tell the model how long it has, at the end of the request. For open-ended tasks, where a
+   * model with no deadline in view goes on improving a result that already passes until the
+   * limit ends the attempt.
+   */
+  statesTimeLimit?: boolean;
   /** Paths of what the agent was asked to make (files or directories), copied out before the fixture is removed. */
   deliverables?: string[];
   /** A correct solution as a script for the root thread, for offline runs. */

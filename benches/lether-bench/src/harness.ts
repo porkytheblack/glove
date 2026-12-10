@@ -169,7 +169,7 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
     const timer = setTimeout(() => controller.abort(new Error("the task timed out")), options.timeoutMs ?? 15 * 60_000);
     const started = performance.now();
     try {
-      result = await lether.run(task.prompt, controller.signal);
+      result = await lether.run(requestFor(task, options.timeoutMs ?? 15 * 60_000), controller.signal);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
@@ -320,4 +320,11 @@ export async function runSuite(options: RunSuiteOptions): Promise<SuiteReport> {
     totals: Object.fromEntries(variants.map((variant) => [variant.name, totalsOf(byVariant(variant.name))])),
     targets: Object.fromEntries(variants.map((variant) => [variant.name, evaluateTargets(byVariant(variant.name))])),
   };
+}
+
+/** The task's request, with the time limit stated when the task asks for that. */
+export function requestFor(task: Pick<BenchTask, "prompt" | "statesTimeLimit">, timeoutMs: number): string {
+  if (!task.statesTimeLimit) return task.prompt;
+  const minutes = Math.max(1, Math.floor(timeoutMs / 60_000));
+  return `${task.prompt}\n\nYou have ${minutes} minutes from now, and you are stopped when they are up. What counts is the result as it stands when you say you are done: get a complete result that passes its checks first, improve it with the time left, and finish before the limit.`;
 }

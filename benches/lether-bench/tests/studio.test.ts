@@ -434,3 +434,11 @@ test("sources: fetches every document through rewritten origins, converts it, re
     for (const dir of [site, skillsRepo, cache]) rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an open-ended task states its time limit in the request; other tasks get theirs as written", async () => {
+  const { requestFor } = await import("../src/harness.js");
+  const asked = requestFor({ prompt: "Build the site.", statesTimeLimit: true }, 30 * 60_000);
+  assert.match(asked, /^Build the site\.\n\nYou have 30 minutes from now/);
+  assert.match(asked, /finish before the limit/);
+  assert.equal(requestFor({ prompt: "Fix the bug." }, 15 * 60_000), "Fix the bug.");
+});
