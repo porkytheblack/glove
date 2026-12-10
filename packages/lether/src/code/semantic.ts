@@ -3,7 +3,10 @@
  * questions about code (a language server pool, a compiler API).
  *
  * Paths are relative to the project root with forward slashes. Lines and
- * columns start at 1.
+ * columns start at 1, and a column counts Unicode code points, not UTF-16
+ * units. Methods reject for a position they cannot answer: an invalid
+ * position, a path outside the root, or a provider that is unavailable.
+ * Callers that face the model turn a rejection into a failed result.
  */
 export interface CodePosition {
   path: string;

@@ -27,13 +27,13 @@
     "glove-js": "workspace:*",
     "glove-mcp": "workspace:*",
     "glove-scratchpad": "workspace:*",
+    "typescript": "^5.9.3",
     "yaml": "^2.9.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/node": "^25.2.3",
-    "tsx": "^4.19.0",
-    "typescript": "^5.9.3"
+    "tsx": "^4.19.0"
   },
   "engines": {
     "node": ">=22"

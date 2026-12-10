@@ -37,3 +37,9 @@ export {
 export * from "./config/index.js";
 export * from "./store/index.js";
 export * from "./compat/index.js";
+export * as lsp from "./lsp/index.js";
+export {
+  createLspPool, createSemanticProvider, createTypeScriptProvider, diagnosticsExtension,
+  type ComposedProvider, type DiagnosticsExtensionOptions, type LspPool, type LspPoolOptions, type LspServerSpec,
+  type LspServerStatus, type SemanticProviderOptions, type TypeScriptProvider, type TypeScriptProviderOptions,
+} from "./lsp/index.js";
