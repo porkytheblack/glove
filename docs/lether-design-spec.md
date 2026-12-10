@@ -1,8 +1,44 @@
 # Lether: a coding agent built with Glove Foundry
 
-Design spec, draft 2. Nothing here is implemented yet. Claims about Glove and Foundry were checked against this repository's source and carry file references; claims about third-party formats cite the published docs and must be re-checked when the compatibility layer is built.
+Design spec, draft 2. A first slice is implemented in `packages/lether`; the status section below says which parts. Claims about Glove and Foundry were checked against this repository's source and carry file references; claims about third-party formats cite the published docs and must be re-checked when the compatibility layer is built.
 
 Lether (a leather glove, minus a letter) is a coding agent that works in a real git checkout. It is a Glove Foundry project plus one long-lived helper process, and it is driven from a terminal UI, a headless CLI, or any Foundry client.
+
+## Implementation status
+
+A first slice is built in `packages/lether` (private, 0.0.1). It is a library on `glove-core`: `createLether({ model, root, … })` returns an agent whose `run(request)` drives a root thread in the caller's process, against a checkout on the local disk, and holds it to the completion gate. The Foundry project, the daemon and the user interfaces are not built, so everything below about instances, runs and `letherd` is still design.
+
+It is covered by 73 tests that use a scripted model and real temporary git repositories. It has not been run against a live model.
+
+| Section | Built | Not built |
+|---|---|---|
+| 5 Workbench | Host backend: paths confined to the root, a shell working directory that carries over (one per thread), bounded output with the full text kept in a log, tree oids through a private git index, checkpoint and restore, a shadow repository for a directory that is not one | `letherd`, Docker and remote backends, worktrees |
+| 6 Tools and gateway | `read`, `write`, `edit`, `glob`, `grep`, `shell`, `tasks`, `verify`, `message`, `agent`; the gateway around each of them and around any tool a project mounts | `execute_js`, web and language-server tools |
+| 8 Location | The `<location>` block before every model call | Nested instruction files |
+| 9 Ledger and gate | The ledger and its rules; the gate loop, bounded, with the host-written closing section | Persistence across processes; telling a question to the user apart from stopping early (the thread is sent back and is expected to block the task) |
+| 10 Verification | Check profile read from manifests, evidence keyed on the tree oid, cache hits, stale on edit | Diagnostics on edit; the `review` acceptance kind is accepted but nothing records a review; the 10.4 flags for deleted or skipped tests |
+| 11 Threads | In-run children; self-spawn with model, mode, tools and turn-limit overrides; fork; continue; several at once with one writer; envelopes, roster and limits | Durable threads, worktrees; `effort` and `maxTokens` are recorded but not applied |
+| 14 Hooks | The bus, function and command handlers, 14 of the 16 events | `SessionEnd`, `Notification`, module handlers, loading hooks from settings files |
+| 15 Permissions | Rules, modes, shell-line splitting, protected paths, default denies, headless refusal, approval callback | Loading rules from settings files, the trust prompt, sandboxing |
+| 4, 7, 12, 13, 16, 17 | A `mount` option lets a project add tools (MCP, skills) to each thread before it is built; not yet tried with `glove-mcp` | Foundry project, code index, skills and plugins readers, MCP configuration, the efficiency work, TUI and CLI |
+
+Building it settled five things the design had left open or wrong:
+
+1. **`verify` is governed by shell rules.** It runs the project's own commands, so a rule such as `shell(pnpm run test)` is what allows it. Otherwise a thread that may edit `package.json` but not run commands could run anything through `verify`.
+2. **A fourth call kind, `internal`.** `tasks`, `message` and `agent` change only the session's records and are allowed in every mode, plan included. Without it a read-only explorer could not ask its parent a question.
+3. **A thread's store keeps no tasks.** Glove registers `glove_update_tasks` and `glove_post_to_inbox` on any agent whose store keeps tasks or an inbox (`packages/glove/src/glove.ts:947-966`), which put a second task tool in front of the model. `ThreadStore` keeps messages and counters only.
+4. **Commands run without `NODE_TEST_CONTEXT`.** When that variable is inherited, `node --test` exits 0 whatever its tests did, which would have recorded a failing suite as passing evidence.
+5. **A check that changes files does not count.** Its evidence is recorded against the tree it started on, so it is stale at once and the check must run again.
+
+To try it:
+
+```bash
+pnpm --filter "lether..." build
+```
+
+```bash
+pnpm --filter lether test
+```
 
 ## 1. Summary
 

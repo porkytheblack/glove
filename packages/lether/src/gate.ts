@@ -1,0 +1,100 @@
+/**
+ * The completion gate: what must be true before a thread's turn counts as done.
+ *
+ * It reads host state only (the ledger, the evidence store and the tree), so
+ * a reply that says "all tests pass" changes nothing here.
+ */
+import { describeAcceptance } from "./ledger.js";
+import type { Session } from "./session.js";
+import type { LetherThread } from "./threads.js";
+
+export interface GateResult {
+  ok: boolean;
+  /** What is left, each written as an instruction for the model. */
+  problems: string[];
+  /** The host-written closing section: verified, not verified, open tasks. */
+  report: string;
+  /** True when the tree differs from the one the session started with. */
+  changed: boolean;
+}
+
+export type GateStrictness = "strict" | "standard" | "off";
+
+export async function completionGate(
+  session: Session,
+  thread: LetherThread,
+  options: { strictness?: GateStrictness } = {},
+): Promise<GateResult> {
+  const strictness = options.strictness ?? "standard";
+  const owner = thread.depth === 0 ? undefined : thread.id;
+  const tree = await session.tree(true);
+  const changed = tree !== (await session.treeAtStart());
+  const problems: string[] = [];
+  const verified: string[] = [];
+  const unverified: string[] = [];
+  const open: string[] = [];
+
+  for (const task of session.ledger.tasks) {
+    if (owner !== undefined && task.owner !== owner) continue;
+    if (task.status === "pending" || task.status === "in_progress") {
+      const missing = await session.ledger.missing(task);
+      open.push(`${task.id} ${task.status}: ${task.title}`);
+      problems.push(`${task.id} "${task.title}" is ${task.status.replace("_", " ")}. ${missing.length
+        ? `It needs ${missing.map(describeAcceptance).join(", ")}: do the work, run verify, then complete it`
+        : "Complete it"}, or block or cancel it with a reason.`);
+    } else if (task.status === "blocked") {
+      open.push(`${task.id} blocked: ${task.title} (${task.reason ?? "no reason"})${task.question ? ` — ${task.question}` : ""}`);
+    } else if (task.status === "completed") {
+      const missing = await session.ledger.missing(task);
+      if (missing.length) {
+        unverified.push(`${task.id} ${task.title}: files changed after ${missing.map(describeAcceptance).join(", ")} passed`);
+        problems.push(`${task.id} "${task.title}" was completed, but files changed afterwards and ${missing.map(describeAcceptance).join(", ")} has not passed on the files as they are now. Run verify again.`);
+      } else {
+        const stated = task.accept.filter((acceptance) => acceptance.kind === "stated");
+        const checked = task.accept.filter((acceptance) => acceptance.kind !== "stated");
+        if (checked.length) verified.push(`${task.id} ${task.title}: ${checked.map(describeAcceptance).join(", ")} passed`);
+        if (stated.length || !checked.length) unverified.push(`${task.id} ${task.title}: ${stated.length ? stated.map(describeAcceptance).join("; ") : "no acceptance check"}`);
+      }
+    }
+  }
+
+  const { toMe } = session.threads.openFor(thread.id);
+  for (const message of toMe) problems.push(`Thread ${message.from} is waiting for your reply to ${message.id}. Answer it with the message tool (re: ${message.id}).`);
+
+  // Work that changed files must have been checked, whether or not a task said so.
+  const checks = Object.keys(session.profile);
+  if (strictness !== "off" && changed && thread.depth === 0) {
+    const wanted = strictness === "strict" ? checks : checks.filter((name) => name === "test" || name === "typecheck");
+    const onTree = session.evidence.onTree(tree);
+    for (const name of wanted) {
+      const record = [...onTree].reverse().find((entry) => entry.check === name);
+      if (record?.exit === 0) {
+        if (!verified.some((line) => line.includes(`${name} passed`))) verified.push(`${name}: ${record.summary} (${record.id})`);
+      } else if (record) {
+        unverified.push(`${name} failed: ${record.summary} (${record.id})`);
+        problems.push(`The ${name} check fails on the files as they are now (${record.summary}). Fix it and run verify, or say in a blocked task why it cannot pass.`);
+      } else {
+        unverified.push(`${name}: not run on the files as they are now`);
+        problems.push(`Files changed in this session and the ${name} check has not run on them as they are now. Run verify.`);
+      }
+    }
+    if (!wanted.length) unverified.push("the project has no test or typecheck command Lether could find");
+  }
+
+  const section = (title: string, lines: string[]) => (lines.length ? [`${title}:`, ...lines.map((line) => `- ${line}`)] : []);
+  const report = [
+    ...section("Verified", verified),
+    ...section("Not verified", unverified),
+    ...section("Open tasks", open),
+  ].join("\n") || (changed ? "Files changed; nothing was verified." : "No files changed.");
+  return { ok: problems.length === 0, problems, report, changed };
+}
+
+/** The text a thread is sent when the gate refuses its ending. */
+export function gateMessage(result: GateResult, round: number, maxRounds: number): string {
+  return [
+    `Your turn ended, but the work is not finished by the host's records (check ${round} of ${maxRounds}):`,
+    ...result.problems.map((problem) => `- ${problem}`),
+    "Deal with each one, then end your turn again. If one cannot be done, record why with the tasks tool (block or cancel) instead of leaving it open.",
+  ].join("\n");
+}
