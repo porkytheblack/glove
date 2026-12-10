@@ -116,7 +116,7 @@ export interface LoadSettingsOptions {
 const LETHER_MODES: ReadonlySet<string> = new Set(["plan", "default", "accept-edits", "auto"]);
 const MODE_RANK: Record<Mode, number> = { plan: 0, default: 1, "accept-edits": 2, auto: 3 };
 const LETHER_KEYS = new Set(["$schema", "permissions", "mode", "checks", "models", "prompt", "gate", "threads", "hooks", "mcpServers", "env", "enabledPlugins"]);
-const THREAD_KEYS: ReadonlyArray<keyof ThreadLimits> = ["maxDepth", "maxLive", "maxExchange", "maxBodyChars"];
+const THREAD_KEYS: ReadonlyArray<keyof ThreadLimits> = ["maxDepth", "maxLive", "maxExchange", "maxBodyChars", "maxTotal", "maxWorktrees", "maxMessages"];
 
 /**
  * Claude Code's `permissions.defaultMode` in Lether's terms.

@@ -17,7 +17,11 @@ import { describeAcceptance } from "./ledger.js";
 import { modeWithin, type CallKind } from "./permissions.js";
 import { Session, type Checkpoint, type Rewind, type SessionOptions, type Usage } from "./session.js";
 import { ThreadStore } from "./store.js";
-import { ENVELOPE_KEY, ThreadError, createThreadEventFormatter, type LetherThread, type ThreadOverrides } from "./threads.js";
+import {
+  ENVELOPE_KEY, REPORT_KEY, ThreadError, createThreadEventFormatter, type Isolation, type LetherThread, type ThreadOverrides,
+} from "./threads.js";
+import { composeBrief } from "./threads/brief.js";
+import { hasUnintegratedWork, lookAtWorktree, openChildWorktree, reopenChildWorktree } from "./threads/worktrees.js";
 import {
   askTool, describeFinding, editTool, globTool, grepTool, messageTool, readTool, shellSummary, shellTool, submitReviewTool,
   tasksTool, verifyTool, writeTool, type Review,
@@ -143,10 +147,48 @@ const runSchema = z.object({
   maxSeconds: z.number().int().min(10).max(7200).optional().describe("Wall time this run of the thread may take."),
   task: z.string().optional().describe("For a verifier: the id of the task it reviews. The host writes the brief from the task, its acceptance criteria and the diff."),
   thread: z.string().optional().describe("Continue this existing child thread (its id) with `goal` as the next instruction, instead of starting a new one."),
+  isolation: z.enum(["shared", "worktree"]).optional().describe("worktree: the thread works in a git worktree of its own that starts from your files as they are now, uncommitted changes included; bring its work into your checkout with the integrate tool. shared (the default): it works in your checkout."),
+  background: z.boolean().optional().describe("Return at once with the thread's id and keep working; its report arrives later as a <thread-report>. A background thread that can change files needs isolation worktree."),
+  detach: z.boolean().optional().describe("With background: you may finish your turn without waiting for it."),
 });
 type RunSpec = z.infer<typeof runSchema>;
 
+const agentSchema = z.object({
+  runs: z.array(runSchema).min(1).max(8).optional().describe("Threads to start or continue."),
+  wait: z.array(z.string()).min(1).max(8).optional().describe("Background threads (ids) to wait for; their reports come back in the result."),
+  stop: z.array(z.string()).min(1).max(8).optional().describe("Running background threads (ids) to end at their next step; their reports come back in the result."),
+  discard: z.array(z.string()).min(1).max(8).optional().describe("Threads (ids) whose worktrees are deleted with the work in them, unintegrated."),
+  timeoutSeconds: z.number().int().min(1).max(3600).optional().describe("With wait or stop: the longest to wait. Default 300 for wait, 60 for stop."),
+});
+type AgentInput = z.infer<typeof agentSchema>;
+
+const integrateSchema = z.object({
+  thread: z.string().describe("The child thread whose worktree to bring in."),
+  mode: z.enum(["apply", "merge"]).optional().describe("apply (default): its changes land in your working tree, uncommitted, all or nothing. merge: its work is committed and merged into your branch, which moves HEAD; it needs a rule integrate(merge) or the user's approval."),
+  keep: z.boolean().optional().describe("Keep the worktree afterwards (default: it is removed)."),
+  message: z.string().max(500).optional().describe("With merge: the commit message."),
+});
+type IntegrateInput = z.infer<typeof integrateSchema>;
+
 const WRITER_TOOLS = new Set(["edit", "write", "shell"]);
+
+/** A child the parent's agent call returned from at once. */
+interface BackgroundRun {
+  thread: LetherThread;
+  parent: string;
+  controller: AbortController;
+  /** Settles when the child's run is over and its report is delivered or claimed. */
+  done: Promise<void>;
+  report?: ToolOutput;
+  finished: boolean;
+  /** Its report reached the parent, as an event or in a wait's result. */
+  delivered: boolean;
+  /** Calls waiting on it right now; while any are, the report goes to them, not to an event. */
+  claims: number;
+}
+
+/** How long dispose lets a running child stop at its next step before it is cut off. */
+const DISPOSE_GRACE_MS = 2000;
 
 /** Kinds offered to a thread in plan mode: everything else is refused there, so it is not offered. */
 const PLAN_KINDS: ReadonlySet<CallKind> = new Set(["read", "internal"]);
@@ -180,6 +222,20 @@ export class Lether {
   private readonly reviews: Review[] = [];
   /** Context PreCompact handlers returned, per thread, for the compaction under way. */
   private readonly compactionNotes = new Map<string, string>();
+  /** Threads being built: a second caller waits for the first build. */
+  private readonly building = new Map<string, Promise<Live>>();
+  /** Background children by thread id. */
+  private readonly background = new Map<string, BackgroundRun>();
+  /** Threads asked to stop at their next step, with why. */
+  private readonly stopping = new Map<string, string>();
+  /** Per parent: report events emitted to it that its model has not been shown yet. */
+  private readonly unread = new Map<string, Set<string>>();
+  /** Per parent: what the completion gate has already held it for in this turn. */
+  private readonly held = new Map<string, Set<string>>();
+  private reportCounter = 0;
+  private readonly unhook: Array<() => void> = [];
+  /** Worktrees dispose left on disk because they hold work nobody integrated. */
+  readonly keptWorktrees: Array<{ thread: string; name: string; path: string; branch: string; files: string[] }> = [];
 
   constructor(private readonly options: LetherOptions) {
     this.session = new Session(options);
@@ -189,6 +245,7 @@ export class Lether {
     const repeated = names.find((name, index) => names.indexOf(name) !== index);
     if (repeated) throw new Error(`Two extensions are named ${repeated}.`);
     this.agents = { ...BUILT_IN_AGENTS, ...options.agents };
+    this.registerThreadGate();
   }
 
   /** Run every extension's `setup` once, in order, and collect the thread kinds they add. */
@@ -201,14 +258,23 @@ export class Lether {
       }
       // Built-ins first, then extensions, then what the caller named: the nearest definition wins.
       this.agents = { ...BUILT_IN_AGENTS, ...added, ...this.options.agents };
+      // A restored session's children find their worktrees again, or are marked failed with the reason.
+      for (const thread of this.session.threads.all()) await reopenChildWorktree(this.session, thread);
     })();
     return this.setupDone;
   }
 
-  /** End the session: tell hooks and let extensions release what they hold. */
+  /**
+   * End the session: stop running children, remove their worktrees that hold
+   * no work (keeping, and listing, those that do), tell hooks and let
+   * extensions release what they hold.
+   */
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    await this.stopAllChildren();
+    await this.settleWorktrees();
+    for (const stop of this.unhook.splice(0)) stop();
     if (this.started) await this.session.hooks.emit("SessionEnd", { thread: this.root.id });
     for (const extension of [...this.extensions].reverse()) await extension.dispose?.(this.session);
   }
@@ -286,7 +352,7 @@ export class Lether {
     let gate: GateResult;
     let stopped: string | undefined;
     for (;;) {
-      gate = await completionGate(session, thread, { strictness });
+      gate = await completionGate(session.sessionFor(thread), thread, { strictness });
       stopped = this.budgets.get(thread.id)?.stopped;
       if (gate.ok && !stopped) {
         const stop = await session.hooks.emit(thread.depth === 0 ? "Stop" : "SubagentStop", { thread: thread.id, reply }, signal);
@@ -326,9 +392,9 @@ export class Lether {
   private budgetStop(thread: LetherThread): string | undefined {
     const budget = this.budgets.get(thread.id) ?? {};
     if (budget.stopped) return budget.stopped;
-    let reason: string | undefined;
+    let reason: string | undefined = this.stopping.get(thread.id);
     const maxTokens = thread.overrides.maxTokens;
-    if (maxTokens !== undefined) {
+    if (!reason && maxTokens !== undefined) {
       const usage = this.session.usageOf(thread.id);
       const used = usage.tokens_in + usage.tokens_out;
       if (used >= maxTokens) reason = `the token budget ran out (${used} of ${maxTokens} tokens used)`;
@@ -374,7 +440,8 @@ export class Lether {
   }
 
   private coreTools(thread: LetherThread): LetherTool<any>[] {
-    const { session } = this;
+    // A thread in a worktree of its own reads, writes, checks and records evidence there.
+    const session = this.session.sessionFor(thread);
     const tools: LetherTool<any>[] = [
       readTool(session, thread), globTool(session, thread), grepTool(session, thread),
       editTool(session, thread), writeTool(session, thread), { ...shellTool(session, thread), summarize: shellSummary },
@@ -384,7 +451,7 @@ export class Lether {
     if (thread.depth === 0) tools.push(askTool(session, thread));
     // A review counts as evidence, so only kinds made to review get the tool, and only by naming it.
     if (this.isReviewer(thread)) tools.push(submitReviewTool(session, thread, (review) => this.reviews.push(review)));
-    if (thread.depth < session.threads.limits.maxDepth) tools.push(this.agentTool(thread));
+    if (thread.depth < session.threads.limits.maxDepth) tools.push(this.agentTool(thread), this.integrateTool(thread));
     return tools.filter(this.keeps(thread, false));
   }
 
@@ -425,9 +492,19 @@ export class Lether {
     return parts.join("\n\n");
   }
 
-  private async ensure(thread: LetherThread): Promise<Live> {
+  private ensure(thread: LetherThread): Promise<Live> {
     const existing = this.live.get(thread.id);
-    if (existing) return existing;
+    if (existing) return Promise.resolve(existing);
+    // Threads run at the same time; two callers must not build one thread twice.
+    let pending = this.building.get(thread.id);
+    if (!pending) {
+      pending = this.build(thread).finally(() => this.building.delete(thread.id));
+      this.building.set(thread.id, pending);
+    }
+    return pending;
+  }
+
+  private async build(thread: LetherThread): Promise<Live> {
     await this.ready();
     const { session, options } = this;
     const model = this.modelFor(thread);
@@ -451,7 +528,7 @@ export class Lether {
       enableToolResultSummary: true,
       events: { formatter: createThreadEventFormatter(), deferTimeoutMs: Infinity },
     });
-    const gateway = new Gateway(session, thread, { stopped: () => this.budgetStop(thread) });
+    const gateway = new Gateway(session.sessionFor(thread), thread, { stopped: () => this.budgetStop(thread) });
     const own = new Map<string, CallKind>();
     for (const tool of await this.toolsFor(thread)) {
       builder.fold(gateway.fold(tool));
@@ -486,8 +563,16 @@ export class Lether {
         }
       },
     });
+    // Which background reports the model has been shown: the completion gate holds a parent that has not seen one.
+    builder.addSubscriber({
+      record: async (type, data) => {
+        if (type !== "event_injected") return;
+        const unread = this.unread.get(thread.id);
+        for (const id of (data as { ids?: string[] }).ids ?? []) unread?.delete(id);
+      },
+    });
     builder.addContextProvider(async () => {
-      const parts = [await renderContext(session, thread)];
+      const parts = [await renderContext(session.sessionFor(thread), thread)];
       for (const extension of this.extensions) {
         const text = await extension.context?.(session, thread);
         if (text?.trim()) parts.push(text.trim());
@@ -508,46 +593,91 @@ export class Lether {
     });
     const entry: Live = { glove, gateway, store };
     this.live.set(thread.id, entry);
+    // Messages sent while it was not built (or before a restart) reach it now.
+    await session.threads.deliverPending(thread.id);
     return entry;
   }
 
   // ── child threads ──────────────────────────────────────────────────────
 
-  private agentTool(parent: LetherThread): LetherTool<{ runs: RunSpec[] }> {
+  private agentTool(parent: LetherThread): LetherTool<AgentInput> {
     const kinds = Object.entries(this.agents).map(([name, kind]) => `${name}: ${kind.description}`).join(" ");
     const models = Object.keys(this.options.models ?? {});
     return {
       name: "agent",
       description: [
-        "Start child threads, or continue ones you started, and wait for their reports. Runs in one call go at the same time.",
+        "Start child threads or continue ones you started (runs), wait for background ones (wait), end them (stop), or delete a child's worktree unintegrated (discard). One of these per call.",
+        "Runs in one call go at the same time; you wait for their reports unless a run is background, which returns at once and reports later.",
         `Kinds — ${kinds}`,
         models.length ? `Models you can name: ${models.join(", ")}.` : "No other models are configured; children use yours.",
-        "Only one thread in a call may be able to change files; the rest must be read-only (explore, or mode plan).",
+        "Only one thread may change files in one checkout: give each writer isolation \"worktree\" to run several at once, then bring their work in with the integrate tool.",
         "The result has each thread's own report and, separately, what the host observed: files changed, tasks and evidence.",
       ].join(" "),
-      inputSchema: z.object({ runs: z.array(runSchema).min(1).max(8) }),
+      inputSchema: agentSchema,
       kind: "internal",
-      run: (input, signal) => this.runChildren(parent, input.runs, signal),
+      run: async (input, signal) => {
+        const ops = (["runs", "wait", "stop", "discard"] as const).filter((op) => input[op] !== undefined);
+        if (ops.length !== 1) return { ok: false, text: `Give exactly one of runs, wait, stop or discard${ops.length ? `, not ${ops.join(" and ")}` : ""}.` };
+        if (input.runs) return this.runChildren(parent, input.runs, signal);
+        if (input.wait) return this.waitFor(parent, input.wait, (input.timeoutSeconds ?? 300) * 1000, signal);
+        if (input.stop) return this.stopChildren(parent, input.stop, (input.timeoutSeconds ?? 60) * 1000, signal);
+        return this.discardWorktrees(parent, input.discard!);
+      },
     };
   }
 
+  /** Whether a thread gets a tool that changes files. Read from names and kinds, so no tools are built. */
   private writes(thread: LetherThread): boolean {
-    return thread.mode !== "plan" && this.coreTools(thread).some((tool) => WRITER_TOOLS.has(tool.name));
+    if (thread.mode === "plan") return false;
+    const keep = this.keeps(thread, false);
+    return [{ name: "edit", kind: "edit" as const }, { name: "write", kind: "edit" as const }, { name: "shell", kind: "shell" as const }]
+      .some((tool) => WRITER_TOOLS.has(tool.name) && keep(tool));
+  }
+
+  /** The isolation a kind asks for when the caller names none. */
+  private kindIsolation(agent: string): Isolation {
+    return (this.agents[agent] as (AgentKind & { isolation?: Isolation }) | undefined)?.isolation ?? "shared";
+  }
+
+  /** Which checkout a thread's tools act on: its own worktree, or the one it shares with its parent. */
+  private checkoutKey(thread: LetherThread): string {
+    return this.session.sessionFor(thread).workbench.root;
   }
 
   private async runChildren(parent: LetherThread, runs: RunSpec[], signal?: AbortSignal): Promise<ToolOutput> {
     const { session } = this;
+    const limits = session.threads.limits;
     const prepared: Array<{ thread: LetherThread; spec: RunSpec; fresh: boolean }> = [];
-    const undo = () => { for (const entry of prepared) if (entry.fresh) session.threads.setStatus(entry.thread.id, "cancelled"); };
+    const undo = async () => {
+      for (const entry of prepared) {
+        if (!entry.fresh) continue;
+        session.threads.setStatus(entry.thread.id, "cancelled");
+        if (entry.thread.worktree?.state === "open") {
+          await session.workbench.removeWorktree(entry.thread.worktree.name, { deleteBranch: true }).catch(() => undefined);
+          entry.thread.worktree.state = "discarded";
+          entry.thread.worktree.reason = "the agent call that started it failed";
+          session.releaseCheckout(entry.thread.id);
+        }
+      }
+    };
     try {
       for (const spec of runs) {
+        if (spec.detach && !spec.background) throw new ThreadError("detach applies to a background thread only: add background: true, or leave detach out.");
         if (spec.thread) {
           const thread = session.threads.require(spec.thread);
           if (thread.parent !== parent.id) throw new ThreadError(`${spec.thread} is not your child, so you cannot continue it. Send it a message instead.`);
-          if (thread.status === "running") throw new ThreadError(`${spec.thread} is still running.`);
+          if (thread.status === "running") throw new ThreadError(`${spec.thread} is still running.${this.background.has(thread.id) ? ` Wait for it with agent({ wait: ["${thread.id}"] }) or send it a message.` : ""}`);
           if (prepared.some((entry) => entry.thread.id === thread.id)) throw new ThreadError(`${spec.thread} appears twice in one call.`);
+          if (spec.isolation && spec.isolation !== (thread.isolation ?? "shared")) {
+            throw new ThreadError(`${spec.thread} runs with isolation ${thread.isolation ?? "shared"}; a thread keeps the checkout it started in. Start a new thread for the other.`);
+          }
+          if (thread.worktree && thread.worktree.state !== "open") {
+            throw new ThreadError(`${spec.thread}'s worktree was ${thread.worktree.state}${thread.worktree.reason ? `: ${thread.worktree.reason}` : ""}. Start a new thread for more work.`);
+          }
           if (spec.maxTokens) thread.overrides.maxTokens = spec.maxTokens;
           if (spec.maxSeconds) thread.overrides.maxWallMs = spec.maxSeconds * 1000;
+          if (spec.background !== undefined) thread.background = spec.background;
+          if (spec.detach !== undefined) thread.detach = spec.detach;
           prepared.push({ thread, spec, fresh: false });
           continue;
         }
@@ -576,25 +706,42 @@ export class Lether {
         };
         const thread = session.threads.spawn(parent.id, {
           agent, goal: spec.goal, overrides, context: spec.context ?? "fresh", ...(spec.name ? { name: spec.name } : {}),
+          isolation: spec.isolation ?? this.kindIsolation(agent),
+          ...(spec.background ? { background: true } : {}), ...(spec.detach ? { detach: true } : {}),
         });
         prepared.push({ thread, spec, fresh: true });
       }
-      const writers = prepared.filter((entry) => this.writes(entry.thread));
-      if (writers.length > 1) {
-        throw new ThreadError(`${writers.length} of these threads could change files in the same checkout (${writers.map((entry) => entry.thread.name).join(", ")}). Only one may: run the writers one after another, or make the others explore or mode plan.`);
+      this.checkWriters(parent, prepared.map((entry) => entry.thread));
+      const opening = prepared.filter((entry) => entry.fresh && entry.thread.isolation === "worktree").length;
+      const open = session.threads.all().filter((thread) => thread.worktree?.state === "open").length;
+      if (opening && open + opening > limits.maxWorktrees) {
+        throw new ThreadError(`${open} worktree${open === 1 ? " is" : "s are"} open and this call would open ${opening} more; the limit is ${limits.maxWorktrees} (threads.maxWorktrees). Integrate or discard one first, or run a thread with isolation "shared".`);
       }
     } catch (cause) {
-      undo();
+      await undo();
       if (cause instanceof ThreadError) return { ok: false, text: `${cause.message}\nNo thread was started.` };
       throw cause;
     }
 
-    const before = await session.tree(true);
-    const evidenceBefore = session.evidence.all().length;
-    const reports = await Promise.all(prepared.map((entry) => this.runChild(parent, entry.thread, entry.spec, entry.fresh, signal)));
-    const after = await session.tree(true);
-    const changed = await session.workbench.changedBetween(before, after);
-    const evidence = session.evidence.all().slice(evidenceBefore);
+    for (const entry of prepared) {
+      if (!entry.fresh || entry.thread.isolation !== "worktree") continue;
+      try {
+        await openChildWorktree(session, parent, entry.thread);
+      } catch (cause) {
+        await undo();
+        return { ok: false, text: `Could not give ${entry.thread.name} a worktree: ${cause instanceof Error ? cause.message : String(cause)}\nNo thread was started.` };
+      }
+    }
+
+    const here = session.sessionFor(parent);
+    const before = await here.tree(true);
+    const evidenceBefore = here.evidence.all().length;
+    const started = prepared.filter((entry) => entry.thread.background).map((entry) => this.startBackground(parent, entry.thread, entry.spec, entry.fresh));
+    const foreground = prepared.filter((entry) => !entry.thread.background);
+    const reports = await Promise.all(foreground.map((entry) => this.runChild(parent, entry.thread, entry.spec, entry.fresh, signal)));
+    const after = await here.tree(true);
+    const changed = await here.workbench.changedBetween(before, after);
+    const evidence = here.evidence.all().slice(evidenceBefore);
     const observed = [
       "<host-observed>",
       `files changed: ${changed.length ? changed.join(", ") : "none"}`,
@@ -603,9 +750,38 @@ export class Lether {
     ].join("\n");
     return {
       ok: reports.every((report) => report.ok),
-      text: `${reports.map((report) => report.text).join("\n")}\n${observed}`,
-      summary: `agent: ${reports.map((report, index) => report.summary ?? `${prepared[index]!.thread.id} failed`).join(", ")}; files changed: ${changed.length ? changed.join(", ") : "none"}`,
+      text: `${[...reports.map((report) => report.text), ...started].join("\n")}\n${observed}`,
+      summary: `agent: ${[
+        ...reports.map((report, index) => report.summary ?? `${foreground[index]!.thread.id} failed`),
+        ...prepared.filter((entry) => entry.thread.background).map((entry) => `${entry.thread.id} started in the background`),
+      ].join(", ")}; files changed: ${changed.length ? changed.join(", ") : "none"}`,
     };
+  }
+
+  /**
+   * One writer per checkout. Threads that can change files and would share
+   * a checkout (with each other, or with a background thread still running
+   * there) are refused; a background thread may not write in its parent's
+   * checkout at all, because the parent keeps working there.
+   */
+  private checkWriters(parent: LetherThread, threads: LetherThread[]): void {
+    const byCheckout = new Map<string, LetherThread[]>();
+    for (const thread of threads) {
+      if (!this.writes(thread)) continue;
+      if (thread.background && (thread.isolation ?? "shared") === "shared") {
+        throw new ThreadError(`${thread.name} would change files in your checkout while you keep working there. A background thread that can change files needs isolation: "worktree"; or run it in the foreground.`);
+      }
+      if (thread.isolation === "worktree") continue;
+      const key = this.checkoutKey(parent);
+      byCheckout.set(key, [...(byCheckout.get(key) ?? []), thread]);
+    }
+    for (const [key, writers] of byCheckout) {
+      const busy = [...this.background.values()].filter((run) => !run.finished && this.writes(run.thread) && this.checkoutKey(run.thread) === key && !threads.includes(run.thread));
+      const all = [...busy.map((run) => run.thread), ...writers];
+      if (all.length > 1) {
+        throw new ThreadError(`${all.length} of these threads could change files in the same checkout (${all.map((thread) => thread.name).join(", ")}). Only one may: run the writers one after another, make the others explore or mode plan, or give each its own checkout with isolation: "worktree".`);
+      }
+    }
   }
 
   /**
@@ -613,12 +789,13 @@ export class Lether {
    * acceptance criteria and what changed since the session started, so the
    * review does not rest on the author's account of the work.
    */
-  private async reviewBrief(spec: RunSpec): Promise<string> {
+  private async reviewBrief(parent: LetherThread, spec: RunSpec): Promise<string> {
     const { session } = this;
+    const here = session.sessionFor(parent);
     const task = spec.task ? session.ledger.get(spec.task) : undefined;
-    const start = await session.treeAtStart();
-    const now = await session.tree(true);
-    const changed = await session.workbench.changedBetween(start, now);
+    const start = await here.treeAtStart();
+    const now = await here.tree(true);
+    const changed = await here.workbench.changedBetween(start, now);
     const head = [
       "<review-brief note=\"Written by the host from the task ledger and the working tree.\">",
       ...(task ? [
@@ -631,16 +808,18 @@ export class Lether {
     const tail = `</review-brief>\nFrom your parent: ${spec.goal}`;
     // The whole brief must fit in one message; the diff gets what is left.
     const room = session.threads.limits.maxBodyChars - head.length - tail.length - 40;
-    const diff = room > 200 ? await treeDiff(session.workbench, start, now, { maxChars: room }) : "";
+    const diff = room > 200 ? await treeDiff(here.workbench, start, now, { maxChars: room }) : "";
     return `${head}\ndiff:\n${diff || (changed.length ? "(too large to include; read the files)" : "(none)")}\n${tail}`;
   }
 
   private async runChild(parent: LetherThread, thread: LetherThread, spec: RunSpec, fresh: boolean, signal?: AbortSignal): Promise<ToolOutput> {
     const { session } = this;
-    const header = (status: string) => `<thread-report id="${thread.id}" name="${escapeXml(thread.name)}" agent="${escapeXml(thread.agent)}"${thread.overrides.model ? ` model="${escapeXml(thread.overrides.model)}"` : ""} status="${status}">`;
+    const header = (status: string) => `<thread-report id="${thread.id}" name="${escapeXml(thread.name)}" agent="${escapeXml(thread.agent)}"${thread.overrides.model ? ` model="${escapeXml(thread.overrides.model)}"` : ""}${thread.worktree ? ` worktree="${escapeXml(thread.worktree.name)}"` : ""}${thread.background ? " background=\"true\"" : ""} status="${status}">`;
     try {
       // Recorded only: the brief reaches the thread once, as the request that starts its turn.
-      const body = this.isReviewer(thread) ? await this.reviewBrief(spec) : spec.goal;
+      const body = this.isReviewer(thread) ? await this.reviewBrief(parent, spec)
+        : fresh ? await composeBrief(this.extensions, session, parent, thread, { goal: spec.goal, agent: thread.agent }, session.threads.limits.maxBodyChars)
+        : spec.goal;
       const [brief] = await session.threads.send(parent.id, { to: thread.id, body, kind: "brief" }, { deliver: false });
       const reviewsBefore = this.reviews.length;
       const live = await this.ensure(thread);
@@ -650,8 +829,15 @@ export class Lether {
         while (history.length && history[history.length - 1]!.sender === "agent" && history[history.length - 1]!.tool_calls?.length) history.pop();
         if (history.length) await live.store.appendMessages(history.map((message) => ({ ...message })));
       }
+      const evidenceBefore = session.checkoutOf(thread.id)?.evidence.all().length ?? 0;
       session.threads.setStatus(thread.id, "running");
-      await session.hooks.emit("SubagentStart", { thread: thread.id, parent: parent.id, agent: thread.agent, goal: spec.goal }, signal);
+      thread.startedAt = new Date().toISOString();
+      this.held.delete(thread.id);
+      await session.hooks.emit("SubagentStart", {
+        thread: thread.id, parent: parent.id, agent: thread.agent, goal: spec.goal,
+        isolation: thread.isolation ?? "shared", background: thread.background === true,
+        ...(thread.worktree ? { worktree: thread.worktree.name } : {}),
+      }, signal);
       const result = await this.runThread(thread, session.threads.envelope(brief!), signal);
       const waiting = session.threads.openFor(thread.id).fromMe.length > 0;
       session.threads.setStatus(thread.id, waiting ? "waiting" : "done");
@@ -665,6 +851,7 @@ export class Lether {
         ];
       });
       if (this.isReviewer(thread) && !reviews.length) reviews.push("review: none submitted, so nothing was recorded as review evidence");
+      const worktree = thread.worktree?.state === "open" ? await lookAtWorktree(session, thread, evidenceBefore).catch(() => undefined) : undefined;
       const lines = [
         header(waiting ? "waiting" : result.stopped ? "stopped" : result.complete ? "done" : "incomplete"),
         escapeXml(result.text.trim() || "(the thread ended without a reply)"),
@@ -676,13 +863,358 @@ export class Lether {
         ...(result.complete ? [] : result.problems.map((problem) => `not done: ${problem}`)),
         ...(result.report ? [result.report] : []),
         "</host-notes>",
+        ...(worktree?.lines ?? []),
         "</thread-report>",
       ];
       return { ok: result.complete || waiting, text: lines.join("\n"), summary: `${thread.id} (${thread.agent}) ${waiting ? "waiting" : result.stopped ? "stopped" : result.complete ? "done" : "incomplete"}` };
     } catch (cause) {
       if (session.threads.get(thread.id)) session.threads.setStatus(thread.id, signal?.aborted ? "cancelled" : "failed");
       return { ok: false, text: `${header(signal?.aborted ? "cancelled" : "failed")}\n${escapeXml(cause instanceof Error ? cause.message : String(cause))}\n</thread-report>` };
+    } finally {
+      this.stopping.delete(thread.id);
     }
+  }
+
+  // ── background children ────────────────────────────────────────────────
+
+  /** Start a child without waiting for it. Its report reaches the parent as an event, or a wait's result. */
+  private startBackground(parent: LetherThread, thread: LetherThread, spec: RunSpec, fresh: boolean): string {
+    const controller = new AbortController();
+    const run: BackgroundRun = { thread, parent: parent.id, controller, done: Promise.resolve(), finished: false, delivered: false, claims: 0 };
+    thread.startedAt = new Date().toISOString();
+    run.done = this.runChild(parent, thread, spec, fresh, controller.signal).then(async (report) => {
+      run.report = report;
+      run.finished = true;
+      if (!run.claims && !this.disposed) await this.deliverReport(run);
+    });
+    this.background.set(thread.id, run);
+    return [
+      `<thread-started id="${thread.id}" name="${escapeXml(thread.name)}" agent="${escapeXml(thread.agent)}"${thread.worktree ? ` worktree="${escapeXml(thread.worktree.name)}"` : ""} status="running">`,
+      `It runs in the background${thread.worktree ? ` in its own worktree (${escapeXml(thread.worktree.path)})` : ""}; keep working. Its report arrives as a <thread-report> when it finishes.`,
+      `Wait for it with agent({ wait: ["${thread.id}"] }), end it with agent({ stop: ["${thread.id}"] }), or message it with the message tool.${thread.detach ? "" : " You cannot finish your turn while it runs unless you say why."}`,
+      "</thread-started>",
+    ].join("\n");
+  }
+
+  /** Hand a finished background child's report to its parent: it joins the parent's running turn, or waits for its next one. */
+  private async deliverReport(run: BackgroundRun): Promise<void> {
+    const live = this.live.get(run.parent);
+    if (!live || !run.report) return;
+    const id = `report_${run.thread.id}_${++this.reportCounter}`;
+    let unread = this.unread.get(run.parent);
+    if (!unread) this.unread.set(run.parent, (unread = new Set()));
+    unread.add(id);
+    run.delivered = true;
+    try {
+      await live.glove.emitEvent({
+        id, source: `thread:${run.thread.id}`, kind: "report", content: run.report.text, whenIdle: "defer",
+        metadata: { [REPORT_KEY]: run.report.text },
+      });
+    } catch {
+      unread.delete(id);
+      run.delivered = false;
+    }
+  }
+
+  /** The background children of `parent` named in `ids`, or the reason one cannot be waited on. */
+  private ownBackground(parent: LetherThread, ids: string[]): BackgroundRun[] {
+    return ids.map((id) => {
+      const thread = this.session.threads.require(id);
+      if (thread.parent !== parent.id) throw new ThreadError(`${id} is not your child.`);
+      const run = this.background.get(id);
+      if (!run) throw new ThreadError(`${id} is not running in the background (it is ${thread.status}). Its report, if any, came back with the agent call that ran it.`);
+      return run;
+    });
+  }
+
+  /** Wait for background children, up to `timeoutMs`; return the reports of those that finished. */
+  private async waitFor(parent: LetherThread, ids: string[], timeoutMs: number, signal?: AbortSignal, verb = "waited"): Promise<ToolOutput> {
+    let runs: BackgroundRun[];
+    try {
+      runs = this.ownBackground(parent, [...new Set(ids)]);
+    } catch (cause) {
+      if (cause instanceof ThreadError) return { ok: false, text: cause.message };
+      throw cause;
+    }
+    const started = Date.now();
+    for (const run of runs) run.claims++;
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      await Promise.race([
+        Promise.all(runs.map((run) => run.done)),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          onAbort = () => resolve();
+          signal?.addEventListener("abort", onAbort, { once: true });
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
+      for (const run of runs) run.claims--;
+    }
+    const lines: string[] = [];
+    for (const run of runs) {
+      if (run.finished && !run.delivered && run.report) {
+        run.delivered = true;
+        lines.push(run.report.text);
+      } else if (run.finished) {
+        lines.push(`${run.thread.id} finished earlier (${run.thread.status}); its report was delivered to you as a <thread-report>.`);
+      } else {
+        const seconds = Math.round((Date.now() - Date.parse(run.thread.startedAt ?? new Date().toISOString())) / 1000);
+        lines.push(`${run.thread.id} is still running after ${seconds} s (${verb} ${Math.round((Date.now() - started) / 1000)} s). Its report arrives as a <thread-report> when it finishes.`);
+      }
+    }
+    return { ok: runs.every((run) => run.finished), text: lines.join("\n"), summary: `${verb} for ${runs.map((run) => `${run.thread.id} ${run.finished ? run.thread.status : "running"}`).join(", ")}` };
+  }
+
+  /**
+   * End running background children at their next step, the way a spent
+   * budget does: the model is replaced by a stand-in that ends the turn and
+   * further tool calls are refused, so no call is left without a result.
+   */
+  private async stopChildren(parent: LetherThread, ids: string[], timeoutMs: number, signal?: AbortSignal): Promise<ToolOutput> {
+    let runs: BackgroundRun[];
+    try {
+      runs = this.ownBackground(parent, [...new Set(ids)]);
+    } catch (cause) {
+      if (cause instanceof ThreadError) return { ok: false, text: cause.message };
+      throw cause;
+    }
+    for (const run of runs) if (!run.finished) this.stopping.set(run.thread.id, `stopped by its parent ${parent.id}`);
+    return this.waitFor(parent, runs.map((run) => run.thread.id), timeoutMs, signal, "stopped and waited");
+  }
+
+  /** Stop every running child for dispose: first at its next step, then cut off. */
+  private async stopAllChildren(): Promise<void> {
+    const running = [...this.background.values()].filter((run) => !run.finished);
+    if (!running.length) return;
+    for (const run of running) this.stopping.set(run.thread.id, "the session ended");
+    const settled = (ms: number) => Promise.race([
+      Promise.all(running.map((run) => run.done)),
+      new Promise<void>((resolve) => setTimeout(resolve, ms).unref()),
+    ]);
+    await settled(DISPOSE_GRACE_MS);
+    for (const run of running) if (!run.finished) run.controller.abort();
+    await settled(10_000);
+    for (const run of running) {
+      if (this.session.threads.get(run.thread.id)?.status === "running") this.session.threads.setStatus(run.thread.id, "cancelled");
+    }
+  }
+
+  // ── worktrees ──────────────────────────────────────────────────────────
+
+  private integrateTool(parent: LetherThread): LetherTool<IntegrateInput> {
+    return {
+      name: "integrate",
+      description: [
+        "Bring a child thread's work from its worktree into your checkout.",
+        "apply (default) puts its changes in your working tree, uncommitted; it applies all or nothing, and if files conflict with yours it names them and changes nothing.",
+        "merge commits its work and merges it into your branch (HEAD moves); it needs a rule integrate(merge) or the user's approval.",
+        "Checks that passed in the worktree do not count for your checkout: run verify afterwards. The worktree is removed unless keep is set.",
+      ].join(" "),
+      inputSchema: integrateSchema,
+      kind: "edit",
+      // Edit rules govern it, on every file the worktree changed when the host last looked.
+      describe: (input) => {
+        const thread = this.session.threads.get(input.thread);
+        if (!thread?.worktree) throw new Error(`${input.thread} has no worktree. Threads started with isolation "worktree" have one.`);
+        return { tool: "edit", paths: (thread.worktree.changed ?? []).map((line) => line.slice(2)) };
+      },
+      summarize: (input, output) => `integrate ${input.thread}: ${output.text.split("\n")[0]}`,
+      run: (input) => this.integrate(parent, input),
+    };
+  }
+
+  private async integrate(parent: LetherThread, input: IntegrateInput): Promise<ToolOutput> {
+    const { session } = this;
+    const fail = (text: string): ToolOutput => ({ ok: false, text });
+    const thread = session.threads.get(input.thread);
+    if (!thread || thread.parent !== parent.id) return fail(`${input.thread} is not your child.`);
+    const record = thread.worktree;
+    if (!record) return fail(`${thread.id} works in your checkout, so there is nothing to integrate.`);
+    if (record.state !== "open") return fail(`${thread.id}'s worktree was ${record.state}${record.reason ? `: ${record.reason}` : ""}; there is nothing to integrate.`);
+    if (thread.status === "running") return fail(`${thread.id} is still running. Wait for it with agent({ wait: ["${thread.id}"] }) or stop it first.`);
+    const here = session.sessionFor(parent);
+    if (here !== session) return fail("Integrating into a checkout that is itself a worktree is not supported. Report the child's work to your parent, which can integrate it.");
+    const mode = input.mode ?? "apply";
+    const diff = await session.workbench.worktreeDiff(record.name, { maxOutput: 1000 });
+    const files = diff.files.map((line) => line.slice(2));
+    const described = new Set((record.changed ?? []).map((line) => line.slice(2)));
+    record.changed = diff.files.slice(0, 500);
+    if (files.some((file) => !described.has(file))) {
+      return fail(`${thread.id}'s worktree changed since the host last looked; it now changes ${files.join(", ")}. Call integrate again so the permission rules see every file. Nothing was integrated.`);
+    }
+    if (!files.length || diff.tree === record.integratedTree) {
+      if (!input.keep) await this.dropWorktree(thread, "integrated", "it held no changes");
+      return { ok: true, text: `${thread.id}'s worktree holds no changes${diff.tree === record.integratedTree && files.length ? " that were not integrated already" : ""}. Nothing to integrate.${input.keep ? "" : " The worktree was removed."}` };
+    }
+    if (mode === "merge") {
+      if (record.dirtyBase) {
+        return fail(`${thread.id} started from your uncommitted changes, so a merge would commit them as well. Use mode apply, or commit your own work first and start a new thread.`);
+      }
+      const refusal = await this.mayMerge(parent, record.branch);
+      if (refusal) return fail(refusal);
+    }
+    const result = await session.workbench.integrateWorktree(record.name, { mode, ...(input.message ? { message: input.message } : {}) });
+    session.touched();
+    if (!result.ok) {
+      if (result.inProgress) await session.workbench.abortMerge().catch(() => undefined);
+      session.touched();
+      const why = result.conflicts.length
+        ? `these files conflict with your checkout: ${result.conflicts.join(", ")}`
+        : result.output.split("\n").slice(0, 6).join("\n");
+      return fail(`Nothing was integrated: ${why}. Your checkout is as it was.\nResolve it: read the conflicting files and bring them to what ${thread.id}'s change expects, or continue ${thread.id} with what changed in your checkout; then call integrate again. Or drop its work with agent({ discard: ["${thread.id}"] }).`);
+    }
+    const evidence = session.checkoutOf(thread.id)?.evidence.all() ?? [];
+    const lines = [
+      `Integrated ${thread.id} (${thread.name}) by ${mode}: ${files.length} file${files.length === 1 ? "" : "s"} — ${files.slice(0, 20).join(", ")}${files.length > 20 ? `, and ${files.length - 20} more` : ""}.`,
+      mode === "apply" ? "The changes are in your working tree, uncommitted." : `Its work was committed on ${record.branch} and merged into your branch: HEAD moved.`,
+      evidence.length
+        ? `Evidence recorded in the worktree (${evidence.map((entry) => `${entry.id} ${entry.check} ${entry.exit === 0 ? "passed" : "failed"}`).join(", ")}) does not count for your checkout. Run verify here before you rely on it.`
+        : "No checks ran in the worktree. Run verify here.",
+    ];
+    if (input.keep) {
+      record.integratedTree = diff.tree;
+      lines.push(`The worktree is kept at ${record.path}.`);
+    } else {
+      await this.dropWorktree(thread, "integrated");
+      lines.push("The worktree was removed.");
+    }
+    return { ok: true, text: lines.join("\n") };
+  }
+
+  /**
+   * A merge moves the user's branch, so it needs more than an edit: an
+   * explicit rule `integrate(merge)` (or `integrate`), or a person's yes.
+   * Plan mode never gets here: the gateway refuses the edit first.
+   */
+  private async mayMerge(parent: LetherThread, branch: string): Promise<string | undefined> {
+    const { session } = this;
+    const call = { tool: "integrate", kind: "external" as const, paths: ["merge"] };
+    const verdict = session.policyFor(parent).decide(call);
+    // Only a rule decides it outright; a mode's default (auto allows, headless denies) is not enough either way.
+    if (verdict.rule) return verdict.decision === "deny" ? `A merge into your branch is not allowed: ${verdict.reason} Use mode apply.` : verdict.decision === "allow" ? undefined : await this.askMerge(parent, branch);
+    return this.askMerge(parent, branch);
+  }
+
+  private async askMerge(parent: LetherThread, branch: string): Promise<string | undefined> {
+    const { session } = this;
+    const call = { tool: "integrate", kind: "external" as const, paths: ["merge"] };
+    const reason = `Merging ${branch} commits and moves your branch's HEAD.`;
+    if (!session.approve) return `${reason} Nobody is present to approve it, and no rule integrate(merge) allows it. Use mode apply.`;
+    const yes = await session.approve({ thread: parent.id, call, input: { mode: "merge", branch }, verdict: { decision: "ask", reason } });
+    return yes ? undefined : "The user declined the merge. Use mode apply, or ask what they want.";
+  }
+
+  private async dropWorktree(thread: LetherThread, state: "integrated" | "discarded", reason?: string): Promise<void> {
+    const record = thread.worktree!;
+    await this.session.workbench.removeWorktree(record.name, { deleteBranch: true });
+    record.state = state;
+    if (reason) record.reason = reason;
+    record.changed = [];
+    this.session.releaseCheckout(thread.id);
+  }
+
+  private async discardWorktrees(parent: LetherThread, ids: string[]): Promise<ToolOutput> {
+    const lines: string[] = [];
+    let ok = true;
+    for (const id of [...new Set(ids)]) {
+      const thread = this.session.threads.get(id);
+      if (!thread || thread.parent !== parent.id) { ok = false; lines.push(`${id} is not your child.`); continue; }
+      if (thread.worktree?.state !== "open") { ok = false; lines.push(`${id} has no open worktree${thread.worktree ? ` (it was ${thread.worktree.state})` : ""}.`); continue; }
+      if (thread.status === "running") { ok = false; lines.push(`${id} is still running; stop it first with agent({ stop: ["${id}"] }).`); continue; }
+      const files = await this.session.workbench.worktreeDiff(thread.worktree.name, { maxOutput: 200 }).then((diff) => diff.files, () => []);
+      await this.dropWorktree(thread, "discarded", "its parent discarded it");
+      lines.push(`Discarded ${id}'s worktree${files.length ? ` and its changes to ${files.length} file${files.length === 1 ? "" : "s"} (${files.slice(0, 10).map((line) => line.slice(2)).join(", ")}${files.length > 10 ? ", …" : ""})` : "; it held no changes"}.`);
+    }
+    return { ok, text: lines.join("\n") };
+  }
+
+  /**
+   * At dispose: worktrees with nothing unintegrated are removed; those with
+   * work are left on disk (their processes stopped) and listed, never
+   * deleted without someone asking.
+   */
+  private async settleWorktrees(): Promise<void> {
+    const { session } = this;
+    for (const thread of session.threads.all()) {
+      const record = thread.worktree;
+      if (!record || record.state !== "open") continue;
+      try {
+        if (await hasUnintegratedWork(session, thread)) {
+          await session.checkoutOf(thread.id)?.workbench.dispose();
+          this.keptWorktrees.push({ thread: thread.id, name: record.name, path: record.path, branch: record.branch, files: (record.changed ?? []).map((line) => line.slice(2)) });
+        } else {
+          await this.dropWorktree(thread, "discarded", "removed when the session ended: it held no changes");
+        }
+      } catch {
+        // A worktree that cannot be inspected or removed is left where it is; it is listed below.
+        this.keptWorktrees.push({ thread: thread.id, name: record.name, path: record.path, branch: record.branch, files: [] });
+      }
+    }
+    if (!this.keptWorktrees.length) return;
+    const text = [
+      `Kept ${this.keptWorktrees.length} worktree${this.keptWorktrees.length === 1 ? "" : "s"} with work that was not integrated:`,
+      ...this.keptWorktrees.map((kept) => `- ${kept.thread}: ${kept.path} (branch ${kept.branch})${kept.files.length ? `, changes to ${kept.files.slice(0, 10).join(", ")}${kept.files.length > 10 ? ", …" : ""}` : ""}`),
+      "Continue the session to integrate or discard them, or remove them with git worktree remove.",
+    ].join("\n");
+    await session.hooks.emit("Notification", { thread: this.root.id, kind: "worktrees-kept", text, worktrees: this.keptWorktrees.map((kept) => ({ ...kept })) });
+  }
+
+  // ── the completion gate's thread rules ────────────────────────────────
+
+  /**
+   * A parent may not end its turn, once per turn for each, while: a report
+   * from a background child has arrived and it has not read it (always);
+   * background children it did not detach are still running; a child's
+   * worktree holds work it has not integrated. The gate's Stop hooks are the
+   * seam: a deny sends the thread back with the reason.
+   */
+  private registerThreadGate(): void {
+    const { hooks } = this.session;
+    for (const event of ["Stop", "SubagentStop"] as const) {
+      this.unhook.push(hooks.on(event, async (payload) => {
+        const reason = typeof payload.thread === "string" ? await this.holdReason(payload.thread) : undefined;
+        return reason ? { decision: "deny", reason } : undefined;
+      }, { name: `threads:${event}` }));
+    }
+    // The root's turn starts here; a child's in runChild.
+    this.unhook.push(hooks.on("UserPromptSubmit", (payload) => {
+      if (typeof payload.thread === "string") this.held.delete(payload.thread);
+    }, { name: "threads:turn" }));
+  }
+
+  private async holdReason(id: string): Promise<string | undefined> {
+    const { session } = this;
+    let held = this.held.get(id);
+    if (!held) this.held.set(id, (held = new Set()));
+    const problems: string[] = [];
+    const unread = this.unread.get(id);
+    if (unread?.size) {
+      const from = [...this.background.values()].filter((run) => run.parent === id && run.delivered).map((run) => run.thread.id);
+      problems.push(`Reports from background threads arrived while you were finishing (${from.join(", ") || "see below"}). Read them and act on them.`);
+    }
+    const children = session.threads.children(id);
+    const running = children.filter((child) => child.background && !child.detach && child.status === "running" && !held!.has(`running:${child.id}`));
+    if (running.length) {
+      for (const child of running) held.add(`running:${child.id}`);
+      const list = running.map((child) => `${child.id} (${child.name}, ${Math.round((Date.now() - Date.parse(child.startedAt ?? new Date().toISOString())) / 1000)} s)`).join(", ");
+      const ids = running.map((child) => child.id).join(", ");
+      problems.push(`Background threads you started are still running: ${list}. Wait for them (agent tool, wait: ${ids}), stop them (agent tool, stop: ${ids}), or say in your reply why you are finishing without them.`);
+    }
+    const unintegrated: LetherThread[] = [];
+    for (const child of children) {
+      if (child.status === "running" || held.has(`worktree:${child.id}`)) continue;
+      if (await hasUnintegratedWork(session, child)) unintegrated.push(child);
+    }
+    if (unintegrated.length) {
+      for (const child of unintegrated) held.add(`worktree:${child.id}`);
+      const list = unintegrated.map((child) => `${child.id} (${child.name}: ${(child.worktree!.changed ?? []).length} file${(child.worktree!.changed ?? []).length === 1 ? "" : "s"} in ${child.worktree!.name})`).join(", ");
+      problems.push(`Work in child worktrees has not been brought into your checkout: ${list}. Integrate it with the integrate tool, discard it with agent({ discard: [...] }), or say in your reply why you are leaving it.`);
+    }
+    return problems.length ? problems.join("\n- ") : undefined;
   }
 }
 

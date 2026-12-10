@@ -11,6 +11,7 @@ import { Ledger, type Acceptance, type LedgerSnapshot, type LedgerTask } from ".
 import { commonPackage, manifestLocator, type PackageLocator } from "./location.js";
 import { PermissionPolicy, type CallDescriptor, type Mode, type Rules, type Verdict } from "./permissions.js";
 import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessage } from "./threads.js";
+import { checkoutView, type CheckoutSnapshot, type CheckoutView } from "./threads/checkout.js";
 import { HostWorkbench } from "./workbench.js";
 
 /** Asked when a call needs a person's approval. Resolve true to let it run. */
@@ -76,6 +77,8 @@ export interface SessionSnapshot {
   usage?: Record<string, Usage>;
   /** Thread id to files it changed, newest last. */
   worked?: Record<string, string[]>;
+  /** Thread id to the state of its own checkout (a worktree), for threads that have one. */
+  checkouts?: Record<string, CheckoutSnapshot>;
 }
 
 export interface SessionOptions {
@@ -138,6 +141,10 @@ export class Session {
   private treeCache: string | undefined;
   private treeQueue: Promise<unknown> = Promise.resolve();
   private readonly benches = new Map<string, HostWorkbench>();
+  /** Threads that work in a checkout of their own, and the session as each of them sees it. */
+  private readonly checkoutViews = new Map<string, CheckoutView>();
+  /** Checkout state from a restored snapshot, kept until its thread's worktree is found again. */
+  private readonly savedCheckouts = new Map<string, CheckoutSnapshot>();
   /** The tree when the session started. */
   private startTree: string | undefined;
   /** How many tool calls changed, or may have changed, the tree. */
@@ -165,12 +172,14 @@ export class Session {
     const defaults = options.defaultAcceptance ?? ((profile: CheckProfile) => (profile.test ? [{ kind: "check", check: "test" } as const] : []));
     const deps = {
       evidenceFor: async (acceptance: Acceptance, task: LedgerTask) => {
-        const tree = await this.tree();
-        const found = this.evidence.satisfies(acceptance, tree);
+        // A task is checked in its owner's checkout: a worktree's evidence holds there and nowhere else.
+        const where = this.sessionFor(task.owner);
+        const tree = await where.tree();
+        const found = where.evidence.satisfies(acceptance, tree);
         if (found || acceptance.kind !== "check" || acceptance.scope !== undefined) return found;
         // An unscoped check is also met where verify runs it by default: the package the work is in.
         const scope = await this.defaultScope(task.owner);
-        return scope === "." ? undefined : this.evidence.fresh(acceptance.check, scope, tree)?.id;
+        return scope === "." ? undefined : where.evidence.fresh(acceptance.check, scope, tree)?.id;
       },
       defaultAcceptance: () => defaults(this.profile),
       mayActFor: (actor: string, owner: string) => actor === owner || this.threads.isAncestor(actor, owner),
@@ -181,6 +190,12 @@ export class Session {
     };
     this.ledger = saved ? Ledger.from(saved.ledger, deps) : new Ledger(deps);
     this.ledger.onChange(() => this.threads.noteProgress());
+    this.serialiseLedger();
+    this.threads.meter = (id) => {
+      const usage = this.usageBy.get(id);
+      const maxTokens = this.threads.get(id)?.overrides.maxTokens;
+      return { tokens: usage ? usage.tokens_in + usage.tokens_out : 0, ...(maxTokens !== undefined ? { maxTokens } : {}) };
+    };
     this.id = saved?.id ?? randomBytes(6).toString("hex");
     if (saved) {
       for (const [path, hash] of Object.entries(saved.reads)) this.reads.set(path, hash);
@@ -191,6 +206,7 @@ export class Session {
       this.flagList.push(...(saved.flags ?? []));
       for (const [thread, usage] of Object.entries(saved.usage ?? {})) this.usageBy.set(thread, { ...usage });
       for (const [thread, paths] of Object.entries(saved.worked ?? {})) this.workedBy.set(thread, [...paths]);
+      for (const [thread, checkout] of Object.entries(saved.checkouts ?? {})) this.savedCheckouts.set(thread, checkout);
       try { this.workbench.setCwd(saved.cwd); } catch { /* the directory is gone; start at the root */ }
     }
   }
@@ -212,6 +228,30 @@ export class Session {
       flags: this.flagList.map((flag) => ({ ...flag })),
       usage: Object.fromEntries([...this.usageBy].map(([thread, usage]) => [thread, { ...usage }])),
       worked: Object.fromEntries([...this.workedBy].map(([thread, paths]) => [thread, [...paths]])),
+      ...this.checkoutsJSON(),
+    };
+  }
+
+  private checkoutsJSON(): { checkouts?: Record<string, CheckoutSnapshot> } {
+    const all: Record<string, CheckoutSnapshot> = Object.fromEntries(this.savedCheckouts);
+    for (const [thread, view] of this.checkoutViews) all[thread] = view.checkoutSnapshot();
+    return Object.keys(all).length ? { checkouts: all } : {};
+  }
+
+  /**
+   * Concurrent threads apply ledger operations at the same time. An apply
+   * that completes a task waits for evidence between checking the revision
+   * and writing the list, so two applies that overlap would both pass the
+   * check and the later write would drop the earlier one's change. One at a
+   * time, the second is refused as stale and its thread retries.
+   */
+  private serialiseLedger(): void {
+    const apply = this.ledger.apply.bind(this.ledger);
+    let queue: Promise<unknown> = Promise.resolve();
+    this.ledger.apply = (...args: Parameters<Ledger["apply"]>) => {
+      const next = queue.then(() => apply(...args));
+      queue = next.catch(() => undefined);
+      return next;
     };
   }
 
@@ -220,27 +260,76 @@ export class Session {
    * reads it again. Reads run one at a time: they share one git index.
    */
   tree(fresh = false): Promise<string> {
-    const next = this.treeQueue.then(async () => {
+    return this.serial(async () => {
       if (fresh || this.treeCache === undefined) this.treeCache = await this.workbench.treeOid();
       this.startTree ??= this.treeCache;
       return this.treeCache;
     });
+  }
+
+  /** Work on the private index, one piece at a time: tree reads, checkpoints and rewinds share it. */
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.treeQueue.then(work);
     this.treeQueue = next.catch(() => undefined);
     return next;
   }
 
   /**
    * The workbench a thread's tools use. Every thread has its own working
-   * directory; the root's is the session's.
+   * directory; the root's is the session's. A thread with a worktree of its
+   * own works there, with that worktree's own state directory and index.
    */
   workbenchFor(thread: LetherThread): HostWorkbench {
+    const own = this.checkoutViews.get(thread.id);
+    if (own) return own.workbench;
     if (thread.depth === 0) return this.workbench;
+    if (thread.worktree?.state === "open") {
+      throw new Error(`Thread ${thread.id} works in worktree ${thread.worktree.name}, which is not open in this process.`);
+    }
     let bench = this.benches.get(thread.id);
     if (!bench) {
       bench = new HostWorkbench({ root: thread.checkout, stateDir: this.workbench.stateDir });
       this.benches.set(thread.id, bench);
     }
     return bench;
+  }
+
+  /**
+   * The session as a thread's tools see it: the thread's own checkout when it
+   * has one, otherwise this session. Threads under a worktree thread see its
+   * checkout too.
+   */
+  sessionFor(thread: LetherThread | string): Session {
+    for (let id: string | undefined = typeof thread === "string" ? thread : thread.id; id !== undefined; id = this.threads.get(id)?.parent) {
+      const view = this.checkoutViews.get(id);
+      if (view) return view;
+    }
+    return this;
+  }
+
+  /** The checkout view of a thread that has its own, if it does. */
+  checkoutOf(thread: string): CheckoutView | undefined {
+    return this.checkoutViews.get(thread);
+  }
+
+  /**
+   * Give a thread a checkout of its own. State saved for it by an earlier
+   * process (evidence, reads, checkpoints) is picked up again.
+   */
+  adoptCheckout(thread: string, bench: HostWorkbench): CheckoutView {
+    const existing = this.checkoutViews.get(thread);
+    if (existing && existing.workbench === bench) return existing;
+    const view = checkoutView(this, thread, bench, this.savedCheckouts.get(thread));
+    this.savedCheckouts.delete(thread);
+    this.checkoutViews.set(thread, view);
+    return view;
+  }
+
+  /** The thread's checkout is gone (integrated, discarded or missing): forget its state. */
+  releaseCheckout(thread: string): void {
+    this.checkoutViews.delete(thread);
+    this.savedCheckouts.delete(thread);
+    this.benches.delete(thread);
   }
 
   /** The tree at the first look, for "what changed in this run". */
@@ -318,18 +407,27 @@ export class Session {
    * not a reason to refuse the change, so it is swallowed.
    */
   async checkpointBefore(thread: string, tool: string): Promise<Checkpoint | undefined> {
+    if (!this.firstChangeOfTurn(thread)) return undefined;
+    // In the queue: concurrent threads would otherwise share the index mid-write and take the same id.
+    return this.serial(async () => {
+      try {
+        const id = `C${this.checkpointList.length + 1}`;
+        const recorded = await this.workbench.checkpoint(`${id}: before ${tool} in ${thread}`, this.id);
+        const checkpoint: Checkpoint = { id, thread, tool, tree: recorded.tree, commit: recorded.commit, at: new Date().toISOString() };
+        this.checkpointList.push(checkpoint);
+        return checkpoint;
+      } catch {
+        return undefined;
+      }
+    });
+  }
+
+  /** True the first time it is asked in a thread's turn: that is when a checkpoint is taken. */
+  firstChangeOfTurn(thread: string): boolean {
     const turn = this.turn(thread);
-    if (turn.checkpointed) return undefined;
+    if (turn.checkpointed) return false;
     turn.checkpointed = true;
-    try {
-      const id = `C${this.checkpointList.length + 1}`;
-      const recorded = await this.workbench.checkpoint(`${id}: before ${tool} in ${thread}`, this.id);
-      const checkpoint: Checkpoint = { id, thread, tool, tree: recorded.tree, commit: recorded.commit, at: new Date().toISOString() };
-      this.checkpointList.push(checkpoint);
-      return checkpoint;
-    } catch {
-      return undefined;
-    }
+    return true;
   }
 
   checkpoints(): ReadonlyArray<Checkpoint> {
@@ -348,7 +446,7 @@ export class Session {
     const diff = await treeDiff(this.workbench, now, checkpoint.tree);
     const apply = !options.dryRun && now !== checkpoint.tree;
     if (apply) {
-      await this.workbench.restore(checkpoint.tree);
+      await this.serial(() => this.workbench.restore(checkpoint.tree));
       this.touched();
     }
     return { checkpoint: { ...checkpoint }, changes, diff, applied: apply };

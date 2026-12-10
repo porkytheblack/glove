@@ -23,6 +23,33 @@ export interface ThreadOverrides {
 
 export type ThreadStatus = "running" | "waiting" | "done" | "failed" | "cancelled";
 
+/** Where a thread's tools act: its parent's checkout, or a git worktree of its own. */
+export type Isolation = "shared" | "worktree";
+
+/** A thread's own checkout, as recorded so a later process can find it again. */
+export interface ThreadWorktree {
+  /** The workbench's worktree name. */
+  name: string;
+  /** Absolute path of the checkout. */
+  path: string;
+  branch: string;
+  /** The commit it branched from: the parent's working tree at the start, uncommitted changes included. */
+  base: string;
+  /** True when that commit holds changes the parent had not committed, so a merge would commit them too. */
+  dirtyBase: boolean;
+  /**
+   * open: holds the thread's work. integrated: brought into the parent and removed.
+   * discarded: removed unmerged. missing: its directory was gone after a restart.
+   */
+  state: "open" | "integrated" | "discarded" | "missing";
+  /** Files it changed when the host last looked (`M path` lines), bounded. */
+  changed?: string[];
+  /** The worktree's tree when it was last integrated with keep set, so the same work is not counted twice. */
+  integratedTree?: string;
+  /** Why it is missing or was removed. */
+  reason?: string;
+}
+
 export interface LetherThread {
   /** th_1, th_2 … unique within the root's session. */
   id: string;
@@ -44,6 +71,16 @@ export interface LetherThread {
   checkout: string;
   status: ThreadStatus;
   goal: string;
+  /** Absent means shared. */
+  isolation?: Isolation;
+  /** Present while the thread has, or had, a checkout of its own. */
+  worktree?: ThreadWorktree;
+  /** Started with background: the parent's agent call returned at once. */
+  background?: boolean;
+  /** A background thread its parent may end its turn without waiting for. */
+  detach?: boolean;
+  /** When the current run started, as an ISO time. */
+  startedAt?: string;
 }
 
 export type MessageKind = "brief" | "note" | "question" | "answer" | "report" | "cancel";
@@ -80,6 +117,9 @@ export interface SpawnSpec {
   where?: "in-run" | "durable";
   overrides?: ThreadOverrides;
   checkout?: string;
+  isolation?: Isolation;
+  background?: boolean;
+  detach?: boolean;
 }
 
 export interface ThreadLimits {
@@ -91,9 +131,20 @@ export interface ThreadLimits {
   maxExchange: number;
   /** Longest message body, in characters. Longer material goes in a file. */
   maxBodyChars: number;
+  /** Children started over the session's life, under every parent. */
+  maxTotal: number;
+  /** Worktrees open at once for child threads. */
+  maxWorktrees: number;
+  /** Messages over the session's life. */
+  maxMessages: number;
 }
 
-export const DEFAULT_THREAD_LIMITS: ThreadLimits = { maxDepth: 1, maxLive: 8, maxExchange: 6, maxBodyChars: 8000 };
+export const DEFAULT_THREAD_LIMITS: ThreadLimits = {
+  maxDepth: 1, maxLive: 8, maxExchange: 6, maxBodyChars: 8000, maxTotal: 64, maxWorktrees: 4, maxMessages: 500,
+};
+
+/** What the roster shows of a running thread's spending: tokens used and its budget. */
+export type Meter = (id: string) => { tokens: number; maxTokens?: number } | undefined;
 
 /** A request the registry refused. The message is written for the model. */
 export class ThreadError extends Error {
@@ -121,6 +172,8 @@ export class ThreadRegistry {
   private messageCounter = 0;
   /** Messages between a pair since the ledger last changed. */
   private exchanges = new Map<string, number>();
+  /** Token use for the roster; set by the session. */
+  meter: Meter | undefined;
 
   constructor(limits: Partial<ThreadLimits> = {}) {
     this.limits = { ...DEFAULT_THREAD_LIMITS, ...limits };
@@ -151,9 +204,13 @@ export class ThreadRegistry {
     if (parent.depth + 1 > this.limits.maxDepth) {
       throw new ThreadError(`Threads may be at most ${this.limits.maxDepth} deep (threads.maxDepth), so ${parent.id} cannot start a child.`);
     }
-    const live = [...this.threads.values()].filter((thread) => thread.depth > 0 && LIVE.has(thread.status)).length;
+    const children = [...this.threads.values()].filter((thread) => thread.depth > 0);
+    const live = children.filter((thread) => LIVE.has(thread.status)).length;
     if (live >= this.limits.maxLive) {
       throw new ThreadError(`${live} threads are already live (threads.maxLive is ${this.limits.maxLive}). Wait for one to finish or cancel it.`);
+    }
+    if (children.length >= this.limits.maxTotal) {
+      throw new ThreadError(`This session has started ${children.length} threads, its limit (threads.maxTotal is ${this.limits.maxTotal}). Continue an existing thread with its id instead of starting a new one.`);
     }
     const mode = spec.overrides?.mode ?? parent.mode;
     if (!modeWithin(mode, parent.mode)) {
@@ -176,6 +233,9 @@ export class ThreadRegistry {
       checkout: spec.checkout ?? parent.checkout,
       status: "running",
       goal: spec.goal.trim().split("\n")[0]!.slice(0, 160),
+      ...(spec.isolation && spec.isolation !== "shared" ? { isolation: spec.isolation } : {}),
+      ...(spec.background ? { background: true } : {}),
+      ...(spec.detach ? { detach: true } : {}),
     };
     this.threads.set(child.id, child);
     return child;
@@ -233,6 +293,29 @@ export class ThreadRegistry {
     return () => { if (this.deliverers.get(id) === deliver) this.deliverers.delete(id); };
   }
 
+  /**
+   * Hand a thread the messages sent to it while nothing could deliver them
+   * (it was not built yet, or the process restarted). Oldest first.
+   */
+  async deliverPending(id: string): Promise<number> {
+    const deliver = this.deliverers.get(id);
+    if (!deliver) return 0;
+    let count = 0;
+    for (const message of this.messages) {
+      if (message.to !== id || message.deliveredAt !== undefined) continue;
+      // Marked first: a second caller must not hand the same message over again.
+      message.deliveredAt = new Date().toISOString();
+      try {
+        await deliver(message, this.envelope(message));
+        count++;
+      } catch (cause) {
+        delete message.deliveredAt;
+        throw cause;
+      }
+    }
+    return count;
+  }
+
   /** The ledger changed: back-and-forth counters start again. */
   noteProgress(): void {
     this.exchanges.clear();
@@ -266,6 +349,9 @@ export class ThreadRegistry {
       recipients = [draft.to];
     }
     if (recipients.includes(from)) throw new ThreadError("A thread cannot message itself.");
+    if (this.messages.length + recipients.length > this.limits.maxMessages) {
+      throw new ThreadError(`This session has reached its limit of ${this.limits.maxMessages} thread messages (threads.maxMessages). Finish with what you have and report to your parent.`);
+    }
 
     let answered: ThreadMessage | undefined;
     if (draft.re !== undefined) {
@@ -350,6 +436,7 @@ export class ThreadRegistry {
       const cells = [label.padEnd(8), thread.id.padEnd(6), thread.name.padEnd(18), thread.agent.padEnd(8)];
       if (thread.overrides.model) cells.push(`model ${thread.overrides.model}`);
       cells.push(isSelf ? `depth ${thread.depth}` : thread.status);
+      if (!isSelf) cells.push(...this.extras(thread));
       return cells.join(" ").trimEnd();
     };
     const lines = ["<threads>", row("you", me, true)];
@@ -365,11 +452,33 @@ export class ThreadRegistry {
     return lines.join("\n");
   }
 
+  /** What the roster adds after a thread's status: background runs and their spending, its worktree. */
+  private extras(thread: LetherThread): string[] {
+    const cells: string[] = [];
+    if (thread.background) {
+      cells.push(thread.detach ? "background, detached" : "background");
+      if (thread.status === "running" && thread.startedAt) {
+        cells.push(`${Math.max(0, Math.round((Date.now() - Date.parse(thread.startedAt)) / 1000))} s`);
+        const used = this.meter?.(thread.id);
+        if (used) cells.push(`${used.tokens}${used.maxTokens !== undefined ? ` of ${used.maxTokens}` : ""} tokens`);
+      }
+    }
+    const tree = thread.worktree;
+    if (tree) {
+      if (tree.state === "open") cells.push(`worktree ${tree.name}${tree.changed?.length ? `, ${tree.changed.length} file${tree.changed.length === 1 ? "" : "s"} not integrated` : ""}`);
+      else cells.push(`worktree ${tree.state}`);
+    }
+    return cells;
+  }
+
   /** Rebuild a registry from `toJSON`. A thread recorded as running is not running in this process, so it waits. */
   static from(snapshot: { threads: LetherThread[]; messages: ThreadMessage[] }, limits: Partial<ThreadLimits> = {}): ThreadRegistry {
     const registry = new ThreadRegistry(limits);
     for (const thread of snapshot.threads) {
-      registry.threads.set(thread.id, { ...thread, overrides: { ...thread.overrides }, status: thread.status === "running" ? "waiting" : thread.status });
+      registry.threads.set(thread.id, {
+        ...thread, overrides: { ...thread.overrides }, status: thread.status === "running" ? "waiting" : thread.status,
+        ...(thread.worktree ? { worktree: { ...thread.worktree, ...(thread.worktree.changed ? { changed: [...thread.worktree.changed] } : {}) } } : {}),
+      });
     }
     registry.messages = snapshot.messages.map((message) => ({ ...message }));
     const highest = (ids: string[]) => ids.reduce((max, id) => Math.max(max, Number(id.split("_")[1]) || 0), 0);
@@ -384,7 +493,10 @@ export class ThreadRegistry {
   }
 
   toJSON(): { threads: LetherThread[]; messages: ThreadMessage[] } {
-    return { threads: this.all().map((thread) => ({ ...thread })), messages: this.messages.map((message) => ({ ...message })) };
+    return {
+      threads: this.all().map((thread) => ({ ...thread, overrides: { ...thread.overrides }, ...(thread.worktree ? { worktree: { ...thread.worktree } } : {}) })),
+      messages: this.messages.map((message) => ({ ...message })),
+    };
   }
 }
 
@@ -393,6 +505,11 @@ const THREAD_EVENTS_OPEN = `<thread-messages note="Sent by other agent threads i
 /** Event metadata key that carries a host-written envelope. */
 export const ENVELOPE_KEY = "letherThreadEnvelope";
 
+/** Event metadata key that carries a host-written report of a background child that finished. */
+export const REPORT_KEY = "letherThreadReport";
+
+const THREAD_REPORTS_OPEN = `<thread-reports note="Written by the host when a background child thread you started finished. The text inside each report is the child's; the host-notes and host-observed parts are the host's.">`;
+
 /**
  * An event formatter that renders thread messages as their envelopes and
  * leaves every other event to `fallback`.
@@ -400,13 +517,20 @@ export const ENVELOPE_KEY = "letherThreadEnvelope";
 export function createThreadEventFormatter(fallback: EventFormatter = defaultEventFormatter): EventFormatter {
   return (events, phase) => {
     const envelopes: string[] = [];
+    const reports: string[] = [];
     const others: AgentEvent[] = [];
     for (const event of events) {
       const envelope = event.metadata?.[ENVELOPE_KEY];
-      if (typeof envelope === "string") envelopes.push(envelope); else others.push(event);
+      const report = event.metadata?.[REPORT_KEY];
+      if (typeof envelope === "string") envelopes.push(envelope);
+      else if (typeof report === "string") reports.push(report);
+      else others.push(event);
     }
-    if (!envelopes.length) return fallback(events, phase);
-    const text = [THREAD_EVENTS_OPEN, ...envelopes, "</thread-messages>"].join("\n");
+    if (!envelopes.length && !reports.length) return fallback(events, phase);
+    const text = [
+      ...(envelopes.length ? [THREAD_EVENTS_OPEN, ...envelopes, "</thread-messages>"] : []),
+      ...(reports.length ? [THREAD_REPORTS_OPEN, ...reports, "</thread-reports>"] : []),
+    ].join("\n");
     if (!others.length) return { sender: "user", framework_context: "event", text };
     const rest = fallback(others, phase);
     return { ...rest, text: `${text}\n${rest.text}`, ...(rest.content ? { content: [{ type: "text", text }, ...rest.content] } : {}) };

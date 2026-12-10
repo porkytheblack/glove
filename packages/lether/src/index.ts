@@ -68,3 +68,7 @@ export {
   type CallSite, type Callers, type CodeExtensionOptions, type CodeServiceOptions, type CodeSymbol, type MapOptions,
   type MapResult, type PackageInfo, type ProjectCard, type WorkspacePackage,
 } from "./code/index.js";
+export {
+  REPORT_KEY, checkoutView, composeBrief, hasUnintegratedWork,
+  type BriefContribution, type BriefRequest, type CheckoutSnapshot, type CheckoutView, type Isolation, type ThreadWorktree,
+} from "./threads/index.js";

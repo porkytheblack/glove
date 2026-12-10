@@ -2,7 +2,10 @@
  * The code extension: the project card in every thread's system prompt, the
  * `code` tool, background indexing, and signature-change impact on edits.
  */
+import { existsSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import type { LetherExtension } from "../extension.js";
+import type { BriefContribution } from "../threads/brief.js";
 import type { Session } from "../session.js";
 import { registerImpactHooks } from "./impact.js";
 import { renderProjectCard } from "./project-card.js";
@@ -25,7 +28,27 @@ export interface CodeExtensionOptions {
 
 const GUIDANCE = "The code tool answers structural questions without reading whole files: op=map orients you in a directory, op=outline lists a file's symbols, op=definition, references and hover find a symbol, op=diagnostics reports errors. Use it before grep to find definitions and callers. Answers marked name-based match by spelling, not by type.";
 
-export function codeExtension(options: CodeExtensionOptions = {}): LetherExtension {
+/** How much of a child's brief a repo map may take. */
+const BRIEF_MAP_TOKENS = 400;
+
+/**
+ * The first directory a goal names that exists in the project, relative to
+ * the root: a path to a file stands for its directory. Undefined when the
+ * goal names none, or only the root.
+ */
+function areaNamed(goal: string, root: string): string | undefined {
+  for (const raw of goal.match(/[A-Za-z0-9_.@/-]+/g) ?? []) {
+    const token = raw.replace(/:\d+(?:-\d+)?$/, "").replace(/[.:,;]+$/, "").replace(/^\.\//, "").replace(/\/+$/, "");
+    if (!token.includes("/") || token.startsWith("/") || token.split("/").includes("..")) continue;
+    const absolute = join(root, token);
+    if (relative(root, absolute).startsWith("..") || !existsSync(absolute)) continue;
+    const dir = statSync(absolute).isDirectory() ? token : dirname(token);
+    if (dir && dir !== ".") return dir;
+  }
+  return undefined;
+}
+
+export function codeExtension(options: CodeExtensionOptions = {}): LetherExtension & BriefContribution {
   const unhook = new WeakMap<Session, () => void>();
   return {
     name: "code",
@@ -37,6 +60,13 @@ export function codeExtension(options: CodeExtensionOptions = {}): LetherExtensi
       if (options.impact !== false) unhook.set(session, registerImpactHooks(session, service));
     },
     tools: (session, thread) => [codeTool(session, thread, codeService(session))],
+    // A child starts knowing nothing; a map of the area its goal names saves it the first round of searching.
+    async brief(session, _parent, _child, request) {
+      const dir = areaNamed(request.goal, session.workbench.root);
+      if (dir === undefined) return undefined;
+      const map = await codeService(session).map(dir, { budgetTokens: BRIEF_MAP_TOKENS, budgetMs: 1500 }).catch(() => undefined);
+      return map?.shown ? map.text : undefined;
+    },
     async instructions(session) {
       if (options.card === false) return GUIDANCE;
       const card = await codeService(session).projectCard().catch(() => undefined);
