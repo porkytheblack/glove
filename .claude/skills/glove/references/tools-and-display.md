@@ -153,6 +153,22 @@ agent.fold({ name: "new_tool", description: "...", inputSchema: z.object({}), as
 
 A tool's `do` function receives the running `IGloveRunnable` as a third argument and the active request's `AbortSignal` as an optional fourth. The `glove` argument is how the `discovermcp` subagent's `activate` tool reaches back to fold bridged MCP tools onto the main agent and inherit its model/displayManager. The `signal` argument should be forwarded into long-running internal work (nested agent runs, fetches) so abort propagates; tools that ignore it still get the executor's abortable-promise unwind for free, and tools marked `unAbortable: true` should ignore `signal` entirely. Most tools ignore both.
 
+### Tool call identity — the sixth argument, `call`
+
+`do(input, display, glove, signal, selection, call)`: `call` is `{ uid, id?, name }`. `uid` is Glove's own id for the call (`tc_…`): unique, never sent to a provider, saved with the call in history. `id` is the provider's id, which some providers repeat across turns and some calls lack. The result carries `call_uid`; the `tool_use`, `tool_use_start`, `tool_use_deferred` and `tool_use_result` events carry the uid; a permission request's input has `toolCallUid`; `requiresPermission(input, call)` gets the same context.
+
+The uid is stable for the life of the call: the same across retries of a throwing `do` (use it as an idempotency key), across a deferred permission's suspend and resume (another process included), and for a deferred tool run at the end of the turn. To tie something stored outside the turn (an approval, a confirmation, a payment) to the call it was made for, store the uid with it and compare in `do`. Do not tie by timestamps.
+
+```typescript
+async do(input, _display, _glove, _signal, _selection, call) {
+  const confirmation = await confirmations.get(conversationId);
+  if (confirmation?.callUid !== call?.uid) return { status: "error", data: null, message: "Not confirmed." };
+  return { status: "success", data: await payments.charge(input.amountCents, { idempotencyKey: call?.uid }) };
+}
+```
+
+Match results to calls with `toolResultAnswers(result, call)` (uid when both have one, provider id for history saved before uids). `glove-react` tools get the same arguments; a timeline tool entry has `uid`.
+
 ### ToolResultData
 
 ```typescript

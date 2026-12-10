@@ -356,8 +356,8 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
           ],
           [
             "do",
-            "(input: I, display: DisplayManagerAdapter, glove: IGloveRunnable, signal?: AbortSignal, selection?: ToolSelectionContext) => Promise<ToolResultData>",
-            "The tool's implementation. Receives input parsed and validated by inputSchema when provided; jsonSchema-only tools receive raw arguments and must validate in the implementation or bridged service. Also receives the parent's display manager, the running Glove instance (use to fold further tools at runtime), and the active request's AbortSignal. Forward the signal into long-running internal work so abort propagates. selection is the { messages, tools, signal } the calling model request chose its tools with — the same object for every call from one response, absent outside the agent loop.",
+            "(input: I, display: DisplayManagerAdapter, glove: IGloveRunnable, signal?: AbortSignal, selection?: ToolSelectionContext, call?: ToolCallContext) => Promise<ToolResultData>",
+            "The tool's implementation. Receives input parsed and validated by inputSchema when provided; jsonSchema-only tools receive raw arguments and must validate in the implementation or bridged service. Also receives the parent's display manager, the running Glove instance (use to fold further tools at runtime), and the active request's AbortSignal. Forward the signal into long-running internal work so abort propagates. selection is the { messages, tools, signal } the calling model request chose its tools with — the same object for every call from one response, absent outside the agent loop. call is { uid, id?, name }: the call this run is for. See Tool call identity.",
           ],
           [
             "generateToolSummary?",
@@ -1128,7 +1128,7 @@ try {
 class LaterDisplay extends DisplayManager {
   async pushAndWait(slot) {
     if (slot.renderer !== "permission_request") return super.pushAndWait(slot);
-    const ticket = await saveForLater(slot.input); // { toolName, toolInput, toolCallId }
+    const ticket = await saveForLater(slot.input); // { toolName, toolInput, toolCallId, toolCallUid }
     throw new ToolPermissionDeferred("Waiting for the person.", { ticket });
   }
 }
@@ -1193,7 +1193,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
           <strong>When the turn ends</strong>, the queued calls run in the order they were
           made: after the final response, before <code>turn_end</code> and before{" "}
           <code>processRequest</code> resolves. Permission is not asked for again, and{" "}
-          <code>do</code> gets no <code>selection</code>. A call that fails does not fail the
+          <code>do</code> gets no <code>selection</code>; it does get its <code>call</code>. A call that fails does not fail the
           turn.
         </li>
         <li>
@@ -1373,24 +1373,24 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       status: "success" | "error" | "aborted" | "suspended"; duration_ms: number; error?: string }
   // Streamed events carry the request_id of the model request they belong to
   | { type: "text_delta"; text: string; request_id?: string }
-  | { type: "tool_use"; id: string; name: string; input: unknown; request_id?: string }
+  | { type: "tool_use"; id: string; uid?: string; name: string; input: unknown; request_id?: string }
   | { type: "model_response"; text: string; tool_calls?: ToolCall[];
       stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[];
       stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
-  | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
-  | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
-  | { type: "tool_use_result"; tool_name: string; call_id?: string;
-      result: ToolResultData; id?: string; name?: string; duration_ms?: number }
+  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_deferred"; id?: string; uid?: string; name: string; input: unknown }
+  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string;
+      result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number;
       summary_message: Message; consumption: TokenConsumptionCounter }
   | { type: "token_consumption"; consumption: TokenConsumptionCounter }
   | { type: "hook_invoked"; name: string }
   | { type: "skill_invoked"; name: string; source: "user" | "agent"; args?: string }
-  | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string }
+  | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string; call_uid?: string }
   | { type: "subagent_completed"; name: string; status: "success" | "error";
-      message?: string; call_id?: string }
+      message?: string; call_id?: string; call_uid?: string }
   | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" };`}
         language="typescript"
       />
@@ -1453,7 +1453,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
           [
             "tool_use_result",
             "Executor",
-            "Result of executing a tool. Includes tool_name, call_id, and the full ToolResultData.",
+            "Result of executing a tool. Includes tool_name, call_id, call_uid, and the full ToolResultData.",
           ],
           [
             "compaction_start",
@@ -2012,8 +2012,8 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I) => boolean)",
-            "Permission gate. boolean applies to every call; (input) => boolean runs on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean)",
+            "Permission gate. boolean applies to every call; (input, call) => boolean runs on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
           ],
           [
             "unAbortable?",
@@ -2026,9 +2026,9 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
             "When true, calls to this tool are queued and run when the turn ends. The agent loop, GloveVoice, RealtimeSession and RealtimeAgent all honour it. A caller that runs the Executor itself runs the tool at once unless it passes a deferral to executeToolStack.",
           ],
           [
-            "run(input, handOver?, signal?, selection?)",
+            "run(input, handOver?, signal?, selection?, call?)",
             "Promise<ToolResultData>",
-            "Execute the tool with input parsed and validated by input_schema when provided. jsonSchema-only tools receive raw arguments and must validate in the implementation or bridged service. handOver delegates to the renderer / display stack. signal is the active request's AbortSignal — forward it into long-running internal work (e.g. a child Glove run) so abort propagates. Tools marked unAbortable should ignore signal. selection is the calling request's tool-selection context.",
+            "Execute the tool with input parsed and validated by input_schema when provided. jsonSchema-only tools receive raw arguments and must validate in the implementation or bridged service. handOver delegates to the renderer / display stack. signal is the active request's AbortSignal — forward it into long-running internal work (e.g. a child Glove run) so abort propagates. Tools marked unAbortable should ignore signal. selection is the calling request's tool-selection context. call is the ToolCallContext of the call being run: { uid, id?, name }.",
           ],
           [
             "generateSummary?(args)",
@@ -2052,7 +2052,12 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           [
             "id?",
             "string",
-            "Optional call identifier for correlating calls with results.",
+            "The provider's identifier for the call. It is sent back to the provider with the result. Some providers repeat ids across turns, and some calls have none.",
+          ],
+          [
+            "uid?",
+            "string",
+            "Glove's own identifier for the call (tc_…). Unique, never sent to a provider, and saved with the call, so it is the same after a restart. Set on every call Glove runs; absent only in history saved by older versions.",
           ],
         ]}
       />
@@ -2070,7 +2075,12 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           [
             "call_id?",
             "string",
-            "Identifier correlating this result with its ToolCall.",
+            "The provider id of the call this result answers.",
+          ],
+          [
+            "call_uid?",
+            "string",
+            "The uid of the call this result answers. Use toolResultAnswers(result, call) to match the two: it compares uids when both sides have one and falls back to the provider id for older history.",
           ],
           [
             "result",
@@ -2079,6 +2089,73 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           ],
         ]}
       />
+
+      <h2 id="tool-call-identity">Tool call identity</h2>
+
+      <p>
+        A tool call has two identifiers. <code>id</code> is the provider&apos;s: Glove sends
+        it back with the result so the model can pair the two, but a provider may repeat an
+        id in a later turn, and some calls have none. <code>uid</code> is Glove&apos;s own.
+        Glove assigns it when the model makes the call, never sends it to a provider, and
+        saves it with the call. The result carries it as <code>call_uid</code>, and the{" "}
+        <code>tool_use</code>, <code>tool_use_start</code>, <code>tool_use_deferred</code> and{" "}
+        <code>tool_use_result</code> events carry it too.
+      </p>
+
+      <p>
+        A tool is told which call it is running for. <code>do</code> receives a{" "}
+        <code>ToolCallContext</code> as its last argument, and so does a{" "}
+        <code>requiresPermission</code> function. A permission request names the call as{" "}
+        <code>toolCallUid</code>.
+      </p>
+
+      <CodeBlock
+        code={`import type { ToolCallContext } from "glove-core";
+
+glove.fold({
+  name: "charge_card",
+  description: "Charge the customer's card.",
+  inputSchema: z.object({ amountCents: z.number().int().positive() }),
+  requiresPermission: true,
+  async do(input, _display, _glove, _signal, _selection, call) {
+    // call: { uid: "tc_…", id?: "call_7", name: "charge_card" }
+    const receipt = await payments.charge(input.amountCents, {
+      idempotencyKey: call?.uid,
+    });
+    return { status: "success", data: receipt };
+  },
+});`}
+        language="typescript"
+      />
+
+      <p>
+        The uid stays the same for as long as the call exists:
+      </p>
+
+      <ul>
+        <li>
+          A <code>do</code> that throws is retried with the same <code>call</code>, so the
+          uid works as an idempotency key.
+        </li>
+        <li>
+          A call that waits on a{" "}
+          <a href="#deferred-permissions">deferred permission</a> has the same uid when it
+          resumes, in another process if need be. Store the uid with the decision and the
+          tool can check that the decision it finds was made for its own call.
+        </li>
+        <li>
+          A <a href="#deferred-tools">deferred tool</a> gets the uid of the call the model
+          made, and its outcome names that uid.
+        </li>
+      </ul>
+
+      <p>
+        To pair calls with results yourself, use{" "}
+        <code>toolResultAnswers(result, call)</code>. It compares uids when both sides have
+        one and falls back to the provider id, so history saved before uids existed still
+        matches. <code>call</code> is absent when something other than Glove invokes a
+        tool&apos;s <code>run</code> directly without passing one.
+      </p>
 
       <h2 id="tool-result-data">ToolResultData</h2>
 

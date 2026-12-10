@@ -47,6 +47,8 @@ import {
   Context,
   deferredToolResultsMessage,
   Executor,
+  newToolCallUid,
+  toolCallContext,
   type IGloveRunnable,
   type Message,
   type ModelAdapter,
@@ -55,6 +57,7 @@ import {
   type SubscriberEvent,
   type Tool,
   type ToolCall,
+  type ToolCallContext,
   type ToolResult,
   type ToolResultData,
   type TurnHold,
@@ -92,6 +95,8 @@ export interface PermissionRequest {
   input: unknown;
   /** Aborts when the call is cancelled or the session stops: withdraw the question. */
   signal: AbortSignal;
+  /** The call being asked about. `call.uid` is what the tool's `run` is given if it is allowed. */
+  call: ToolCallContext;
 }
 
 /**
@@ -175,7 +180,10 @@ export interface RealtimeSessionConfig {
 }
 
 export interface ToolActivity {
+  /** The provider's id for the call. */
   callId: string;
+  /** Glove's id for the call: `ToolCall.uid`, the `uid` the tool was given. */
+  uid?: string;
   name: string;
   input: unknown;
 }
@@ -855,14 +863,19 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
       input = rawArgs;
       badJson = true;
     }
-    void this.notify("tool_use", { id: callId, name, input });
-    this.emit("tool_started", { callId, name, input });
+    // One object for the executor and the store, so the saved call carries
+    // the uid its tool ran under.
+    const toolCall: ToolCall = { tool_name: name, input_args: input, id: callId, uid: newToolCallUid() };
+    const uid = toolCall.uid;
+    void this.notify("tool_use", { id: callId, uid, name, input });
+    this.emit("tool_started", { callId, uid, name, input });
 
     try {
       if (badJson) throw new ToolRefusal("Arguments were not valid JSON.");
       const tools = this.tools as Tool<unknown>[];
       const tool = tools.find((t) => t.name.toLowerCase() === name.toLowerCase());
-      if (tool && await gated(tool, input) && !(await this.permit(tool, input, controller.signal))) {
+      const call = toolCallContext(toolCall);
+      if (tool && await gated(tool, input, call) && !(await this.permit(tool, input, controller.signal, call))) {
         throw new ToolRefusal(`Permission denied for tool "${tool.name}". The user has not granted permission to run this tool.`);
       }
 
@@ -872,28 +885,27 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
       const executor = new Executor(this.cfg.maxToolRetries ?? 0);
       executor.tools = tools;
       executor.addSubscriber(this.executorBridge);
-      executor.addToolCallToStack({ tool_name: name, input_args: input, id: callId });
+      executor.addToolCallToStack(toolCall);
       // A deferred tool is checked and acknowledged here; it runs once the
       // reply that follows the acknowledgement has finished.
       const [first] = await executor.executeToolStack(this.handOver, controller.signal, undefined, undefined, {
         queue: (call) => { queued.push(call); },
       });
-      result = first ?? { tool_name: name, call_id: callId, result: { status: "error", data: null, message: "The tool produced no result." } };
+      result = first ?? { tool_name: name, call_id: callId, call_uid: uid, result: { status: "error", data: null, message: "The tool produced no result." } };
     } catch (error) {
       const message = error instanceof ToolRefusal ? error.message : `Tool failed: ${asError(error).message}`;
-      result = { tool_name: name, call_id: callId, result: { status: "error", data: null, message }, duration_ms: Date.now() - startedAt };
+      result = { tool_name: name, call_id: callId, call_uid: uid, result: { status: "error", data: null, message }, duration_ms: Date.now() - startedAt };
       // The Executor reports its own results; refusals made here are reported here.
-      void this.notify("tool_use_result", { ...result, id: callId, name });
+      void this.notify("tool_use_result", { ...result, id: callId, uid, name });
     }
 
     this.pending.delete(callId);
     const durationMs = result.duration_ms ?? Date.now() - startedAt;
     // A queued call finishes when it runs.
-    if (!queued.length) this.emit("tool_finished", { callId, name, input }, result.result, durationMs);
+    if (!queued.length) this.emit("tool_finished", { callId, uid, name, input }, result.result, durationMs);
 
     // The call and its result enter the store together, so a later text turn
     // never sees a call without its result.
-    const toolCall: ToolCall = { tool_name: name, input_args: input, id: callId };
     this.persist([
       { sender: "agent", text: "", tool_calls: [toolCall] },
       { sender: "user", text: "tool results", tool_results: [result] },
@@ -1012,7 +1024,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
   private reportQueuedCalls(calls: ToolCall[], results: ToolResult[]): void {
     for (const [index, result] of results.entries()) {
       const call = calls[index];
-      this.emit("tool_finished", { callId: call.id ?? "", name: call.tool_name, input: call.input_args }, result.result, result.duration_ms ?? 0);
+      this.emit("tool_finished", { callId: call.id ?? "", ...(call.uid ? { uid: call.uid } : {}), name: call.tool_name, input: call.input_args }, result.result, result.duration_ms ?? 0);
     }
     const message = deferredToolResultsMessage(results);
     this.persist([message]);
@@ -1021,7 +1033,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
     }
   }
 
-  private async permit(tool: Tool<unknown>, input: unknown, signal: AbortSignal): Promise<boolean> {
+  private async permit(tool: Tool<unknown>, input: unknown, signal: AbortSignal, call: ToolCallContext): Promise<boolean> {
     const store = this.agent.store;
     if (store.getPermission) {
       const status = await store.getPermission(tool.name, input);
@@ -1044,7 +1056,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
     let withdraw = () => {};
     if (policy === "display") {
       const display = this.agent.displayManager;
-      const request = { renderer: "permission_request", toolName: tool.name, toolInput: input };
+      const request = { renderer: "permission_request", toolName: tool.name, toolInput: input, ...(call.id ? { toolCallId: call.id } : {}), toolCallUid: call.uid };
       answer = display.pushAndWait({ renderer: "permission_request", input: request });
       const slot = display.stack.find((entry) => entry.input === request);
       withdraw = () => {
@@ -1053,7 +1065,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
         display.removeSlot(slot.id);
       };
     } else {
-      answer = Promise.resolve(policy({ tool: tool.name, input, signal }));
+      answer = Promise.resolve(policy({ tool: tool.name, input, signal, call }));
     }
     answer.catch(() => {});
     let allowed: boolean;
@@ -1530,9 +1542,9 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
 
 class ToolRefusal extends Error {}
 
-async function gated(tool: Tool<unknown>, input: unknown): Promise<boolean> {
+async function gated(tool: Tool<unknown>, input: unknown, call: ToolCallContext): Promise<boolean> {
   return typeof tool.requiresPermission === "function"
-    ? Boolean(await tool.requiresPermission(input))
+    ? Boolean(await tool.requiresPermission(input, call))
     : Boolean(tool.requiresPermission);
 }
 

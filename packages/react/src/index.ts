@@ -34,6 +34,8 @@ export type {
   ContentPart,
   Slot,
   ToolResultData,
+  ToolCallContext,
+  ToolSelectionContext,
   StoreAdapter,
   ModelAdapter,
   SubscriberAdapter,

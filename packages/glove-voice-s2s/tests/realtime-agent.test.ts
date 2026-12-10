@@ -558,3 +558,42 @@ test("a deferred tool can end the call, and a bad input is still refused at once
   assert.equal(adapter.connected, false, "the tool hung up");
   assert.equal(adapter.injected.length, injected, "nothing is said into a call that has ended");
 });
+
+test("a tool is told which call it runs for, and a deferred one keeps that call until it runs", async () => {
+  const adapter = new FakeAdapter();
+  const seen: any[] = [];
+  const tool = (name: string, deferred = false) => ({
+    name,
+    description: name,
+    deferred,
+    input_schema: z.object({}),
+    run: async (_input: any, _handOver: any, _signal: any, _selection: any, call: any) => {
+      seen.push(call);
+      return { status: "success", data: "ok" };
+    },
+  });
+  const rt = new RealtimeAgent({ agent: fakeAgent([tool("look_up"), tool("hang_up", true)]), adapter });
+  await rt.start();
+
+  // The provider repeats its id from one call to the next.
+  adapter.emit("tool_call", { callId: "c1", name: "look_up", arguments: "{}" });
+  await new Promise((r) => setTimeout(r, 10));
+  adapter.emit("tool_call", { callId: "c1", name: "look_up", arguments: "{}" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(seen.length, 2);
+  assert.match(seen[0].uid, /^tc_/);
+  assert.notEqual(seen[0].uid, seen[1].uid);
+  assert.deepEqual({ id: seen[0].id, name: seen[0].name }, { id: "c1", name: "look_up" });
+
+  adapter.emit("tool_call", { callId: "c2", name: "hang_up", arguments: "{}" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(seen.length, 2, "queued, not run");
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(seen.length, 3);
+  assert.deepEqual({ id: seen[2].id, name: seen[2].name }, { id: "c2", name: "hang_up" });
+  assert.match(seen[2].uid, /^tc_/);
+  assert.ok(!seen.slice(0, 2).some((call) => call.uid === seen[2].uid));
+  await rt.stop();
+});

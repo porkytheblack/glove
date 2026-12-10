@@ -1,8 +1,10 @@
 import { Effect } from "effect";
 import {
   getToolJsonSchema,
+  newToolCallUid,
   type IGloveRunnable,
   type Tool,
+  type ToolCallContext,
 } from "glove-core";
 import {
   JsSession,
@@ -352,12 +354,14 @@ async function runProgrammaticTool(
   input: unknown,
   signal?: AbortSignal,
 ) {
-  if (tool.unAbortable || !signal) return tool.run(input, undefined, signal);
+  // Each call a program makes is its own call, with its own uid.
+  const call: ToolCallContext = { uid: newToolCallUid(), name: tool.name };
+  if (tool.unAbortable || !signal) return tool.run(input, undefined, signal, undefined, call);
   if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
   return new Promise<Awaited<ReturnType<Tool<unknown>["run"]>>>((resolve, reject) => {
     const abort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     signal.addEventListener("abort", abort, { once: true });
-    tool.run(input, undefined, signal).then(
+    tool.run(input, undefined, signal, undefined, call).then(
       (value) => {
         signal.removeEventListener("abort", abort);
         resolve(value);
