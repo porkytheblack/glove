@@ -17,6 +17,28 @@ export { physicalRoots, readRootOf } from "./physical.js";
 /** The environment a command runs with: what its name finds on PATH and what configuration it reads. */
 export type CommandEnv = Readonly<Record<string, string | undefined>>;
 
+/**
+ * Where `path`, taken from the absolute directory `base`, leads as the kernel walks it: one
+ * segment at a time, each link followed before a `..` after it is applied, so `link/..` is
+ * the directory above the link's target, not the directory the link sits in. Segments that
+ * do not exist yet are joined on (a write creates them). Undefined when a link loops or
+ * cannot be read.
+ */
+export function physicalJoin(base: string, path: string): string | undefined {
+  let current: string | undefined = isAbsolute(path) ? "/" : resolve(base);
+  for (const segment of path.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      current = physicalPath(current);
+      if (current === undefined) return undefined;
+      current = dirname(current);
+      continue;
+    }
+    current = join(current, segment);
+  }
+  return physicalPath(current);
+}
+
 /** What the policy may ask about the file system to decide an inspection command. */
 export interface PathProbe {
   /**
@@ -147,9 +169,8 @@ export function fsProbe(root: string, readRoots: ReadonlyArray<string> = []): Pa
   /** A path as `resolve` returns it, as an absolute path. */
   const absoluteOf = (path: string) => (isAbsolute(path) ? path : join(top, path));
   /** Where a path outside the project leads, when that is inside a read root and is a file or directory. */
-  const outside = (absolute: string): string[] | undefined => {
-    if (!readRootOf(readRoots, absolute)) return undefined;
-    const real = physicalPath(absolute)!;
+  const outside = (absolute: string, real: string): string[] | undefined => {
+    if (!readRootOf(readRoots, real)) return undefined;
     try {
       const stat = statSync(real);
       if (!stat.isFile() && !stat.isDirectory()) return undefined;
@@ -167,9 +188,11 @@ export function fsProbe(root: string, readRoots: ReadonlyArray<string> = []): Pa
   return {
     resolve(path, cwd) {
       const absolute = isAbsolute(path) ? resolve(path) : resolve(absoluteOf(cwd), path);
-      if (!within(absolute)) return outside(absolute);
-      const real = physicalPath(absolute);
-      if (real === undefined || !within(real)) return undefined;
+      // Where it really leads: a `..` after a link goes up from the link's target, as in the kernel.
+      const real = physicalJoin(absoluteOf(cwd), path);
+      if (real === undefined) return undefined;
+      if (!within(absolute)) return outside(absolute, real);
+      if (!within(real)) return undefined;
       try {
         const stat = statSync(real);
         if (!stat.isFile() && !stat.isDirectory()) return undefined;
@@ -246,7 +269,7 @@ export function fsProbe(root: string, readRoots: ReadonlyArray<string> = []): Pa
         if (stat.isDirectory()) gitDir = dotGit;
         else if (stat.isFile()) {
           const named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
-          const target = named === undefined ? undefined : physicalPath(resolve(top, named));
+          const target = named === undefined ? undefined : physicalJoin(top, named);
           if (target === undefined || (within(target) && !inside(dotGit, target))) return "the project's .git file points into the working tree";
           gitDir = target;
         } else return "the project's .git is a link";
@@ -265,7 +288,7 @@ export function fsProbe(root: string, readRoots: ReadonlyArray<string> = []): Pa
         const value = cut < 0 ? "" : entry.slice(cut + 1);
         // Configuration read from a file the model can edit is the model's configuration.
         if (origin.startsWith("file:")) {
-          const file = physicalPath(resolve(top, origin.slice(5)));
+          const file = physicalJoin(top, origin.slice(5));
           if (file === undefined || (within(file) && !inside(gitDir, file) && !inside(dotGit, file))) return `git reads configuration from ${origin.slice(5)}, in the working tree`;
         }
         if (scope !== "global" && scope !== "system" && execKey(key, value)) return `the repository's git configuration sets ${key}, which runs a program`;

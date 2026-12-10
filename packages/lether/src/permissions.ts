@@ -219,8 +219,14 @@ export interface SplitCommand {
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
 
-/** Targets a redirection may name without touching a file. */
-const HARMLESS_TARGET = /^(?:&?\d+-?|&?-|\/dev\/null|\/dev\/stdout|\/dev\/stderr)$/;
+/** Targets a redirection may name without touching a file, whatever the operator. */
+const HARMLESS_TARGET = /^(?:\/dev\/null|\/dev\/stdout|\/dev\/stderr)$/;
+
+/**
+ * A descriptor to duplicate (`2>&1`, `<&0`), move (`>&3-`) or close (`>&-`): only after `>&`
+ * or `<&`. After `>`, `>>`, `&>`, `<` and the rest, `1` or `-` is a file of that name.
+ */
+const DESCRIPTOR_TARGET = /^(?:\d+-?|-)$/;
 
 /**
  * Take one simple command apart into assignments, words and redirections.
@@ -292,7 +298,8 @@ function parsePart(raw: string): CommandPart {
       if (token.op === "<<<") { input = "here-string"; inputs.push(`${token.text}${target}`); if (/[$`]/.test(target)) inputExpands = true; continue; }
       // "&>" and ">&file" both send output to a file; ">&2" duplicates a descriptor.
       const writes = token.op !== "<" && token.op !== "<&";
-      if (!HARMLESS_TARGET.test(target) || target === "") redirects.push({ op: token.op, target, writes });
+      const descriptor = (token.op === ">&" || token.op === "<&") && DESCRIPTOR_TARGET.test(target);
+      if (target === "" || !(descriptor || HARMLESS_TARGET.test(target))) redirects.push({ op: token.op, target, writes });
       continue;
     }
     if (!words.length && ASSIGNMENT.test(token.text)) assignments.push(token.text);
@@ -498,8 +505,11 @@ function safeAssignment(assignment: string): boolean {
 /**
  * A redirection target as a project path, or undefined when it may lie
  * outside the project or cannot be read statically (a variable, a glob).
+ * `lexical` has its `..` applied to the text; `written` keeps them, for a
+ * probe to walk as the kernel does (a `..` after a link goes up from the
+ * link's target, not from where the link sits).
  */
-function redirectPath(target: string, cwd = "."): string | undefined {
+function redirectPath(target: string, cwd = "."): { lexical: string; written: string } | undefined {
   let text = target;
   if (/^'[^']*'$/.test(text) || /^"[^"$`\\]*"$/.test(text)) text = text.slice(1, -1);
   if (!text || /[$`'"\\*?[\]{}~]/.test(text) || text.startsWith("/")) return undefined;
@@ -509,7 +519,8 @@ function redirectPath(target: string, cwd = "."): string | undefined {
     if (segment === "..") { if (!segments.length) return undefined; segments.pop(); continue; }
     segments.push(segment);
   }
-  return segments.length ? segments.join("/") : undefined;
+  if (!segments.length) return undefined;
+  return { lexical: segments.join("/"), written: cwd === "." ? text : `${cwd}/${text}` };
 }
 
 /**
@@ -797,7 +808,7 @@ export class PermissionPolicy {
       const where = redirect.writes ? "writes to" : "reads from";
       // Through a link the file written or read is the one it names: both are decided.
       const probe = this.probeFor(how.root);
-      const paths = lexical === undefined ? undefined : probe ? probe.resolve(lexical, ".") : [lexical];
+      const paths = lexical === undefined ? undefined : probe ? probe.resolve(lexical.written, ".") : [lexical.lexical];
       if (paths === undefined || paths.some((path) => isAbsolute(path))) {
         if (this.mode === "auto") continue;
         const why = how.cwd === undefined
