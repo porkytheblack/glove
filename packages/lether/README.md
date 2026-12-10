@@ -141,7 +141,8 @@ Every call has a kind: `read`, `edit`, `shell`, `internal` (the session's own re
 - A here-document is the receiving command's input, not a file read: the command is decided as usual, and an exact rule must name the here-document form to cover it. A substitution in an unquoted body still asks.
 - `> file` and `>> file` are decided as an edit of that file, with the edit tool's answer in every mode: a write outside the project, through a link out of it, or into Lether's or git's own files is not allowed unattended.
 - Read-only commands (`ls`, `cat`, `grep`, `find`, `git status`, `git diff`, `git log` and similar, with trailing filters such as `| head`) are decided as reads of the files they open, so they need no shell rule, and `cat .env` is refused like `read .env`.
-- Paths are decided as written and as they really lead, links followed.
+- Paths are decided as written and as they really lead, links followed. A `..` after a link goes up from where the link leads, as it does when the command runs.
+- A redirect target of digits or `-` is a file of that name (`> 1` writes `1`); it is a descriptor only after `>&` or `<&`.
 - Edits to `.lether/**`, `.claude/**`, `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**` and `.git` always ask. Reading or changing `.env` and `.env.*`, and reading `*.pem`, `id_rsa` and `id_ed25519`, are denied by default. Deny and ask patterns ignore case.
 - A refused call tells the model why ("Not run: …"), what to do instead where there is something, and not to retry it unchanged.
 
