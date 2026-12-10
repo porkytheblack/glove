@@ -286,10 +286,16 @@ export function mcpExtension(options: McpExtensionOptions = {}): McpExtension {
 
     catalogue: () => catalogue,
 
-    servers: () => servers.map((server) => ({
-      entry: server.entry, state: server.state, tools: server.tools.map((tool) => tool.name),
-      ...(server.reason ? { reason: server.reason } : {}),
-    })),
+    servers: () => servers.map((server) => {
+      // A server that stopped mid-session and would not start again is failed, as at setup;
+      // one that stopped and has not been called since is still ready, with a note.
+      const failure = server.state === "ready" ? connections?.failure(server.entry.name) : undefined;
+      const reason = failure ?? server.reason ?? (server.state === "ready" ? connections?.stopped(server.entry.name) : undefined);
+      return {
+        entry: server.entry, state: failure ? "failed" as const : server.state, tools: server.tools.map((tool) => tool.name),
+        ...(reason ? { reason } : {}),
+      };
+    }),
 
     deferred: () => deferred,
 

@@ -82,6 +82,12 @@ export interface Rewind {
   diff: string;
   /** False with `dryRun`, or when the tree already matched. */
   applied: boolean;
+  /**
+   * When applied: the checkpoint holding the tree as it was just before, so
+   * `rewind(undo.id)` undoes this one. Taken by the rewind (`… before rewind
+   * to C1`), unless the latest checkpoint already held that tree.
+   */
+  undo?: Checkpoint;
 }
 
 /**
@@ -568,15 +574,34 @@ export class Session {
   async rewind(id: string, options: { dryRun?: boolean } = {}): Promise<Rewind> {
     const checkpoint = this.checkpointList.find((entry) => entry.id === id);
     if (!checkpoint) throw new Error(`There is no checkpoint ${id}. Known: ${this.checkpointList.map((entry) => entry.id).join(", ") || "none"}.`);
-    const now = await this.tree(true);
-    const changes = await this.workbench.changedBetween(now, checkpoint.tree);
-    const diff = await treeDiff(this.workbench, now, checkpoint.tree);
-    const apply = !options.dryRun && now !== checkpoint.tree;
-    if (apply) {
-      await this.serial(() => this.workbench.restore(checkpoint.tree));
-      this.touched();
+    if (options.dryRun) {
+      const now = await this.tree(true);
+      const changes = await this.workbench.changedBetween(now, checkpoint.tree);
+      const diff = await treeDiff(this.workbench, now, checkpoint.tree);
+      return { checkpoint: { ...checkpoint }, changes, diff, applied: false };
     }
-    return { checkpoint: { ...checkpoint }, changes, diff, applied: apply };
+    // One section: the tree read, the checkpoint of it and the restore share the index, and no
+    // change may slip in between the checkpoint and the restore.
+    const result = await this.serial(async (): Promise<Rewind> => {
+      const now = await this.workbench.treeOid();
+      this.treeCache = now;
+      this.startTree ??= now;
+      const changes = await this.workbench.changedBetween(now, checkpoint.tree);
+      const diff = await treeDiff(this.workbench, now, checkpoint.tree);
+      if (now === checkpoint.tree) return { checkpoint: { ...checkpoint }, changes, diff, applied: false };
+      // The tree as it is, so the rewind can be undone; not again when the latest checkpoint holds it.
+      let undo = this.checkpointList.at(-1);
+      if (undo?.tree !== now) {
+        const undoId = `C${this.checkpointList.length + 1}`;
+        const recorded = await this.workbench.checkpoint(`${undoId}: before rewind to ${checkpoint.id}`, this.id);
+        undo = { id: undoId, thread: this.root.id, tool: "rewind", tree: recorded.tree, commit: recorded.commit, at: new Date().toISOString() };
+        this.checkpointList.push(undo);
+      }
+      await this.workbench.restore(checkpoint.tree);
+      return { checkpoint: { ...checkpoint }, changes, diff, applied: true, undo: { ...undo! } };
+    });
+    if (result.applied) this.touched();
+    return result;
   }
 
   // ── what threads changed ───────────────────────────────────────────────

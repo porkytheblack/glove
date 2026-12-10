@@ -82,9 +82,14 @@ export interface ConnectionOptions {
   listed?: (entry: McpServerEntry, cached: CachedServer) => void;
 }
 
-interface Live {
+export interface Live {
   connection: ConnectedMcpServerConnection;
   secrets: string[];
+  /**
+   * True once the connection closed: the server exited or the transport ended. A call that fails
+   * with this set was cut off mid-way; the next call connects again.
+   */
+  closed: boolean;
 }
 
 const LOG_LIMIT = 1_000_000;
@@ -147,6 +152,8 @@ export class McpConnections {
   private readonly live = new Map<string, Promise<Live>>();
   /** Servers that would not start, with the reason. Not retried in this session. */
   private readonly failed = new Map<string, string>();
+  /** Servers whose connection closed on its own, with when; cleared when one connects again. */
+  private readonly stoppedAt = new Map<string, string>();
   private closed = false;
 
   constructor(private readonly options: ConnectionOptions) {}
@@ -160,8 +167,17 @@ export class McpConnections {
     return this.failed.get(name);
   }
 
+  /**
+   * Why a server that was running is not connected now: it exited or closed the connection on
+   * its own. It is started again on its next call.
+   */
+  stopped(name: string): string | undefined {
+    const at = this.stoppedAt.get(name);
+    return at === undefined ? undefined : `${name} stopped unexpectedly at ${at}; it is started again on its next call.`;
+  }
+
   /** The connection for an entry, opened on the first call. Throws McpUnavailableError. */
-  async connection(entry: McpServerEntry): Promise<{ connection: ConnectedMcpServerConnection; secrets: string[] }> {
+  async connection(entry: McpServerEntry): Promise<Readonly<Live>> {
     return this.get(entry);
   }
 
@@ -171,7 +187,9 @@ export class McpConnections {
     if (failure) return Promise.reject(new McpUnavailableError(entry.name, failure, false));
     let pending = this.live.get(entry.name);
     if (!pending) {
-      pending = this.open(entry);
+      const slot: { pending?: Promise<Live> } = {};
+      pending = this.open(entry, slot);
+      slot.pending = pending;
       this.live.set(entry.name, pending);
       pending.catch(() => { if (this.live.get(entry.name) === pending) this.live.delete(entry.name); });
     }
@@ -185,7 +203,7 @@ export class McpConnections {
     if (pending) await pending.then((live) => live.connection.close()).catch(() => undefined);
   }
 
-  private async open(entry: McpServerEntry): Promise<Live> {
+  private async open(entry: McpServerEntry, slot: { pending?: Promise<Live> }): Promise<Live> {
     if (!this.options.mayStart(entry)) {
       throw new McpUnavailableError(entry.name, `${entry.name} is defined by the ${entry.source} (${entry.origin}) and has not been approved, so it was not started.`, false);
     }
@@ -253,13 +271,34 @@ export class McpConnections {
       throw new McpUnavailableError(entry.name, "The session has ended.", false);
     }
     this.captureStderr(entry.name, connection, secrets);
+    const live: Live = { connection, secrets, closed: false };
+    // A server that exits (or a transport that ends) leaves the client "Not connected" for good:
+    // drop the entry so the next call connects again. Only the current entry: one dropped by
+    // reset or closeAll is closing on purpose. A call in flight fails; it is not retried here.
+    const raw = connection.raw as { onclose?: () => void };
+    const previous = raw.onclose;
+    raw.onclose = () => {
+      previous?.();
+      if (live.closed) return;
+      live.closed = true;
+      if (this.closed || this.live.get(entry.name) !== slot.pending) return;
+      this.live.delete(entry.name);
+      this.stoppedAt.set(entry.name, new Date().toISOString());
+    };
     const relist = async () => {
       const cached = await this.refreshCache(entry, connection, secrets);
       if (!this.closed) this.options.listed?.(entry, cached);
     };
     connection.onToolsChanged?.(() => relist().catch(() => undefined));
     await relist().catch(() => undefined);
-    return { connection, secrets };
+    if (live.closed && !this.closed) {
+      // It answered the handshake and then went away: a start that failed, not retried.
+      const message = `The MCP server ${entry.name} could not be started: it exited right after starting. The user can see why with \`lether mcp status ${entry.name}\`${transport.kind === "stdio" ? `, which shows its error output` : ""}.`;
+      this.failed.set(entry.name, message);
+      throw new McpUnavailableError(entry.name, message, false);
+    }
+    this.stoppedAt.delete(entry.name);
+    return live;
   }
 
   /** Keep a server's error output in a log the user can read, redacted and bounded. */

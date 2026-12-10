@@ -66,18 +66,62 @@ export async function unavailable(context: BridgeContext, cause: unknown): Promi
   return { ok: false, text: `The call to ${entry.name} failed: ${cause instanceof Error ? cause.message : String(cause)}` };
 }
 
-/** Run something against the live connection, mapping every failure to a result, and redacting what comes back. */
+/** Thrown when the caller's signal ends a call: the gateway turns it into its aborted result. */
+export class McpCallAborted extends Error {
+  constructor(server: string) {
+    super(`The call to ${server} was cancelled.`);
+    this.name = "AbortError";
+  }
+}
+
+/**
+ * `promise`, or a rejection with McpCallAborted as soon as `signal` aborts. The request is
+ * abandoned, not cancelled on the server: its late answer, if any, is dropped.
+ */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined, server: string): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(new McpCallAborted(server));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new McpCallAborted(server));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+      (cause: unknown) => { signal.removeEventListener("abort", onAbort); reject(cause); },
+    );
+  });
+}
+
+/**
+ * Run something against the live connection, mapping every failure to a result, and redacting
+ * what comes back. When `signal` aborts, the call ends at once by throwing (the gateway's
+ * aborted result). A call cut off because the server stopped is reported as such and not
+ * retried: it may have taken effect.
+ */
 export async function withConnection(
   context: BridgeContext,
   work: (connection: Awaited<ReturnType<McpConnections["connection"]>>["connection"]) => Promise<ToolOutput>,
+  signal?: AbortSignal,
 ): Promise<ToolOutput> {
+  const server = context.entry.name;
   let secrets: string[] = [];
+  let live: Awaited<ReturnType<McpConnections["connection"]>> | undefined;
   try {
-    const live = await context.connections.connection(context.entry);
+    live = await abortable(context.connections.connection(context.entry), signal, server);
     secrets = live.secrets;
-    const output = await work(live.connection);
+    const output = await abortable(work(live.connection), signal, server);
     return { ok: output.ok, text: redact(output.text, secrets) };
   } catch (cause) {
+    if (signal?.aborted) throw cause instanceof McpCallAborted ? cause : new McpCallAborted(server);
+    if (live?.closed && !(cause instanceof McpUnavailableError) && !isAuthFailure(cause)) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      return {
+        ok: false,
+        text: redact(`The MCP server ${server} stopped while the call was running (${detail}), so the call failed. It was not retried: it may or may not have taken effect, so check before calling it again. The server is started again on the next call.`, secrets),
+      };
+    }
     const output = await unavailable(context, cause);
     return { ok: false, text: redact(output.text, secrets) };
   }
@@ -92,13 +136,13 @@ export function bridgeTool(context: BridgeContext, tool: McpToolDef, name: strin
     // Offered as the server wrote it: a round trip through zod would lose what it cannot express.
     jsonSchema: jsonSchemaFor(tool.inputSchema),
     kind: readOnly ? "read" : "external",
-    run: (input) => withConnection(context, async (connection) => {
+    run: (input, signal) => withConnection(context, async (connection) => {
       const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
       const result = await connection.callTool(tool.name, args);
       const text = contentText(result);
       if (result.isError) return { ok: false, text: text || `${name} returned an error with no message.` };
       return { ok: true, text: text || "(no content)" };
-    }),
+    }, signal),
   };
 }
 
@@ -114,22 +158,22 @@ export function resourceTools(context: BridgeContext, taken: ReadonlySet<string>
     description: `List the resources (documents, records) the MCP server ${server} offers.`,
     inputSchema: resourceList,
     kind: "read",
-    run: (input) => withConnection(context, async (connection) => {
+    run: (input, signal) => withConnection(context, async (connection) => {
       const page = await connection.listResources(input.cursor);
       const lines = page.resources.map((resource) => `${resource.uri}  ${resource.name}${resource.description ? ` — ${resource.description}` : ""}`);
       return { ok: true, text: [lines.join("\n") || "(no resources)", ...(page.nextCursor ? [`nextCursor: ${page.nextCursor}`] : [])].join("\n") };
-    }),
+    }, signal),
   };
   const read: LetherTool<z.infer<typeof resourceRead>> = {
     name: `${server}__read_resource`,
     description: `Read one resource from the MCP server ${server} by its uri.`,
     inputSchema: resourceRead,
     kind: "read",
-    run: (input) => withConnection(context, async (connection) => {
+    run: (input, signal) => withConnection(context, async (connection) => {
       const result = await connection.readResource(input.uri);
       const text = result.contents.map((content) => ("text" in content ? content.text : `[binary ${content.mimeType ?? "content"}, ${Math.floor((content.blob.length * 3) / 4)} bytes, not shown]`)).join("\n");
       return { ok: true, text: text || "(empty)" };
-    }),
+    }, signal),
   };
   for (const tool of [list, read]) if (!taken.has(tool.name)) tools.push(tool);
   return tools;

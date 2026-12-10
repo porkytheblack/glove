@@ -140,15 +140,31 @@ export function checkoutView(session: Session, thread: string, bench: HostWorkbe
     async rewind(id: string, options: { dryRun?: boolean } = {}): Promise<Rewind> {
       const checkpoint = checkpoints.find((entry) => entry.id === id);
       if (!checkpoint) throw new Error(`There is no checkpoint ${id} in this worktree. Known: ${checkpoints.map((entry) => entry.id).join(", ") || "none"}.`);
-      const now = await tree(true);
-      const changes = await bench.changedBetween(now, checkpoint.tree);
-      const diff = await treeDiff(bench, now, checkpoint.tree);
-      const apply = !options.dryRun && now !== checkpoint.tree;
-      if (apply) {
-        await serial(() => bench.restore(checkpoint.tree));
-        view.touched();
+      if (options.dryRun) {
+        const now = await tree(true);
+        return { checkpoint: { ...checkpoint }, changes: await bench.changedBetween(now, checkpoint.tree), diff: await treeDiff(bench, now, checkpoint.tree), applied: false };
       }
-      return { checkpoint: { ...checkpoint }, changes, diff, applied: apply };
+      // One section, as in the session's own rewind: the tree as it is becomes a checkpoint
+      // before the files are put back, so the rewind can be undone.
+      const result = await serial(async (): Promise<Rewind> => {
+        const now = await bench.treeOid();
+        cache = now;
+        start ??= now;
+        const changes = await bench.changedBetween(now, checkpoint.tree);
+        const diff = await treeDiff(bench, now, checkpoint.tree);
+        if (now === checkpoint.tree) return { checkpoint: { ...checkpoint }, changes, diff, applied: false };
+        let undo = checkpoints.at(-1);
+        if (undo?.tree !== now) {
+          const undoId = `${thread}.C${checkpoints.length + 1}`;
+          const recorded = await bench.checkpoint(`${undoId}: before rewind to ${checkpoint.id}`, `${session.id}-${thread}`);
+          undo = { id: undoId, thread, tool: "rewind", tree: recorded.tree, commit: recorded.commit, at: new Date().toISOString() };
+          checkpoints.push(undo);
+        }
+        await bench.restore(checkpoint.tree);
+        return { checkpoint: { ...checkpoint }, changes, diff, applied: true, undo: { ...undo! } };
+      });
+      if (result.applied) view.touched();
+      return result;
     },
     checkoutSnapshot(): CheckoutSnapshot {
       return {
