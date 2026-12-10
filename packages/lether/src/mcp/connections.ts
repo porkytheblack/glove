@@ -1,0 +1,252 @@
+/**
+ * Connections to MCP servers for one session: opened on first use, reused,
+ * closed together. Also the on-disk cache of each server's tool list, keyed
+ * by configuration hash, so tools can be offered before anything starts.
+ */
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { connectMcpEntry, type ConnectedMcpServerConnection, type McpAdapter, type McpCatalogueEntry, type McpPromptDef, type McpToolDef } from "glove-mcp";
+import { redact, resolveServer, type McpServerEntry, type ResolvedServer } from "./config.js";
+import { NotLoggedInError, loginCommand, mcpCredentialStore, storedAccessToken } from "./credentials.js";
+
+/** What is known about a server without connecting to it. */
+export interface CachedServer {
+  version: 1;
+  name: string;
+  hash: string;
+  tools: McpToolDef[];
+  resources: boolean;
+  prompts: McpPromptDef[];
+  /** First line of the server's own instructions, when it gave any. */
+  summary?: string;
+}
+
+export function cachePath(cacheDir: string, entry: Pick<McpServerEntry, "name" | "hash">): string {
+  return join(cacheDir, "mcp", `${entry.name}-${entry.hash.slice(0, 16)}.json`);
+}
+
+export function readCache(cacheDir: string, entry: McpServerEntry): CachedServer | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath(cacheDir, entry), "utf8")) as CachedServer;
+    if (parsed.version !== 1 || parsed.hash !== entry.hash || !Array.isArray(parsed.tools)) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCache(cacheDir: string, cached: CachedServer): void {
+  const path = cachePath(cacheDir, cached);
+  mkdirSync(join(cacheDir, "mcp"), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(cached, null, 2));
+  renameSync(temporary, path);
+}
+
+/** Server-supplied text is redacted of every secret before it is cached or shown. */
+function redactValue<T>(value: T, secrets: ReadonlyArray<string>): T {
+  if (!secrets.length) return value;
+  return JSON.parse(redact(JSON.stringify(value), secrets)) as T;
+}
+
+export function isAuthFailure(cause: unknown): boolean {
+  if (cause instanceof NotLoggedInError) return true;
+  if (!cause || typeof cause !== "object") return false;
+  const { code, status, name, message } = cause as { code?: unknown; status?: unknown; name?: unknown; message?: unknown };
+  if (code === 401 || status === 401 || name === "UnauthorizedError") return true;
+  return typeof message === "string" && (/\b401\b/.test(message) || /unauthori[sz]ed/i.test(message));
+}
+
+export class McpUnavailableError extends Error {
+  constructor(readonly server: string, message: string, readonly auth: boolean) {
+    super(message);
+    this.name = "McpUnavailableError";
+  }
+}
+
+export interface ConnectionOptions {
+  root: string;
+  home: string;
+  env: Readonly<Record<string, string | undefined>>;
+  cacheDir: string;
+  connectTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  clientInfo?: { name: string; version: string };
+  /** The last word on whether an entry may start: approval, checked again here. */
+  mayStart: (entry: McpServerEntry) => boolean;
+}
+
+interface Live {
+  connection: ConnectedMcpServerConnection;
+  secrets: string[];
+}
+
+const LOG_LIMIT = 1_000_000;
+
+export class McpConnections {
+  private readonly live = new Map<string, Promise<Live>>();
+  /** Servers that would not start, with the reason. Not retried in this session. */
+  private readonly failed = new Map<string, string>();
+  private closed = false;
+
+  constructor(private readonly options: ConnectionOptions) {}
+
+  logPath(name: string): string {
+    return join(this.options.cacheDir, "mcp", "logs", `${name}.log`);
+  }
+
+  /** Why a server is unavailable for the rest of the session, if it is. */
+  failure(name: string): string | undefined {
+    return this.failed.get(name);
+  }
+
+  /** The connection for an entry, opened on the first call. Throws McpUnavailableError. */
+  async connection(entry: McpServerEntry): Promise<{ connection: ConnectedMcpServerConnection; secrets: string[] }> {
+    return this.get(entry);
+  }
+
+  private get(entry: McpServerEntry): Promise<Live> {
+    if (this.closed) return Promise.reject(new McpUnavailableError(entry.name, "The session has ended.", false));
+    const failure = this.failed.get(entry.name);
+    if (failure) return Promise.reject(new McpUnavailableError(entry.name, failure, false));
+    let pending = this.live.get(entry.name);
+    if (!pending) {
+      pending = this.open(entry);
+      this.live.set(entry.name, pending);
+      pending.catch(() => { if (this.live.get(entry.name) === pending) this.live.delete(entry.name); });
+    }
+    return pending;
+  }
+
+  /** Drop a connection whose credentials were refused, so the next call connects again with fresh ones. */
+  async reset(entry: McpServerEntry): Promise<void> {
+    const pending = this.live.get(entry.name);
+    this.live.delete(entry.name);
+    if (pending) await pending.then((live) => live.connection.close()).catch(() => undefined);
+  }
+
+  private async open(entry: McpServerEntry): Promise<Live> {
+    if (!this.options.mayStart(entry)) {
+      throw new McpUnavailableError(entry.name, `${entry.name} is defined by the ${entry.source} (${entry.origin}) and has not been approved, so it was not started.`, false);
+    }
+    const { root, env, home } = this.options;
+    let resolved: ResolvedServer;
+    try {
+      resolved = resolveServer(entry, env, root);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      this.failed.set(entry.name, message);
+      throw new McpUnavailableError(entry.name, message, false);
+    }
+    const secrets = [...resolved.secrets];
+    const { transport } = resolved;
+    let token: string | undefined;
+    if (transport.kind === "http" && !Object.keys(transport.headers).some((key) => key.toLowerCase() === "authorization")) {
+      token = await storedAccessToken(mcpCredentialStore(home), entry.name, transport.url).catch(() => undefined);
+      if (token) secrets.push(token);
+    }
+    const adapter: McpAdapter = {
+      identifier: `lether:${entry.name}`,
+      getActive: async () => [entry.name],
+      activate: async () => undefined,
+      deactivate: async () => undefined,
+      getStdioEnvironment: async () => (transport.kind === "stdio" ? transport.env : {}),
+      getAuthHeaders: async () => {
+        if (transport.kind !== "http") return {};
+        if (token) return { ...transport.headers, Authorization: `Bearer ${token}` };
+        if (entry.definition.oauth && !Object.keys(transport.headers).some((key) => key.toLowerCase() === "authorization")) {
+          throw new NotLoggedInError(entry.name);
+        }
+        return transport.headers;
+      },
+    };
+    const definition = entry.definition;
+    const catalogueEntry = {
+      id: entry.name,
+      name: entry.name,
+      description: entry.description ?? entry.name,
+      ...(transport.kind === "stdio"
+        ? { transport: { kind: "stdio" as const, command: transport.command, args: transport.args, cwd: transport.cwd } }
+        : { url: transport.url }),
+      ...(definition.includeTools ? { includeTools: [...definition.includeTools] } : {}),
+      ...(definition.excludeTools ? { excludeTools: [...definition.excludeTools] } : {}),
+      connectTimeoutMs: definition.timeout ?? this.options.connectTimeoutMs ?? 30_000,
+      requestTimeoutMs: this.options.requestTimeoutMs ?? 60_000,
+    } as McpCatalogueEntry;
+    let connection: ConnectedMcpServerConnection;
+    try {
+      connection = await connectMcpEntry({ adapter, entry: catalogueEntry, clientInfo: this.options.clientInfo ?? { name: "lether", version: "0.0.1" } });
+    } catch (cause) {
+      const auth = isAuthFailure(cause);
+      const detail = redact(cause instanceof Error ? cause.message : String(cause), secrets);
+      const message = cause instanceof NotLoggedInError
+        ? cause.message
+        : auth
+        ? `${entry.name} refused the credentials (${detail}). The user can sign in again with \`${loginCommand(entry.name)}\`.`
+        : `The MCP server ${entry.name} could not be started: ${detail}. The user can see why with \`lether mcp status ${entry.name}\`${transport.kind === "stdio" ? `, which shows its error output` : ""}.`;
+      // A refused sign-in may be fixed mid-session; a server that will not start is not retried.
+      if (!auth) this.failed.set(entry.name, message);
+      throw new McpUnavailableError(entry.name, message, auth);
+    }
+    if (this.closed) {
+      await connection.close().catch(() => undefined);
+      throw new McpUnavailableError(entry.name, "The session has ended.", false);
+    }
+    this.captureStderr(entry.name, connection, secrets);
+    await this.refreshCache(entry, connection, secrets).catch(() => undefined);
+    return { connection, secrets };
+  }
+
+  /** Keep a server's error output in a log the user can read, redacted and bounded. */
+  private captureStderr(name: string, connection: ConnectedMcpServerConnection, secrets: string[]): void {
+    const stream = (connection.raw.transport as { stderr?: NodeJS.ReadableStream | null } | undefined)?.stderr;
+    if (!stream) return;
+    const path = this.logPath(name);
+    mkdirSync(join(this.options.cacheDir, "mcp", "logs"), { recursive: true });
+    stream.on("data", (chunk: Buffer | string) => {
+      try {
+        let size = 0;
+        try { size = statSync(path).size; } catch { /* not written yet */ }
+        if (size > LOG_LIMIT) return;
+        appendFileSync(path, redact(chunk.toString(), secrets));
+      } catch { /* the log is a convenience; never let it break a call */ }
+    });
+  }
+
+  /** List what the server offers now and store it under the entry's hash. */
+  async refreshCache(entry: McpServerEntry, connection: ConnectedMcpServerConnection, secrets: string[]): Promise<CachedServer> {
+    const tools = await connection.listTools();
+    let prompts: McpPromptDef[] = [];
+    if (connection.capabilities.prompts) prompts = (await connection.listPrompts().catch(() => ({ prompts: [] }))).prompts;
+    const instructions = connection.raw.getInstructions?.();
+    const summary = instructions?.split("\n").map((line) => line.trim()).find(Boolean)?.slice(0, 200);
+    const cached = redactValue<CachedServer>({
+      version: 1, name: entry.name, hash: entry.hash, tools, resources: connection.capabilities.resources, prompts,
+      ...(summary ? { summary } : {}),
+    }, secrets);
+    writeCache(this.options.cacheDir, cached);
+    return cached;
+  }
+
+  /** The cached listing, or connect and list when there is none. */
+  async describe(entry: McpServerEntry): Promise<CachedServer> {
+    const cached = readCache(this.options.cacheDir, entry);
+    if (cached) return cached;
+    await this.get(entry);
+    const written = readCache(this.options.cacheDir, entry);
+    if (!written) throw new McpUnavailableError(entry.name, `${entry.name} started but its tools could not be listed.`, false);
+    return written;
+  }
+
+  /** Names of the servers with a connection open or opening. */
+  connected(): string[] {
+    return [...this.live.keys()];
+  }
+
+  async closeAll(): Promise<void> {
+    this.closed = true;
+    const pending = [...this.live.values()];
+    this.live.clear();
+    await Promise.all(pending.map((entry) => entry.then((live) => live.connection.close()).catch(() => undefined)));
+  }
+}

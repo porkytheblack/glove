@@ -23,3 +23,9 @@ export {
 export { HostWorkbench, PathError, hashContent, type ExecOptions, type ExecResult } from "./workbench.js";
 export { editTool, globTool, grepTool, messageTool, readTool, shellTool, tasksTool, verifyTool, writeTool } from "./tools.js";
 export { ThreadStore } from "./store.js";
+export * as mcp from "./mcp/index.js";
+export {
+  checkMcpServer, listMcpServers, loadMcpCatalogue, loginMcpServer, logoutMcpServer, mcpExtension,
+  type McpCatalogue, type McpCheck, type McpExtension, type McpExtensionOptions, type McpPromptCommand,
+  type McpServerEntry, type McpServerStatus, type McpServerView,
+} from "./mcp/index.js";
