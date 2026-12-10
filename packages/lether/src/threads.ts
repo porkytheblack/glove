@@ -404,8 +404,17 @@ export class ThreadRegistry {
       const key = this.pairKey(from, to);
       this.exchanges.set(key, (this.exchanges.get(key) ?? 0) + 1);
       const deliver = options.deliver === false ? undefined : this.deliverers.get(to);
-      if (deliver) await deliver(message, this.envelope(message));
+      // Marked before the hand-over, as deliverPending does: a thread starting up meanwhile
+      // must not be handed the same message by its pending delivery.
       if (deliver || options.deliver === false) message.deliveredAt = new Date().toISOString();
+      if (deliver) {
+        try {
+          await deliver(message, this.envelope(message));
+        } catch (cause) {
+          delete message.deliveredAt;
+          throw cause;
+        }
+      }
       sent.push(message);
     }
     return sent;

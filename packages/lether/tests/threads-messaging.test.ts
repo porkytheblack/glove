@@ -77,6 +77,24 @@ test("threads: a parent's message to a running background child joins the child'
   assert.equal((await agent.run("Instruct the worker.")).text, "The worker has its instructions.");
 });
 
+test("threads: a message being handed over is not handed over again by a pending delivery", async () => {
+  const registry = new ThreadRegistry();
+  const root = registry.createRoot({ checkout: "/repo" });
+  const child = registry.spawn(root.id, { agent: "self", goal: "Listen." });
+  const delivered: string[] = [];
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => { release = resolve; });
+  registry.attach(child.id, async (message) => { delivered.push(message.id); await slow; });
+  const sending = registry.send(root.id, { to: child.id, body: "Once only." });
+  // The thread starts up while the send is still being delivered.
+  const pending = registry.deliverPending(child.id);
+  release();
+  const [sent] = await sending;
+  assert.equal(await pending, 0);
+  assert.deepEqual(delivered, [sent!.id]);
+  assert.ok(sent!.deliveredAt);
+});
+
 test("threads: a message to a thread that is not built yet waits and is delivered when it is", async () => {
   const registry = new ThreadRegistry();
   const root = registry.createRoot({ checkout: "/repo" });
