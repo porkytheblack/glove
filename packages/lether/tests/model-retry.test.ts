@@ -127,6 +127,34 @@ test("retrying: a later attempt gives a shared adapter this request's system pro
   assert.deepEqual(sawSystem, ["You are the root.", "You are the root."]);
 });
 
+test("retrying: one wrapper used by two requests sends each again with its own system prompt", async () => {
+  const sawSystem: string[] = [];
+  let system = "";
+  let calls = 0;
+  const shared: ModelAdapter = {
+    name: "shared",
+    setSystemPrompt: (text) => { system = text; },
+    prompt: async () => {
+      sawSystem.push(system);
+      if (++calls === 1) throw cutStream();
+      return { messages: [{ sender: "agent", text: "ok" }], tokens_in: 1, tokens_out: 1 };
+    },
+  };
+  let second: Promise<unknown> | undefined;
+  const wrapped = retrying(shared, {
+    waitsMs: [1],
+    // A second request goes through the same wrapper while the first waits to be sent again.
+    onRetry: () => {
+      wrapped.setSystemPrompt("You are thread th_2.");
+      second = wrapped.prompt({ messages: [] }, async () => undefined);
+    },
+  });
+  wrapped.setSystemPrompt("You are the root.");
+  await wrapped.prompt({ messages: [] }, async () => undefined);
+  await second;
+  assert.deepEqual(sawSystem, ["You are the root.", "You are thread th_2.", "You are the root."]);
+});
+
 test("retrying: an abort during the wait ends it with the failure, and no further attempt is made", async () => {
   let calls = 0;
   const adapter: ModelAdapter = {

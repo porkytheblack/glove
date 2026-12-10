@@ -77,6 +77,9 @@ export function retrying(adapter: ModelAdapter, options: RetryOptions): ModelAda
     get name() { return adapter.name; },
     setSystemPrompt: (systemPrompt) => { system = systemPrompt; adapter.setSystemPrompt(systemPrompt); },
     prompt: async (request, notify, signal) => {
+      // This request's prompt, taken before the first wait: by a later attempt another request
+      // through the same wrapper may have set its own.
+      const own = system;
       for (let attempt = 0; ; attempt++) {
         // A tool call announced by an attempt that then fails would stay requested for ever on
         // whatever listens. From the first one on, the attempt's events wait for it to succeed.
@@ -86,7 +89,7 @@ export function retrying(adapter: ModelAdapter, options: RetryOptions): ModelAda
           else await notify(name, data);
         };
         try {
-          if (attempt > 0 && system !== undefined) adapter.setSystemPrompt(system);
+          if (attempt > 0 && own !== undefined) adapter.setSystemPrompt(own);
           const result = await adapter.prompt(request, guarded, signal);
           for (const send of held) await send();
           return result;

@@ -216,6 +216,26 @@ test("reading a shown image again keeps it for a full stay", async () => {
   await agent.dispose();
 });
 
+test("an image the model was told is still shown outlasts the ones added after it", async () => {
+  const images: Record<string, Buffer> = {};
+  for (const name of ["a", "b", "c", "d", "e"]) images[`${name}.png`] = png(10 + name.charCodeAt(0), 12);
+  const model = new ScriptedModel({
+    root: [
+      { call: "read", input: { files: ["a.png", "b.png", "c.png", "d.png"] } },
+      { call: "read", input: { files: ["a.png", "e.png"] } },
+      (view) => {
+        assert.match(view.lastResult, /a\.png: PNG image.*Shown to you as img1 in <images> already/);
+        return { say: "Compared." };
+      },
+    ],
+  });
+  const { agent } = lether(model, images, { vision: true });
+  await agent.run("Compare a with the rest.");
+  // e took the place of b, the oldest; a, just confirmed as shown, is still there.
+  assert.deepEqual(model.seenBy("root")[2]!.media.map((part) => part.name).sort(), ["a.png", "c.png", "d.png", "e.png"]);
+  await agent.dispose();
+});
+
 test("an attached image expires after its model calls, and a new turn starts with none", async () => {
   const steps: Step[] = [{ call: "read", input: { path: "a.png" } }];
   for (let i = 0; i < IMAGE_KEEP_CALLS; i++) steps.push({ call: "read", input: { path: "README.md" } });

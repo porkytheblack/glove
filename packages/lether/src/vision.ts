@@ -256,6 +256,8 @@ export class ImageShelf {
     const found = this.images.find((image) => image.path === path && image.hash === hash);
     if (!found) return undefined;
     found.calls = 0;
+    // Told "still shown", it must outlast the images added after it: the oldest is dropped first.
+    this.images = [...this.images.filter((image) => image !== found), found];
     const { calls: _calls, ...image } = found;
     return image;
   }
