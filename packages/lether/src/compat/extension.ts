@@ -52,9 +52,9 @@ const SKILL_SUFFIX = [
 ].join(" ");
 
 /**
- * The gateway classifies a tool folded in `mount` as `other`, which plan
- * mode refuses. Pass this as `createLether`'s `kindOf` so reading a skill
- * counts as a read in every mode.
+ * The kind of the tools this layer mounts: reading a skill is a read in
+ * every mode. The extension declares this itself; the function remains for
+ * callers that classify tools in one place.
  */
 export function compatKindOf(fallback?: (tool: string) => CallKind): (tool: string) => CallKind {
   return (tool) => (tool === READ_SKILL_TOOL_NAME ? "read" : fallback?.(tool) ?? "other");
@@ -101,6 +101,7 @@ export function compatExtension(options: CompatOptions & { name?: string; skills
 
   return {
     name: options.name ?? "compat",
+    kindOf: (tool) => (want.skills && tool === READ_SKILL_TOOL_NAME ? "read" : undefined),
     state: () => state,
     setup: async (session) => { await load(session); },
     agents: async (session) => (await load(session)).agents?.agents ?? {},

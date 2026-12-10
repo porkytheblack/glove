@@ -2,11 +2,14 @@
  * The tool gateway: every tool call a thread makes passes through here.
  *
  * In order: PreToolUse hooks, the permission policy, a person's approval
- * when the policy asks, the tool itself (a throw becomes an error result),
- * a bound on what goes back to the model, then PostToolUse hooks.
+ * when the policy asks, a checkpoint before the turn's first change, the
+ * tool itself (a throw becomes an error result), redaction and a bound on
+ * what goes back to the model, a record of what the call changed, then
+ * PostToolUse hooks.
  */
 import { getToolJsonSchema, type GloveFoldArgs, type IGloveRunnable, type Tool, type ToolResultData } from "glove-core";
 import type { z } from "zod";
+import { inspectChange } from "./falsegreen.js";
 import type { CallDescriptor, CallKind, Decision } from "./permissions.js";
 import type { Session } from "./session.js";
 import type { LetherThread } from "./threads.js";
@@ -15,6 +18,8 @@ export interface ToolOutput {
   ok: boolean;
   /** What the model reads. */
   text: string;
+  /** The line that stands in for this result once it is old, when the tool knows it best. Wins over `summarize`. */
+  summary?: string;
 }
 
 export interface LetherTool<I> {
@@ -29,6 +34,12 @@ export interface LetherTool<I> {
    */
   describe?: (input: I) => { paths?: string[]; command?: string; tool?: string };
   run: (input: I, signal?: AbortSignal) => Promise<ToolOutput>;
+  /**
+   * One line that stands in for the result once it is old ("read src/a.ts:1-200",
+   * "ran npm test, exit 0, 312 lines"). Absent: a line the gateway writes from
+   * the tool name and the result's first line.
+   */
+  summarize?: (input: I, output: ToolOutput) => string;
 }
 
 export interface GatewayRecord {
@@ -39,7 +50,19 @@ export interface GatewayRecord {
   durationMs: number;
 }
 
+export interface GatewayOptions {
+  maxResultChars?: number;
+  /**
+   * Asked before each call that passed the policy: a reason means the thread
+   * is out of budget and the call is refused with it.
+   */
+  stopped?: () => string | undefined;
+}
+
 const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
+
+/** Calls that change, or may change, files: the ones checkpoints and change records are about. */
+const MUTATING: ReadonlySet<CallKind> = new Set(["edit", "shell"]);
 
 function bound(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -52,17 +75,30 @@ function asText(result: ToolResultData): string {
   return result.status === "success" ? body : [result.message, body].filter(Boolean).join("\n");
 }
 
+/** The summary of a result whose tool did not write its own. */
+export function defaultSummary(tool: string, output: ToolOutput): string {
+  const lines = output.text.split("\n");
+  const first = lines.find((line) => line.trim())?.trim() ?? "";
+  return `${tool} ${output.ok ? "returned" : "failed"}: ${first.length > 120 ? `${first.slice(0, 120)}…` : first} (${lines.length} line${lines.length === 1 ? "" : "s"})`;
+}
+
+interface SummaryArgs { summary: string }
+
+const generateToolSummary = async (args?: unknown): Promise<string> => (args as SummaryArgs | undefined)?.summary ?? "";
+
 export class Gateway {
   /** One entry per call, in order. */
   readonly records: GatewayRecord[] = [];
   private readonly maxResultChars: number;
+  private readonly stopped: (() => string | undefined) | undefined;
 
   constructor(
     private readonly session: Session,
     private readonly thread: LetherThread,
-    options: { maxResultChars?: number } = {},
+    options: GatewayOptions = {},
   ) {
     this.maxResultChars = options.maxResultChars ?? 24_000;
+    this.stopped = options.stopped;
   }
 
   /** Fold arguments for a Lether tool, with the gateway around its `run`. */
@@ -77,34 +113,50 @@ export class Gateway {
         input,
         (value) => tool.describe?.(value as I) ?? {},
         (value, innerSignal) => tool.run(value as I, innerSignal),
+        (value, output) => tool.summarize?.(value as I, output) ?? defaultSummary(tool.name, output),
         signal,
       ),
+      generateToolSummary,
     };
   }
 
   /**
    * Put the gateway around every tool the agent has that did not come through
    * `fold` (MCP tools, skills, anything a project mounted). Returns their names.
+   * A tool that summarises its own results keeps doing so.
    */
   wrapForeign(agent: IGloveRunnable, own: ReadonlySet<string>, kindOf: (tool: string) => CallKind = () => "other"): string[] {
     const wrapped: string[] = [];
     for (const tool of [...agent.tools] as Tool<unknown>[]) {
       if (own.has(tool.name)) continue;
+      const summarise = tool.generateSummary;
       const next: GloveFoldArgs<unknown> = {
         name: tool.name,
         description: tool.description,
         ...(tool.input_schema ? { inputSchema: tool.input_schema } : { jsonSchema: getToolJsonSchema(tool) }),
-        do: (input, _display, _glove, signal) => this.invoke(
-          tool.name,
-          kindOf(tool.name),
-          input,
-          () => ({}),
-          async (value, innerSignal) => {
-            const result = await tool.run(value, undefined as never, innerSignal);
-            return { ok: result.status === "success", text: asText(result) };
-          },
-          signal,
-        ),
+        do: async (input, _display, _glove, signal) => {
+          let inner: ToolResultData | undefined;
+          const result = await this.invoke(
+            tool.name,
+            kindOf(tool.name),
+            input,
+            () => ({}),
+            async (value, innerSignal) => {
+              inner = await tool.run(value, undefined as never, innerSignal);
+              return { ok: inner.status === "success", text: asText(inner) };
+            },
+            (_value, output) => defaultSummary(tool.name, output),
+            signal,
+          );
+          // The tool's own summary, from its own arguments, replaces the gateway's.
+          if (summarise && inner?.generateSummaryArgs !== undefined) return { ...result, generateSummaryArgs: { foreign: inner.generateSummaryArgs } };
+          return result;
+        },
+        generateToolSummary: async (args?: unknown) => {
+          const foreign = (args as { foreign?: unknown } | undefined)?.foreign;
+          if (summarise && foreign !== undefined) return this.session.redact(await summarise(foreign));
+          return generateToolSummary(args);
+        },
       };
       agent.replaceTools([tool.name], [next]);
       wrapped.push(tool.name);
@@ -118,6 +170,7 @@ export class Gateway {
     rawInput: unknown,
     describe: (input: unknown) => { paths?: string[]; command?: string; tool?: string },
     run: (input: unknown, signal?: AbortSignal) => Promise<ToolOutput>,
+    summarise: (input: unknown, output: ToolOutput) => string,
     signal?: AbortSignal,
   ): Promise<ToolResultData> {
     const started = Date.now();
@@ -149,10 +202,23 @@ export class Gateway {
       if (asked.decision === "deny") verdict = { decision: "deny", reason: asked.reason ?? "A PermissionRequest hook denied it." };
       else if (asked.decision === "allow") verdict = { decision: "allow", reason: asked.reason ?? "A PermissionRequest hook allowed it." };
       else if (!session.approve) verdict = { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it.` };
-      else if (await session.approve({ thread: thread.id, call, input, verdict })) verdict = { decision: "allow", reason: "Approved." };
-      else verdict = { decision: "deny", reason: "The user declined this call. Do not retry it unchanged; ask what they want instead." };
+      else {
+        await session.hooks.emit("Notification", { thread: thread.id, kind: "approval", tool: name, input, reason: verdict.reason }, signal);
+        verdict = await session.approve({ thread: thread.id, call, input, verdict })
+          ? { decision: "allow", reason: "Approved." }
+          : { decision: "deny", reason: "The user declined this call. Do not retry it unchanged; ask what they want instead." };
+      }
     }
     if (verdict.decision === "deny") return refuse("deny", `Not run: ${verdict.reason}`);
+    const out = this.stopped?.();
+    if (out) return refuse("deny", `Not run: ${out} End your turn now with a report of what you did and what is left.`);
+
+    const mutating = MUTATING.has(kind);
+    let treeBefore: string | undefined;
+    if (mutating) {
+      await session.checkpointBefore(thread.id, name);
+      treeBefore = await session.tree().catch(() => undefined);
+    }
 
     let output: ToolOutput;
     try {
@@ -164,6 +230,8 @@ export class Gateway {
       }
       output = { ok: false, text: cause instanceof Error ? cause.message : String(cause) };
     }
+    output = { ok: output.ok, text: session.redact(output.text), ...(output.summary !== undefined ? { summary: output.summary } : {}) };
+    if (treeBefore !== undefined) await this.recordChange(name, treeBefore);
 
     const after = await session.hooks.emit(output.ok ? "PostToolUse" : "PostToolUseFailure", { thread: thread.id, tool: name, input, result: output.text }, signal);
     let text = bound(output.text, this.maxResultChars);
@@ -172,6 +240,29 @@ export class Gateway {
     if (notes.length) text += `\n\n<hook-context>\n${notes.join("\n")}\n</hook-context>`;
 
     this.records.push({ thread: thread.id, tool: name, decision: "allow", ok: output.ok, durationMs: Date.now() - started });
-    return output.ok ? { status: "success", data: text } : { status: "error", message: text, data: text };
+    let summary: string;
+    try {
+      summary = session.redact(output.summary ?? summarise(input, output));
+    } catch {
+      summary = defaultSummary(name, output);
+    }
+    const generateSummaryArgs: SummaryArgs = { summary };
+    return output.ok ? { status: "success", data: text, generateSummaryArgs } : { status: "error", message: text, data: text, generateSummaryArgs };
+  }
+
+  /** What a mutating call changed: the files the thread worked on, and changes that weaken checks. */
+  private async recordChange(tool: string, before: string): Promise<void> {
+    const { session, thread } = this;
+    try {
+      const after = await session.tree(true);
+      if (after === before) return;
+      const changes = await session.workbench.changedBetween(before, after);
+      session.noteWorked(thread.id, changes.map((line) => line.slice(2)));
+      for (const flag of await inspectChange(session.workbench, before, after, changes)) {
+        session.noteFlag({ ...flag, thread: thread.id, tool, at: new Date().toISOString() });
+      }
+    } catch {
+      // A record that cannot be made must not turn a call that worked into a failure.
+    }
   }
 }

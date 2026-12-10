@@ -192,11 +192,13 @@ test("a plan-mode child of a writing parent cannot change files even with every 
     th_2: [
       { call: "read", input: { path: "src/sum.js" } },
       { call: "edit", input: { path: "src/sum.js", old: "a - b", new: "a + b" } },
-      (view) => ({ say: /Plan mode is read-only/.test(view.lastResult) ? "Plan: change - to + in src/sum.js:2." : "edited?!" }),
+      // Plan mode does not offer edit, so a call to it is refused before it reaches the gateway.
+      (view) => ({ say: /No tool called edit exists/.test(view.lastResult) ? "Plan: change - to + in src/sum.js:2." : "edited?!" }),
     ],
   });
   const { root, agent } = lether(model);
   await agent.run("Plan it.");
   assert.equal(readFileSync(join(root, "src/sum.js"), "utf8"), BUGGY_PROJECT["src/sum.js"]);
   assert.match(model.seenBy("root")[1]!.lastResult, /Plan: change - to \+ in src\/sum\.js:2\./);
+  assert.deepEqual([...model.seenBy("th_2")[0]!.tools].sort(), ["glob", "grep", "message", "read", "tasks"], "only what plan mode allows is offered");
 });

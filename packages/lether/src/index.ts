@@ -43,3 +43,15 @@ export {
   type ComposedProvider, type DiagnosticsExtensionOptions, type LspPool, type LspPoolOptions, type LspServerSpec,
   type LspServerStatus, type SemanticProviderOptions, type TypeScriptProvider, type TypeScriptProviderOptions,
 } from "./lsp/index.js";
+export type { ModelChoice, ModelRequest } from "./lether.js";
+export type { Asker, Checkpoint, Rewind, Usage, UserQuestion } from "./session.js";
+export type { GatewayOptions } from "./gateway.js";
+export { defaultSummary } from "./gateway.js";
+export type { NotificationKind } from "./hooks.js";
+export {
+  askTool, submitReviewTool, shellSummary, describeFinding, SEVERITIES,
+  type Finding, type Review, type ReadInput, type EditInput, type GrepInput,
+} from "./tools.js";
+export { manifestLocator, commonPackage, type PackageLocator } from "./location.js";
+export { inspectChange, isTestPath, type CheckFlag, type CheckFlagKind } from "./falsegreen.js";
+export { unifiedDiff, treeDiff } from "./diff.js";

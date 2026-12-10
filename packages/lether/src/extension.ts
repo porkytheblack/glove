@@ -9,6 +9,7 @@
 import type { IGloveBuilder, StoreAdapter } from "glove-core";
 import type { LetherTool } from "./gateway.js";
 import type { Session } from "./session.js";
+import type { CallKind } from "./permissions.js";
 import type { LetherThread } from "./threads.js";
 
 /** A kind of thread a parent can start. */
@@ -35,6 +36,10 @@ export interface TurnResult {
   complete: boolean;
   rounds: number;
   problems: string[];
+  /** Questions the turn ended on, waiting for the user. Such a turn is not sent back by the gate. */
+  questions?: string[];
+  /** Set when a budget (tokens or wall time) ended the turn: what ran out. */
+  stopped?: string;
 }
 
 export interface LetherExtension {
@@ -60,6 +65,12 @@ export interface LetherExtension {
    * here are put behind the gateway after the build.
    */
   mount?: (builder: IGloveBuilder, thread: LetherThread, session: Session) => void | Promise<void>;
+  /**
+   * The call kind of a tool this extension folds in `mount`. The first
+   * extension to answer wins; a tool nobody classifies is `other`, which
+   * plan mode neither offers nor allows.
+   */
+  kindOf?: (tool: string) => CallKind | undefined;
   /** The conversation store for a thread. The first extension to return one wins. */
   store?: (thread: LetherThread, session: Session) => StoreAdapter | undefined | Promise<StoreAdapter | undefined>;
   /** After each turn of a thread, gate rounds included. The place to save session state. */

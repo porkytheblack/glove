@@ -57,6 +57,11 @@ export interface LedgerDeps {
   defaultAcceptance?: (task: Pick<LedgerTask, "title" | "detail" | "owner">) => Acceptance[];
   /** True when `actor` may act on a task owned by `owner` (a parent on its child's task). */
   mayActFor?: (actor: string, owner: string) => boolean;
+  /**
+   * Asked when a completion has its evidence and is about to be recorded.
+   * Return a reason to refuse it; the whole batch is then refused.
+   */
+  beforeComplete?: (task: LedgerTask, by: string) => Promise<string | undefined> | string | undefined;
 }
 
 export interface LedgerResult {
@@ -220,6 +225,8 @@ export class Ledger {
       if (missing.length) {
         return this.refuse(`Task ${task.id} cannot be completed: no passing evidence on the current tree for ${missing.map(describeAcceptance).join(", ")}. Run the check, or block the task with a reason.`);
       }
+      const veto = await this.deps.beforeComplete?.(task, by);
+      if (veto) return this.refuse(`Task ${task.id} cannot be completed: ${veto}`);
       task.status = "completed";
       task.evidence = evidence;
       delete task.reason;

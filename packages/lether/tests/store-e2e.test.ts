@@ -32,7 +32,8 @@ test("store: a session continues in a second Lether with its conversation, ledge
   assert.equal(two.complete, true, two.problems.join("; "));
   const seen = model.seenBy("root");
   assert.match(seen[0]!.transcript, /^Fix sum\./, "turn one's request");
-  assert.match(seen[0]!.transcript, /"path":"src\/sum\.js"|export function sum/, "turn one's tool results");
+  // Results from before the latest request reach the model as their one-line summaries; the store keeps them whole.
+  assert.match(seen[0]!.transcript, /read src\/sum\.js:1-\d+[\s\S]*edited src\/sum\.js \(\+1 -1\)/, "turn one's tool results");
   assert.match(seen[0]!.transcript, /Fixed sum in src\/sum\.js:2\.\n---\nCheck it still passes\./, "turn one's reply, then the new request");
   assert.match(seen[0]!.transcript, /<tasks revision="2">\nT1 completed: Fix sum \[th_1\]\n<\/tasks>/, "the ledger");
   assert.match(seen[1]!.lastResult, /test: passed \(1 passed, 0 failed\) — E1, already run on these files\./, "turn one's evidence is a cache hit");
@@ -137,7 +138,7 @@ test("store: a child's conversation survives a restart, so the parent can contin
   await second.run("What does it return?");
   const [seen] = model.seenBy("th_2");
   assert.match(seen!.system, /You are thread th_2 \("scout"\)/);
-  assert.match(seen!.transcript, /Find where sum is defined\.[\s\S]*return a - b[\s\S]*sum is defined in src\/sum\.js:1\.[\s\S]*What does it return\?/);
+  assert.match(seen!.transcript, /Find where sum is defined\.[\s\S]*read src\/sum\.js:1-\d+[\s\S]*sum is defined in src\/sum\.js:1\.[\s\S]*What does it return\?/);
   assert.match(model.seenBy("root")[1]!.lastResult, /<thread-report id=\\"th_2\\" name=\\"scout\\"[^>]*status=\\"done\\">\\nIt returns a - b\./);
   await second.dispose();
 });

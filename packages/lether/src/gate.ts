@@ -16,6 +16,12 @@ export interface GateResult {
   report: string;
   /** True when the tree differs from the one the session started with. */
   changed: boolean;
+  /**
+   * Questions this turn put to the user and has no answer to: asked with
+   * nobody there, or a task blocked on one. A turn that ends on a question
+   * is an honest ending and is not sent back, though `ok` may be false.
+   */
+  questions: string[];
 }
 
 export type GateStrictness = "strict" | "standard" | "off";
@@ -81,13 +87,18 @@ export async function completionGate(
     if (!wanted.length) unverified.push("the project has no test or typecheck command Lether could find");
   }
 
+  const questions = [...session.questionsThisTurn(thread.id)];
+  const flags = session.flags(thread.depth === 0 ? undefined : thread.id).map((flag) => `${flag.detail} (by ${flag.thread}, ${flag.tool})`);
+
   const section = (title: string, lines: string[]) => (lines.length ? [`${title}:`, ...lines.map((line) => `- ${line}`)] : []);
   const report = [
     ...section("Verified", verified),
     ...section("Not verified", unverified),
+    ...section("Checks weakened or changed", flags),
     ...section("Open tasks", open),
+    ...section("Waiting on the user", questions),
   ].join("\n") || (changed ? "Files changed; nothing was verified." : "No files changed.");
-  return { ok: problems.length === 0, problems, report, changed };
+  return { ok: problems.length === 0, problems, report, changed, questions };
 }
 
 /** The text a thread is sent when the gate refuses its ending. */

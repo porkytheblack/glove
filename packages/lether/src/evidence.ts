@@ -105,15 +105,17 @@ function packageManager(root: string): string {
 
 /**
  * Read a project's checks from its manifests. `overrides` (from settings)
- * win over what was discovered.
+ * win over what was discovered. For a package inside a workspace, pass the
+ * workspace root as `workspaceRoot`: the lockfile that names the package
+ * manager is there.
  */
-export function detectCheckProfile(root: string, overrides: CheckProfile = {}): CheckProfile {
+export function detectCheckProfile(root: string, overrides: CheckProfile = {}, workspaceRoot: string = root): CheckProfile {
   const profile: CheckProfile = {};
   const manifest = join(root, "package.json");
   if (existsSync(manifest)) {
     try {
       const scripts = (JSON.parse(readFileSync(manifest, "utf8")) as { scripts?: Record<string, string> }).scripts ?? {};
-      const pm = packageManager(root);
+      const pm = packageManager(workspaceRoot);
       for (const [check, names] of SCRIPT_CHECKS) {
         const name = names.find((candidate) => typeof scripts[candidate] === "string" && !/no test specified/.test(scripts[candidate]!));
         if (name) profile[check] = name === "test" && pm !== "pnpm" ? `${pm} test` : `${pm} run ${name}`;

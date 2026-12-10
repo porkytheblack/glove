@@ -15,7 +15,10 @@ export interface ThreadOverrides {
   mode?: Mode;
   tools?: string[];
   maxTurns?: number;
+  /** Tokens (in plus out) the thread may use over its life; the turn is stopped when they run out. */
   maxTokens?: number;
+  /** Wall time one run of the thread may take, in ms. Checked between steps: a running tool call is not interrupted. */
+  maxWallMs?: number;
 }
 
 export type ThreadStatus = "running" | "waiting" | "done" | "failed" | "cancelled";

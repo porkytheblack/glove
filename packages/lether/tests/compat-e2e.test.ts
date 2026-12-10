@@ -51,17 +51,14 @@ test("compat e2e: a thread lists skills and reads a body, a bundled file and is 
   assert.deepEqual(warnings, []);
 });
 
-test("compat e2e: in plan mode a skill read needs compatKindOf; without it the gateway treats it as an unknown tool and refuses", async () => {
-  const script = () => new ScriptedModel({ root: [{ call: "glove_read_skill", input: { name: "style" } }, { say: "ok" }] });
-  const home = tempHome();
-
-  const withKinds = script();
-  await createLether({ root: tempProject(PROJECT), stateDir: tempState(), model: withKinds, mode: "plan", kindOf: compatKindOf(), extensions: [skillsExtension({ home })] }).run("Check style.");
-  assert.match(withKinds.seenBy("root")[1]!.lastResult, /Use tabs\./);
-
-  const without = script();
-  await createLether({ root: tempProject(PROJECT), stateDir: tempState(), model: without, mode: "plan", extensions: [skillsExtension({ home })] }).run("Check style.");
-  assert.match(without.seenBy("root")[1]!.lastResult, /Plan mode is read-only/);
+test("compat e2e: reading a skill is a read, so plan mode offers and allows it", async () => {
+  const model = new ScriptedModel({ root: [{ call: "glove_read_skill", input: { name: "style" } }, { say: "ok" }] });
+  const lether = createLether({ root: tempProject(PROJECT), stateDir: tempState(), model, mode: "plan", extensions: [skillsExtension({ home: tempHome() })] });
+  await lether.run("Check style.");
+  assert.match(model.seenBy("root")[1]!.lastResult, /Use tabs\./);
+  assert.deepEqual(lether.calls().map((call) => [call.tool, call.decision]), [["glove_read_skill", "allow"]]);
+  assert.equal(compatKindOf()("glove_read_skill"), "read");
+  assert.equal(compatKindOf()("something_else"), "other");
 });
 
 test("compat e2e: a plugin's subagent file becomes a thread kind the agent tool can start", async () => {

@@ -2,25 +2,16 @@
  * What a thread is shown before every model call: where it is, its tasks,
  * and the other threads it can talk to.
  */
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
 import type { Session } from "./session.js";
 import type { LetherThread } from "./threads.js";
-
-/** The nearest directory at or above `from` (relative to the root) that holds a manifest. */
-function nearestPackage(root: string, from: string): string {
-  const manifests = ["package.json", "Cargo.toml", "go.mod", "pyproject.toml"];
-  for (let dir = from; ; dir = dirname(dir)) {
-    if (manifests.some((name) => existsSync(join(root, dir, name)))) return dir === "" ? "." : dir;
-    if (dir === "." || dir === "" || dir === "/") return ".";
-  }
-}
 
 export async function renderLocation(session: Session, thread: LetherThread): Promise<string> {
   const workbench = session.workbenchFor(thread);
   const lines = [`<location>`, `root      ${workbench.root}`, `cwd       ${workbench.cwd}`];
-  const pkg = nearestPackage(workbench.root, workbench.cwd);
+  const pkg = await session.packages.packageFor(workbench.cwd);
   if (pkg !== ".") lines.push(`package   ${pkg}`);
+  const scope = await session.defaultScope(thread.id);
+  if (scope !== "." && scope !== pkg) lines.push(`working   ${scope} (verify runs here unless given a scope)`);
   const git = await workbench.gitStatus();
   if (git) {
     const dirty = git.modified + git.untracked;
@@ -33,6 +24,8 @@ export async function renderLocation(session: Session, thread: LetherThread): Pr
   if (checks.length) lines.push(`checks    ${checks.map(([name, command]) => `${name} = ${command}`).join("; ")}`);
   const focus = session.focusSet();
   if (focus.length) lines.push(`focus     ${focus.slice(-6).join(", ")}`);
+  const current = session.ledger.tasks.find((task) => task.status === "in_progress" && task.owner === thread.id);
+  if (current) lines.push(`task      ${current.id} in_progress: ${current.title}`);
   lines.push("</location>");
   return lines.join("\n");
 }

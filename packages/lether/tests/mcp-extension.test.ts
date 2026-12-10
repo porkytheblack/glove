@@ -171,7 +171,7 @@ test("a server that fails with no cached tools is reported in the instructions",
   assert.equal(extension.servers()[0]!.state, "failed");
 });
 
-test("rules govern MCP tools in either spelling; plan mode refuses writing tools; hidden tools are not offered", async () => {
+test("rules govern MCP tools in either spelling; plan mode does not offer writing tools; hidden tools are not offered", async () => {
   const place = setup({ docs: stdioServer(markerFile()) });
   // Headless: with no approver an ask is a denial, so only an allow rule lets the writing tool run.
   for (const allow of ["mcp__docs__create_note", "docs__create_note"]) {
@@ -197,7 +197,9 @@ test("rules govern MCP tools in either spelling; plan mode refuses writing tools
       root: [{ call: "docs__create_note", input: { title: "t" } }, { call: "docs__lookup", input: { query: "q" } }, { say: "ok" }],
     }, {}, { mode: "plan", rules: { allow: ["docs__create_note"] }, approve: () => true });
     await agent.run("Go.");
-    assert.match(model.seenBy("root")[1]!.lastResult, /Plan mode is read-only/);
+    const offered = model.seenBy("root")[0]!.tools;
+    assert.ok(offered.includes("docs__lookup") && !offered.includes("docs__create_note"), "plan mode offers only the read-only MCP tools");
+    assert.match(model.seenBy("root")[1]!.lastResult, /No tool called docs__create_note/, "a writing tool called anyway does not run");
     assert.match(model.seenBy("root")[2]!.lastResult, /found:q/, "read-only MCP tools work in plan mode");
     await agent.dispose();
   }

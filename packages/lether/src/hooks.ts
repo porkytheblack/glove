@@ -13,7 +13,17 @@ export type HookEvent =
   | "SessionStart" | "SessionEnd" | "UserPromptSubmit"
   | "PreToolUse" | "PermissionRequest" | "PostToolUse" | "PostToolUseFailure"
   | "SubagentStart" | "SubagentStop" | "TaskCreated" | "TaskCompleted"
-  | "ThreadMessage" | "Stop" | "FileChanged" | "CwdChanged" | "Notification";
+  | "ThreadMessage" | "Stop" | "FileChanged" | "CwdChanged" | "Notification"
+  /** Before a thread's conversation is compacted. Context a handler returns is added to the compaction instructions. */
+  | "PreCompact"
+  /** After compaction, with the summary. Observe only. */
+  | "PostCompact";
+
+/**
+ * What a `Notification` is about: `approval` (a call waits for a person),
+ * `question` (the `ask` tool waits for an answer), `turn-finished`.
+ */
+export type NotificationKind = "approval" | "question" | "turn-finished";
 
 export interface HookPayload {
   event: HookEvent;
