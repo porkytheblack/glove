@@ -155,12 +155,27 @@ export async function collect(stream: AsyncIterable<LetherEvent>, until: (event:
   }
 }
 
+/**
+ * Poll until `read` gives something. A read that throws is tried again like
+ * one that gave nothing, and the last error is reported if time runs out.
+ * Foundry's non-durable approval files are created and then written, so a
+ * listing made between the two answers "Unexpected end of JSON input" once
+ * and is right on the next call; a poll must not take that for the answer.
+ */
 export async function eventually<T>(read: () => T | undefined | null | false | Promise<T | undefined | null | false>, what: string, timeoutMs = 30_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
+  let lastError: unknown;
   for (;;) {
-    const value = await read();
-    if (value) return value as T;
-    if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${what}.`);
+    try {
+      const value = await read();
+      if (value) return value as T;
+    } catch (cause) {
+      lastError = cause;
+    }
+    if (Date.now() >= deadline) {
+      const detail = lastError === undefined ? "" : ` The last read failed: ${lastError instanceof Error ? lastError.message : String(lastError)}`;
+      throw new Error(`Timed out waiting for ${what}.${detail}`);
+    }
     await new Promise((resolveWait) => setTimeout(resolveWait, 25));
   }
 }
