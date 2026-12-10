@@ -1,15 +1,30 @@
 /**
  * The session: the state every tool and thread of one Lether run shares.
  */
-import { EvidenceStore, detectCheckProfile, type CheckProfile } from "./evidence.js";
+import { EvidenceStore, detectCheckProfile, type CheckProfile, type Evidence } from "./evidence.js";
 import { HookBus } from "./hooks.js";
-import { Ledger, type Acceptance } from "./ledger.js";
+import { Ledger, type Acceptance, type LedgerSnapshot } from "./ledger.js";
 import { PermissionPolicy, type CallDescriptor, type Mode, type Rules, type Verdict } from "./permissions.js";
-import { ThreadRegistry, type LetherThread, type ThreadLimits } from "./threads.js";
+import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessage } from "./threads.js";
 import { HostWorkbench } from "./workbench.js";
 
 /** Asked when a call needs a person's approval. Resolve true to let it run. */
 export type Approver = (request: { thread: string; call: CallDescriptor; input: unknown; verdict: Verdict }) => boolean | Promise<boolean>;
+
+/** Everything a session knows that is not on disk in the checkout, as plain data. */
+export interface SessionSnapshot {
+  version: 1;
+  ledger: LedgerSnapshot;
+  evidence: Evidence[];
+  threads: { threads: LetherThread[]; messages: ThreadMessage[] };
+  /** Path to the hash of the content last read or written there. */
+  reads: Record<string, string>;
+  focus: string[];
+  /** The root thread's shell directory, relative to the project root. */
+  cwd: string;
+  startTree?: string;
+  mutations: number;
+}
 
 export interface SessionOptions {
   root: string;
@@ -22,13 +37,15 @@ export interface SessionOptions {
   /** Check commands that override what the manifests say. */
   checks?: CheckProfile;
   threads?: Partial<ThreadLimits>;
+  /** Continue a session saved with `Session.toJSON()`, in a new process. */
+  restore?: SessionSnapshot;
   /** Acceptance for a task added with none. Default: the profile's test check, when there is one. */
   defaultAcceptance?: (profile: CheckProfile) => Acceptance[];
 }
 
 export class Session {
   readonly workbench: HostWorkbench;
-  readonly evidence = new EvidenceStore();
+  readonly evidence: EvidenceStore;
   readonly hooks: HookBus;
   readonly policy: PermissionPolicy;
   readonly threads: ThreadRegistry;
@@ -53,16 +70,47 @@ export class Session {
     this.hooks = options.hooks ?? new HookBus();
     this.approve = options.approve;
     this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve });
-    this.threads = new ThreadRegistry(options.threads);
-    this.root = this.threads.createRoot({ checkout: this.workbench.root, mode: this.policy.mode });
+    const saved = options.restore;
+    this.threads = saved ? ThreadRegistry.from(saved.threads, options.threads) : new ThreadRegistry(options.threads);
+    const savedRoot = this.threads.rootThread();
+    if (savedRoot) {
+      // The checkout may have moved, and the mode is this process's to choose.
+      savedRoot.checkout = this.workbench.root;
+      savedRoot.mode = this.policy.mode;
+    }
+    this.root = savedRoot ?? this.threads.createRoot({ checkout: this.workbench.root, mode: this.policy.mode });
+    this.evidence = saved ? EvidenceStore.from(saved.evidence) : new EvidenceStore();
     this.profile = detectCheckProfile(this.workbench.root, options.checks);
     const defaults = options.defaultAcceptance ?? ((profile: CheckProfile) => (profile.test ? [{ kind: "check", check: "test" } as const] : []));
-    this.ledger = new Ledger({
-      evidenceFor: async (acceptance) => this.evidence.satisfies(acceptance, await this.tree()),
+    const deps = {
+      evidenceFor: async (acceptance: Acceptance) => this.evidence.satisfies(acceptance, await this.tree()),
       defaultAcceptance: () => defaults(this.profile),
-      mayActFor: (actor, owner) => actor === owner || this.threads.isAncestor(actor, owner),
-    });
+      mayActFor: (actor: string, owner: string) => actor === owner || this.threads.isAncestor(actor, owner),
+    };
+    this.ledger = saved ? Ledger.from(saved.ledger, deps) : new Ledger(deps);
     this.ledger.onChange(() => this.threads.noteProgress());
+    if (saved) {
+      for (const [path, hash] of Object.entries(saved.reads)) this.reads.set(path, hash);
+      this.focus.push(...saved.focus);
+      this.startTree = saved.startTree;
+      this.mutations = saved.mutations;
+      try { this.workbench.setCwd(saved.cwd); } catch { /* the directory is gone; start at the root */ }
+    }
+  }
+
+  /** The session as plain data, for `restore` in another process. Conversations are the stores' to keep. */
+  toJSON(): SessionSnapshot {
+    return {
+      version: 1,
+      ledger: this.ledger.toJSON(),
+      evidence: this.evidence.toJSON(),
+      threads: this.threads.toJSON(),
+      reads: Object.fromEntries(this.reads),
+      focus: [...this.focus],
+      cwd: this.workbench.cwd,
+      ...(this.startTree !== undefined ? { startTree: this.startTree } : {}),
+      mutations: this.mutations,
+    };
   }
 
   /**

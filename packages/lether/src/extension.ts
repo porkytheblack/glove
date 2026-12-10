@@ -1,0 +1,69 @@
+/**
+ * Extensions: how the parts of Lether that are not the core loop plug in.
+ *
+ * An extension adds tools (behind the gateway like every other tool), text
+ * for the per-call context block, instructions for the system prompt, kinds
+ * of child thread, a conversation store, or anything else Glove's builder
+ * allows. The core knows nothing about what a given extension is for.
+ */
+import type { IGloveBuilder, StoreAdapter } from "glove-core";
+import type { LetherTool } from "./gateway.js";
+import type { Session } from "./session.js";
+import type { LetherThread } from "./threads.js";
+
+/** A kind of thread a parent can start. */
+export interface AgentKind {
+  description: string;
+  /**
+   * Tool names it gets. Absent means every tool its parent has. The list is
+   * exact for Lether's own tools; a read-only tool an extension adds is
+   * always kept, so it reaches explorers and verifiers without being listed.
+   */
+  tools?: ReadonlyArray<string>;
+  /** The mode it runs in when the parent's is wider. */
+  mode?: "plan" | "default" | "accept-edits" | "auto";
+  /** Added to its system prompt. */
+  prompt: string;
+  /** The model it runs on unless the caller names one: a key of the `models` option. */
+  model?: string;
+}
+
+/** What a thread's turn came to, as `Lether.run` returns it. */
+export interface TurnResult {
+  text: string;
+  report: string;
+  complete: boolean;
+  rounds: number;
+  problems: string[];
+}
+
+export interface LetherExtension {
+  /** Unique among the extensions of one Lether; used in error messages. */
+  name: string;
+  /** Once, before the first thread is built: register hooks, warm caches, read settings. */
+  setup?: (session: Session) => void | Promise<void>;
+  /** Tools for one thread. They run behind the gateway. A name already taken is an error. */
+  tools?: (session: Session, thread: LetherThread) => LetherTool<any>[] | Promise<LetherTool<any>[]>;
+  /**
+   * Text appended to the block shown before every model call, after
+   * `<location>` and `<tasks>`. Keep it short and return undefined when
+   * there is nothing to say: it is read on every step.
+   */
+  context?: (session: Session, thread: LetherThread) => string | undefined | Promise<string | undefined>;
+  /** Text added to a thread's system prompt. Read once, when the thread is built. */
+  instructions?: (session: Session, thread: LetherThread) => string | undefined | Promise<string | undefined>;
+  /** Kinds of child thread, by name. */
+  agents?: Record<string, AgentKind> | ((session: Session) => Record<string, AgentKind> | Promise<Record<string, AgentKind>>);
+  /**
+   * Raw access to a thread's Glove builder before it is built: MCP servers,
+   * skills, extra context providers with their own delivery. Tools folded
+   * here are put behind the gateway after the build.
+   */
+  mount?: (builder: IGloveBuilder, thread: LetherThread, session: Session) => void | Promise<void>;
+  /** The conversation store for a thread. The first extension to return one wins. */
+  store?: (thread: LetherThread, session: Session) => StoreAdapter | undefined | Promise<StoreAdapter | undefined>;
+  /** After each turn of a thread, gate rounds included. The place to save session state. */
+  afterTurn?: (session: Session, thread: LetherThread, result: TurnResult) => void | Promise<void>;
+  /** When the Lether is disposed. */
+  dispose?: (session: Session) => void | Promise<void>;
+}

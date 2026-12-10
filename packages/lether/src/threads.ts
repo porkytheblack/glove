@@ -362,6 +362,24 @@ export class ThreadRegistry {
     return lines.join("\n");
   }
 
+  /** Rebuild a registry from `toJSON`. A thread recorded as running is not running in this process, so it waits. */
+  static from(snapshot: { threads: LetherThread[]; messages: ThreadMessage[] }, limits: Partial<ThreadLimits> = {}): ThreadRegistry {
+    const registry = new ThreadRegistry(limits);
+    for (const thread of snapshot.threads) {
+      registry.threads.set(thread.id, { ...thread, overrides: { ...thread.overrides }, status: thread.status === "running" ? "waiting" : thread.status });
+    }
+    registry.messages = snapshot.messages.map((message) => ({ ...message }));
+    const highest = (ids: string[]) => ids.reduce((max, id) => Math.max(max, Number(id.split("_")[1]) || 0), 0);
+    registry.threadCounter = highest(snapshot.threads.map((thread) => thread.id));
+    registry.messageCounter = highest(snapshot.messages.map((message) => message.id));
+    return registry;
+  }
+
+  /** The root thread, when there is one. */
+  rootThread(): LetherThread | undefined {
+    return this.all().find((thread) => thread.depth === 0);
+  }
+
   toJSON(): { threads: LetherThread[]; messages: ThreadMessage[] } {
     return { threads: this.all().map((thread) => ({ ...thread })), messages: this.messages.map((message) => ({ ...message })) };
   }

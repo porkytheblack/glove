@@ -5,28 +5,20 @@
  */
 import {
   Glove, escapeXml,
-  type IGloveBuilder, type IGloveRunnable, type Message, type ModelPromptResult, type ModelSource,
+  type IGloveBuilder, type IGloveRunnable, type Message, type ModelPromptResult, type ModelSource, type StoreAdapter,
 } from "glove-core";
 import { z } from "zod";
 import { renderContext } from "./context.js";
+import type { AgentKind, LetherExtension, TurnResult } from "./extension.js";
 import { completionGate, gateMessage, type GateResult, type GateStrictness } from "./gate.js";
 import { Gateway, type LetherTool, type ToolOutput } from "./gateway.js";
-import { modeWithin, type CallKind, type Mode } from "./permissions.js";
+import { modeWithin, type CallKind } from "./permissions.js";
 import { Session, type SessionOptions } from "./session.js";
 import { ThreadStore } from "./store.js";
 import { ENVELOPE_KEY, ThreadError, createThreadEventFormatter, type LetherThread, type ThreadOverrides } from "./threads.js";
 import { editTool, globTool, grepTool, messageTool, readTool, shellTool, tasksTool, verifyTool, writeTool } from "./tools.js";
 
-/** A kind of thread a parent can start. */
-export interface AgentKind {
-  description: string;
-  /** Tool names it gets. Absent means every tool its parent has. */
-  tools?: ReadonlyArray<string>;
-  /** The mode it runs in when the parent's is wider. */
-  mode?: Mode;
-  /** Added to its system prompt. */
-  prompt: string;
-}
+export type { AgentKind } from "./extension.js";
 
 export const BUILT_IN_AGENTS: Record<string, AgentKind> = {
   self: {
@@ -54,6 +46,8 @@ export interface LetherOptions extends SessionOptions {
   instructions?: string;
   /** Thread kinds beyond the built-in self, explore and verifier. */
   agents?: Record<string, AgentKind>;
+  /** Parts that plug into the core: see `LetherExtension`. Applied in order. */
+  extensions?: ReadonlyArray<LetherExtension>;
   /** The most model calls one turn may make. Default 120. */
   maxTurns?: number;
   gate?: { strictness?: GateStrictness; maxRounds?: number };
@@ -66,23 +60,13 @@ export interface LetherOptions extends SessionOptions {
   kindOf?: (tool: string) => CallKind;
 }
 
-export interface RunResult {
-  /** The thread's last reply. */
-  text: string;
-  /** The host's closing section: verified, not verified, open tasks. */
-  report: string;
-  /** True when the completion gate was satisfied. */
-  complete: boolean;
-  /** How many times the gate sent the thread back. */
-  rounds: number;
-  /** What was still wrong when the thread stopped. Empty when `complete`. */
-  problems: string[];
-}
+/** What `run` returns: the reply, the host's report, and whether the completion gate was satisfied. */
+export type RunResult = TurnResult;
 
 interface Live {
   glove: IGloveRunnable;
   gateway: Gateway;
-  store: ThreadStore;
+  store: StoreAdapter;
 }
 
 const SYSTEM_PROMPT = `You are Lether, a coding agent. You work inside one software project through the tools you are given, for a developer who will read your result but is not watching each step.
@@ -135,13 +119,42 @@ export class Lether {
   readonly session: Session;
   readonly root: LetherThread;
   private readonly live = new Map<string, Live>();
-  private readonly agents: Record<string, AgentKind>;
+  private agents: Record<string, AgentKind>;
+  private readonly extensions: ReadonlyArray<LetherExtension>;
   private started = false;
+  private setupDone: Promise<void> | undefined;
+  private disposed = false;
 
   constructor(private readonly options: LetherOptions) {
     this.session = new Session(options);
     this.root = this.session.root;
+    this.extensions = options.extensions ?? [];
+    const names = this.extensions.map((extension) => extension.name);
+    const repeated = names.find((name, index) => names.indexOf(name) !== index);
+    if (repeated) throw new Error(`Two extensions are named ${repeated}.`);
     this.agents = { ...BUILT_IN_AGENTS, ...options.agents };
+  }
+
+  /** Run every extension's `setup` once, in order, and collect the thread kinds they add. */
+  ready(): Promise<void> {
+    this.setupDone ??= (async () => {
+      const added: Record<string, AgentKind> = {};
+      for (const extension of this.extensions) {
+        await extension.setup?.(this.session);
+        Object.assign(added, typeof extension.agents === "function" ? await extension.agents(this.session) : extension.agents);
+      }
+      // Built-ins first, then extensions, then what the caller named: the nearest definition wins.
+      this.agents = { ...BUILT_IN_AGENTS, ...added, ...this.options.agents };
+    })();
+    return this.setupDone;
+  }
+
+  /** End the session: tell hooks and let extensions release what they hold. */
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.started) await this.session.hooks.emit("SessionEnd", { thread: this.root.id });
+    for (const extension of [...this.extensions].reverse()) await extension.dispose?.(this.session);
   }
 
   /** The root thread's agent, built on first use. */
@@ -157,6 +170,7 @@ export class Lether {
   /** Give the root thread a request and hold it to the completion gate. */
   async run(request: string, signal?: AbortSignal): Promise<RunResult> {
     const { session } = this;
+    await this.ready();
     await session.treeAtStart();
     if (!this.started) {
       this.started = true;
@@ -204,10 +218,28 @@ export class Lether {
       const next = lastText(await glove.processEvents(signal));
       if (next) reply = next;
     }
-    return { text: reply, report: gate.report, complete: gate.ok, rounds, problems: gate.ok ? [] : gate.problems };
+    const result: TurnResult = { text: reply, report: gate.report, complete: gate.ok, rounds, problems: gate.ok ? [] : gate.problems };
+    for (const extension of this.extensions) await extension.afterTurn?.(session, thread, result);
+    return result;
   }
 
-  private toolsFor(thread: LetherThread): LetherTool<any>[] {
+  /**
+   * Whether a thread of this kind and with these overrides gets a tool. A
+   * list the caller gave is exact. A kind's list is exact for Lether's own
+   * tools and also admits any read-only tool an extension adds.
+   */
+  private keeps(thread: LetherThread, fromExtension: boolean): (tool: { name: string; kind: CallKind }) => boolean {
+    const kind = this.agents[thread.agent];
+    const allowed = kind?.tools ? new Set(kind.tools) : undefined;
+    const narrowed = thread.overrides.tools ? new Set(thread.overrides.tools) : undefined;
+    return (tool) => {
+      if (narrowed && !narrowed.has(tool.name)) return false;
+      if (allowed && !allowed.has(tool.name) && !(fromExtension && tool.kind === "read")) return false;
+      return true;
+    };
+  }
+
+  private coreTools(thread: LetherThread): LetherTool<any>[] {
     const { session } = this;
     const tools: LetherTool<any>[] = [
       readTool(session, thread), globTool(session, thread), grepTool(session, thread),
@@ -215,18 +247,30 @@ export class Lether {
       tasksTool(session, thread), verifyTool(session, thread), messageTool(session, thread),
     ];
     if (thread.depth < session.threads.limits.maxDepth) tools.push(this.agentTool(thread));
-    const kind = this.agents[thread.agent];
-    let allowed: ReadonlySet<string> | undefined = kind?.tools ? new Set(kind.tools) : undefined;
-    if (thread.overrides.tools) {
-      const narrowed = new Set(thread.overrides.tools);
-      allowed = allowed ? new Set([...allowed].filter((name) => narrowed.has(name))) : narrowed;
-    }
-    return allowed ? tools.filter((tool) => allowed.has(tool.name)) : tools;
+    return tools.filter(this.keeps(thread, false));
   }
 
-  private systemPrompt(thread: LetherThread): string {
+  private async toolsFor(thread: LetherThread): Promise<LetherTool<any>[]> {
+    const tools = this.coreTools(thread);
+    const keep = this.keeps(thread, true);
+    const taken = new Map(tools.map((tool) => [tool.name, "lether"]));
+    for (const extension of this.extensions) {
+      for (const tool of (await extension.tools?.(this.session, thread)) ?? []) {
+        const owner = taken.get(tool.name);
+        if (owner) throw new Error(`Extension ${extension.name} adds a tool named ${tool.name}, which ${owner} already provides.`);
+        taken.set(tool.name, extension.name);
+        if (keep(tool)) tools.push(tool);
+      }
+    }
+    return tools;
+  }
+
+  private async systemPrompt(thread: LetherThread): Promise<string> {
     const parts = [SYSTEM_PROMPT];
-    if (this.options.instructions?.trim()) parts.push(`Project instructions, from the developer:\n${this.options.instructions.trim()}`);
+    const instructions = [this.options.instructions];
+    for (const extension of this.extensions) instructions.push(await extension.instructions?.(this.session, thread));
+    const text = instructions.map((part) => part?.trim()).filter(Boolean).join("\n\n");
+    if (text) parts.push(`Project instructions, from the developer:\n${text}`);
     if (thread.depth > 0) {
       const kind = this.agents[thread.agent];
       parts.push([
@@ -241,14 +285,17 @@ export class Lether {
   private async ensure(thread: LetherThread): Promise<Live> {
     const existing = this.live.get(thread.id);
     if (existing) return existing;
+    await this.ready();
     const { session, options } = this;
     const model = thread.overrides.model ? options.models?.[thread.overrides.model] : options.model;
     if (!model) throw new ThreadError(`No model is configured under the name ${thread.overrides.model}.`);
-    const store = new ThreadStore(`lether_${thread.id}`);
+    let store: StoreAdapter | undefined;
+    for (const extension of this.extensions) if ((store = await extension.store?.(thread, session))) break;
+    store ??= new ThreadStore(`lether_${thread.id}`);
     const builder = new Glove({
       store,
       model,
-      systemPrompt: this.systemPrompt(thread),
+      systemPrompt: await this.systemPrompt(thread),
       serverMode: !session.approve,
       compaction_config: {
         compaction_instructions: "Summarise the work so far for yourself: the goal, what you learned about the code (with paths), what you changed, what failed and why, and what remains. The task ledger and your location are shown to you separately; do not repeat them.",
@@ -258,12 +305,20 @@ export class Lether {
     });
     const gateway = new Gateway(session, thread);
     const own = new Set<string>();
-    for (const tool of this.toolsFor(thread)) {
+    for (const tool of await this.toolsFor(thread)) {
       builder.fold(gateway.fold(tool));
       own.add(tool.name);
     }
     await options.mount?.(builder, thread);
-    builder.addContextProvider(() => renderContext(session, thread), { delivery: "iteration" });
+    for (const extension of this.extensions) await extension.mount?.(builder, thread, session);
+    builder.addContextProvider(async () => {
+      const parts = [await renderContext(session, thread)];
+      for (const extension of this.extensions) {
+        const text = await extension.context?.(session, thread);
+        if (text?.trim()) parts.push(text.trim());
+      }
+      return parts.join("\n");
+    }, { delivery: "iteration" });
     const glove = builder.build();
     gateway.wrapForeign(glove, own, options.kindOf);
     session.threads.attach(thread.id, async (message, envelope) => {
@@ -302,7 +357,7 @@ export class Lether {
   }
 
   private writes(thread: LetherThread): boolean {
-    return thread.mode !== "plan" && this.toolsFor(thread).some((tool) => WRITER_TOOLS.has(tool.name));
+    return thread.mode !== "plan" && this.coreTools(thread).some((tool) => WRITER_TOOLS.has(tool.name));
   }
 
   private async runChildren(parent: LetherThread, runs: RunSpec[], signal?: AbortSignal): Promise<ToolOutput> {
@@ -328,7 +383,9 @@ export class Lether {
         // A kind's own mode applies when it is narrower than the parent's.
         const mode = spec.mode ?? (kind.mode && modeWithin(kind.mode, parent.mode) ? kind.mode : undefined);
         const overrides: ThreadOverrides = {
-          ...(spec.model ? { model: spec.model } : parent.overrides.model ? { model: parent.overrides.model } : {}),
+          ...(spec.model ? { model: spec.model }
+            : kind.model && this.options.models?.[kind.model] ? { model: kind.model }
+            : parent.overrides.model ? { model: parent.overrides.model } : {}),
           ...(spec.effort ? { effort: spec.effort } : {}),
           ...(mode ? { mode } : {}),
           ...(spec.tools ? { tools: spec.tools } : {}),

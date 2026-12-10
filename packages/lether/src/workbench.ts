@@ -70,6 +70,11 @@ export class HostWorkbench {
     return this.cwdRelative;
   }
 
+  /** Put the shell in a directory, as a restored session does. Outside the root is refused. */
+  setCwd(path: string): void {
+    this.cwdRelative = relative(this.root, this.resolve(path, ".")).split(sep).join("/") || ".";
+  }
+
   /** Resolve a path against the root and refuse anything that lands outside it. */
   resolve(path: string, from: string = this.cwdRelative): string {
     const absolute = isAbsolute(path) ? resolve(path) : resolve(this.root, from, path);
