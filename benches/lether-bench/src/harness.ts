@@ -1,0 +1,216 @@
+/**
+ * Running tasks through Lether and measuring them.
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import type { ModelSource } from "glove-core";
+import { createLether, type Lether, type LetherOptions, type RunResult } from "lether";
+import { counted, largestResult, newStats } from "./counting.js";
+import { createFixture, runCheck } from "./fixture.js";
+import {
+  SCHEMA, SCHEMA_VERSION, SCRIPTED_LABEL, evaluateTargets, share, totalInput, totalsOf,
+  type InputConvention, type Source, type SuiteReport, type TaskResult, type Tokens,
+} from "./schema.js";
+import { ScriptedModel, estimateTokens, type Step } from "./scripted.js";
+import { SUITE } from "./tasks/index.js";
+import type { BenchTask, Variant } from "./types.js";
+import { baseline } from "./variants.js";
+
+/** Settings every task starts from: edits allowed, `node --test` allowed and named as the test check. */
+export const DEFAULT_SETTINGS = {
+  mode: "accept-edits",
+  rules: { allow: ["shell(node --test)", "shell(node --test *)"] },
+  checks: { test: "node --test" },
+} as const satisfies Partial<LetherOptions>;
+
+export interface RunTaskOptions {
+  /** The model for this run. A fresh one per run for scripted models, whose scripts have a position. */
+  model: ModelSource;
+  variant?: Variant;
+  inputConvention?: InputConvention;
+  /** Abort the run after this long. Default 15 minutes. */
+  timeoutMs?: number;
+  /** Leave the fixture and state directories on disk (their paths are printed). */
+  keep?: boolean;
+  /** Called with the Lether before it is disposed, for tests that look at its state. */
+  inspect?: (lether: Lether, result: RunResult | undefined) => void | Promise<void>;
+}
+
+function tokensOf(usage: ReturnType<Lether["usage"]>, convention: InputConvention): Tokens {
+  const byThread: Tokens["byThread"] = {};
+  let input = 0, output = 0, cacheRead = 0, cacheCreation = 0;
+  for (const [thread, entry] of Object.entries(usage)) {
+    byThread[thread] = { ...entry };
+    input += entry.tokens_in;
+    output += entry.tokens_out;
+    cacheRead += entry.cache_read_input_tokens;
+    cacheCreation += entry.cache_creation_input_tokens;
+  }
+  const all = totalInput({ input, cacheRead, cacheCreation }, convention);
+  return { input, output, cacheRead, cacheCreation, totalInput: all, cacheReadShare: share(cacheRead, all), byThread };
+}
+
+/** Run one task once: fresh fixture, fresh Lether, independent check, everything cleaned up. */
+export async function runTask(task: BenchTask, options: RunTaskOptions): Promise<TaskResult> {
+  const variant = options.variant ?? baseline;
+  const convention = options.inputConvention ?? "separate";
+  const settings = { ...DEFAULT_SETTINGS, ...task.settings };
+  const root = createFixture(task.files);
+  const stateDir = mkdtempSync(join(tmpdir(), "lether-bench-state-"));
+  const stats = newStats();
+  let lether: Lether | undefined;
+  let result: RunResult | undefined;
+  let error: string | undefined;
+  let wallMs = 0;
+  try {
+    lether = createLether({
+      root,
+      stateDir,
+      model: counted(options.model, stats),
+      mode: settings.mode,
+      rules: settings.rules,
+      checks: settings.checks,
+      ...(settings.gate ? { gate: settings.gate } : {}),
+      ...(settings.instructions ? { instructions: settings.instructions } : {}),
+      ...(settings.maxTurns ? { maxTurns: settings.maxTurns } : {}),
+      ...variant.options,
+      extensions: [...variant.extensions(), ...(task.settings?.extensions?.() ?? [])],
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error("the task timed out")), options.timeoutMs ?? 15 * 60_000);
+    const started = performance.now();
+    try {
+      result = await lether.run(task.prompt, controller.signal);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      wallMs = performance.now() - started;
+      clearTimeout(timer);
+    }
+
+    const calls = lether.calls();
+    const byTool: Record<string, number> = {};
+    for (const call of calls) byTool[call.tool] = (byTool[call.tool] ?? 0) + 1;
+    const flags = lether.session.flags().map((flag) => ({ kind: flag.kind, path: flag.path, detail: flag.detail }));
+    const tokens = tokensOf(lether.usage(), convention);
+    const checkpoints = lether.checkpoints().length;
+    await options.inspect?.(lether, result);
+    await lether.dispose();
+    lether = undefined;
+
+    const answer = result?.text ?? "";
+    const check = await runCheck(task.check, root, answer);
+    const largest = largestResult(stats);
+    return {
+      task: task.id,
+      kind: task.kind,
+      variant: variant.name,
+      solved: check.passed && error === undefined,
+      checkFailures: error === undefined ? check.failures : [`the run failed: ${error}`, ...check.failures],
+      gateComplete: result?.complete ?? false,
+      gateRounds: result?.rounds ?? 0,
+      gateProblems: result?.problems ?? [],
+      flags,
+      report: result?.report ?? "",
+      ...(error !== undefined ? { error } : {}),
+      tokens,
+      modelCalls: stats.requests,
+      toolCalls: {
+        total: calls.length,
+        denied: calls.filter((call) => call.decision !== "allow").length,
+        failed: calls.filter((call) => call.decision === "allow" && !call.ok).length,
+        byTool,
+      },
+      wallMs: Math.round(wallMs),
+      largestToolResult: { chars: largest.chars, estTokens: estimateTokens(largest.chars), tool: largest.tool },
+      checkpoints,
+      answer: answer.length > 2_000 ? `${answer.slice(0, 2_000)}…` : answer,
+    };
+  } finally {
+    await lether?.dispose().catch(() => undefined);
+    if (options.keep) {
+      process.stderr.write(`kept ${task.id}: fixture ${root}, state ${stateDir}\n`);
+    } else {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  }
+}
+
+/** The script a task's reference solver plays under a variant. */
+export function referenceScript(task: BenchTask, variant: Variant): Step[] {
+  return task.referenceFor?.[variant.name] ?? task.reference;
+}
+
+/** A fresh scripted model playing the task's reference solution. */
+export function referenceModel(task: BenchTask, variant: Variant): ModelSource {
+  return new ScriptedModel({ root: referenceScript(task, variant) }, `reference:${task.id}`);
+}
+
+export interface RunSuiteOptions {
+  /** A real model, shared by every run. */
+  model?: ModelSource;
+  /** A model per run; takes precedence over `model`. Use `referenceModel` for offline runs. */
+  modelFor?: (task: BenchTask, variant: Variant) => ModelSource;
+  /** Results come from a script, not a model. Set for `referenceModel` and any other scripted source. */
+  scripted?: boolean;
+  /** What to call the model in the report. Default: the adapter's name. */
+  modelLabel?: string;
+  inputConvention?: InputConvention;
+  tasks?: ReadonlyArray<BenchTask>;
+  variants?: ReadonlyArray<Variant>;
+  timeoutMs?: number;
+  keep?: boolean;
+  onResult?: (result: TaskResult) => void;
+}
+
+function adapterName(source: ModelSource): string {
+  try {
+    return (typeof source === "function" ? source() : source).name;
+  } catch {
+    return "model";
+  }
+}
+
+/** Run every task under every variant, one at a time, and assemble the report. */
+export async function runSuite(options: RunSuiteOptions): Promise<SuiteReport> {
+  const { model, modelFor } = options;
+  if (!model && !modelFor) throw new Error("runSuite needs a model: pass `model`, or `modelFor` (referenceModel for offline runs).");
+  const convention = options.inputConvention ?? "separate";
+  const tasks = options.tasks ?? SUITE;
+  const variants = options.variants ?? [baseline];
+  const scripted = options.scripted ?? false;
+  const source: Source = {
+    kind: scripted ? "scripted" : "model",
+    label: scripted ? SCRIPTED_LABEL : "model measurement",
+    model: options.modelLabel ?? (model ? adapterName(model) : "per-task models"),
+    inputConvention: convention,
+  };
+  const results: TaskResult[] = [];
+  for (const variant of variants) {
+    for (const task of tasks) {
+      const result = await runTask(task, {
+        model: modelFor ? modelFor(task, variant) : model!,
+        variant,
+        inputConvention: convention,
+        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+        ...(options.keep ? { keep: true } : {}),
+      });
+      results.push(result);
+      options.onResult?.(result);
+    }
+  }
+  const byVariant = (name: string) => results.filter((result) => result.variant === name);
+  return {
+    schema: SCHEMA,
+    schemaVersion: SCHEMA_VERSION,
+    createdAt: new Date().toISOString(),
+    source,
+    variants: variants.map((variant) => variant.name),
+    results,
+    totals: Object.fromEntries(variants.map((variant) => [variant.name, totalsOf(byVariant(variant.name), convention)])),
+    targets: Object.fromEntries(variants.map((variant) => [variant.name, evaluateTargets(byVariant(variant.name))])),
+  };
+}

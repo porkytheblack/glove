@@ -1,0 +1,26 @@
+{
+  "name": "lether-bench",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A fixed suite of coding tasks run through Lether, with independent success checks and per-task token, call, time and gate metrics.",
+  "main": "./src/index.ts",
+  "scripts": {
+    "bench": "tsx --env-file-if-exists=../../.env src/cli.ts run",
+    "compare": "tsx src/cli.ts compare",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=600000 --import tsx tests/*.test.ts"
+  },
+  "dependencies": {
+    "glove-core": "workspace:*",
+    "lether": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
