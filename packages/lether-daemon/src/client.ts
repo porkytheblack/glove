@@ -128,6 +128,11 @@ export class LetherdClient {
     await this.request("POST", `/sessions/${encodeURIComponent(id)}/interactions/${encodeURIComponent(requestId)}`, answer);
   }
 
+  /** Withdraw one open request without an answer (it was not a person's refusal); the reason reaches the model. */
+  async cancel(id: string, requestId: string, reason?: string): Promise<void> {
+    await this.request("POST", `/sessions/${encodeURIComponent(id)}/interactions/${encodeURIComponent(requestId)}/cancel`, reason !== undefined ? { reason } : {});
+  }
+
   /** Decoded events of a session, reconnecting with `after` until the session is disposed or `signal` aborts. */
   events(id: string, options: EventsOptions = {}): AsyncIterable<LetherEvent> {
     const client = this;

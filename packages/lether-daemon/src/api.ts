@@ -31,8 +31,12 @@ export const respondBody = z.union([
   z.object({ answer: z.string().max(4000).optional() }).strict(),
 ]);
 
+/** Withdraw one open request without answering it: the model is told it was cancelled, not refused by a person. */
+export const cancelBody = z.object({ reason: z.string().max(500).optional() }).strict();
+
 export const emptyBody = z.object({}).strict();
 
 export type CreateSessionBody = z.infer<typeof createSessionBody>;
 export type PromptBody = z.infer<typeof promptBody>;
 export type RespondBody = z.infer<typeof respondBody>;
+export type CancelBody = z.infer<typeof cancelBody>;

@@ -47,6 +47,8 @@ export interface SettingsInput {
   mode?: string;
   checks?: Record<string, string>;
   models?: Partial<Record<ModelRole, string>>;
+  /** The output-token cap a surface builds its model adapters with, and gives Lether as `outputLimit`. */
+  maxOutputTokens?: number;
   prompt?: { append?: string | string[] };
   gate?: { strictness?: GateStrictness; maxRounds?: number };
   threads?: Partial<ThreadLimits>;
@@ -61,6 +63,8 @@ export interface LetherSettings {
   mode?: Mode;
   checks: Record<string, string>;
   models: Partial<Record<ModelRole, string>>;
+  /** Read by surfaces that build their own adapters; Lether itself does not apply it. */
+  maxOutputTokens?: number;
   prompt: { append: string[] };
   gate: { strictness?: GateStrictness; maxRounds?: number };
   threads: Partial<ThreadLimits>;
@@ -116,7 +120,7 @@ export interface LoadSettingsOptions {
 
 const LETHER_MODES: ReadonlySet<string> = new Set(["plan", "default", "accept-edits", "auto"]);
 const MODE_RANK: Record<Mode, number> = { plan: 0, default: 1, "accept-edits": 2, auto: 3 };
-const LETHER_KEYS = new Set(["$schema", "permissions", "mode", "checks", "models", "prompt", "gate", "threads", "hooks", "mcpServers", "env", "enabledPlugins"]);
+const LETHER_KEYS = new Set(["$schema", "permissions", "mode", "checks", "models", "maxOutputTokens", "prompt", "gate", "threads", "hooks", "mcpServers", "env", "enabledPlugins"]);
 const THREAD_KEYS: ReadonlyArray<keyof ThreadLimits> = ["maxDepth", "maxLive", "maxExchange", "maxBodyChars", "maxTotal", "maxWorktrees", "maxMessages"];
 
 /**
@@ -148,6 +152,7 @@ interface Layer {
   mode?: Mode;
   checks: Record<string, string>;
   models: Partial<Record<ModelRole, string>>;
+  maxOutputTokens?: number;
   append: string[];
   gate: { strictness?: GateStrictness; maxRounds?: number };
   threads: Partial<ThreadLimits>;
@@ -242,6 +247,10 @@ function readLayer(raw: Record<string, unknown>, level: SettingsLevel, file: str
   for (const [role, model] of Object.entries(models)) {
     if ((MODEL_ROLES as ReadonlyArray<string>).includes(role)) layer.models[role as ModelRole] = model;
     else notes.push(`${where(`models.${role}`)}: not a model role (${MODEL_ROLES.join(", ")}); ignored.`);
+  }
+  if (raw.maxOutputTokens !== undefined) {
+    if (Number.isInteger(raw.maxOutputTokens) && (raw.maxOutputTokens as number) >= 1) layer.maxOutputTokens = raw.maxOutputTokens as number;
+    else errors.push(`${where("maxOutputTokens")} must be a positive whole number`);
   }
   if (raw.prompt !== undefined) {
     const append = isObject(raw.prompt) ? raw.prompt.append : undefined;
@@ -342,6 +351,7 @@ export function loadSettings(options: LoadSettingsOptions): LoadedSettings {
     }
     for (const [name, command] of Object.entries(layer.checks)) { settings.checks[name] = command; single.set(`checks.${name}`, origin(`checks.${name}`, command)); }
     for (const [role, model] of Object.entries(layer.models)) { settings.models[role as ModelRole] = model; single.set(`models.${role}`, origin(`models.${role}`, model)); }
+    if (layer.maxOutputTokens !== undefined) { settings.maxOutputTokens = layer.maxOutputTokens; single.set("maxOutputTokens", origin("maxOutputTokens", layer.maxOutputTokens)); }
     for (const text of layer.append) { settings.prompt.append.push(text); listOrigins.push(origin("prompt.append", text)); }
     for (const [key, value] of Object.entries(layer.gate)) { (settings.gate as Record<string, unknown>)[key] = value; single.set(`gate.${key}`, origin(`gate.${key}`, value)); }
     for (const [key, value] of Object.entries(layer.threads)) { settings.threads[key as keyof ThreadLimits] = value; single.set(`threads.${key}`, origin(`threads.${key}`, value)); }

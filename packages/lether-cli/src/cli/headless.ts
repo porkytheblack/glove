@@ -6,7 +6,7 @@
 import { allowKinds, encodeEvent, firstOf, type InteractionPolicy, type LetherEvent, type PendingApproval, type RunResult, type Surface, type TrustStatus } from "lether";
 import { UsageError, str, type Values } from "./args.js";
 import { isTerminal, message, projectRoot, readAll, write, type MainIo } from "./io.js";
-import { chooseModel, closeSurface, flagSettings, openRunSurface, parseKinds, parseMaxTurns, sessionChoice, trustNote } from "./session.js";
+import { chooseModel, closeSurface, flagSettings, openRunSurface, parseKinds, parseMaxOutputTokens, parseMaxTurns, sessionChoice, trustNote } from "./session.js";
 
 export type OutputFormat = "text" | "json" | "stream-json";
 const FORMATS: ReadonlyArray<OutputFormat> = ["text", "json", "stream-json"];
@@ -28,6 +28,8 @@ export interface HeadlessResult {
   /** Inline commands of a slash command that were not run. */
   notRun: string[];
   stopped?: string;
+  /** Set when the turn ended because the model's reply was cut off at its output limit: why it counts as cut off. */
+  cutOff?: string;
   error?: string;
   interrupted: boolean;
   sessionId?: string;
@@ -122,6 +124,7 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
   if (!FORMATS.includes(format)) throw new UsageError(`--output-format ${format}: use one of ${FORMATS.join(", ")}.`);
   const kinds = parseKinds(str(values["approve-kinds"]));
   parseMaxTurns(str(values["max-turns"]));
+  parseMaxOutputTokens(str(values["max-output-tokens"]));
   const flags = flagSettings(values);
   const session = sessionChoice(values);
   if (values["no-persist"] && session !== "new") throw new UsageError("--no-persist cannot continue or resume a session.");
@@ -233,6 +236,7 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     denied,
     notRun,
     ...(result?.stopped ? { stopped: result.stopped } : {}),
+    ...(result?.cutOff ? { cutOff: result.cutOff } : {}),
     ...(error !== undefined ? { error } : {}),
     interrupted: interrupted || out.isClosed(),
     ...(summary?.sessionId ? { sessionId: summary.sessionId } : {}),
@@ -243,6 +247,8 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     exitCode,
   };
 
+  // On stderr in every format: the json carries it too, but a person reading a script's log should see it.
+  if (output.cutOff) write(io.stderr, `lether: ${cutOffNote(output.cutOff, chosen.setup.outputLimit)}`);
   if (out.isClosed()) {
     write(io.stderr, "lether: standard output was closed; the run was stopped and the session saved.");
     return exitCode;
@@ -259,6 +265,11 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     await out.write(`${JSON.stringify(output)}\n`);
   }
   return exitCode;
+}
+
+/** One line for a turn that ended because the model's reply was cut off at its output limit. */
+export function cutOffNote(cutOff: string, limit: number | undefined): string {
+  return `the model's reply was cut off at its output limit (${cutOff}), so the turn ended unfinished. ${limit !== undefined ? `The limit is ${limit} output tokens; raise it with --max-output-tokens.` : "Raise the limit with --max-output-tokens."}`;
 }
 
 /**

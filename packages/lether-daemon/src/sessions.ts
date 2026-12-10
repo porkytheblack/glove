@@ -39,6 +39,8 @@ export interface TurnOutcome {
   problems: string[];
   questions?: string[];
   stopped?: string;
+  /** Set when the turn ended because the model's reply was cut off at its output limit: why it counts as cut off. */
+  cutOff?: string;
   /** Why the turn failed, when it did. */
   error?: string;
   startedAt: string;
@@ -334,6 +336,7 @@ export class SessionManager {
           text: result.text, complete: result.complete, rounds: result.rounds, problems: result.problems,
           ...(result.questions ? { questions: result.questions } : {}),
           ...(result.stopped ? { stopped: result.stopped } : {}),
+          ...(result.cutOff ? { cutOff: result.cutOff } : {}),
           startedAt, finishedAt: new Date().toISOString(),
         };
       } catch (cause) {

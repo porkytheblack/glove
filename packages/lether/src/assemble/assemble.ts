@@ -61,6 +61,8 @@ export interface AssembleOptions {
   ask?: Asker;
   /** The most model calls one turn may make (Lether's default otherwise). */
   maxTurns?: number;
+  /** The lead model adapter's output-token limit, for Lether's `outputLimit`: see `LetherOptions.outputLimit`. */
+  outputLimit?: number;
   /** Mask values of credential-named environment variables in tool output, events and stored sessions. Default true. */
   redactEnvironment?: boolean;
   /**
@@ -319,6 +321,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(options.approve ? { approve: options.approve } : {}),
       ...(options.ask ? { ask: options.ask } : {}),
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
+      ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
       ...(opened?.restore ? { restore: opened.restore } : {}),
       redact: redactSecrets,
       ...(options.redactEnvironment === false ? { redactEnvironment: false } : {}),

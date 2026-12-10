@@ -14,6 +14,8 @@ export interface ModelSetup {
   from: "injected" | "flags" | "environment" | "settings";
   /** A note for stderr: a default that was filled in. */
   note?: string;
+  /** `--max-output-tokens` or `maxOutputTokens` in settings: the adapters' `maxTokens`, and Lether's `outputLimit`. */
+  outputLimit?: number;
 }
 
 export type ModelResolution = { ok: true; setup: ModelSetup } | { ok: false; error: string };
@@ -24,6 +26,8 @@ export interface ModelInputs {
   env: Record<string, string | undefined>;
   /** `models.lead` from settings, if any. */
   settingsLead?: string;
+  /** The output-token cap to build the adapter with; the provider's default when absent. */
+  maxTokens?: number;
 }
 
 export function keyVariables(def: ProviderDef): string[] {
@@ -45,7 +49,7 @@ export function splitModelName(name: string): { provider: string; model: string 
 }
 
 /** Build an adapter, reading the key from `env` rather than the process. */
-export function adapterFor(provider: string, model: string | undefined, env: Record<string, string | undefined>): { ok: true; adapter: ModelAdapter; label: string } | { ok: false; error: string } {
+export function adapterFor(provider: string, model: string | undefined, env: Record<string, string | undefined>, maxTokens?: number): { ok: true; adapter: ModelAdapter; label: string } | { ok: false; error: string } {
   const def = providers[provider];
   if (!def) return { ok: false, error: `Unknown provider ${JSON.stringify(provider)}. Known: ${Object.keys(providers).join(", ")}.` };
   const key = apiKey(def, env);
@@ -56,6 +60,7 @@ export function adapterFor(provider: string, model: string | undefined, env: Rec
   try {
     const adapter = createAdapter({
       provider, ...(model ? { model } : {}), cache: true,
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(key ? { apiKey: key } : {}),
       ...(def.format === "bedrock" ? {
         ...(env.AWS_REGION ? { region: env.AWS_REGION } : {}),
@@ -89,13 +94,14 @@ export function resolveLeadModel(inputs: ModelInputs): ModelResolution {
       if (!split) return { ok: false, error: `The model ${JSON.stringify(model)} names no provider. Give --provider (or LETHER_PROVIDER), or write it as <provider>/<model>.\n${NO_MODEL_HELP}` };
       ({ provider, model } = split);
     }
-    const built = adapterFor(provider, model, env);
+    const built = adapterFor(provider, model, env, inputs.maxTokens);
     if (!built.ok) return built;
     const def = providers[provider]!;
     return {
       ok: true,
       setup: {
         model: built.adapter, label: built.label, from,
+        ...(inputs.maxTokens !== undefined ? { outputLimit: inputs.maxTokens } : {}),
         ...(model ? {} : { note: `No model was named for ${provider}; using its default, ${def.defaultModel}. Pass --model to choose.` }),
       },
     };
@@ -105,8 +111,8 @@ export function resolveLeadModel(inputs: ModelInputs): ModelResolution {
   const fromEnv = pick(env.LETHER_PROVIDER || undefined, env.LETHER_MODEL || undefined, "environment");
   if (fromEnv) return fromEnv;
   if (inputs.settingsLead) {
-    const split = resolveNamedModel(inputs.settingsLead, env);
-    if (split.ok) return { ok: true, setup: { model: split.adapter, label: split.label, from: "settings" } };
+    const split = resolveNamedModel(inputs.settingsLead, env, inputs.maxTokens);
+    if (split.ok) return { ok: true, setup: { model: split.adapter, label: split.label, from: "settings", ...(inputs.maxTokens !== undefined ? { outputLimit: inputs.maxTokens } : {}) } };
     return { ok: false, error: `models.lead in settings is ${JSON.stringify(inputs.settingsLead)}: ${split.error}` };
   }
   return { ok: false, error: NO_MODEL_HELP };
@@ -117,14 +123,14 @@ export function resolveLeadModel(inputs: ModelInputs): ModelResolution {
  * environment variable `LETHER_MODEL_<NAME>` maps to `provider/model`
  * (`models.explore: "small"` with `LETHER_MODEL_SMALL=openrouter/x/y`).
  */
-export function resolveNamedModel(name: string, env: Record<string, string | undefined>): { ok: true; adapter: ModelAdapter; label: string } | { ok: false; error: string } {
+export function resolveNamedModel(name: string, env: Record<string, string | undefined>, maxTokens?: number): { ok: true; adapter: ModelAdapter; label: string } | { ok: false; error: string } {
   const alias = env[`LETHER_MODEL_${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`];
   const full = splitModelName(name) ? name : alias;
   const split = full ? splitModelName(full) : undefined;
   if (!split) {
     return { ok: false, error: `${JSON.stringify(name)} is not <provider>/<model>${alias ? ` (LETHER_MODEL_${name.toUpperCase()} is ${JSON.stringify(alias)})` : `, and no LETHER_MODEL_${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")} maps it to one`}.` };
   }
-  return adapterFor(split.provider, split.model, env);
+  return adapterFor(split.provider, split.model, env, maxTokens);
 }
 
 /** Stands in where a command must build a session but never prompts the model (doctor, rewind). */

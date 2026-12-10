@@ -32,6 +32,11 @@ export interface AcpOptions {
   resolveModel?: (name: string) => ModelChoice | undefined;
   /** The most model calls one prompt turn may make (Lether's default otherwise). */
   maxTurns?: number;
+  /**
+   * The output-token cap for the adapters this agent builds from the registry, also given to Lether as
+   * `outputLimit`. A model passed in (`model`, `resolveModel`) keeps its own cap; Lether is still told this one.
+   */
+  maxOutputTokens?: number;
   /** Passed to every session's `assemble`: tests turn off language servers and file watching. */
   assemble?: Pick<AssembleOptions, "semantic" | "watch" | "stateDir"> & { external?: boolean };
 }
@@ -54,8 +59,8 @@ export async function runAcp(options: AcpOptions): Promise<number> {
   // Lether and its dependencies must never print to the protocol stream.
   const restore = options.stdout === process.stdout ? guardConsole(options.stderr) : () => undefined;
 
-  const resolveModel = (name: string): ModelChoice | undefined => options.resolveModel?.(name) ?? providerModel(name, options.env);
-  const models = modelCatalogue(options.env, options.model, options.resolveModel);
+  const resolveModel = (name: string): ModelChoice | undefined => options.resolveModel?.(name) ?? providerModel(name, options.env, options.maxOutputTokens);
+  const models = modelCatalogue(options.env, options.model, options.resolveModel, options.maxOutputTokens);
   const sessions = new Map<string, AcpSession>();
   let capabilities: acp.ClientCapabilities = {};
   let closing = false;
@@ -81,6 +86,7 @@ export async function runAcp(options: AcpOptions): Promise<number> {
       client, capabilities, env: options.env, models, resolveModel, log,
       ...(options.home ? { home: options.home } : {}),
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
+      ...(options.maxOutputTokens !== undefined ? { outputLimit: options.maxOutputTokens } : {}),
       // One state directory per checkout, as Lether's default is: its private git index and code index belong to one repository.
       assemble: { ...assembleRest, ...(stateDir ? { stateDir: join(stateDir, hashContent(canonicalRoot(root))) } : {}) },
     };

@@ -16,6 +16,9 @@ const USAGE = `Usage: letherd --root <dir> [--root <dir> ...] [options]
   --provider <name>            Model provider for createAdapter (or LETHER_PROVIDER).
   --model <id>                 Model id (or LETHER_MODEL).
   --model-alias <name=p:m>     A named model a session may ask for (repeatable).
+  --max-output-tokens <n>      Build every model adapter with this output-token cap and tell Lether
+                               the same limit, so a reply cut off at it is recognised. Default: the
+                               provider's own cap, and only a reported stop reason marks a cut-off.
   --port <n>                   Default 0 (any free port).
   --host <addr>                Default 127.0.0.1.
   --allow-non-loopback         Allow --host to be a non-loopback address.
@@ -45,6 +48,7 @@ async function main(argv: string[]): Promise<number> {
       provider: { type: "string" },
       model: { type: "string" },
       "model-alias": { type: "string", multiple: true },
+      "max-output-tokens": { type: "string" },
       port: { type: "string" },
       host: { type: "string" },
       "allow-non-loopback": { type: "boolean" },
@@ -71,12 +75,15 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const model = values.model ?? process.env.LETHER_MODEL;
-  const defaults: ModelSpec = { provider, ...(model ? { model } : {}) };
+  const maxTokens = positiveInt(values["max-output-tokens"], "--max-output-tokens");
+  if (maxTokens === 0) throw new Error("--max-output-tokens must be at least 1.");
+  const cap = maxTokens !== undefined ? { maxTokens } : {};
+  const defaults: ModelSpec = { provider, ...(model ? { model } : {}), ...cap };
   const named: Record<string, ModelSpec> = {};
   for (const alias of values["model-alias"] ?? []) {
     const at = alias.indexOf("=");
     if (at <= 0) throw new Error(`--model-alias expects name=provider:model, got ${JSON.stringify(alias)}.`);
-    named[alias.slice(0, at)] = parseModelSpec(alias.slice(at + 1));
+    named[alias.slice(0, at)] = { ...parseModelSpec(alias.slice(at + 1)), ...cap };
   }
   const idleMinutes = positiveInt(values["idle-minutes"], "--idle-minutes");
   const timeout = positiveInt(values["interaction-timeout"], "--interaction-timeout");
@@ -94,6 +101,7 @@ async function main(argv: string[]): Promise<number> {
     ...(timeout !== undefined ? { interactionTimeoutMs: timeout * 1000 } : {}),
     ...(unattended !== undefined ? { unattendedMs: unattended * 1000 } : {}),
     ...(values["no-persist"] ? { persist: false } : {}),
+    ...(maxTokens !== undefined ? { surface: { outputLimit: maxTokens } } : {}),
   });
   try {
     if (values.foundry) {

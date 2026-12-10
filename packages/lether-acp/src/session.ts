@@ -35,6 +35,8 @@ export interface SessionContext {
   assemble: { semantic?: boolean; watch?: boolean; stateDir?: string; external?: boolean };
   /** The most model calls one prompt turn may make. */
   maxTurns?: number;
+  /** The model adapters' output-token cap, for Lether's `outputLimit`. */
+  outputLimit?: number;
   log: (line: string) => void;
 }
 
@@ -167,6 +169,7 @@ export class AcpSession {
       ...(context.assemble.watch !== undefined ? { watch: context.assemble.watch } : {}),
       ...(context.assemble.stateDir ? { stateDir: context.assemble.stateDir } : {}),
       ...(context.maxTurns !== undefined ? { maxTurns: context.maxTurns } : {}),
+      ...(context.outputLimit !== undefined ? { outputLimit: context.outputLimit } : {}),
       events: { ...(context.assemble.external !== undefined ? { external: context.assemble.external } : {}) },
       interactions: {
         alwaysAllow: (rules: string[]) => {
@@ -492,7 +495,7 @@ export class AcpSession {
     // After session/cancel the editor is owed no new prompts for the cancelled turn: a call the
     // turn reaches before it notices the abort is refused here.
     if (this.closed || this.turn?.controller.signal.aborted) {
-      this.surface.interactions.respond(request.id, request.kind === "approval" ? { decision: "deny", note: "the turn was cancelled in the editor, so the editor was not asked" } : { answer: undefined });
+      this.surface.interactions.cancel(request.id, "the turn was cancelled in the editor, so the editor was not asked");
       return;
     }
     try {
@@ -502,7 +505,7 @@ export class AcpSession {
       const message = cause instanceof Error ? cause.message : String(cause);
       this.context.log(`${this.id}: ${request.id}: ${message}`);
       // Whatever went wrong, the turn must not wait forever: deny, or leave the question unanswered.
-      this.surface.interactions.respond(request.id, request.kind === "approval" ? { decision: "deny", note: `the editor answered the permission request with an error, not a choice (${clip(scrub(message), 200)})` } : { answer: undefined });
+      this.surface.interactions.cancel(request.id, request.kind === "approval" ? `the editor answered the permission request with an error, not a choice (${clip(scrub(message), 200)})` : `the editor answered the question with an error (${clip(scrub(message), 200)})`);
     }
   }
 
@@ -546,8 +549,11 @@ export class AcpSession {
       : !chosen ? `the editor answered with an option Lether did not offer (${clip(scrub(String(outcome.optionId)), 80)})`
       : decision === "deny" ? `they chose "${chosen.name}" in the editor`
       : undefined;
-    // A cancelled request was answered already by cancelAll; respond then reports there is nothing open, which is fine.
-    this.surface.interactions.respond(request.id, { decision, ...(note ? { note } : {}) });
+    // Only a choice the person made is an answer; a request the editor cancelled or answered with an option
+    // Lether did not offer is withdrawn. After session/cancel, cancelAll has settled it already and both report
+    // there is nothing open, which is fine.
+    if (chosen) this.surface.interactions.respond(request.id, { decision, ...(note ? { note } : {}) });
+    else this.surface.interactions.cancel(request.id, note);
     if (call.synthetic) {
       this.update(call, { status: decision === "deny" ? "failed" : "completed" });
       this.calls.delete(call.id);
@@ -648,6 +654,8 @@ export class AcpSession {
       if (tail.length) this.say(`${turn.texted ? "\n\n" : ""}---\n${tail.join("\n\n")}`);
       if (/^Reached the maximum number of turns/.test(result.text)) return { stopReason: "max_turn_requests" };
       if (result.stopped && /token budget/.test(result.stopped)) return { stopReason: "max_tokens" };
+      // The reply hit the model's output limit (after Lether's retries): ACP's own reason for that.
+      if (result.cutOff) return { stopReason: "max_tokens" };
       return { stopReason: "end_turn" };
     } catch (cause) {
       if (signal.aborted) return { stopReason: "cancelled" };

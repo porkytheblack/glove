@@ -38,8 +38,11 @@ function keyFor(provider: string, env: Env): string | undefined {
   return undefined;
 }
 
-/** A model for `provider/model`, made from glove-core's provider registry; undefined when the provider is unknown or has no key. */
-export function providerModel(name: string, env: Env): ModelChoice | undefined {
+/**
+ * A model for `provider/model`, made from glove-core's provider registry; undefined when the provider is unknown or has no key.
+ * `maxTokens` is the adapter's output-token cap (the provider's default when absent).
+ */
+export function providerModel(name: string, env: Env, maxTokens?: number): ModelChoice | undefined {
   const slash = name.indexOf("/");
   const provider = slash < 0 ? name : name.slice(0, slash);
   const model = slash < 0 ? undefined : name.slice(slash + 1);
@@ -50,7 +53,7 @@ export function providerModel(name: string, env: Env): ModelChoice | undefined {
   if (!apiKey && def.requiresApiKey !== false && def.format !== "bedrock") return undefined;
   let adapter: ReturnType<typeof createAdapter> | undefined;
   // Made on first use: a session that never runs a turn opens no client.
-  return () => (adapter ??= createAdapter({ provider, ...(model ? { model } : {}), ...(apiKey ? { apiKey } : {}), cache: true }));
+  return () => (adapter ??= createAdapter({ provider, ...(model ? { model } : {}), ...(apiKey ? { apiKey } : {}), ...(maxTokens !== undefined ? { maxTokens } : {}), cache: true }));
 }
 
 function firstWithKey(env: Env): string | undefined {
@@ -66,12 +69,12 @@ function firstWithKey(env: Env): string | undefined {
  * passed in (tests, `lether acp` with its own flags); `resolve` maps names
  * the way `assemble`'s `resolveModel` does and is asked before the registry.
  */
-export function modelCatalogue(env: Env, host?: ModelChoice, resolve?: (name: string) => ModelChoice | undefined): ModelCatalogue {
+export function modelCatalogue(env: Env, host?: ModelChoice, resolve?: (name: string) => ModelChoice | undefined, maxTokens?: number): ModelCatalogue {
   const entries: ModelEntry[] = [];
   const add = (id: string, choice: ModelChoice | undefined): void => {
     if (choice && !entries.some((entry) => entry.id === id)) entries.push({ id, name: id, choice });
   };
-  const named = (name: string) => resolve?.(name) ?? providerModel(name, env);
+  const named = (name: string) => resolve?.(name) ?? providerModel(name, env, maxTokens);
   if (host) {
     const label = typeof host === "object" && typeof host.name === "string" && host.name ? host.name : "default";
     entries.push({ id: "default", name: label, choice: host });

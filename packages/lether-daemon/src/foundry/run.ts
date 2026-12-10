@@ -132,7 +132,10 @@ async function decide(ctx: AgentHandlerContext, client: LetherdClient, sessionId
   // Lether already settled it: answering again would only be refused.
   if (settled.aborted) return;
   const note = allowed ? SETTLED_NOTES.approved! : SETTLED_NOTES[status] ?? "The Foundry approval failed, so the call was denied.";
-  await client.respond(sessionId, event.id, { decision: allowed ? "allow" : "deny", note }).catch(() => undefined);
+  // Only a person's decision in Foundry is an answer; an approval that expired, was cancelled or
+  // failed withdraws this one request, so the model is not told that someone refused the call.
+  if (allowed || status === "denied") await client.respond(sessionId, event.id, { decision: allowed ? "allow" : "deny", note }).catch(() => undefined);
+  else await client.cancel(sessionId, event.id, note).catch(() => undefined);
 }
 
 export async function runLetherTurn(_glove: IGloveRunnable, ctx: AgentHandlerContext): Promise<string> {

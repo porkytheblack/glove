@@ -168,7 +168,7 @@ const runSchema = z.object({
   model: z.string().optional().describe("A model from the description."),
   effort: z.enum(["low", "medium", "high"]).optional(),
   mode: z.enum(["plan", "default", "accept-edits", "auto"]).optional().describe("Never wider than yours."),
-  tools: z.array(z.string()).optional().describe("Limit it to these tools."),
+  tools: z.array(z.string()).optional().describe("Limit it to these tools (it always keeps message)."),
   maxTurns: z.number().int().min(1).max(500).optional(),
   maxTokens: z.number().int().min(1000).optional().describe("Token budget (in plus out)."),
   maxSeconds: z.number().int().min(10).max(7200).optional().describe("Wall time limit."),
@@ -545,13 +545,16 @@ export class Lether {
   /**
    * Whether a thread of this kind and with these overrides gets a tool. A
    * list the caller gave is exact. A kind's list is exact for Lether's own
-   * tools and also admits any read-only tool an extension adds.
+   * tools and also admits any read-only tool an extension adds. A child
+   * always keeps message, whatever either list says.
    */
   private keeps(thread: LetherThread, fromExtension: boolean): (tool: { name: string; kind: CallKind }) => boolean {
     const kind = this.agents[thread.agent];
     const allowed = kind?.tools ? new Set(kind.tools) : undefined;
     const narrowed = thread.overrides.tools ? new Set(thread.overrides.tools) : undefined;
     return (tool) => {
+      // A child without message could neither report progress nor answer its parent's question mid-task.
+      if (thread.depth > 0 && !fromExtension && tool.name === "message") return true;
       if (narrowed && !narrowed.has(tool.name)) return false;
       if (allowed && !allowed.has(tool.name) && !(fromExtension && tool.kind === "read")) return false;
       return true;

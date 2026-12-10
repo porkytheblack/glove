@@ -10,7 +10,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { encodeEvent, type LetherEvent, type PendingInteraction, type Surface } from "lether";
 import { z } from "zod";
-import { createSessionBody, emptyBody, promptBody, respondBody } from "./api.js";
+import { cancelBody, createSessionBody, emptyBody, promptBody, respondBody } from "./api.js";
 import { bearer, tokenMatches } from "./auth.js";
 import { SessionError, type SessionManager } from "./sessions.js";
 
@@ -256,6 +256,15 @@ export function createApiHandler(context: ApiContext): (request: IncomingMessage
       const body = parse(respondBody, await readBody(request, context.maxBodyBytes));
       const result = sessions.surface(id).interactions.respond(requestId, body);
       if (!result.ok) throw new HttpError(result.error.startsWith("There is no open request") ? 404 : 400, result.error);
+      return reply(200, { ok: true });
+    }
+    if (action === "interactions" && tail.length === 3 && tail[2] === "cancel") {
+      if (method !== "POST") throw new HttpError(405, "Use POST.", { allow: "POST" });
+      const requestId = tail[1]!;
+      if (!REQUEST_ID.test(requestId)) throw new HttpError(404, "There is no such request.");
+      const body = parse(cancelBody, await readBody(request, context.maxBodyBytes));
+      const result = sessions.surface(id).interactions.cancel(requestId, body.reason);
+      if (!result.ok) throw new HttpError(404, result.error);
       return reply(200, { ok: true });
     }
     if (action === "events" && tail.length === 1) {

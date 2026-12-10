@@ -1,34 +1,52 @@
 # Lether: a coding agent built with Glove Foundry
 
-Design spec, draft 2. A first slice is implemented in `packages/lether`; the status section below says which parts. Claims about Glove and Foundry were checked against this repository's source and carry file references; claims about third-party formats cite the published docs and must be re-checked when the compatibility layer is built.
+Design spec, draft 2, with a correction pass against the code. The status section below says what is built and what is not; sections 1 to 19 are the design, with notes marked **As built** where the code differs from it. Claims about Glove and Foundry were checked against this repository's source and carry file references; claims about third-party formats cite the published docs and must be re-checked when they change.
 
-Lether (a leather glove, minus a letter) is a coding agent that works in a real git checkout. It is a Glove Foundry project plus one long-lived helper process, and it is driven from a terminal UI, a headless CLI, or any Foundry client.
+Lether (a leather glove, minus a letter) is a coding agent that works in a real git checkout. The design makes it a Glove Foundry project plus one long-lived helper process. What is built is a library that runs in the caller's process, and three surfaces over it: a terminal UI and headless CLI, a local daemon with a Foundry bridge, and an Agent Client Protocol adapter.
 
 ## Implementation status
 
-A first slice is built in `packages/lether` (private, 0.0.1). It is a library on `glove-core`: `createLether({ model, root, … })` returns an agent whose `run(request)` drives a root thread in the caller's process, against a checkout on the local disk, and holds it to the completion gate. The Foundry project, the daemon and the user interfaces are not built, so everything below about instances, runs and `letherd` is still design.
+Lether is built as a library on `glove-core`, not as the Foundry project of sections 1 and 4. `createLether({ model, root, … })` returns an agent whose `run(request)` drives a root thread in the caller's process, against a checkout on the local disk, and holds it to the completion gate. `assemble()` builds one from a project's settings, instruction files, skills, plugins, hooks and MCP servers, and `openSurface()` adds the event stream and the interaction broker that every surface uses. Foundry appears in one place only: `letherd --foundry` serves Foundry's API and maps its instances, conversations, runs and approvals onto daemon sessions (section 17). There are no Foundry agent definitions for workers, no Station jobs and no fresh process per run.
 
-It is covered by 73 tests that use a scripted model and real temporary git repositories. It has not been run against a live model.
+Every package is private at version 0.0.1. The tests drive Lether with scripted models and real temporary git repositories, offline. No test calls a live model; the surfaces and the benchmark's live runner do.
 
-| Section | Built | Not built |
-|---|---|---|
-| 5 Workbench | Host backend: paths confined to the root, a shell working directory that carries over (one per thread), bounded output with the full text kept in a log, tree oids through a private git index, checkpoint and restore, a shadow repository for a directory that is not one | `letherd`, Docker and remote backends, worktrees |
-| 6 Tools and gateway | `read`, `write`, `edit`, `glob`, `grep`, `shell`, `tasks`, `verify`, `message`, `agent`; the gateway around each of them and around any tool a project mounts | `execute_js`, web and language-server tools |
-| 8 Location | The `<location>` block before every model call | Nested instruction files |
-| 9 Ledger and gate | The ledger and its rules; the gate loop, bounded, with the host-written closing section | Persistence across processes; telling a question to the user apart from stopping early (the thread is sent back and is expected to block the task) |
-| 10 Verification | Check profile read from manifests, evidence keyed on the tree oid, cache hits, stale on edit | Diagnostics on edit; the `review` acceptance kind is accepted but nothing records a review; the 10.4 flags for deleted or skipped tests |
-| 11 Threads | In-run children; self-spawn with model, mode, tools and turn-limit overrides; fork; continue; several at once with one writer; envelopes, roster and limits | Durable threads, worktrees; `effort` and `maxTokens` are recorded but not applied |
-| 14 Hooks | The bus, function and command handlers, 14 of the 16 events | `SessionEnd`, `Notification`, module handlers, loading hooks from settings files |
-| 15 Permissions | Rules, modes, shell-line splitting, protected paths, default denies, headless refusal, approval callback | Loading rules from settings files, the trust prompt, sandboxing |
-| 4, 7, 12, 13, 16, 17 | A `mount` option lets a project add tools (MCP, skills) to each thread before it is built; not yet tried with `glove-mcp` | Foundry project, code index, skills and plugins readers, MCP configuration, the efficiency work, TUI and CLI |
+| Part | Package | Built | Not built |
+|---|---|---|---|
+| Core | `packages/lether` | Host workbench (paths confined to the root and checked after following links, a shell whose working directory and exports carry over per thread, background commands, bounded output with the full text in a log, tree oids through a private git index, checkpoints and rewind, a shadow repository outside git, git worktrees for child threads, a file watcher); a glove-execution `SandboxBackend` and a glove-vfs `Vfs` over it. Tools `read`, `write`, `edit`, `glob`, `grep`, `shell`, `tasks`, `verify`, `message`, `ask`, `agent`, `integrate`, `submit_review`, `code`, `execute_js`, MCP tools and `mcp_servers`, `glove_read_skill`, project tools from `.lether/tools/`. The gateway, permission policy, ledger, evidence, completion gate with host-run checks, false-green flags, threads (self, explore, verifier and file-defined kinds; fork; continue; background; worktree isolation; messages; limits), hooks (all 18 events; `command` and `module` handlers), settings and trust, the SQLite store with session resume, structural index, repo map, project card, language servers and an in-process TypeScript service, MCP configuration with OAuth sign-in, Agent Skills, slash commands, subagent files and plugins, the event stream and interaction broker | See the list below |
+| Terminal UI and headless CLI | `packages/lether-cli` (`lether`) | Ink TUI with approvals, questions, the ledger, the thread roster and checkpoints; headless `-p` with `text`, `json` and `stream-json` output; `sessions`, `trust`, `doctor`, `plugin`, `mcp`, `rewind` and `acp` commands | Markdown rendering, `/compact`, `/review`, an interactive trust prompt |
+| Daemon | `packages/lether-daemon` (`letherd`) | Loopback HTTP API with a bearer token, Host and Origin checks; sessions, prompts, pending interactions, server-sent events; a lock so one daemon runs per home; idle and unattended timeouts; a Foundry bridge on a second port | Unix sockets, a SQLite Foundry data adapter, use beyond one machine |
+| Editor adapter | `packages/lether-acp` (`lether-acp`, also `lether acp`) | ACP over stdio: sessions (new, load, resume, list, close), modes and a model option, prompts with embedded resources, permission requests, client MCP servers, stop reasons `end_turn`, `cancelled`, `max_turn_requests` and `max_tokens` | Images and audio in prompts, the client's file system and terminal methods, a session limit, a root allowlist |
+| Benchmark | `benches/lether-bench` | Five code tasks (`bugfix-median`, `refactor-rename`, `feature-workspace`, `question-references`, `false-green-skip`), two capture-the-flag tasks (`ctf-vault`, `ctf-deep`), variants `baseline`, `full` and `everything`, scripted reference solvers and a live-model runner | A tier of document and site tasks is in progress. This spec gives no benchmark numbers |
 
-Building it settled five things the design had left open or wrong:
+Not built, checked against the code at this revision:
+
+- **The Foundry project of section 4.** No `lether` definition with worker definitions, no fresh process per run, no durable children run as Foundry delegations. Threads live in the process that runs Lether; a background thread does not outlive it.
+- **Workbench backends other than the host.** No container backend and no Kuiper sandbox. There is no OS-level sandbox for the shell.
+- **A shared MCP hub.** Each session connects its own MCP servers and closes them when it ends. Tool lists are cached on disk, so tools are offered before a server starts.
+- **OAuth token refresh.** `lether mcp login` stores tokens; when a server stops accepting them, the tool result says `auth_expired` and names the login command.
+- **Hosted and team storage.** No Postgres store, no SQLite Foundry data adapter, no Kuiper deployment, no GitHub app.
+- **A code index per worktree.** The structural index and language servers serve the primary checkout. A child in its own worktree gets answers about the primary checkout's files.
+- **A fingerprint for plugin contents.** Trust covers the plugins a project enables, by name. A plugin the user installed is trusted by installing it, and a change to its files does not ask again.
+- **`prompt` and `http` hook handlers.**
+- **Redaction of full logs.** Tool results, events and stored conversations are redacted. The full command output kept in the workbench's log files is not.
+- **A cancel signal for merges.** The merge question `integrate` asks cannot be withdrawn by a signal; it waits for its answer or the broker's timeout.
+- **A lock on the local settings file with no window.** "Always allow" writes `.lether/settings.local.json` under a lock file, and a stale lock is taken over. One window remains: a third writer that creates the lock in the instant a stale one is being taken over (`src/config/local.ts`). An editor that writes the file without the lock is not coordinated with at all.
+- **Edit distance in unknown-tool hints.** glove-core's "Did you mean" for an unknown tool name matches substrings only (`packages/glove/src/core.ts`).
+- **Default children that only read.** A `self` child holds writing tools. Two writers in one `agent` call are refused unless each has `isolation: "worktree"`.
+- **A complete JavaScript runtime in `execute_js`.** Programs have no `import`, `require`, classes, `this`, `Buffer` or `Math.imul`, and the functions a program calls run one after another.
+- **A Foundry bridge with Host and Origin checks.** The bridge's port checks the daemon's token only.
+- **Web tools.** There is no web fetch or search tool.
+
+Building it settled these points the design had left open or wrong:
 
 1. **`verify` is governed by shell rules.** It runs the project's own commands, so a rule such as `shell(pnpm run test)` is what allows it. Otherwise a thread that may edit `package.json` but not run commands could run anything through `verify`.
-2. **A fourth call kind, `internal`.** `tasks`, `message` and `agent` change only the session's records and are allowed in every mode, plan included. Without it a read-only explorer could not ask its parent a question.
-3. **A thread's store keeps no tasks.** Glove registers `glove_update_tasks` and `glove_post_to_inbox` on any agent whose store keeps tasks or an inbox (`packages/glove/src/glove.ts:947-966`), which put a second task tool in front of the model. `ThreadStore` keeps messages and counters only.
+2. **A fourth call kind, `internal`.** `tasks`, `message` and `agent` change only the session's records and are allowed in every mode, plan included. Without it a read-only explorer could not ask its parent a question. Calls are classified as `read`, `edit`, `shell`, `internal`, `external` or `other`.
+3. **A thread's store keeps no tasks.** Glove registers `glove_update_tasks` and `glove_post_to_inbox` on any agent whose store keeps tasks or an inbox (`packages/glove/src/glove.ts:947-966`), which put a second task tool in front of the model. `ThreadStore` and `LetherStore` keep messages and counters only.
 4. **Commands run without `NODE_TEST_CONTEXT`.** When that variable is inherited, `node --test` exits 0 whatever its tests did, which would have recorded a failing suite as passing evidence.
 5. **A check that changes files does not count.** Its evidence is recorded against the tree it started on, so it is stale at once and the check must run again.
+6. **A child always keeps `message`.** Whatever tool list a parent gives a child, the child can still write to its parent. It reports through its final reply; there is no separate report tool.
+7. **The host runs missing checks itself.** When the only thing between a turn and the gate is a check result that is missing or stale on the current tree, the host runs the check. If it passes, the gate is satisfied; if it fails, the thread is sent back with the failure.
+8. **A reply cut off at the output limit is not an answer.** It is sent back (at most twice) with an instruction to do long work through tools, and a turn that ends that way reports `cutOff`.
 
 To try it:
 
@@ -52,6 +70,8 @@ Lether is one Foundry agent definition (`lether`) with two worker definitions (`
 
 Everything else maps onto primitives that exist: Foundry instances, conversations, stored approvals, steering, durable subagents and the inspector; glove-core context providers, subagents, content skills and compaction; glove-mcp; glove-execution's sandbox contract; glove-memory; glove-classifier.
 
+**As built:** the five pieces exist, in one process rather than split between a run and a daemon. The workbench is an object in the session, not a separate process; the gateway wraps every tool the session builds; the ledger, evidence and gate are as described. There are no `implementer` or `verifier` Foundry definitions: a verifier is a thread kind, and parallel writers are child threads in git worktrees. glove-memory and glove-classifier are not used.
+
 ## 2. Goals and non-goals
 
 Goals, numbered as in the brief:
@@ -71,10 +91,10 @@ Goals, numbered as in the brief:
 
 Non-goals for the first release:
 
-- An IDE extension. Lether exposes the Foundry HTTP API and, later, the Agent Client Protocol; editors integrate through those.
+- An IDE extension. Lether exposes the Foundry HTTP API and the Agent Client Protocol (`lether-acp`); editors integrate through those.
 - A hosted service. The same definitions are meant to deploy on Kuiper (section 17), but the first release is local.
 - A new instruction-file or skill format. Lether reads `AGENTS.md`, `CLAUDE.md`, Agent Skills and Claude Code plugins as they are. Its own additions live in `.lether/` and are optional.
-- OS-level sandboxing of the shell. The first release relies on permission rules, path confinement and an optional container backend.
+- OS-level sandboxing of the shell. The first release relies on permission rules and path confinement. The optional container backend is not built.
 - Embedding search. Lexical, structural and language-server search come first (section 7).
 
 ## 3. Design principles
@@ -110,7 +130,9 @@ Non-goals for the first release:
         └────────────────────────────┘
 ```
 
-`letherd` is `FoundryRuntime.discover(...)`, `runtime.start()` and `new FoundryServer(runtime, { host, port })`, the same three calls the Foundry CLI makes (`packages/glove-foundry/src/cli.ts:145-209`). It listens on `127.0.0.1` with `port: 0` and writes the chosen port and a random token to `~/.lether/daemon.json` with mode 0600. Clients read that file. Every request carries the token and `requestAuthorization` checks it, loopback or not: a coding agent with a shell must not be reachable by any local web page or process that guesses a port. Foundry requires one runtime per data store (every runtime arms the schedules it finds), so a lock file makes a second `letherd` attach to the first.
+**As built:** the clients do not go through Foundry. `letherd` serves its own HTTP API and hosts each session in its own process memory; the TUI and headless CLI run Lether in their own process and do not use the daemon; the ACP adapter does the same over stdio. There is no managed daemon, no Station job per run and no RPC. With `--foundry`, `letherd` also starts a `FoundryRuntime` and `FoundryServer` on a second loopback port, and a Foundry run drives a daemon session through the daemon's API (section 17). The daemon writes `~/.lether/daemon.json` at mode 0600 with its port and token, and a lock file (`daemon.lock`) makes a second daemon for the same home refuse to start rather than attach.
+
+The design: `letherd` is `FoundryRuntime.discover(...)`, `runtime.start()` and `new FoundryServer(runtime, { host, port })`, the same three calls the Foundry CLI makes (`packages/glove-foundry/src/cli.ts:145-209`). It listens on `127.0.0.1` with `port: 0` and writes the chosen port and a random token to `~/.lether/daemon.json` with mode 0600. Clients read that file. Every request carries the token and `requestAuthorization` checks it, loopback or not: a coding agent with a shell must not be reachable by any local web page or process that guesses a port. Foundry requires one runtime per data store (every runtime arms the schedules it finds), so a lock file makes a second `letherd` attach to the first.
 
 ### 4.2 The Foundry model, applied
 
@@ -150,6 +172,8 @@ packages/lether/
   tui/                               Ink client over createFoundryClient
 ```
 
+**As built:** the layout is a library and three packages. `packages/lether/src` holds the core (`lether.ts`, `session.ts`, `gateway.ts`, `permissions.ts`, `ledger.ts`, `evidence.ts`, `gate.ts`, `threads.ts`, `tools.ts`, `workbench.ts`) and directories for `workbench/`, `threads/`, `code/`, `lsp/`, `mcp/`, `repl/`, `compat/`, `config/`, `store/`, `events/` and `assemble/`. `packages/lether-cli` is the `lether` command and the Ink TUI, `packages/lether-daemon` is `letherd` and its Foundry bridge (with the one Foundry agent definition, `src/foundry/agents/lether`), and `packages/lether-acp` is the ACP adapter. There is no `foundry/` project and no worker definitions.
+
 `agent.ts` stays assembly-only, as Foundry asks. Worker definitions are imported because the parent owns them (`durableSubagents`), which is the one case where importing another `agent.ts` is correct.
 
 ### 4.4 What a fresh process per run means
@@ -159,6 +183,8 @@ Foundry forks one managed daemon and Station runs each agent job as a subprocess
 - A language server, a shell with its environment, a dev server or a stdio MCP server started inside a run dies with it. They belong to the Workbench, which is created once by `stationDaemon({ resources })` in the managed process, the same door `examples/foundry-operator` uses for its container sandbox.
 - A run's startup cost is paid on every turn. The definition must import little, and nothing that loads a parser or a language server.
 - The default run timeout is 5 minutes when `runTimeoutMs` is unset (stated in `packages/glove-foundry/docs/durable-subagents.md`; the value lives in station-signal, which this spec could not inspect). Coding turns routinely run longer. Lether sets `runTimeoutMs` on every definition (2 hours for the lead, 4 for workers) and `execution.maxConcurrent` above the default of 5.
+
+**As built:** none of this applies, because no run is a fresh process. A session lives as long as the process that opened it; language servers, shell state and MCP connections last for the session and end with it.
 
 Foundry's run queue and live runs are in the runtime's memory and are not resumed after a restart. Lether treats that as normal: the ledger and transcript are durable, and a turn preparer marks any task left `in_progress` by a dead run as interrupted so the next turn resumes it knowingly.
 
@@ -176,6 +202,8 @@ Foundry has four separate boundaries and Lether fills each one:
 `LetherStore.getTokenCount()` must report context pressure, not cumulative usage. Core compacts when `getTokenCount()` reaches the limit and the default store sums `tokens_in + tokens_out` across every request since the last reset, which for an agent making 50 tool steps would compact every few steps. `examples/foundry-operator/lib/store.ts:37-48` shows the override to copy.
 
 Project state that is not Foundry's (index, evidence, logs, spilled outputs) lives under `~/.lether/projects/<projectId>/`, outside the repository. `.lether/` inside the repository holds only what a team commits: settings, skills, subagents, hooks and tools.
+
+**As built:** the project database is SQLite under `~/.lether/projects/<projectId>/`. It holds each thread's conversation (`LetherStore`) and the session snapshot (ledger, evidence, threads, files read), written as the session runs so another process can continue it with `--continue` or `--resume`. `LetherStore.getTokenCount()` reports context pressure, as required above. The workbench's own state (full command logs, the private git index, worktrees of child threads) is in a separate state directory, by default `<os tmpdir>/lether/<hash of the root>`, which a caller can move with `stateDir`. Apart from the agent's own edits, what Lether writes into the repository is `.lether/settings.local.json` (for "always allow" rules), checkpoint refs under `refs/lether/checkpoints/` and worktree branches named `lether/<session>/<name>`. glove-memory is not used, and the Foundry data adapter exists only in the daemon's bridge (`~/.lether/state/foundry.json`).
 
 ## 5. Workbench
 
@@ -195,6 +223,8 @@ Shell, files, terminals and services are exposed through glove-execution's `Sand
 
 No adapter in this repository runs commands on the host in an existing directory (`HostSandboxAdapter` creates its own workspaces under a root), so `hostWorkbench` is new code. It is the first spike in section 19.
 
+**As built:** only the host backend exists (`HostWorkbench`, `src/workbench.ts`). It runs in the process that runs Lether, and the tools call it directly. `src/workbench/sandbox.ts` exposes it as a glove-execution `SandboxBackend` (a sandbox is a checkout: `primary`, or a worktree made by `create`) with Lether's permission rules applied on that path too. Nothing in Lether drives it through `createSandboxAdapter` yet. The container and Kuiper backends are not built.
+
 ### 5.2 Files
 
 `hostDirectory` in glove-vfs is copy-on-write or read-only; a write stays in an in-memory overlay until `commit()` (`packages/glove-vfs/src/backends/hostdir.ts`). A test runner started by the shell would not see the agent's edits, so Lether cannot use it for the working tree.
@@ -204,6 +234,8 @@ Instead the Workbench implements the nine-method `Vfs` contract as `workbenchFs(
 - `withAccess(fs, policy)` fences subtrees in one place. The default policy denies reads of `.env*`, key files and `.git/` internals, and denies writes outside the checkout.
 - `fsFns(fs)` gives the REPL its file functions (section 16).
 - Symlink escapes are refused at the backend, as `hostDirectory` does.
+
+**As built:** `src/workbench/vfs.ts` is that `Vfs`, with the default fence described above (`.env.example` and similar stay readable). The tools do not go through it: `read`, `write` and `edit` call the workbench, which confines paths to the root and refuses links that lead out. Permission decisions use the physical path, with every link followed, a dangling one included (`src/physical.ts`), so a link inside the project cannot carry a read or edit past a rule for its target. `execute_js` gets its file functions from Lether's own registry (`src/repl/fs.ts`), not from `fsFns`.
 
 ### 5.3 Checkouts, checkpoints and tree hashes
 
@@ -219,6 +251,8 @@ GIT_INDEX_FILE=<private> git add -A && git write-tree     # → tree oid of the 
 
 Outside a git repository, Lether offers to run `git init` and otherwise works without checkpoints, worktrees or evidence reuse, and says so in the location block.
 
+**As built:** tree oids and the private index are as described. Checkpoints form one commit chain per session under `refs/lether/checkpoints/<session>`, one commit before the first change of each turn; `Lether.rewind`, `lether rewind --to <C#>` and the TUI's `/rewind` (which asks for confirmation) put the files back and leave the conversation as it is. Worktrees are made for child threads started with `isolation: "worktree"`, under the workbench's state directory (`<stateDir>/worktrees/<name>`) on branch `lether/<session>/<name>`. Outside a git repository Lether does not offer `git init`: it keeps a bare shadow repository in its state directory, so tree oids, checkpoints and evidence still work. Worktrees still need a real repository; asking for one outside git is refused with that reason.
+
 ### 5.4 Shell
 
 One `shell` tool, backed by persistent sessions in the Workbench:
@@ -227,6 +261,8 @@ One `shell` tool, backed by persistent sessions in the Workbench:
 - Long commands go to the background (`background: true` or automatically after a time limit) and return a handle; `shell` with `{ handle }` reads new output or kills it. Dev servers use `startService`.
 - Output is bounded: the tool result carries the head, the tail and the exit code; the full log is written under the project's `logs/` and its path is returned.
 - `shell` never throws. The Executor retries a thrown error up to 3 times (`packages/glove/src/core.ts:1462-1466`), which must never happen to a non-idempotent command. Every failure is returned as `{ status: "error", … }`.
+
+**As built:** one shell session per thread keeps its working directory and exports between calls. A command still running after `timeoutMs` (default 120 s) moves to the background and returns a handle (`bg_N`); `background: true` does that at once, `{ handle }` reads new output and `{ handle, kill: true }` stops the command and its process group. Services are `{ service, command }`. Full output is kept in a log file in the state directory, and the result carries its head, tail and path. Commands run without `NODE_TEST_CONTEXT`. Values of credential-named environment variables are masked in results (section 15).
 
 ## 6. Tools and the tool gateway
 
@@ -252,6 +288,8 @@ Foundry built-ins are narrowed with `builtins`: scheduling, sleep, delegation an
 
 Each tool supplies `generateToolSummary`, so with `enableToolResultSummary` an old `read` collapses to "read src/a.ts:1-200" and an old `shell` to "ran npm test, exit 0, 312 lines".
 
+**As built:** every thread has `read`, `glob`, `grep`, `edit`, `write`, `shell`, `tasks`, `verify` and `message`, filtered by its kind's tool list and mode. The root also has `ask`. Reviewer kinds (the verifier) have `submit_review`. Threads below `threads.maxDepth` have `agent` and `integrate` (which brings a worktree child's changes back). Extensions add `code` (section 7), `execute_js` (section 16), MCP tools named `server__tool` with resource tools and, when the catalogue is large, `mcp_servers` (section 13), `glove_read_skill` (section 12; there is no `glove_invoke_skill`) and project tools from `.lether/tools/*.tool.ts`, `.tool.js` or `.tool.mjs`. There are no web or language-server tools beyond `code`. There are no Foundry built-ins, because the session is not a Foundry run. Old results are summarised with `enableToolResultSummary` and a summary per tool.
+
 ### 6.2 The gateway
 
 glove-core has no hook that runs before or after a tool call; the only per-call check is `requiresPermission`. `examples/foundry-bot-crew/lib/tool-policy.ts` shows the available pattern: rebuild a tool with a wrapped `do` and swap it in with `replaceTools`. Lether does that once, for every tool, in `build`, the last assembly step (layers run before MCP and app tools are folded and would miss them; `build` sees all of them, the REPL tool included).
@@ -267,6 +305,8 @@ Each call passes through, in order:
 7. **`PostToolUse` hooks.** May add context or flag the result.
 
 The gateway is also what makes behaviour uniform across Lether's tools, MCP tools, app tools and Foundry built-ins: one place for rules, hooks and logging.
+
+**As built:** the gateway (`src/gateway.ts`) wraps every tool a thread is built with, extension tools included, and runs in this order: `PreToolUse` hooks, the permission policy, a person's approval when the policy asks (through the `approve` callback, not Foundry), a checkpoint before the turn's first change, the tool (a throw becomes an error result), redaction and the output bound, a record of what the call changed (focus, evidence, false-green flags), then `PostToolUse` hooks. A refused call returns `Not run: <reason>`, a hint for what to do instead (for example "run verify … instead" for a check through `shell`), and, when the exact call was refused before, a note that it will be refused again if sent unchanged (naming the part of a shell line that was refused). A declined approval adds "Do not retry it unchanged", with different advice when a policy, timeout or cancellation answered rather than a person.
 
 ## 7. Understanding a codebase
 
@@ -286,6 +326,8 @@ Understanding is layered so the cheap layers answer most questions and the expen
 **Exploration stays out of the lead's context.** Broad questions ("where is auth enforced?") go to an `explore` subagent on a small model; it returns conclusions with `path:line` references and the file contents never enter the lead's transcript.
 
 **Learned knowledge has provenance.** The agent writes a memory only for things that would change future behaviour ("integration tests need `docker compose up db` first"), each with the session and commit it came from. A memory about code is re-checked against the tree before it is used.
+
+**As built:** layers 0 to 4 exist. The project card (`src/code/project-card.ts`) is in every thread's system prompt. The structural index parses TypeScript, TSX, JavaScript, Python, Go and Rust with tree-sitter into SQLite in the workbench's state directory, fills in the background and refreshes by content hash on query; it serves the primary checkout only. The `code` tool offers `map`, `outline`, `definition`, `references`, `hover` and `diagnostics`. Semantic answers come from an in-process TypeScript language service, and from `typescript-language-server`, `pyright-langserver` or `pylsp`, `gopls` and `rust-analyzer` when they are installed (a server found inside the project runs only when the project is trusted); `--no-semantic` turns them off. A child's brief carries a repo map of the area its goal names. Layer 5 (learned memory) is not built.
 
 **Why no embeddings yet.** For code, exact and structural search plus an agent that can iterate beats a vector index on precision, has no indexing cost or staleness, and needs no service. glove-vfs already has an opt-in search capability (`withMeta` with an `embedder`), so adding it later is a configuration change, to be justified by the benchmarks in section 16.4.
 
@@ -313,6 +355,8 @@ Rules that keep it true:
 - **Breadcrumbs.** `read`, `grep` and `code` results name the enclosing symbol of each range (`service.ts:120-164 in RefundService.create`).
 - **Handed to subagents.** A subagent sees none of the parent's context, so every brief starts with the location block.
 - **External changes are events.** The Workbench's file watcher reports a branch switch or edits made outside Lether with `emitEvent`, which joins the running turn at the next tool step. The agent is told the ground moved; it does not find out from a failed edit.
+
+**As built:** the block is rendered before every model call and is never saved to history. Its lines are `root`, `cwd`, `package` (with that package's checks), `working` (the scope `verify` uses when given none, when it differs from the package), `git` (branch, head, modified and untracked counts, or "not a repository"), `mode`, `checks`, `focus` (the last six files read or changed) and `task`. The ledger (`<tasks>`) and, when other threads exist, the roster (`<threads>`) follow it. There is no `project` or `rules` line. Nested `AGENTS.md` and `CLAUDE.md` files load the first time the agent works under their directory (`src/config/instructions.ts`). `read` and `grep` label ranges with their enclosing symbol when the code index is on. The watcher, `--no-watch` to turn it off, reports outside changes to running threads as events.
 
 ## 9. Task ledger and follow-through
 
@@ -356,6 +400,8 @@ The ledger is rendered at the tail before every model call (compact: id, status,
 
 **Plans are ledgers.** In plan mode the agent explores read-only and proposes tasks with acceptance criteria and an approach note. Approving the plan writes the ledger; execution starts from it.
 
+**As built:** the ledger, its operations and the rules above are as described (`src/ledger.ts`). Each `tasks` call carries the revision it was based on, and its operations apply together or not at all. Tasks are rendered in `<tasks>` before every model call. A task added with no acceptance gets the profile's `test` check by default (`defaultAcceptance` changes that). The ledger is part of the session snapshot, so it survives a resumed session. Plan mode is a permission mode (section 15); there is no separate step that turns an approved plan into a ledger.
+
 **Alternative considered: `glove-memory/goals`.** Goals already have versioned commits, history, deferrals and a `validateChange` gate. They were not used for the ledger because a goal program's items are a fixed definition revised deliberately, while a coding task list changes every few minutes, and goal items have no acceptance field. Lether copies the rules and keeps the data model small. Goals remain the right tool for standing obligations a team wants on every session (for example "changelog updated"), mounted through the definition's `goals` field.
 
 ### 9.3 Follow-through: the completion gate
@@ -384,7 +430,9 @@ The gate fails, and the message says exactly why, when:
 
 It is bounded (3 rounds by default). If the gate still fails, the turn ends and the final message is prefixed by a host-written status: which tasks are open and what is unverified. The agent can stop without finishing; it cannot stop without that being visible.
 
-Work that outlives a turn uses Foundry's time primitives. Waiting on CI is `glove_foundry_sleep`; "keep this PR green" is `glove_foundry_schedule`. The ledger carries the task across the wake-up.
+**As built:** the gate is a loop in `Lether.run` around each turn of a thread (`src/lether.ts`, `src/gate.ts`), not a Foundry `run`. The thread is sent back with an event, at most `gate.maxRounds` times (default 3). Strictness is a setting: `standard` (default) wants the `test` and `typecheck` checks to pass on the current tree when the root thread changed files; `strict` wants every check in the profile and also holds the gate once for a weakened check until the thread undoes it or gives a reason on a `Reason:` line; `off` drops the check requirement but keeps the task rules. When all that is missing is check evidence, the host runs the checks itself. A `Stop` hook (`SubagentStop` for a child) can ask for more work. A reply cut off at the output limit, or an empty reply, is sent back before the gate is judged. The result's `report` is written from host records with the sections Verified, Not verified, Checks weakened or changed, Open tasks and Waiting on the user; `complete` is false when the gate was not satisfied.
+
+Work that outlives a turn uses Foundry's time primitives. Waiting on CI is `glove_foundry_sleep`; "keep this PR green" is `glove_foundry_schedule`. The ledger carries the task across the wake-up. Not built: a Lether session has no sleep or schedule.
 
 ## 10. Verification
 
@@ -436,6 +484,8 @@ Review is risk-based, because it costs a second model pass: on by default for ch
 - A change that deletes tests, adds `.skip`/`xfail`, loosens an assertion or edits the check profile is flagged by the gateway and listed in the final report under its own heading. It is allowed; it is never silent.
 - The final message has a fixed closing section written from host data, not by the model: **Verified** (check, scope, result), **Not verified** (and why), **Open tasks**.
 
+**As built:** 10.1 is built: `edit` and `write` refuse a file that was not read or has changed since, an edit's result carries the diagnostics it introduced and resolved (when a semantic provider covers the file, within a 2 s budget), a change to an exported symbol lists its name-based callers, and `<diagnostics>` lists errors still open in focused files. 10.2 is built: the check profile comes from manifests and `checks` in settings, evidence is keyed on the tree oid, a passing check on the same tree is a cache hit, and a check-profile command run through `shell` is recorded as evidence too. 10.3: the `verifier` thread kind (read, glob, grep, shell, verify, message, submit_review) records a review through `submit_review`, and a review with no blocking findings satisfies a `review` acceptance. Review is not started automatically by change size or sensitive paths, and there is no `/review` command. 10.4: the gateway flags a deleted test file, a new skip or only marker, fewer test cases, assertions changed in the turn that changed the code they test, and a changed check command; they appear under "Checks weakened or changed". Writing a failing test first is guidance in the system prompt, not a rule the host enforces.
+
 ## 11. Subagents and coordination
 
 ### 11.1 Threads, parents and children
@@ -470,6 +520,8 @@ interface LetherThread {
 Thread records live in `LetherStore`. The ledger's `owner`, the location block, hook payloads and the TUI all name threads by this id.
 
 Foundry's mesh already has a `FoundryMeshThread` (`packages/glove-foundry/src/mesh.ts:92`), which is a message exchange between two agents' conversations. In this spec "thread" always means a Lether thread, and the type is `LetherThread` to keep the two apart. Foundry's durable-subagent docs already use parent and child in the sense used here.
+
+**As built:** `LetherThread` (`src/threads.ts`) has the id, name, parent, depth, agent, context, overrides, status and goal above. Built-in kinds are `self`, `explore` (read, glob, grep, message; plan mode) and `verifier`; more come from `agents` in the options and from subagent files (section 12). There is no `plan` kind: plan is a mode, with its own model role. In place of `where: "in-run" | "durable"`, a child has `isolation` (`shared`, the default, or `worktree`) and may run in the `background`, optionally `detach`ed so the parent can end its turn. Every child runs in the same process as its parent. Overrides are `model`, `effort` (passed to a model function, which decides what to do with it), `mode`, `tools`, `maxTurns`, `maxTokens` (a budget of input plus output tokens) and `maxSeconds`. Thread records are part of the session snapshot.
 
 ### 11.2 Where a thread runs
 
@@ -533,6 +585,8 @@ Limits the host enforces:
 - **Ledger and gate.** A child owns the tasks its parent assigned and can add sub-tasks under them. The completion gate runs per thread, on the tasks that thread owns, and the child's `submit_report` goes to its parent.
 - **Hooks.** `SubagentStart` and `SubagentStop` carry the thread id, parent id, depth and overrides, so a hook can refuse, for example, a strong-model child.
 
+**As built:** the `agent` tool takes `runs` (up to 8, started or continued together), `wait`, `stop` and `discard` (for background threads and their worktrees). Each child is built by Lether from the same assembly as its parent, with the overrides applied; a fork copies the parent's conversation up to the call. Defaults (`DEFAULT_THREAD_LIMITS`): `maxDepth` 1, `maxLive` 8, `maxExchange` 6, `maxBodyChars` 8000, `maxTotal` 64 threads per session, `maxWorktrees` 4 and `maxMessages` 500. A child's turns and tokens count against the budget its parent gave it (`childBudget` sets the default). In a shared checkout at most one child of an `agent` call may hold writing tools, and a `self` child does unless its tools or mode say otherwise, so two `self` children in one call are refused unless each has `isolation: "worktree"`. A worktree child's changes come back through `integrate`, which merges them into the parent's checkout and may ask the user about the merge; `discard` deletes them, and worktrees still open when the session ends are kept and reported. There is no `submit_report`: a child's final reply is its report, and the host adds what it observed (changed files, evidence) to it. A child always keeps `message`, whatever tool list it was given.
+
 ### 11.4 Messages between threads
 
 Threads talk to each other with one tool, `message`, and every message reaches its reader in one XML envelope that names the sender, the recipient and the message it answers. The brief that starts a child and the report that ends it are the first and last messages of the same exchange.
@@ -593,6 +647,8 @@ Rules:
 - **Bounds.** A body is capped at 2k tokens by default; longer material goes in a file and the message carries the path. `threads.maxExchange` (default 6) limits consecutive messages between two threads with no ledger change; past it the host stops the exchange and tells the parent.
 - **Record.** Every message is stored in `LetherStore` with sender, recipient, `re`, kind and delivery time, and the TUI shows each exchange as a conversation. `message` is a tool, so permission rules and `PreToolUse` hooks apply to it.
 
+**As built:** the envelope, its attributes and the rules above are as described, with these differences. A body is capped by `threads.maxBodyChars` (8000 characters), not tokens. Messages are delivered as core events in the same process, grouped in a `<thread-messages>` block; a background child's final report arrives in `<thread-reports>`. Messages are kept in the session snapshot, and each one raises the `ThreadMessage` hook event and a `thread.message` stream event. The TUI's thread roster and `/focus` show a thread's transcript, not each exchange as a separate conversation. There is no Foundry path, because there are no durable children.
+
 ### 11.5 Running several at once
 
 The Executor runs the tool calls of one model response one after another (`packages/glove/src/core.ts:1281`), so three `glove_invoke_subagent` calls in a response run serially. Until core can run read-only calls concurrently (section 18), Lether's `agent` tool takes a list:
@@ -620,6 +676,8 @@ A subagent starts with nothing but its prompt, so the lead writes a brief with a
 
 A child with a question sends its parent a `question` message (section 11.4); the parent answers with `re` or asks the user. For durable children the message travels on Foundry's `glove_foundry_ask` and `glove_foundry_reply` path.
 
+**As built:** the brief is the `goal` the parent gives, plus what extensions add to it: a repo map of the directory the goal names, when the code extension is on (`src/threads/brief.ts`, `src/code/extension.ts`). Like any thread, the child sees its own location block before every model call. A verifier started with `task` gets a brief the host writes from that task and its diff. There is no `submit_report` tool and no report schema: the child's last reply is the report.
+
 ### 11.7 Keeping parallel writers apart
 
 - **One worktree per delegation.** The worker creates it on first run from the commit named in its brief (idempotent on the delegation id) and is granted only that sandbox.
@@ -627,6 +685,8 @@ A child with a question sends its parent a `question` message (section 11.4); th
 - **The lead integrates.** On a completed report the lead merges the worker's branch into its checkout, resolves conflicts itself, and runs the checks on the integrated tree. Worker evidence carries over only when the tree oid matches.
 - **Workers inherit little.** `inherit: { context: true }` copies the instance context once. Workers get the project's instruction files and skills through their own resolvers, the same Workbench, and no memory of the user's conversation.
 - **Cleanup.** The slot's `cleanup` removes worktrees and branches that were merged or abandoned.
+
+**As built:** parallel writers are background or foreground children with `isolation: "worktree"`, at most `threads.maxWorktrees` (4) at once. A worktree is made from the parent's files as they are, uncommitted changes included. The parent brings a child's work back with `integrate`, then runs the checks on the integrated tree; evidence from the worktree carries over only when the tree oid matches. Ownership of files is not enforced by the gateway. `discard` removes a worktree without integrating it, and worktrees left at the end of a session are kept and listed.
 
 ## 12. Skills, commands, plugins and instruction files
 
@@ -669,6 +729,8 @@ Plugin parts Lether has no surface for (output styles, themes, status lines) are
 - Subdirectory files load when the agent first works there (section 8).
 - Lether does not add a `LETHER.md`. Notes specific to Lether go in `AGENTS.md`.
 
+**As built:** the table above is built, with these limits. Skills, command files and subagent files are read from `.agents/`, `.claude/` and `.lether/` in the project and under the home directory, and from enabled plugins; within a scope `.lether` wins over `.claude` over `.agents`. Skills reach the model through core's `glove_read_skill` with Lether's reader; `disable-model-invocation` hides a skill from the listing, `paths` lists it only once a focused file matches, and `context: fork` tells the model to run it in a forked child; `allowed-tools` is ignored, because a skill cannot widen or pre-approve tools. Command files and user-invocable skills become slash commands that a surface expands with `expandCommand`; their inline shell lines run only for a trusted source, through the gateway. MCP prompts become commands too. Plugins are installed to `~/.lether/plugins/<name>/` by `lether plugin install` from a directory, a git URL or a marketplace file; which are enabled is kept in `~/.lether/plugins/state.json`, and a project's `enabledPlugins` can enable or disable one for itself. `lether plugin doctor` reports what each plugin contributed and what was ignored. Instruction files are concatenated from the root and its ancestors, with `@path` imports followed and duplicates that only point at each other dropped; nested files load when the agent first works under their directory. There is no `.lether/layers` or `.lether/subscribers`.
+
 ## 13. MCP
 
 glove-mcp already connects over stdio and Streamable HTTP, bridges tools as `server__tool`, and exposes resources and prompts as utility tools (`packages/glove-mcp/src/connect.ts`, `utilities.ts`). It has no legacy SSE transport and nothing reads `.mcp.json`. Lether adds the configuration, lifecycle and context-size handling.
@@ -691,6 +753,8 @@ glove-mcp already connects over stdio and Streamable HTTP, bridges tools as `ser
 **Policy.** Per-tool allow, ask or hide follows the same rule syntax as everything else (`mcp__github__create_issue`, mapped to the bridged name). Without a rule, tools the server marks read-only are allowed and the rest ask.
 
 **Prompts and resources.** A server's prompts appear as `/server:prompt` commands. Resources are read through the utility tools and can be attached by the user as `@server:uri`.
+
+**As built:** the catalogue merges `.mcp.json` in the project, `~/.lether/mcp.json`, `mcpServers` in settings and enabled plugins, over stdio and Streamable HTTP (no SSE); `${VAR}` references are checked when it is read and substituted only when a connection opens. Servers defined by the repository or a plugin it enables run only when the project is trusted. Each session connects to a server on its first call and closes it at the end; tool lists are cached on disk by configuration hash so tools are offered before anything starts. The MCP hub is not built. Past `deferAbove` (40000 characters of names, descriptions and schemas) no server's tools are offered until the model activates the server with `mcp_servers`. Tools a server marks read-only are of kind `read` and also appear as functions in `execute_js`; the rest are of kind `external` and ask unless a rule allows them. `hidden` patterns keep tools from being offered. `lether mcp login` runs the OAuth flow and stores tokens in `~/.lether/credentials/` (directory 0700, files 0600), keyed by server name and URL; tokens are not refreshed, and a rejected token gives `auth_expired` with the login command. Prompts are offered as commands; resources are read through tools, and there is no `@server:uri` attachment.
 
 ## 14. Hooks and customization
 
@@ -723,11 +787,13 @@ Handler types:
 
 Handlers for one event run in a defined order (managed, user, project, plugin), in parallel where they only observe. The most restrictive decision wins. A handler that fails or times out does not block unless it is marked to.
 
+**As built:** the bus (`src/hooks.ts`) raises 18 events: the 17 above (counting each pair separately) plus `ThreadMessage`, raised for each message between threads. `Notification` is raised for an approval request, a question to the user, the end of a turn and worktrees kept at the end of a session. `command` handlers come from the `hooks` key of settings files and from plugins' `hooks/hooks.json`, in Claude Code's shape, and run with a timeout. `module` handlers are `.lether/hooks/*.ts` (or `.mts`, `.js`, `.mjs`) files, in the project or under the home directory, that export handlers per event (`defineHooks`). Handlers can also be registered on the `HookBus` in code. `prompt` and `http` handlers are not built; settings that name them are skipped and reported. The alias table maps Claude Code's tool names (`Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`, `Task` for `agent`) onto Lether's. Repository-defined hooks run only when the project is trusted.
+
 ### 14.2 Other extension points
 
 | To change | Do this | Backed by |
 | --- | --- | --- |
-| Which model does what | `models` in settings: `lead`, `explore`, `plan`, `verifier`, `compact`, `classify` | `model` resolvers; a function for per-request choice |
+| Which model does what | `models` in settings: `lead`, `explore`, `plan`, `verifier`, `compact` | `model` resolvers; a function for per-request choice |
 | The prompt | Instruction files; `prompt.append` in settings | `systemPrompt` resolver |
 | Tools | `.lether/tools/*.tool.ts` exporting a plain Glove tool; or an MCP server | `tools` resolver; every tool passes the gateway |
 | Subagents, skills, commands | Markdown files (section 12) | `subagents` and `skills` resolvers |
@@ -739,6 +805,8 @@ Handlers for one event run in a defined order (managed, user, project, plugin), 
 Settings merge in this order, later winning except that a deny always holds: managed policy, `~/.lether/settings.json`, `.lether/settings.json`, `.lether/settings.local.json`, command-line flags. Lists such as permission rules concatenate. `.claude/settings.json` files are read at the matching level for the keys Lether understands.
 
 Project-local TypeScript (tools, hooks, layers) is code that runs with the user's rights. It loads only after the trust prompt in section 15, and `lether doctor` lists everything loaded and from where.
+
+**As built:** the rows for models, the prompt (`prompt.append`), tools (`.lether/tools/*.tool.ts`, `.tool.js` or `.tool.mjs`, or an MCP server), subagents, skills and commands, permissions and checks are built. Model roles are `lead`, `explore`, `plan`, `verifier` and `compact`; there is no `classify` role, because nothing in Lether asks a model to classify. A role's value is a name the surface resolves (`provider/model`, or a short name the surface maps). The rows for `.lether/layers` and `.lether/subscribers` and for forking a Foundry project are not built; a program that embeds Lether adds behaviour with a `LetherExtension` instead. Settings files are merged in this order, nearer winning, deny always holding and lists concatenating: managed policy (`LETHER_MANAGED_SETTINGS`), `~/.claude/settings.json`, `~/.lether/settings.json`, the project's `.claude/settings.json` and `.lether/settings.json`, then `.claude/settings.local.json` and `.lether/settings.local.json`, then command-line flags. Keys are `permissions`, `mode`, `checks`, `models`, `maxOutputTokens`, `prompt`, `gate`, `threads`, `hooks`, `mcpServers`, `env` and `enabledPlugins`. `maxOutputTokens` is read by the `lether` command only; the daemon and the ACP adapter take a flag instead. From the project and local levels, allow rules, a wider mode and `env` apply only when the project is trusted; their deny and ask rules always apply.
 
 ## 15. Permissions and safety
 
@@ -762,6 +830,21 @@ Project-local TypeScript (tools, hooks, layers) is code that runs with the user'
 **Secrets.** Default deny rules cover reading `.env*` and common key files. Credentials are resolved by adapters in the Workbench and never pass through the model. The gateway redacts strings that match known secret formats from tool results before they are stored, since Foundry's inspector stores tool results as they are.
 
 **Network.** `letherd` binds loopback and requires its token on every request. Foundry refuses a non-loopback host without `requestAuthorization`; Lether sets it always.
+
+**As built** (`src/permissions.ts`, `src/shellread.ts`, `src/physical.ts`, `src/gateway.ts`, `src/config/trust.ts`, `src/workbench/secrets.ts`):
+
+- **Rules and order.** Rules are `Tool` or `Tool(specifier)` in `allow`, `ask` and `deny`. Deny is checked first, then the protected list, then ask, then plan mode's refusal of anything but reads and internal calls, then allow, then the mode's default. Path patterns in deny and ask rules and the protected list match without regard to case, so `read(.env)` also holds for `.ENV`; allow rules match case exactly. Every call has a kind: `read`, `edit`, `shell`, `internal`, `external` or `other`; the modes decide by kind, and `kindOf` classifies tools Lether did not define.
+- **Shell lines.** A line is split into its commands and each must be allowed. A line with command substitution, `eval` or a here-document asks, because it cannot be checked against the rules.
+- **Read-only commands are reads.** Inspection commands (`ls`, `cat`, `head`, `grep`, `find`, `wc`, `git status`, `git diff`, `git log` and similar, with an allowlist of flags, and output filters such as `| tail -40` at the end of a pipeline) are decided as reads of the files they would open, by the rules `read` obeys, so `cat .env` gets the verdict `read .env` gets and a read-only command needs no shell rule. A flag or form not on the list makes it an ordinary command again. A program name that might not be the system's own (found on PATH inside the project, through a relative PATH entry, or shadowed by an exported function) is not treated as an inspection, and neither is git when it could run something the repository names (a repository planted below the root, exec-capable configuration keys, configuration included from the working tree, submodules).
+- **Physical paths.** Decisions use the path a file really leads to, with every link followed, dangling ones included, as well as the path as written. A link inside the project cannot carry an edit or read past a rule for its target.
+- **Protected paths.** Edits to `.lether/**`, `.claude/**`, `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**`, and `.git` files and directories at any depth always ask, in every mode, `auto` included.
+- **Default denies.** Reading, editing or writing `.env` and `.env.*`, and reading `*.pem`, `id_rsa` and `id_ed25519`, are denied unless the caller turns the defaults off. The workbench's `Vfs` fence also keeps git internals and key files out.
+- **Modes.** As in the table above. `default` allows reads, internal calls and tools of kind `other` (no rule applies to them) and asks for edits, commands and external calls; `accept-edits` also allows edits; `auto` allows everything that no deny rule, ask rule or protected path stops. In `plan` mode only reads and internal calls run, and other tools are not offered.
+- **Refusals carry reasons.** A refused call returns `Not run:` with the reason (the rule, the protected path, or that nobody was there to approve), a hint for what to do instead where the tool has one, and a note when the same call was refused before. A declined approval tells the model not to retry the call unchanged.
+- **Approvals.** "Ask" calls the session's `approve` callback. Surfaces pass the interaction broker's, which holds the request until someone answers through `respond`, a policy answers, a timeout passes or it is cancelled with a reason. "Always allow" offers rules that would allow the call and writes the chosen one to `.lether/settings.local.json`. With no approver (headless), "ask" is a denial, and the result names the rule or flag that would have allowed it.
+- **Trust.** Everything a repository's configuration would run or widen (hook commands, hook modules, MCP servers, project tools, enabled plugins, allow rules, a wider mode, `env`) is listed and hashed into one fingerprint; decisions are kept in `~/.lether/trust.json`. Until that fingerprint is trusted, those items are inert, and any change makes the project untrusted again. Language servers inside the project (`node_modules/.bin`, PATH entries under the root) are used only for a trusted project. The `lether` command does not prompt: it says what was withheld and points to `lether trust grant` or `--trust` (one run). The ACP adapter offers `/trust`; the daemon takes `trust` when a session is created. A user-installed plugin is trusted by installing it.
+- **Secrets.** Tool results pass through `redactSecrets` (patterns anchored on vendor prefixes, key blocks, authorization headers and credentials in URLs) and, by default (`redactEnvironment`), a mask for the values of credential-named environment variables from the host, the settings' `env` and the shell's exports. This covers what the model reads, events and stored conversations. The full logs the workbench keeps on disk are not redacted.
+- **Not built.** An OS-level sandbox for commands, and network rules for what commands may reach. An allowed command runs with the user's rights and does whatever it does, including through scripts it runs.
 
 ## 16. Efficiency
 
@@ -796,7 +879,32 @@ Core executes tool calls serially, so the saving is in making fewer calls, each 
 
 Initial targets, to be revised after the first baseline: cache-read share above 70% of input tokens in sessions longer than 10 turns; no tool result above 8k tokens; median gate rounds per task below 1.
 
+### 16.5 As built
+
+- **Prefix and cache.** The system prompt (Lether's prompt, instruction files, the project card, extension instructions) and the tool list stay fixed for a thread unless an extension's tools change (`toolsVersion`), for example when an MCP server is activated. Location, ledger, roster and diagnostics come through context providers at the tail. Lether builds no model adapter; the three surfaces build theirs with glove-core's `createAdapter` and `cache: true`. `cacheAccounting` says how a provider counts cached input, for usage and budgets.
+- **Bounded results and summaries.** Every result is bounded, with the full text of a command in a log file. Old results are summarised (`enableToolResultSummary`). Compaction uses instructions that leave out the ledger and location, a `PreCompact` hook can add to them, and the `compact` model role picks the model it runs on.
+- **Turn limit.** `maxTurns` caps the model calls of one turn (default 120; a child can be given its own). A turn that reaches it ends with glove-core's "Reached the maximum number of turns" reply, which ACP reports as stop reason `max_turn_requests`. `stopped` is for token and wall-time budgets.
+- **Output limit.** `outputLimit` tells Lether the output-token cap its adapter was built with. A reply with no tool call is taken as cut off when the adapter reports a stop reason of `max_tokens`, `length` or `max_output_tokens`, or, when it reports none, when it used `outputLimit` output tokens or more. Such a reply is sent back at most twice with an instruction to do long work through tools; if it happens again, the turn ends and `TurnResult.cutOff` says why. The surfaces take `--max-output-tokens`, which sets the adapter's `maxTokens` and passes the same number as `outputLimit`, and report a cut-off turn: one stderr line in headless mode, a notice in the TUI, `cutOff` in the daemon's turn outcome, and stop reason `max_tokens` over ACP.
+- **Fewer round trips.** `read`, `edit`, `grep` and `tasks` take several items per call, and the system prompt asks the model to batch. `execute_js` runs one program over read-only functions (`fs`, `git` and read-only MCP tools) and returns only its answer; each function checks the thread's rules for what it touches. A program has no `import`, `require`, classes, `this`, `Buffer` or `Math.imul`, and the functions it calls run one after another, not in parallel. MCP servers past `deferAbove` are offered through `mcp_servers` instead of their schemas.
+- **Evidence and the gate.** A check that passed on the current tree is not run again. When all the gate lacks is check evidence, the host runs the checks instead of a model round.
+- **Models and budgets.** Roles (`explore`, `plan`, `verifier`, `compact`) can name cheaper or stronger models. A child's `maxTurns`, `maxTokens` and `maxSeconds` are enforced, and `childBudget` sets defaults. The TUI's `/cost` and the headless `json` output show token use per thread.
+- **Redaction.** `redactEnvironment` is on by default: values of credential-named environment variables are masked in results, events and stored conversations (section 15). It costs a scan of each result; turn it off only where nothing secret is in the environment.
+- **The benchmark.** `benches/lether-bench` has five code tasks (`bugfix-median`, `refactor-rename`, `feature-workspace`, `question-references`, `false-green-skip`) and two capture-the-flag tasks (`ctf-vault`, `ctf-deep`), run in variants `baseline`, `full` and `everything`, with scripted reference solvers and a live-model runner. A tier of document and site tasks is in progress. The suite does not gate a release, and this spec records no results from it.
+
 ## 17. Surfaces
+
+**As built:**
+
+Every surface is built on `openSurface()` from `packages/lether`: `assemble()` plus the event stream (`eventsExtension`) and the interaction broker (`createInteractions`). A surface reads events to show what is happening, answers pending approvals and questions through the broker, and calls `lether.run`. The design's surfaces over `createFoundryClient` were not built that way; this is what exists.
+
+- **`lether`** (`packages/lether-cli`): the terminal UI, an Ink app that runs Lether in its own process. It shows the transcript, the ledger (Ctrl+T), the thread roster (Ctrl+O), pending approvals with their always-allow choices, questions, and notices such as a reply cut off at the output limit. Built-in commands are `/help`, `/mode`, `/cost`, `/tasks`, `/threads`, `/focus`, `/result`, `/doctor`, `/trust`, `/rewind`, `/clear` and `/quit`; skills, command files and MCP prompts are commands too. There is no markdown rendering, `/compact` or `/review`. It refuses to start when `CI` or `CONTINUOUS_INTEGRATION` is set, because Ink draws nothing there.
+- **`lether -p "<prompt>"`**: headless. Nobody can approve, so a call that would ask is denied and stderr names the rule that would allow it. Output is `text` (the reply, then the host's report), `json` (one object) or `stream-json` (every event as a JSON line, then a result line). Exit status is 0 when the gate was satisfied, 1 when it was not or the turn failed, 2 for a usage or configuration error, 130 when interrupted and 141 when stdout closed. Subcommands: `sessions`, `trust`, `doctor`, `plugin`, `mcp`, `rewind` and `acp`.
+- **`letherd`** (`packages/lether-daemon`): a local daemon with its own HTTP and JSON API, not Foundry's. It listens on loopback, checks the Host header, any Origin against an allowlist (empty by default) and a bearer token from `~/.lether/daemon.json` (mode 0600) on every request, and serves only the project roots it was started with. Routes cover sessions, prompts (optionally waiting for the outcome, which includes `cutOff`), interrupting a turn, pending interactions, answering or cancelling one, and a server-sent event stream that can resume from a sequence number. Sessions close after an idle time, and approvals and questions are cancelled when no client has been attached for a while.
+- **Foundry bridge**: `letherd --foundry` serves Glove Foundry's API, client and inspector on a second loopback port. An instance of the `lether` definition is Lether on one checkout, a conversation is a daemon session, a run is one turn, and a Lether approval is a Foundry approval; an approval nobody decides in time is cancelled with a reason, not denied. Foundry's data is in `FileFoundryDataAdapter` at `~/.lether/state/foundry.json`. The bridge's port checks the daemon's token but not the Host or Origin headers. Foundry's OpenAI-compatible endpoints and inspector come with it; Lether adds nothing to them.
+- **Editors**: `lether-acp` (also `lether acp`) speaks the Agent Client Protocol over stdio, through the official SDK. It supports `session/new`, `load`, `resume`, `list`, `close`, `set_mode`, `set_config_option` (mode and model) and `prompt`, sends tool calls, plans and permission requests to the editor, accepts the client's MCP servers (stdio and HTTP), and offers `/trust` for an untrusted project. Prompts are text and embedded resources; images and audio are refused. Lether uses its own workbench, not the client's file system or terminal methods. Stop reasons are `end_turn`, `cancelled`, `max_turn_requests` and `max_tokens`.
+- **Cloud**: not built. Nothing runs on Kuiper, and there is no GitHub app.
+
+The design, for reference:
 
 - **`lether`**: the terminal UI, an Ink app over `createFoundryClient` and the `/api/events` stream. Shows the transcript, the ledger, running subagents and delegations, pending approvals and the location line. Slash commands are skills and hooks; a few are built in (`/rewind`, `/review`, `/cost`, `/mode`, `/compact`).
 - **`lether -p "<prompt>"`**: headless. Prints the final message, or a stream of JSON events with `--output-format stream-json`. Exits non-zero when the completion gate fails, so CI can rely on it.
@@ -828,6 +936,8 @@ Each row is a gap found in the source, what Lether does about it now, and the up
 | `maxConsecutiveErrors` is declared and never read | `glove.ts:368` | None needed | Implement or remove |
 | Subagent settings are fixed when the subagent is defined; the invoke tool takes only a name and a prompt | `extensions.ts:340-341`, `glove-foundry/src/definition.ts:706-733` | Lether's `agent` tool builds each child itself and applies per-call overrides | Per-call model, tools and budget on core subagents, plus a fork option |
 
+**As built:** the workarounds in the third column were made in Lether's own code rather than in a Foundry definition: the gateway wraps each tool as Lether builds the thread's agent, the gate is a loop in `Lether.run` that sends the thread back with `emitEvent`, and the remaining rows (ledger provider, skill reader, context-pressure store, `workbenchFs`, the host workbench, the `.mcp.json` loader, per-call child overrides) are in `packages/lether`. The rows on `FoundryServer` sockets and a SQLite Foundry data adapter matter only to the daemon's bridge, which uses loopback TCP and the file adapter. Of the proposed upstream changes checked in this pass (tool interceptors, the turn-end gate, a pass-through `hostDirectory`, `maxConsecutiveErrors`, a reasoning option on the Anthropic adapter), none has been made. One more gap found while building: glove-core's "Did you mean" hint for an unknown tool name matches substrings only (`packages/glove/src/core.ts`), so a misspelt tool name often gets no suggestion.
+
 Two smaller findings from the same reading, unrelated to Lether's design: `examples/coding-agent/tools.ts:280-282` builds a shell string from a search pattern, and `glove_foundry_tasks` returns `error:` instead of `message:` on a missing task (`core-tools.ts:881`).
 
 ## 19. Milestones
@@ -855,9 +965,11 @@ The thread model adds three checks to M0. A parent continues an in-run child in 
 
 **M6. Reach.** ACP adapter; Kuiper deployment with GitHub transmissions; SQLite and Postgres data adapters.
 
+**As built:** the milestones were not followed in order, and their checks were not run as written. The M0 spikes about Station, stored approvals that resume a suspended run and durable children do not apply to the library that was built. M1 is built without the Foundry daemon: the TUI and headless CLI run Lether in process, with checkpoints, rewind and resume from the SQLite store. M2 is built. M3 is built except the `prompt` and `http` hook handlers and a fingerprint for user-installed plugins; the tests use plugin fixtures, and this pass did not try a published plugin. M4 is built with in-process children in worktrees instead of `implementer` delegations. M5 is built except the MCP hub; CI runs the benchmark's own tests with scripted solvers, but no model run is part of CI and the suite does not gate a release. M6: the ACP adapter is built; Kuiper, GitHub and the data adapters are not.
+
 ## 20. Open questions and risks
 
-Decisions that need the owner:
+Decisions that need the owner. All four are still open. The code made a provisional choice for each, which the owner can reverse: Lether lives in `packages/lether` and is private; the workarounds came first and no upstream change was made; the gate's default strictness is `standard` (test and typecheck must pass on the current tree, task rules hold) with `strict` and `off` as settings; instruction files are concatenated from the root down.
 
 1. **Where Lether lives.** This spec assumes `packages/lether` in this monorepo, for `workspace:*` dependencies and to dogfood on Glove itself. A separate repository would decouple releases. Related: whether the npm name `lether` is available.
 2. **Upstream first or workaround first.** Several rows in section 18 (tool interceptors, the turn-end gate, concurrent read-only tools) are small core changes that would also help every other Glove coding harness. Doing them first makes M1 cleaner and couples it to a core release.
@@ -866,15 +978,17 @@ Decisions that need the owner:
 
 Risks:
 
-- **Station internals were not inspected.** `station-signal` and `station-sandbox` are not vendored here, so the run-timeout default and the resource-hosting path are taken from Foundry's docs and the operator example. M0 exists to settle this.
-- **Per-run startup latency.** A fresh process per turn adds a fixed delay to every message. If it is noticeable in the TUI, the mitigations are a leaner definition import graph and, upstream, a warm run-process pool.
+- **Station internals were not inspected.** `station-signal` and `station-sandbox` are not vendored here, so the run-timeout default and the resource-hosting path are taken from Foundry's docs and the operator example. M0 exists to settle this. (The library that was built does not depend on Station; this risk returns only with the Foundry project.)
+- **Per-run startup latency.** A fresh process per turn adds a fixed delay to every message. If it is noticeable in the TUI, the mitigations are a leaner definition import graph and, upstream, a warm run-process pool. (Not a risk for what is built: no turn starts a process.)
 - **Compatibility is a moving target.** The plugin, hook and skill formats change; several details in the sources read for this spec were version-dependent. The compat layer needs fixture tests built from real public plugins, and `doctor` output that says what was ignored.
-- **A long-lived process with a shell.** The Workbench is the security boundary. It needs its own review: path confinement, command parsing for rules, token handling, and what a malicious repository can cause before the trust prompt.
+- **A long-lived process with a shell.** The Workbench is the security boundary. It needs its own review: path confinement, command parsing for rules, token handling, and what a malicious repository can cause before the trust prompt. As built, the workbench runs inside whichever process hosts the session (the CLI, the daemon or the ACP adapter), so each of those is the boundary.
 - **The gate can annoy.** A gate that sends the model back for work the user did not want is worse than none. The bound, the block-with-reason path and clear status text are the safeguards; the benchmark tracks gate rounds for this reason.
 
 ## 21. References
 
 In this repository:
+
+- Lether as built: `packages/lether` (and its README), `packages/lether-cli`, `packages/lether-daemon`, `packages/lether-acp`, `benches/lether-bench`
 
 - Skills: `.claude/skills/glove/SKILL.md`, `.claude/skills/glove-foundry/SKILL.md`, and their `references/`
 - Foundry: `packages/glove-foundry/docs/durable-subagents.md`, `execution.md`, `building-with-foundry.md`; `src/agent-runtime.ts` (assembly order, `defaultRun`), `src/definition.ts`, `src/builtins.ts`

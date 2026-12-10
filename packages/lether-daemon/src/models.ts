@@ -10,6 +10,8 @@ import type { ModelChoice } from "lether";
 export interface ModelSpec {
   provider: string;
   model?: string;
+  /** The adapter's output-token cap; the provider's default when absent. */
+  maxTokens?: number;
 }
 
 /** "provider:model" or "provider" (its default model). */
@@ -21,7 +23,9 @@ export function parseModelSpec(text: string): ModelSpec {
   return { provider, ...(model ? { model } : {}) };
 }
 
-const defaultCreate = (spec: ModelSpec): ModelAdapter => createAdapter({ provider: spec.provider, ...(spec.model ? { model: spec.model } : {}), cache: true });
+const defaultCreate = (spec: ModelSpec): ModelAdapter => createAdapter({
+  provider: spec.provider, ...(spec.model ? { model: spec.model } : {}), ...(spec.maxTokens !== undefined ? { maxTokens: spec.maxTokens } : {}), cache: true,
+});
 
 /**
  * A `resolveModel` over a default and named specs. Each call makes a new

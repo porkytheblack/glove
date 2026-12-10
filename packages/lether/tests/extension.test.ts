@@ -43,7 +43,8 @@ test("an extension adds a tool behind the gateway, context, instructions, a thre
   assert.match(root[1]!.lastResult, /Denied by rule deploy/, "an extension's tool is subject to the rules");
 
   const scout = model.seenBy("th_2");
-  assert.deepEqual([...scout[0]!.tools].sort(), ["glob", "whoami"], "a kind's tool list also admits read-only extension tools");
+  // message is not in the kind's list: a child always keeps it, so it can reach its parent.
+  assert.deepEqual([...scout[0]!.tools].sort(), ["glob", "message", "whoami"], "a kind's tool list also admits read-only extension tools");
   assert.match(scout[0]!.system, /You are a scout\./);
   assert.match(scout[1]!.lastResult, /you are th_2/);
   assert.deepEqual(stores, ["th_1", "th_2"]);

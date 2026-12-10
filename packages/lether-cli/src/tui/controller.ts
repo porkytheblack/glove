@@ -276,8 +276,9 @@ export class TuiController {
       const controller = new AbortController();
       this.active = controller;
       this.set({ running: true, turnStartedAt: Date.now(), notice: undefined }, true);
+      let cutOff: string | undefined;
       try {
-        await this.surface.lether.run(prompt, controller.signal);
+        cutOff = (await this.surface.lether.run(prompt, controller.signal)).cutOff;
       } catch (cause) {
         if (!controller.signal.aborted && !this.stopped) this.print(this.note(cause instanceof Error ? cause.message : String(cause), "error", "The turn failed"));
       } finally {
@@ -285,6 +286,7 @@ export class TuiController {
         if (!this.stopped) {
           const items = this.commitRoot(this.state.view, true);
           if (controller.signal.aborted) items.push(this.note("Interrupted.", "warn"));
+          else if (cutOff) items.push(this.note(`The model's reply was cut off at its output limit (${cutOff}), so the turn ended unfinished. Start lether with a higher --max-output-tokens, or ask for the work in smaller steps.`, "warn", "Reply cut off"));
           this.set({ running: false, turnStartedAt: undefined, printed: this.cursor, committed: [...this.state.committed, ...items] }, true);
         }
       }

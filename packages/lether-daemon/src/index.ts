@@ -9,7 +9,7 @@ export {
   SessionError, SessionManager,
   type CreateSessionInput, type ModeChoice, type SessionInfo, type SessionManagerOptions, type TrustChoice, type TurnOutcome,
 } from "./sessions.js";
-export { createSessionBody, promptBody, respondBody } from "./api.js";
+export { cancelBody, createSessionBody, promptBody, respondBody } from "./api.js";
 export {
   LetherdClient, LetherdError, connect,
   type CreateSessionRequest, type EventsOptions, type InteractionAnswer, type LetherdClientOptions, type PendingView,

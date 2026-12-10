@@ -28,6 +28,9 @@ Run options
       --no-watch                 do not watch the checkout for outside changes
       --max-turns <n>            at most n model calls per turn (1-1000); a turn that
                                  reaches it ends with a note saying so
+      --max-output-tokens <n>    build the model adapters with this output-token cap and
+                                 tell Lether the same limit (or "maxOutputTokens" in
+                                 settings); a turn whose reply is cut off at it says so
   -q, --quiet                    no progress on stderr (text output)
   -h, --help                     this help; lether help <command> for a command
   -v, --version                  versions of lether and its parts
@@ -110,10 +113,14 @@ Exits 1 when it found problems.
 The conversation is not changed; only files in the checkout are.
 `,
   acp: `Usage
-  lether acp [--max-turns <n>]   serve the Agent Client Protocol on standard input and output
+  lether acp [--max-turns <n>] [--max-output-tokens <n>]
+                                 serve the Agent Client Protocol on standard input and output
 
-  --max-turns <n>   at most n model calls per prompt turn (1-1000); a turn that
-                    reaches it ends with stop reason max_turn_requests
+  --max-turns <n>          at most n model calls per prompt turn (1-1000); a turn that
+                           reaches it ends with stop reason max_turn_requests
+  --max-output-tokens <n>  build the model adapters with this output-token cap and tell
+                           Lether the same limit; a turn whose reply is cut off at it
+                           ends with stop reason max_tokens
 
 For editors that speak ACP: configure the editor to start this command. The
 model comes from LETHER_MODEL ("<provider>/<model>") or the first provider

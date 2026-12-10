@@ -37,6 +37,18 @@ export function parseMaxTurns(value: string | undefined): number | undefined {
   return Number(trimmed);
 }
 
+/** The largest `--max-output-tokens` accepted: well above any model's output cap today, low enough to catch a typo. */
+export const MAX_OUTPUT_TOKENS_LIMIT = 1_000_000;
+
+export function parseMaxOutputTokens(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1 || Number(trimmed) > MAX_OUTPUT_TOKENS_LIMIT) {
+    throw new UsageError(`--max-output-tokens ${value}: give a whole number from 1 to ${MAX_OUTPUT_TOKENS_LIMIT}.`);
+  }
+  return Number(trimmed);
+}
+
 /** Command-line settings, the nearest level: `--mode`, `--allow`, `--deny`. */
 export function flagSettings(values: Values): SettingsInput | undefined {
   const mode = parseMode(str(values.mode));
@@ -64,22 +76,26 @@ export function sessionChoice(values: Values): "new" | "latest" | (string & {}) 
 
 /** The lead model for this run, or why there is none. */
 export function chooseModel(io: MainIo, root: string, values: Values, flags: SettingsInput | undefined): { ok: true; setup: ModelSetup } | { ok: false; error: string } {
-  if (io.model) return { ok: true, setup: { model: io.model, label: io.modelLabel ?? "custom", from: "injected" } };
   const managedPath = io.env.LETHER_MANAGED_SETTINGS;
   const settings = loadSettings({ root, home: homeOf(io), ...(managedPath ? { managedPath } : {}), ...(flags ? { flags } : {}) });
+  const maxTokens = parseMaxOutputTokens(str(values["max-output-tokens"])) ?? settings.settings.maxOutputTokens;
+  // An injected adapter was built by the caller, so only Lether is told its limit.
+  if (io.model) return { ok: true, setup: { model: io.model, label: io.modelLabel ?? "custom", from: "injected", ...(maxTokens !== undefined ? { outputLimit: maxTokens } : {}) } };
   const lead = settings.settings.models.lead;
   return resolveLeadModel({
     ...(str(values.provider) ? { provider: str(values.provider)! } : {}),
     ...(str(values.model) ? { model: str(values.model)! } : {}),
     env: io.env,
     ...(lead ? { settingsLead: lead } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
   });
 }
 
-export function roleResolver(io: MainIo): (name: string) => ModelChoice | undefined {
+/** Models for settings roles, built with the lead's output cap so that one `outputLimit` holds for every thread. */
+export function roleResolver(io: MainIo, maxTokens?: number): (name: string) => ModelChoice | undefined {
   if (io.resolveModel) return io.resolveModel;
   return (name) => {
-    const resolved = resolveNamedModel(name, io.env);
+    const resolved = resolveNamedModel(name, io.env, maxTokens);
     return resolved.ok ? resolved.adapter : undefined;
   };
 }
@@ -129,7 +145,8 @@ export async function openRunSurface(io: MainIo, options: OpenRunOptions): Promi
     home: homeOf(io),
     env: io.env,
     model: options.model.model,
-    resolveModel: roleResolver(io),
+    resolveModel: roleResolver(io, options.model.outputLimit),
+    ...(options.model.outputLimit !== undefined ? { outputLimit: options.model.outputLimit } : {}),
     ...(options.flags ? { flags: options.flags } : {}),
     ...(persist ? { session: options.session ?? sessionChoice(values) } : { persist: false }),
     trust: values.trust ? "trusted" : "prompt",
