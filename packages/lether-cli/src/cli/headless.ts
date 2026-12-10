@@ -6,7 +6,7 @@
 import { allowKinds, encodeEvent, firstOf, type InteractionPolicy, type LetherEvent, type PendingApproval, type RunResult, type Surface, type TrustStatus } from "lether";
 import { UsageError, str, type Values } from "./args.js";
 import { isTerminal, message, projectRoot, readAll, write, type MainIo } from "./io.js";
-import { chooseModel, closeSurface, flagSettings, openRunSurface, parseKinds, parseMaxOutputTokens, parseMaxTurns, sessionChoice, trustNote } from "./session.js";
+import { chooseModel, closeSurface, flagSettings, openRunSurface, parseKinds, parseMaxOutputTokens, parseMaxTurns, parseVision, sessionChoice, trustNote } from "./session.js";
 
 export type OutputFormat = "text" | "json" | "stream-json";
 const FORMATS: ReadonlyArray<OutputFormat> = ["text", "json", "stream-json"];
@@ -125,6 +125,7 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
   const kinds = parseKinds(str(values["approve-kinds"]));
   parseMaxTurns(str(values["max-turns"]));
   parseMaxOutputTokens(str(values["max-output-tokens"]));
+  parseVision(values);
   const flags = flagSettings(values);
   const session = sessionChoice(values);
   if (values["no-persist"] && session !== "new") throw new UsageError("--no-persist cannot continue or resume a session.");

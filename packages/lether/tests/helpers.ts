@@ -63,6 +63,8 @@ export interface SeenRequest {
   tools: string[];
   transcript: string;
   lastResult: string;
+  /** Media parts (images, documents) in the request's messages, in order. */
+  media: Array<{ type: string; mediaType?: string; data?: string; name?: string }>;
 }
 
 function messageText(message: Message): string {
@@ -95,7 +97,13 @@ export class ScriptedModel implements ModelAdapter {
     const transcript = request.messages.map(messageText).join("\n---\n");
     const withResults = [...request.messages].reverse().find((message) => message.tool_results?.length);
     const view: View = { lastResult: withResults ? messageText(withResults) : "", transcript };
-    this.requests.push({ thread, system, tools: (request.tools ?? []).map((tool) => tool.name), transcript, lastResult: view.lastResult });
+    const media = request.messages.flatMap((message) => (message.content ?? []).filter((part) => part.type !== "text").map((part) => ({
+      type: part.type,
+      ...(part.source?.media_type ? { mediaType: part.source.media_type } : {}),
+      ...(part.source?.data ? { data: part.source.data } : {}),
+      ...(part.name ? { name: part.name } : {}),
+    })));
+    this.requests.push({ thread, system, tools: (request.tools ?? []).map((tool) => tool.name), transcript, lastResult: view.lastResult, media });
     const script = this.scripts[thread];
     if (!script) throw new Error(`No script for ${thread}.`);
     const at = this.position.get(thread) ?? 0;

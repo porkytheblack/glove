@@ -50,6 +50,7 @@ CI=true pnpm --filter lether-cli test
 | `--no-watch` | Do not watch the checkout for outside changes. |
 | `--max-turns <n>` | At most n model calls per turn (1 to 1000). A turn that reaches it ends with a note saying so. |
 | `--max-output-tokens <n>` | Build the model adapters with this output-token cap and tell Lether the same limit. A turn whose reply is cut off at it says so. The settings key `maxOutputTokens` does the same; the flag wins. |
+| `--vision`, `--no-vision` | Whether the model takes images. With it, `read` shows the model the PNG, JPEG, GIF and WebP files it reads (screenshots, rendered pages); without it, `read` describes them in text. Default off: the command does not ask the provider what a model accepts. The settings key `vision` does the same; the flag wins. |
 | `-q`, `--quiet` | No progress on stderr (text output). |
 | `-h`, `--help` | Help; `lether help <command>` for a command. |
 | `-v`, `--version` | Versions of lether and its parts. |
@@ -120,12 +121,12 @@ The UI refuses to start when `CI` or `CONTINUOUS_INTEGRATION` is set (to anythin
 | `lether mcp logout <server>` | Forget the server's stored tokens. |
 | `lether rewind [--session <id>] [--list] [--json]` | Checkpoints of a session (default: the latest). |
 | `lether rewind [--session <id>] --to <C#> [--dry-run]` | Put the files back as they were at a checkpoint. The conversation is not changed. |
-| `lether acp [--max-turns <n>] [--max-output-tokens <n>]` | Serve the Agent Client Protocol on stdin and stdout (see `packages/lether-acp`). |
+| `lether acp [--max-turns <n>] [--max-output-tokens <n>] [--vision \| --no-vision]` | Serve the Agent Client Protocol on stdin and stdout (see `packages/lether-acp`). |
 | `lether help [<command>]` | Help. |
 
 ## Configuration and environment
 
-Settings are read from, nearest winning: the managed file named by `LETHER_MANAGED_SETTINGS`, `~/.claude/settings.json`, `~/.lether/settings.json`, the project's `.claude/settings.json` and `.lether/settings.json`, `.claude/settings.local.json` and `.lether/settings.local.json`, then the flags. Lether's keys are `permissions`, `mode`, `checks`, `models`, `maxOutputTokens`, `prompt`, `gate`, `threads`, `hooks`, `mcpServers`, `env` and `enabledPlugins`. An untrusted project's hooks, MCP servers, `.lether/tools`, inline shell lines in skills and commands, allow rules, wider mode and `env` are withheld, and a note on stderr says what was.
+Settings are read from, nearest winning: the managed file named by `LETHER_MANAGED_SETTINGS`, `~/.claude/settings.json`, `~/.lether/settings.json`, the project's `.claude/settings.json` and `.lether/settings.json`, `.claude/settings.local.json` and `.lether/settings.local.json`, then the flags. Lether's keys are `permissions`, `mode`, `checks`, `models`, `maxOutputTokens`, `vision`, `prompt`, `gate`, `threads`, `hooks`, `mcpServers`, `env` and `enabledPlugins`. An untrusted project's hooks, MCP servers, `.lether/tools`, inline shell lines in skills and commands, allow rules, wider mode and `env` are withheld, and a note on stderr says what was.
 
 The model: `--provider`/`--model`, else `LETHER_PROVIDER`/`LETHER_MODEL`, else `models.lead` in settings (`<provider>/<model>`). Other roles in `models` (`explore`, `plan`, `verifier`, `compact`) are `<provider>/<model>` or a short name mapped by `LETHER_MODEL_<NAME>`.
 

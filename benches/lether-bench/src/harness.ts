@@ -47,6 +47,8 @@ export interface RunTaskOptions {
   artifactsDir?: string;
   /** The model adapter's output-token cap, passed to Lether so a reply cut off at it is recognised and continued. */
   outputLimit?: number;
+  /** The model takes images: Lether's `vision`, so read shows it the images it reads. Default off. */
+  vision?: boolean;
 }
 
 /** Where skills live in a fixture: what `--skills off` leaves out. */
@@ -136,6 +138,7 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
         trust: "trusted",
         semantic: variant.assemble.semantic ?? true,
         ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
+        vision: options.vision ?? false,
         extensions,
       });
       built = { lether: assembled.lether, dispose: () => assembled.dispose() };
@@ -154,6 +157,7 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
         ...(settings.maxTurns ? { maxTurns: settings.maxTurns } : {}),
         ...variant.options,
         ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
+        vision: options.vision ?? false,
         extensions,
       });
       built = { lether: created, dispose: () => created.dispose() };

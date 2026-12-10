@@ -7,7 +7,11 @@
  * task, not for scoring.
  *
  *   trace <model> [--provider openrouter] [--tasks id,id] [--variants a,b] [--out dir] [--attempts n] [--timeout seconds]
- *                 [--skills on|off] [--max-output-tokens n]
+ *                 [--skills on|off] [--max-output-tokens n] [--vision on|off|auto]
+ *
+ * --vision (default auto) says whether the model takes images, so Lether's
+ * read shows it the PNG, JPEG, GIF and WebP files it reads. In auto it is on
+ * for an OpenRouter model whose listed input modalities include image.
  *
  * Per attempt it writes `<out>/<model>__<variant>__<task>__<n>.txt` (readable)
  * and `.json` (an AttemptTrace, which `analyse` reads). A task that makes a
@@ -21,9 +25,11 @@ import { parseArgs } from "node:util";
 import { createAdapter, providers } from "glove-core";
 import { recordAttempt, renderTrace } from "./recorder.js";
 import { attemptDirName, writeAttemptRecord } from "./studio/attempt.js";
+import { studioTaskWithVision } from "./studio/tasks.js";
 import { ALL_TASKS, SUITE, findTask } from "./tasks/index.js";
 import type { BenchTask, SkillsSetting, Variant } from "./types.js";
 import { VARIANTS } from "./variants.js";
+import { decideVision, fetchOpenRouterModel, parseVisionSetting, type OpenRouterModelInfo } from "./vision.js";
 
 function fail(message: string): never {
   process.stderr.write(`${message}\n`);
@@ -47,10 +53,11 @@ const { values, positionals } = parseArgs({
     timeout: { type: "string" },
     skills: { type: "string", default: "on" },
     "max-output-tokens": { type: "string" },
+    vision: { type: "string", default: "auto" },
   },
 });
 const model = positionals[0] ?? process.env.LETHER_BENCH_MODEL;
-if (!model) fail("Usage: trace <model> [--provider id] [--tasks id,id] [--variants a,b] [--out dir] [--attempts n] [--timeout seconds] [--skills on|off] [--max-output-tokens n]");
+if (!model) fail("Usage: trace <model> [--provider id] [--tasks id,id] [--variants a,b] [--out dir] [--attempts n] [--timeout seconds] [--skills on|off] [--max-output-tokens n] [--vision on|off|auto]");
 const provider = values.provider ?? process.env.LETHER_BENCH_PROVIDER ?? "openrouter";
 const def = providers[provider] ?? fail(`Unknown provider "${provider}". Known: ${Object.keys(providers).join(", ")}.`);
 const tasks: BenchTask[] = values.tasks
@@ -66,6 +73,7 @@ const timeoutFor = (task: BenchTask): number => Number(values.timeout ?? task.de
 if (values.timeout !== undefined && !(Number(values.timeout) > 0)) fail("--timeout is in seconds and must be positive.");
 if (values.skills !== "on" && values.skills !== "off") fail("--skills is on or off.");
 const skills = values.skills as SkillsSetting;
+const visionSetting = parseVisionSetting(values.vision) ?? fail("--vision is on, off or auto.");
 for (const task of tasks) {
   const problem = task.preflight?.();
   if (problem) fail(problem);
@@ -74,20 +82,24 @@ for (const task of tasks) {
 // Documents are written in one tool call more often than code: the adapters' 8 192-token default cuts such a call off.
 let maxOutputTokens = values["max-output-tokens"] !== undefined ? Number(values["max-output-tokens"]) : tasks.some((task) => task.deliverables) ? STUDIO_MAX_OUTPUT_TOKENS : undefined;
 if (maxOutputTokens !== undefined && !(maxOutputTokens > 0)) fail("--max-output-tokens must be a positive number.");
+// One read of OpenRouter's model list serves both the output limit and --vision auto.
+let modelInfo: OpenRouterModelInfo | undefined | Error;
+if (provider === "openrouter" && (maxOutputTokens !== undefined || visionSetting === "auto")) modelInfo = await fetchOpenRouterModel(model);
 if (maxOutputTokens !== undefined && provider === "openrouter") {
   // Never ask for more than the model's own limit.
-  try {
-    const response = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(20_000) });
-    const list = (await response.json()) as { data?: Array<{ id: string; top_provider?: { max_completion_tokens?: number | null } }> };
-    const limit = list.data?.find((entry) => entry.id === model)?.top_provider?.max_completion_tokens;
+  if (modelInfo instanceof Error) {
+    process.stderr.write("Could not read OpenRouter's model list to check the output limit; using it as given.\n");
+  } else {
+    const limit = modelInfo?.top_provider?.max_completion_tokens;
     if (limit && limit < maxOutputTokens) {
       process.stderr.write(`${model} accepts at most ${limit} output tokens; using that.\n`);
       maxOutputTokens = limit;
     }
-  } catch {
-    process.stderr.write("Could not read OpenRouter's model list to check the output limit; using it as given.\n");
   }
 }
+const decided = decideVision(visionSetting, provider, modelInfo);
+const vision = decided.vision;
+if (decided.note) process.stderr.write(`${decided.note}\n`);
 
 // Anthropic and Bedrock report cache reads beside input tokens; OpenAI-style prompt_tokens include them.
 const convention = def.format === "anthropic" || def.format === "bedrock" ? "separate" : "inclusive";
@@ -95,13 +107,15 @@ const label = `${provider}/${model}`;
 const slug = (text: string) => text.replace(/[^A-Za-z0-9._-]+/g, "_");
 
 mkdirSync(values.out, { recursive: true });
-for (const task of tasks) {
+for (const listed of tasks) {
+  // A studio brief mentions looking at images only when the run's model is shown them.
+  const task = studioTaskWithVision(listed, vision);
   for (const variant of variantsFor(task)) {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       const adapter = createAdapter({ provider, model, cache: true, ...(maxOutputTokens !== undefined ? { maxTokens: maxOutputTokens } : {}) });
       const artifactsDir = task.deliverables ? join(values.out, attemptDirName({ model, task: task.id, skills, attempt, variant: variant.name, defaultVariant: task.defaultVariant })) : undefined;
       const { result, trace } = await recordAttempt(task, {
-        model: adapter, label, attempt, variant, inputConvention: convention, timeoutMs: timeoutFor(task), skills,
+        model: adapter, label, attempt, variant, inputConvention: convention, timeoutMs: timeoutFor(task), skills, vision,
         ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
         ...(artifactsDir ? { artifactsDir } : {}),
       });
@@ -110,7 +124,7 @@ for (const task of tasks) {
       writeFileSync(`${base}.txt`, renderTrace(trace));
       if (artifactsDir) writeAttemptRecord(artifactsDir, trace, `${base}.json`);
       const cut = trace.modelCalls.filter((call) => call.atLimit).length;
-      process.stderr.write(`${variant.name}/${task.id} #${attempt} (skills ${skills}): ${result.solved ? "solved" : `NOT solved (${result.checkFailures[0] ?? result.error ?? "?"})`}, ${result.modelCalls} model calls${cut ? `, ${cut} cut off at the output limit` : ""}, ${(result.wallMs / 1000).toFixed(1)} s → ${base}.json${artifactsDir ? ` and ${artifactsDir}/` : ""}\n`);
+      process.stderr.write(`${variant.name}/${task.id} #${attempt} (skills ${skills}, vision ${vision ? "on" : "off"}): ${result.solved ? "solved" : `NOT solved (${result.checkFailures[0] ?? result.error ?? "?"})`}, ${result.modelCalls} model calls${cut ? `, ${cut} cut off at the output limit` : ""}, ${(result.wallMs / 1000).toFixed(1)} s → ${base}.json${artifactsDir ? ` and ${artifactsDir}/` : ""}\n`);
     }
   }
 }

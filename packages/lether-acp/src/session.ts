@@ -37,6 +37,8 @@ export interface SessionContext {
   maxTurns?: number;
   /** The model adapters' output-token cap, for Lether's `outputLimit`. */
   outputLimit?: number;
+  /** Whether the model takes images, for Lether's `vision`. */
+  vision?: boolean;
   log: (line: string) => void;
 }
 
@@ -170,6 +172,7 @@ export class AcpSession {
       ...(context.assemble.stateDir ? { stateDir: context.assemble.stateDir } : {}),
       ...(context.maxTurns !== undefined ? { maxTurns: context.maxTurns } : {}),
       ...(context.outputLimit !== undefined ? { outputLimit: context.outputLimit } : {}),
+      ...(context.vision !== undefined ? { vision: context.vision } : {}),
       events: { ...(context.assemble.external !== undefined ? { external: context.assemble.external } : {}) },
       interactions: {
         alwaysAllow: (rules: string[]) => {

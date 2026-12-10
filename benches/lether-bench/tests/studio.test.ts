@@ -312,6 +312,7 @@ test("gallery: one page with images as files beside it, per task a row per attem
   assert.match(html, /<h2>studio-report<\/h2>[\s\S]*provider\/model-a[\s\S]*<h2>studio-site<\/h2>[\s\S]*provider\/model-b/);
   assert.match(html, /1\/2 figures found in the sources \(50%\)\. Not found: 81%/);
   assert.match(html, /3 model calls, 4 tool calls/);
+  assert.match(html, /<span>vision off<\/span>/, "a record without the setting shows vision off");
   rmSync(out, { recursive: true, force: true });
 });
 

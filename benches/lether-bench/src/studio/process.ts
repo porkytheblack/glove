@@ -3,7 +3,8 @@
  * files it left: skills (through the skill tool, read as files, or not at
  * all; their scripts run), its tools (python or node; reportlab, HTML to PDF
  * through Chromium, LibreOffice …), whether it looked at its own output
- * before finishing, and how many times it rebuilt the deliverable.
+ * before finishing (and how many images of it the model was actually shown),
+ * and how many times it rebuilt the deliverable.
  */
 import type { AttemptTrace, ToolCallRecord } from "../recorder.js";
 
@@ -26,9 +27,17 @@ export interface StudioProcess {
   looked: {
     /** Commands that rendered the deliverable to images (pdftoppm, a screenshot, convert). */
     rendered: number;
-    /** Reads of image files, and how many of them the read tool refused as binary (the model saw none of those). */
+    /**
+     * Reads of image files, and how many of them the model was not shown: refused as binary (Lether
+     * before images), described only (vision off), or over a bound.
+     */
     imageReads: number;
     imageReadsRefused: number;
+    /**
+     * Images of its own output (anything outside sources/ and .claude/) the model was shown by read.
+     * Absent in records written before read could show images.
+     */
+    imagesSeen?: number;
     /** The deliverable's text read back (pdftotext, a read of the extracted text or of the site's HTML after writing it). */
     textReadBack: number;
     /** Any of the above after the deliverable first existed. */
@@ -73,6 +82,17 @@ function pathsOf(call: ToolCallRecord): string[] {
 }
 
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+/** How read describes an image it read (by its bytes, whatever the name), and whether it showed it. */
+const IMAGE_RESULT = /(?:^|\n)(?:==> )?(\S+?)(?: <==\n\1)?: (?:PNG|JPEG|GIF|WEBP) image, [^\n]*/g;
+
+/** Per image path a read call described: whether the model was shown it. */
+function imagesInResult(result: string): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const match of result.matchAll(IMAGE_RESULT)) out.set(match[1]!, /Shown to you as img\d+/.test(match[0]));
+  return out;
+}
+
+const ownOutput = (path: string): boolean => !/^(\.\/)?(sources|\.claude)\//.test(path);
 
 export function studioProcess(trace: AttemptTrace, made?: { signals?: Record<string, string[]> }): StudioProcess {
   const calls = trace.toolCalls.filter((call) => call.decision === "allow");
@@ -82,7 +102,7 @@ export function studioProcess(trace: AttemptTrace, made?: { signals?: Record<str
   const scriptsRun = new Set<string>();
   const interpreters: Record<string, number> = {};
   const tooling = new Set<string>();
-  let rendered = 0, imageReads = 0, imageReadsRefused = 0, textReadBack = 0, builds = 0;
+  let rendered = 0, imageReads = 0, imageReadsRefused = 0, imagesSeen = 0, textReadBack = 0, builds = 0;
   let deliverableAt = Number.POSITIVE_INFINITY;
   let lookedAfter = false;
   const signals = made?.signals ?? {};
@@ -105,11 +125,14 @@ export function studioProcess(trace: AttemptTrace, made?: { signals?: Record<str
       return;
     }
     if (call.tool === "read") {
+      const described = imagesInResult(call.result ?? "");
       for (const path of pathsOf(call)) {
         if (path.includes(".claude/skills/")) readAsFiles.add(path);
-        if (IMAGE.test(path)) {
+        const shown = described.get(path.replace(/^\.\//, ""));
+        if (IMAGE.test(path) || shown !== undefined) {
           imageReads++;
-          if (call.ok === false || /binary file/.test(call.result ?? "")) imageReadsRefused++;
+          if (shown !== true) imageReadsRefused++;
+          else if (ownOutput(path)) imagesSeen++;
           look();
         }
         if (/\.txt$/.test(path) && report && !/^(\.\/)?sources\//.test(path) && /state-of-ai|report|out\//.test(path)) { textReadBack++; look(); }
@@ -147,7 +170,7 @@ export function studioProcess(trace: AttemptTrace, made?: { signals?: Record<str
   return {
     skills: { viaTool, readAsFiles: [...readAsFiles], scriptsRun: [...scriptsRun], use },
     interpreters, tooling: [...tooling].sort(),
-    looked: { rendered, imageReads, imageReadsRefused, textReadBack, any: lookedAfter },
+    looked: { rendered, imageReads, imageReadsRefused, imagesSeen, textReadBack, any: lookedAfter },
     builds,
     cutOff: trace.modelCalls.filter((call) => call.atLimit).length,
     refused,
@@ -158,6 +181,6 @@ export function processNarrative(p: StudioProcess): string[] {
   const skill = p.skills.use === "none" ? "no skill used" : `skills: ${p.skills.viaTool.length ? `loaded with the skill tool (${p.skills.viaTool.join(", ")})` : ""}${p.skills.use === "both" ? "; " : ""}${p.skills.readAsFiles.length ? `read as files (${p.skills.readAsFiles.length})` : ""}`;
   return [
     `Process: ${skill}${p.skills.scriptsRun.length ? `; skill scripts run: ${p.skills.scriptsRun.join(", ")}` : ""}. Interpreters: ${Object.entries(p.interpreters).map(([name, n]) => `${name} ${n}`).join(", ") || "none"}. Tooling: ${p.tooling.join(", ") || "none seen"}.`,
-    `Looked at its output: ${p.looked.any ? "yes" : "no"} (rendered ${p.looked.rendered}, image reads ${p.looked.imageReads}${p.looked.imageReadsRefused ? `, ${p.looked.imageReadsRefused} refused as binary` : ""}, text read back ${p.looked.textReadBack}). Builds: ${p.builds}.${p.cutOff ? ` ${p.cutOff} model call${p.cutOff === 1 ? "" : "s"} ended at the output limit (cut off).` : ""}`,
+    `Looked at its output: ${p.looked.any ? "yes" : "no"} (rendered ${p.looked.rendered}, image reads ${p.looked.imageReads}${p.looked.imageReadsRefused ? `, ${p.looked.imageReadsRefused} not shown` : ""}, images of its output seen ${p.looked.imagesSeen ?? 0}, text read back ${p.looked.textReadBack}). Builds: ${p.builds}.${p.cutOff ? ` ${p.cutOff} model call${p.cutOff === 1 ? "" : "s"} ended at the output limit (cut off).` : ""}`,
   ];
 }

@@ -70,7 +70,7 @@ function processBlock(record: AttemptRecord): string {
   ];
   if (p) {
     lines.push(`<b>Skills:</b> ${esc(p.skills.use)}${p.skills.viaTool.length ? ` (tool: ${esc(p.skills.viaTool.join(", "))})` : ""}${p.skills.scriptsRun.length ? `; scripts run: ${esc(p.skills.scriptsRun.join(", "))}` : ""}. <b>Tooling:</b> ${esc(p.tooling.join(", ") || "none seen")}; ${esc(Object.entries(p.interpreters).map(([k, v]) => `${k} ${v}`).join(", ") || "no interpreter")}.`);
-    lines.push(`<b>Looked at its output:</b> ${p.looked.any ? "yes" : "no"} (rendered ${p.looked.rendered}, image reads ${p.looked.imageReads}${p.looked.imageReadsRefused ? `, ${p.looked.imageReadsRefused} refused as binary` : ""}, text read back ${p.looked.textReadBack}). <b>Builds:</b> ${p.builds}.${p.cutOff ? ` <span class="bad">${p.cutOff} model call(s) cut off at the output limit.</span>` : ""}`);
+    lines.push(`<b>Looked at its output:</b> ${p.looked.any ? "yes" : "no"} (rendered ${p.looked.rendered}, image reads ${p.looked.imageReads}${p.looked.imageReadsRefused ? `, ${p.looked.imageReadsRefused} not shown` : ""}, images of its output seen ${p.looked.imagesSeen ?? 0}, text read back ${p.looked.textReadBack}). <b>Builds:</b> ${p.builds}.${p.cutOff ? ` <span class="bad">${p.cutOff} model call(s) cut off at the output limit.</span>` : ""}`);
     if (p.refused.length) lines.push(`<b>Refused:</b> ${esc(p.refused.slice(0, 4).join(" | "))}`);
   }
   return lines.map((line) => `<p class="small">${line}</p>`).join("");
@@ -109,7 +109,7 @@ export function galleryHtml(out: string, title = "lether-bench studio attempts")
       .sort((a, b) => a.record.model.localeCompare(b.record.model) || a.record.skills.localeCompare(b.record.skills) || a.record.attempt - b.record.attempt)
       .map(({ dir, record }) => `
 <div class="attempt" id="${esc(basename(dir))}">
-  <div class="head"><span class="model">${esc(record.model)}</span><span>${verdict(record)}</span><span>skills ${esc(record.skills)}</span><span>variant ${esc(record.variant)}</span><span>attempt ${record.attempt}</span>${record.scripted ? `<span class="na">scripted (not a model measurement)</span>` : ""}${record.maxOutputTokens ? `<span class="small">output limit ${record.maxOutputTokens}</span>` : ""}</div>
+  <div class="head"><span class="model">${esc(record.model)}</span><span>${verdict(record)}</span><span>skills ${esc(record.skills)}</span><span>vision ${record.vision ? "on" : "off"}</span><span>variant ${esc(record.variant)}</span><span>attempt ${record.attempt}</span>${record.scripted ? `<span class="na">scripted (not a model measurement)</span>` : ""}${record.maxOutputTokens ? `<span class="small">output limit ${record.maxOutputTokens}</span>` : ""}</div>
   <div class="cols"><div>${visuals(out, dir, record)}</div><div>${checksTable(record)}${groundingBlock(record)}${processBlock(record)}${judgeBlock(record)}</div></div>
 </div>`).join("");
     return `<h2>${esc(task)}</h2>${rows}`;

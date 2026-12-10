@@ -30,6 +30,8 @@ export const RUN_OPTIONS = {
   quiet: { type: "boolean", short: "q" },
   "max-turns": { type: "string" },
   "max-output-tokens": { type: "string" },
+  vision: { type: "boolean" },
+  "no-vision": { type: "boolean" },
 } as const satisfies Options;
 
 export const SUBCOMMANDS = ["sessions", "trust", "doctor", "plugin", "mcp", "rewind", "acp", "help"] as const;
@@ -43,7 +45,7 @@ export const SUBCOMMAND_OPTIONS: Record<Subcommand, Options> = {
   plugin: { force: { type: "boolean" }, "no-enable": { type: "boolean" }, ref: { type: "string" }, marketplace: { type: "string" } },
   mcp: { timeout: { type: "string" }, "no-browser": { type: "boolean" }, port: { type: "string" } },
   rewind: { list: { type: "boolean" }, to: { type: "string" }, session: { type: "string" }, "dry-run": { type: "boolean" } },
-  acp: { "max-turns": { type: "string" }, "max-output-tokens": { type: "string" } },
+  acp: { "max-turns": { type: "string" }, "max-output-tokens": { type: "string" }, vision: { type: "boolean" }, "no-vision": { type: "boolean" } },
   help: {},
 };
 

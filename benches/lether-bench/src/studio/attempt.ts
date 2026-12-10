@@ -39,6 +39,8 @@ export interface AttemptRecord {
   attempt: number;
   scripted: boolean;
   maxOutputTokens?: number;
+  /** Whether the model was shown the images it read (absent in records written before it was a setting: off). */
+  vision?: boolean;
   startedAt: string;
   /** The trace file, relative to this directory. */
   trace: string;
@@ -92,6 +94,7 @@ export function buildAttemptRecord(dir: string, trace: AttemptTrace, traceFile: 
     attempt: trace.attempt,
     scripted: trace.scripted,
     ...(trace.maxOutputTokens !== undefined ? { maxOutputTokens: trace.maxOutputTokens } : {}),
+    vision: trace.vision ?? false,
     startedAt: trace.startedAt,
     trace: relative(dir, traceFile),
     solved: result?.solved ?? false,

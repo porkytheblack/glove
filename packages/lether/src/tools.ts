@@ -3,6 +3,7 @@
  * tasks, verify, message, ask and submit_review.
  */
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { unifiedDiff } from "./diff.js";
@@ -15,6 +16,7 @@ import type { Session } from "./session.js";
 import { ThreadError, type LetherThread } from "./threads.js";
 import { hashContent, type HostWorkbench, type JobRead } from "./workbench.js";
 import type { NotificationKind } from "./hooks.js";
+import { IMAGES_PER_CALL, IMAGES_PER_TURN, IMAGE_MAX_EDGE, describeImage, prepareImage, sniffImage, type ImageInfo } from "./vision.js";
 
 const ok = (text: string): ToolOutput => ({ ok: true, text });
 const fail = (text: string): ToolOutput => ({ ok: false, text });
@@ -77,6 +79,10 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
       "Read text files in the project. Returns numbered lines. A file must be read before it can be edited.",
       "Read one file with path (and offset and limit for part of a large one), or several files and ranges at once with files: one call for everything you need is faster than one call each.",
       "A file may appear in files more than once, for several ranges.",
+      // Only a model that takes images is told it can look at them.
+      ...(session.visionFor(thread)
+        ? [`PNG, JPEG, GIF and WebP images are shown to you as images (downscaled to at most ${IMAGE_MAX_EDGE} px on the long edge, up to ${IMAGES_PER_CALL} per call): read screenshots, rendered pages and diagrams to look at them, several in one call to compare them.`]
+        : []),
     ].join(" "),
     inputSchema: z.object({
       path: rangeSchema.shape.path.optional(),
@@ -105,18 +111,30 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
       const label = symbolLabeller(session);
       let budget = READ_BUDGET;
       let allOk = true;
+      let attachedHere = 0;
       for (const item of items) {
         const path = workbench.relative(item.path);
         const failed = (text: string) => { allOk = false; sections.push(items.length > 1 ? `==> ${path} <==\n${text}` : text); };
         if (budget <= 0) { failed("Not read: this call's output budget is used up. Read it in another call."); continue; }
         if (!(await workbench.exists(item.path))) { failed(`${path} does not exist.`); continue; }
-        let content: string;
+        let bytes: Buffer;
         try {
-          content = await workbench.readFile(item.path);
+          bytes = await readFile(workbench.resolve(item.path));
         } catch (cause) {
           failed(`${path} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
           continue;
         }
+        // What a file is comes from its bytes, not its name: a .png of text is text.
+        const image = sniffImage(bytes);
+        if (image) {
+          const shown = await imageRead(session, thread, path, bytes, image, attachedHere);
+          attachedHere += shown.attached;
+          read.push(shown.summary);
+          if (shown.ok) sections.push(items.length > 1 ? `==> ${path} <==\n${shown.text}` : shown.text);
+          else failed(shown.text);
+          continue;
+        }
+        const content = bytes.toString("utf8");
         if (content.includes("\u0000")) { failed(`${path} is a binary file.`); continue; }
         session.noteRead(path, hashContent(content));
         const lines = content.split("\n");
@@ -151,6 +169,58 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
       }
       return { ok: allOk, text: sections.join("\n\n"), summary: `read ${read.join(", ") || "nothing"}${allOk ? "" : " (some files failed)"}` };
     },
+  };
+}
+
+/**
+ * A read of an image: its description always; the image itself attached to
+ * the thread's next model calls when the model takes images and the bounds
+ * allow. The bytes never enter the result, so events and stored sessions
+ * hold only text.
+ */
+async function imageRead(
+  session: Session,
+  thread: LetherThread,
+  path: string,
+  bytes: Buffer,
+  image: ImageInfo,
+  attachedInCall: number,
+): Promise<{ ok: boolean; text: string; summary: string; attached: number }> {
+  const described = `${path}: ${describeImage(image, bytes.length)}.`;
+  session.noteFocus(path);
+  if (!session.visionFor(thread)) {
+    return {
+      ok: true,
+      text: `${described} The model this thread runs on cannot be shown images. To check it, measure it with a script (dimensions, pixel colours, text extracted with a tool), or inspect the source it was rendered from.`,
+      summary: `${path} (image, not shown)`,
+      attached: 0,
+    };
+  }
+  const shelf = session.imageShelf(thread.id);
+  const refused = (why: string) => ({ ok: false, text: `${described} Not shown. ${why}`, summary: `${path} (image, not shown)`, attached: 0 });
+  if (attachedInCall >= IMAGES_PER_CALL) return refused(`One read call shows at most ${IMAGES_PER_CALL} images. Read it in another call.`);
+  if (shelf.attachedThisTurn >= IMAGES_PER_TURN) {
+    return refused(`This turn has already shown ${IMAGES_PER_TURN} images, the most one turn may. Work from what you have seen, or check this one with a script.`);
+  }
+  const prepared = await prepareImage(bytes, image, await session.imageResizer());
+  if (typeof prepared === "string") return refused(prepared);
+  const attached = shelf.add({
+    path,
+    mediaType: prepared.mediaType,
+    data: prepared.data.toString("base64"),
+    width: prepared.width,
+    height: prepared.height,
+    originalWidth: prepared.originalWidth,
+    originalHeight: prepared.originalHeight,
+  });
+  const sent = prepared.resized
+    ? `downscaled from ${prepared.originalWidth}x${prepared.originalHeight} to ${prepared.width}x${prepared.height} px, ${prepared.data.length} bytes ${prepared.mediaType}`
+    : `sent as it is, ${prepared.width}x${prepared.height} px`;
+  return {
+    ok: true,
+    text: `${described} Shown to you as ${attached.id} in <images> after the tool results (${sent}).`,
+    summary: `${path} (image ${prepared.width}x${prepared.height} shown)`,
+    attached: 1,
   };
 }
 

@@ -44,6 +44,8 @@ export interface SeenRequest {
   tools: string[];
   transcript: string;
   lastResult: string;
+  /** Image parts in the request's messages. */
+  images: number;
 }
 
 function messageText(message: Message): string {
@@ -73,7 +75,7 @@ export class ScriptedModel implements ModelAdapter {
     const transcript = request.messages.map(messageText).join("\n---\n");
     const withResults = [...request.messages].reverse().find((message) => message.tool_results?.length);
     const view: View = { lastResult: withResults ? messageText(withResults) : "", transcript };
-    this.requests.push({ thread, system, tools: (request.tools ?? []).map((tool) => tool.name), transcript, lastResult: view.lastResult });
+    this.requests.push({ thread, system, tools: (request.tools ?? []).map((tool) => tool.name), transcript, lastResult: view.lastResult, images: request.messages.reduce((sum, message) => sum + (message.content ?? []).filter((part) => part.type === "image").length, 0) });
     const script = this.scripts[thread];
     if (!script) throw new Error(`No script for ${thread}.`);
     const at = this.position.get(thread) ?? 0;

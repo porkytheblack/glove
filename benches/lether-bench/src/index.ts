@@ -28,7 +28,7 @@ export { machineNodePath } from "./fixture.js";
 export type { SkillsSetting } from "./types.js";
 export {
   REPORT_PATH, REPORT_PROMPT, SITE_DIR, SITE_PROMPT, STUDIO_RULES, TOOLS_BRIEF, contraSources, openRouterSources, studioReport, studioReportTask,
-  studioSite, studioSiteTask, syntheticReportSources, syntheticSiteSources, type StudioSources,
+  studioSite, studioSiteTask, studioTaskWithVision, syntheticReportSources, syntheticSiteSources, VISION_BRIEF, type StudioSources,
 } from "./studio/tasks.js";
 export { evaluateReport, probePdf, splitReport, type ReportCheckInput } from "./studio/report-check.js";
 export { evaluateSite, staticExternalReferences, type SiteCheckInput } from "./studio/site-check.js";
@@ -39,4 +39,5 @@ export { ATTEMPT_SCHEMA, attemptDirName, buildAttemptRecord, readAttempts, write
 export { galleryHtml, writeGallery } from "./studio/gallery.js";
 export { CRITERIA, buildJudgeRequest, judgeAll, openRouterJudge, parseScores, type JudgeFn } from "./studio/judge.js";
 export { studioProcess, type StudioProcess } from "./studio/process.js";
+export { decideVision, fetchOpenRouterModel, parseVisionSetting, type OpenRouterModelInfo, type VisionSetting } from "./vision.js";
 export type { CheckItem, StudioEvaluation } from "./studio/evaluation.js";

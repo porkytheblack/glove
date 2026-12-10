@@ -16,6 +16,10 @@ const USAGE = `Usage: letherd --root <dir> [--root <dir> ...] [options]
   --provider <name>            Model provider for createAdapter (or LETHER_PROVIDER).
   --model <id>                 Model id (or LETHER_MODEL).
   --model-alias <name=p:m>     A named model a session may ask for (repeatable).
+  --vision, --no-vision        The default model takes images (or "vision" in settings; default off):
+                               read then shows it the PNG, JPEG, GIF and WebP files it reads.
+  --vision-model <name>        A --model-alias whose model takes images (repeatable). A session or
+                               child thread on any other alias is never sent an image.
   --max-output-tokens <n>      Build every model adapter with this output-token cap and tell Lether
                                the same limit, so a reply cut off at it is recognised. Default: the
                                provider's own cap, and only a reported stop reason marks a cut-off.
@@ -49,6 +53,9 @@ async function main(argv: string[]): Promise<number> {
       model: { type: "string" },
       "model-alias": { type: "string", multiple: true },
       "max-output-tokens": { type: "string" },
+      vision: { type: "boolean" },
+      "no-vision": { type: "boolean" },
+      "vision-model": { type: "string", multiple: true },
       port: { type: "string" },
       host: { type: "string" },
       "allow-non-loopback": { type: "boolean" },
@@ -85,6 +92,15 @@ async function main(argv: string[]): Promise<number> {
     if (at <= 0) throw new Error(`--model-alias expects name=provider:model, got ${JSON.stringify(alias)}.`);
     named[alias.slice(0, at)] = { ...parseModelSpec(alias.slice(at + 1)), ...cap };
   }
+  if (values.vision && values["no-vision"]) throw new Error("Give --vision or --no-vision, not both.");
+  const visionModels = values["vision-model"] ?? [];
+  for (const name of visionModels) if (!Object.hasOwn(named, name)) throw new Error(`--vision-model ${name}: name a --model-alias.`);
+  const vision = values.vision ? true : values["no-vision"] ? false : undefined;
+  const surface = {
+    ...(maxTokens !== undefined ? { outputLimit: maxTokens } : {}),
+    ...(vision !== undefined ? { vision } : {}),
+    ...(visionModels.length ? { visionModels } : {}),
+  };
   const idleMinutes = positiveInt(values["idle-minutes"], "--idle-minutes");
   const timeout = positiveInt(values["interaction-timeout"], "--interaction-timeout");
   const unattended = positiveInt(values["unattended-timeout"], "--unattended-timeout");
@@ -101,7 +117,7 @@ async function main(argv: string[]): Promise<number> {
     ...(timeout !== undefined ? { interactionTimeoutMs: timeout * 1000 } : {}),
     ...(unattended !== undefined ? { unattendedMs: unattended * 1000 } : {}),
     ...(values["no-persist"] ? { persist: false } : {}),
-    ...(maxTokens !== undefined ? { surface: { outputLimit: maxTokens } } : {}),
+    ...(Object.keys(surface).length ? { surface } : {}),
   });
   try {
     if (values.foundry) {

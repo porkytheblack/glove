@@ -190,6 +190,16 @@ class ManagedSession {
   }
 }
 
+/**
+ * Whether a session's lead takes images. On the default model: `surface.vision` (undefined lets the
+ * settings decide). On a named model: whether `surface.visionModels` names it, so a session opened on
+ * an alias nobody declared is never sent an image.
+ */
+function visionFor(surface: SessionManagerOptions["surface"], model: string | undefined): { vision?: boolean } {
+  if (model !== undefined && model !== "default") return { vision: surface?.visionModels?.includes(model) ?? false };
+  return surface?.vision !== undefined ? { vision: surface.vision } : {};
+}
+
 export class SessionManager {
   private readonly sessions = new Map<string, ManagedSession>();
   private readonly roots: string[];
@@ -249,6 +259,7 @@ export class SessionManager {
         ...(this.options.watch !== undefined ? { watch: this.options.watch } : {}),
         ...(this.options.semantic !== undefined ? { semantic: this.options.semantic } : {}),
         ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
+        ...visionFor(this.options.surface, input.model),
         interactions: {
           ...(this.options.interactionTimeoutMs !== undefined ? { timeoutMs: this.options.interactionTimeoutMs } : {}),
           ...(this.options.persistAlwaysAllow === false ? {} : { alwaysAllow: (rules: string[]) => { for (const rule of rules) alwaysAllow?.(rule); } }),

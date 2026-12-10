@@ -31,6 +31,9 @@ Run options
       --max-output-tokens <n>    build the model adapters with this output-token cap and
                                  tell Lether the same limit (or "maxOutputTokens" in
                                  settings); a turn whose reply is cut off at it says so
+      --vision, --no-vision      the model takes images (or "vision" in settings; default
+                                 off): read then shows it PNG, JPEG, GIF and WebP files,
+                                 such as screenshots; without it, read describes them only
   -q, --quiet                    no progress on stderr (text output)
   -h, --help                     this help; lether help <command> for a command
   -v, --version                  versions of lether and its parts
@@ -113,7 +116,7 @@ Exits 1 when it found problems.
 The conversation is not changed; only files in the checkout are.
 `,
   acp: `Usage
-  lether acp [--max-turns <n>] [--max-output-tokens <n>]
+  lether acp [--max-turns <n>] [--max-output-tokens <n>] [--vision | --no-vision]
                                  serve the Agent Client Protocol on standard input and output
 
   --max-turns <n>          at most n model calls per prompt turn (1-1000); a turn that
@@ -121,6 +124,8 @@ The conversation is not changed; only files in the checkout are.
   --max-output-tokens <n>  build the model adapters with this output-token cap and tell
                            Lether the same limit; a turn whose reply is cut off at it
                            ends with stop reason max_tokens
+  --vision, --no-vision    the model takes images (or "vision" in settings; default off):
+                           read then shows it the images it reads
 
 For editors that speak ACP: configure the editor to start this command. The
 model comes from LETHER_MODEL ("<provider>/<model>") or the first provider

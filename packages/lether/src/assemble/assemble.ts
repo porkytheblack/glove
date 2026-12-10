@@ -65,6 +65,10 @@ export interface AssembleOptions {
   outputLimit?: number;
   /** Mask values of credential-named environment variables in tool output, events and stored sessions. Default true. */
   redactEnvironment?: boolean;
+  /** The lead model takes images, so `read` shows it images: see `LetherOptions.vision`. Default: the settings' `vision`, else false. */
+  vision?: boolean;
+  /** Model names (as the settings' `models` give them) whose models take images: see `LetherOptions.visionModels`. */
+  visionModels?: ReadonlyArray<string>;
   /**
    * "prompt" (default): use the stored decision, and ask `onTrust` when the
    * project is untrusted or changed. "trusted" trusts the project for this
@@ -322,6 +326,9 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(options.ask ? { ask: options.ask } : {}),
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
       ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
+      // The caller's word (a command-line flag) over the settings' `vision`.
+      ...((options.vision ?? settings.vision) !== undefined ? { vision: options.vision ?? settings.vision } : {}),
+      ...(options.visionModels?.length ? { visionModels: options.visionModels } : {}),
       ...(opened?.restore ? { restore: opened.restore } : {}),
       redact: redactSecrets,
       ...(options.redactEnvironment === false ? { redactEnvironment: false } : {}),

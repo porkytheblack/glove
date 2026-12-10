@@ -36,6 +36,7 @@ CI=true pnpm --filter lether-acp test
 | Flag | Meaning |
 |---|---|
 | `--max-turns <n>` | At most n model calls per prompt turn (1 to 1000). A turn that reaches it ends with stop reason `max_turn_requests`. |
+| `--vision`, `--no-vision` | Whether the model takes images: with it, `read` shows the model the PNG, JPEG, GIF and WebP files it reads. It holds for whichever model the editor picks. Default: the settings' `vision`, else off. |
 | `--max-output-tokens <n>` | Build the model adapters with this output-token cap (1 to 1000000) and tell Lether the same limit. A turn whose reply is cut off at it ends with stop reason `max_tokens`. |
 
 An invalid flag exits with status 2.

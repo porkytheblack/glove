@@ -127,6 +127,8 @@ export interface AttemptTrace {
   skills?: "on" | "off";
   /** The output limit per model call the adapter was given, when the run set one. */
   maxOutputTokens?: number;
+  /** Whether the model was shown the images it read (absent in traces recorded before it was a setting: off). */
+  vision?: boolean;
   startedAt: string;
   modelCalls: ModelCallRecord[];
   toolCalls: ToolCallRecord[];
@@ -166,7 +168,7 @@ export interface Recorder {
   finish(result: TaskResult | undefined): AttemptTrace;
 }
 
-export function createRecorder(meta: { task: string; variant: string; model: string; attempt?: number; scripted?: boolean; skills?: "on" | "off"; maxOutputTokens?: number }): Recorder {
+export function createRecorder(meta: { task: string; variant: string; model: string; attempt?: number; scripted?: boolean; skills?: "on" | "off"; maxOutputTokens?: number; vision?: boolean }): Recorder {
   const started = Date.now();
   const sinceStart = (at?: string) => (at ? Date.parse(at) : Date.now()) - started;
   const modelCalls: ModelCallRecord[] = [];
@@ -345,6 +347,7 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         scripted: meta.scripted ?? false,
         skills: meta.skills ?? "on",
         ...(meta.maxOutputTokens !== undefined ? { maxOutputTokens: meta.maxOutputTokens } : {}),
+        vision: meta.vision ?? false,
         startedAt: new Date(started).toISOString(),
         modelCalls,
         toolCalls: order.map((id) => toolCalls.get(id)!),
@@ -369,6 +372,7 @@ export async function recordAttempt(task: BenchTask, options: RunTaskOptions & {
     ...(options.attempt !== undefined ? { attempt: options.attempt } : {}), ...(options.scripted !== undefined ? { scripted: options.scripted } : {}),
     skills: options.skills ?? "on",
     ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
+    vision: options.vision ?? false,
   });
   const { label: _label, attempt: _attempt, scripted: _scripted, maxOutputTokens: _max, ...rest } = options;
   const result = await runTask(task, {
@@ -383,7 +387,7 @@ export async function recordAttempt(task: BenchTask, options: RunTaskOptions & {
 
 /** A readable rendering of a trace: what the model said and called, what came back, in order. */
 export function renderTrace(trace: AttemptTrace): string {
-  const lines: string[] = [`===== ${trace.variant}/${trace.task} — ${trace.model} — attempt ${trace.attempt}${trace.scripted ? " (scripted, not a model measurement)" : ""}`, `started ${trace.startedAt}; skills ${trace.skills ?? "on"}${trace.maxOutputTokens ? `; output limit ${trace.maxOutputTokens} tokens per call` : ""}`];
+  const lines: string[] = [`===== ${trace.variant}/${trace.task} — ${trace.model} — attempt ${trace.attempt}${trace.scripted ? " (scripted, not a model measurement)" : ""}`, `started ${trace.startedAt}; skills ${trace.skills ?? "on"}; vision ${trace.vision ? "on" : "off"}${trace.maxOutputTokens ? `; output limit ${trace.maxOutputTokens} tokens per call` : ""}`];
   const byModelCall = new Map<number, ToolCallRecord[]>();
   for (const call of trace.toolCalls) if (call.modelCall !== undefined) byModelCall.set(call.modelCall, [...(byModelCall.get(call.modelCall) ?? []), call]);
   const one = (text: string, max = 300) => clip(text.replace(/\n/g, "⏎"), max);

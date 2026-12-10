@@ -7,13 +7,14 @@ import type { TrustStatus } from "lether";
 import type { RunTui } from "../contract.js";
 import { UsageError, str, type Values } from "./args.js";
 import { isTerminal, message, projectRoot, write, type MainIo } from "./io.js";
-import { chooseModel, closeSurface, flagSettings, openRunSurface, parseMaxOutputTokens, parseMaxTurns, sessionChoice, trustNote } from "./session.js";
+import { chooseModel, closeSurface, flagSettings, openRunSurface, parseMaxOutputTokens, parseMaxTurns, parseVision, sessionChoice, trustNote } from "./session.js";
 
 export async function runInteractive(io: MainIo, values: Values, positionals: string[], runTui: RunTui): Promise<number> {
   if (!isTerminal(io)) throw new UsageError("Standard input is not a terminal. Use lether -p \"<prompt>\" for a run without the terminal interface.");
   if (values["output-format"] !== undefined || values["approve-kinds"] !== undefined) throw new UsageError("--output-format and --approve-kinds apply to headless runs (-p).");
   parseMaxTurns(str(values["max-turns"]));
   parseMaxOutputTokens(str(values["max-output-tokens"]));
+  parseVision(values);
   const flags = flagSettings(values);
   const session = sessionChoice(values);
   if (values["no-persist"] && session !== "new") throw new UsageError("--no-persist cannot continue or resume a session.");

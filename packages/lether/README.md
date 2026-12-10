@@ -85,6 +85,8 @@ A `Lether` also has `ready()`, `dispose()`, `glove()` (the root thread's Glove a
 | `kindOf` | `"other"` | The call kind of a tool Lether did not define. |
 | `maxTurns` | 120 | The most model calls one turn may make. |
 | `outputLimit` | none | The output-token cap the model adapter was built with. Needed only for adapters that report no stop reason, so a reply that long with no tool call is taken as cut off. Raising the cap itself is the adapter's `maxTokens`. |
+| `vision` | `false` | The lead model takes images. `read` then shows a thread on it the PNG, JPEG, GIF and WebP files it reads (see below); without it, `read` describes them in text. |
+| `visionModels` | none | Names in `models` whose models take images. A thread on any other named model, the `plan` role's included, is never sent an image. |
 | `redact` | none | Applied to every tool result before hooks, the model or any store see it. |
 | `redactEnvironment` | `true` | Mask values of credential-named environment variables in results, events and stored conversations. |
 | `cacheAccounting` | `"auto"` | Whether the provider's `tokens_in` includes cached input: `separate`, `included` or `auto`. |
@@ -92,13 +94,13 @@ A `Lether` also has `ready()`, `dispose()`, `glove()` (the root thread's Glove a
 | `stateDir` | `<os tmpdir>/lether/<hash of root>` | Logs, the private git index, worktrees of child threads. |
 | `restore` | none | Continue a session saved with `Session.toJSON()`. |
 
-`assemble(options)` builds a `Lether` from a project's configuration instead: settings files, instruction files, skills, command files, subagent files, plugins, hooks, MCP servers, project tools, the code index and language servers, trust and the SQLite store. It takes `root`, `model`, and optionally `home`, `env`, `resolveModel`, `flags` (command-line settings), `session` (`"new"`, `"latest"` or an id), `persist`, `approve`, `ask`, `maxTurns`, `outputLimit`, `redactEnvironment`, `trust` (`"prompt"`, `"trusted"` or `"untrusted"`), `onTrust`, `semantic`, `watch`, `extensions` and `stateDir`.
+`assemble(options)` builds a `Lether` from a project's configuration instead: settings files, instruction files, skills, command files, subagent files, plugins, hooks, MCP servers, project tools, the code index and language servers, trust and the SQLite store. It takes `root`, `model`, and optionally `home`, `env`, `resolveModel`, `flags` (command-line settings), `session` (`"new"`, `"latest"` or an id), `persist`, `approve`, `ask`, `maxTurns`, `outputLimit`, `vision` (default: the settings' `vision` key), `visionModels`, `redactEnvironment`, `trust` (`"prompt"`, `"trusted"` or `"untrusted"`), `onTrust`, `semantic`, `watch`, `extensions` and `stateDir`.
 
 ## Tools
 
 | Tool | Who has it | Does |
 |---|---|---|
-| `read` | every thread | Read files or line ranges, several per call; ranges are labelled with their enclosing symbol. |
+| `read` | every thread | Read files or line ranges, several per call; ranges are labelled with their enclosing symbol. Images are described, and shown to a model that takes them (`vision`). |
 | `glob`, `grep` | every thread | Find files; search contents with ripgrep, several patterns per call. |
 | `edit`, `write` | every thread allowed to change files | Exact-match edits, several per call; create or overwrite. A file must be read first, and again if it changed. |
 | `shell` | every thread allowed to run commands | Run a command in a shell that keeps its working directory and exports; long commands move to the background with a handle; services. |
@@ -114,6 +116,8 @@ A `Lether` also has `ready()`, `dispose()`, `glove()` (the root thread's Glove a
 | MCP tools, `mcp_servers` | with `assemble` | `server__tool` for each approved server; `mcp_servers` activates servers when the catalogue is too large to offer whole. |
 | `glove_read_skill` | with `assemble` | Load an Agent Skill's body or one of its files. |
 | project tools | with `assemble`, trusted projects | `.lether/tools/*.tool.ts`, `.tool.js` or `.tool.mjs`. |
+
+**Images.** `read` tells an image from text by its first bytes, not its name: PNG, JPEG, GIF and WebP are images; a `.png` file of text is read as text, and other binary files are refused as binary. The result always describes the image (path, format, pixels, bytes). With `vision` off the result also says the model cannot be shown it and suggests measuring it with a script. With `vision` on, the image is downscaled when its long edge is over 1568 px or its encoding over 1.5 MB (through `@napi-rs/canvas`, an optional dependency; without it such an image is refused, with the reason and a request for a smaller one), the result says what was sent, and the image goes to the model as an image part of transient input after the tool results, because glove-core's adapters send tool results as text. One call shows at most 4 images, one turn at most 12; a thread keeps its 4 most recent attached, each for 8 model calls and never past the end of its turn. Image bytes are not stored with the conversation or the session and are not in the event stream: a resumed session has none attached, and the model reads the file again to see it.
 
 Built-in thread kinds: `self` (a copy of the agent with its tools; a writer), `explore` (`read`, `glob`, `grep`, `message`, plan mode) and `verifier` (`read`, `glob`, `grep`, `shell`, `verify`, `message`, `submit_review`). Subagent files and the `agents` option add more.
 

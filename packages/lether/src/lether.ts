@@ -22,6 +22,7 @@ import {
   ENVELOPE_KEY, REPORT_KEY, ThreadError, createThreadEventFormatter, type Isolation, type LetherThread, type ThreadOverrides,
 } from "./threads.js";
 import { composeBrief } from "./threads/brief.js";
+import { imageParts } from "./vision.js";
 import { hasUnintegratedWork, lookAtWorktree, openChildWorktree, reopenChildWorktree } from "./threads/worktrees.js";
 import type { NotificationKind } from "./hooks.js";
 import {
@@ -103,6 +104,18 @@ export interface LetherOptions extends SessionOptions {
    * on while it is in plan mode, unless it was started on a model by name.
    */
   roleModels?: { compact?: string; plan?: string };
+  /**
+   * The lead model (`model`) takes images. Then `read` shows a thread on it the
+   * PNG, JPEG, GIF and WebP files it reads, and its description says so.
+   * Default false: an image is described in text only.
+   */
+  vision?: boolean;
+  /**
+   * Names in `models` whose models take images. A thread on any other named
+   * model, a plan-mode thread on the `plan` role's model included, is never
+   * sent an image, whatever `vision` says.
+   */
+  visionModels?: ReadonlyArray<string>;
 }
 
 /** What `run` returns: the reply, the host's report, and whether the completion gate was satisfied. */
@@ -281,7 +294,22 @@ export class Lether {
     const repeated = names.find((name, index) => names.indexOf(name) !== index);
     if (repeated) throw new Error(`Two extensions are named ${repeated}.`);
     this.agents = { ...BUILT_IN_AGENTS, ...options.agents };
+    this.session.visionFor = (thread) => this.takesImages(thread);
     this.registerThreadGate();
+  }
+
+  /**
+   * Whether the model a thread's next turn request goes to takes images:
+   * the same choice `modelFor` makes, without the compact role, whose
+   * requests carry stored history only and so never an image.
+   */
+  private takesImages(thread: LetherThread): boolean {
+    const { options } = this;
+    const plan = thread.mode === "plan" && !thread.overrides.model && options.roleModels?.plan !== undefined && options.models?.[options.roleModels.plan]
+      ? options.roleModels.plan
+      : undefined;
+    const name = plan ?? thread.overrides.model;
+    return name === undefined ? options.vision === true : (options.visionModels?.includes(name) ?? false);
   }
 
   /** Run every extension's `setup` once, in order, and collect the thread kinds they add. */
@@ -763,6 +791,8 @@ export class Lether {
       }
       return parts.join("\n");
     }, { delivery: "iteration" });
+    // Images `read` attached: transient input after the tool results on each model call, never saved.
+    builder.addContextProvider(() => imageParts(session.imageShelf(thread.id).forCall(), this.takesImages(thread)), { delivery: "iteration" });
     const glove = builder.build();
     gateway.wrapForeign(glove, new Set(own.keys()), kindOf);
     session.threads.attach(thread.id, async (message, envelope) => {

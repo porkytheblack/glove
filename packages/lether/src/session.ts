@@ -15,6 +15,7 @@ import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessag
 import { checkoutView, type CheckoutSnapshot, type CheckoutView } from "./threads/checkout.js";
 import { HostWorkbench } from "./workbench.js";
 import { EnvSecrets } from "./workbench/secrets.js";
+import { ImageShelf, canvasResizer, type ImageResizer } from "./vision.js";
 
 /** What the session keeps about one thread's current turn. */
 interface TurnState {
@@ -211,6 +212,15 @@ export class Session {
   readonly packages: PackageLocator;
   /** Labels ranges in `read` and `grep` results with their enclosing symbol, when something set it. */
   symbols: SymbolSource | undefined;
+  /**
+   * Whether the model a thread runs on now takes images. Lether sets it from
+   * `vision`, `visionModels` and the thread's model; false until then.
+   */
+  visionFor: (thread: LetherThread) => boolean = () => false;
+  /** Loads what downscales an image for `read`. Default: `@napi-rs/canvas` when it is installed. */
+  imageResizer: () => Promise<ImageResizer | undefined> = canvasResizer;
+  /** Per thread, the images `read` has attached to its model input. In memory only. */
+  private readonly shelves = new Map<string, ImageShelf>();
   private readonly redactor: ((text: string) => string) | undefined;
   private readonly envSecrets: EnvSecrets | undefined;
   private readonly cacheAccounting: CacheAccounting;
@@ -468,6 +478,14 @@ export class Session {
   /** A thread starts a turn (one request, gate rounds included). */
   beginTurn(thread: string): void {
     this.turns.set(thread, newTurn());
+    this.shelves.get(thread)?.clear();
+  }
+
+  /** The images a thread has attached to its model input. */
+  imageShelf(thread: string): ImageShelf {
+    let shelf = this.shelves.get(thread);
+    if (!shelf) this.shelves.set(thread, (shelf = new ImageShelf()));
+    return shelf;
   }
 
   private turn(thread: string): TurnState {

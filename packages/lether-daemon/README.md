@@ -30,6 +30,8 @@ CI=true pnpm --filter lether-daemon test
 | `--provider <name>` | `LETHER_PROVIDER` | The model provider for glove-core's `createAdapter`. Required. |
 | `--model <id>` | `LETHER_MODEL`, else the provider's default | The model. |
 | `--model-alias <name=provider:model>` | none | A named model a session may ask for. Repeatable. |
+| `--vision`, `--no-vision` | the settings' `vision`, else off | The default model takes images: `read` shows a session on it the PNG, JPEG, GIF and WebP files it reads. |
+| `--vision-model <name>` | none | A `--model-alias` whose model takes images (repeatable). A session or child thread on any other alias is never sent an image. |
 | `--max-output-tokens <n>` | the provider's cap | Build every model adapter with this output-token cap and tell Lether the same limit, so a reply cut off at it is recognised even when the provider reports no stop reason. |
 | `--port <n>` | 0 (any free port) | The API port. |
 | `--host <addr>` | `127.0.0.1` | The address to listen on. |
@@ -80,7 +82,7 @@ Every request passes, in order: a Host header check (only the daemon's own addre
 
 `LETHER_DAEMON_HOME` and `LETHER_FOUNDRY_APPROVAL_WAIT_MS` are set by the daemon itself for the Foundry bridge's runs; they are not settings.
 
-The project's own settings files (`.lether/settings.json` and the rest) apply to each session as they do for the `lether` command, except `maxOutputTokens`, which only the `lether` command reads; use `--max-output-tokens` here.
+The project's own settings files (`.lether/settings.json` and the rest) apply to each session as they do for the `lether` command, except `maxOutputTokens`, which only the `lether` command reads; use `--max-output-tokens` here. The `vision` key applies to a session on the default model when neither `--vision` nor `--no-vision` is given.
 
 ## Limits
 

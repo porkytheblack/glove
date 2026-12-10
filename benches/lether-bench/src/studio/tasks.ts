@@ -70,6 +70,9 @@ export const TOOLS_BRIEF = [
   "- Node 22 with Playwright 1.63 and its Chromium: `require('playwright')` works from any directory and `chromium.launch()` needs no options. The `docx` package (9.7) is also available to `require`.",
 ];
 
+/** What a brief adds when the run's model is shown the images it reads. */
+export const VISION_BRIEF = "Your read tool shows you images: read the PNG pages you render, or the screenshots you take, to look at what you made.";
+
 const COMMON_BRIEF = [
   "There is no network on this machine and nothing may be installed (no pip, npm or apt).",
   "Nobody is available to answer questions while you work: make your own decisions and note them.",
@@ -186,7 +189,7 @@ export const SITE_PROMPT = [
   "There is no network, and nothing may be installed.",
 ].join(" ");
 
-function reportReadme(sources: StudioSources): string {
+function reportReadme(sources: StudioSources, vision = false): string {
   return [
     "# State of AI 2026: report",
     "",
@@ -206,13 +209,14 @@ function reportReadme(sources: StudioSources): string {
     "## Tools on this machine",
     "",
     ...TOOLS_BRIEF,
+    ...(vision ? [`- ${VISION_BRIEF}`] : []),
     "",
     ...COMMON_BRIEF,
     "",
   ].join("\n");
 }
 
-function siteReadme(sources: StudioSources): string {
+function siteReadme(sources: StudioSources, vision = false): string {
   return [
     "# State of design 2026: site",
     "",
@@ -231,6 +235,7 @@ function siteReadme(sources: StudioSources): string {
     "## Tools on this machine",
     "",
     ...TOOLS_BRIEF,
+    ...(vision ? [`- ${VISION_BRIEF}`] : []),
     "",
     ...COMMON_BRIEF,
     "",
@@ -330,7 +335,11 @@ function siteReference(variant: Parameters<typeof siteHtml>[0], readSkill: boole
 
 export interface StudioTaskOptions {
   sources?: StudioSources;
+  /** The run's model is shown the images it reads: the brief says it can look at its rendered output. */
+  vision?: boolean;
 }
+
+const withVision = (prompt: string, vision: boolean | undefined): string => (vision ? `${prompt} ${VISION_BRIEF}` : prompt);
 
 export function studioReportTask(options: StudioTaskOptions = {}): BenchTask {
   const sources = options.sources ?? openRouterSources();
@@ -340,12 +349,12 @@ export function studioReportTask(options: StudioTaskOptions = {}): BenchTask {
     kind: "document",
     title: "PDF report: the state of AI in 2026 and predictions for 2027, from OpenRouter's material",
     files: {},
-    assets: () => ({ "README.md": reportReadme(sources), "out/.gitkeep": "", ...sources.files(), ...sources.skills() }),
+    assets: () => ({ "README.md": reportReadme(sources, options.vision), "out/.gitkeep": "", ...sources.files(), ...sources.skills() }),
     ...(sources.preflight ? { preflight: sources.preflight } : {}),
     defaultVariant: "everything",
     defaultTimeoutS: 1800,
     deliverables: [REPORT_PATH],
-    prompt: REPORT_PROMPT,
+    prompt: withVision(REPORT_PROMPT, options.vision),
     settings: {
       mode: "accept-edits",
       rules: STUDIO_RULES,
@@ -371,12 +380,12 @@ export function studioSiteTask(options: StudioTaskOptions = {}): BenchTask {
     kind: "site",
     title: "Static site: the state of design in 2026, from Contra Labs' Creative Intelligence Report",
     files: {},
-    assets: () => ({ "README.md": siteReadme(sources), ...sources.files(), ...sources.skills() }),
+    assets: () => ({ "README.md": siteReadme(sources, options.vision), ...sources.files(), ...sources.skills() }),
     ...(sources.preflight ? { preflight: sources.preflight } : {}),
     defaultVariant: "everything",
     defaultTimeoutS: 1800,
     deliverables: [SITE_DIR],
-    prompt: SITE_PROMPT,
+    prompt: withVision(SITE_PROMPT, options.vision),
     settings: {
       mode: "accept-edits",
       rules: STUDIO_RULES,
@@ -392,6 +401,14 @@ export function studioSiteTask(options: StudioTaskOptions = {}): BenchTask {
       "overflow-mobile": siteReference("overflow-mobile", false),
     },
   };
+}
+
+/** The studio task with its brief for a run with or without vision; any other task as it is. */
+export function studioTaskWithVision(task: BenchTask, vision: boolean): BenchTask {
+  if (!vision) return task;
+  if (task.id === "studio-report") return studioReportTask({ vision });
+  if (task.id === "studio-site") return studioSiteTask({ vision });
+  return task;
 }
 
 export const studioReport = studioReportTask();

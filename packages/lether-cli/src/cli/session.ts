@@ -49,6 +49,17 @@ export function parseMaxOutputTokens(value: string | undefined): number | undefi
   return Number(trimmed);
 }
 
+/**
+ * `--vision` or `--no-vision`: whether the lead model takes images. Undefined
+ * when neither is given, so the settings' `vision` decides (default off).
+ */
+export function parseVision(values: Values): boolean | undefined {
+  if (values.vision && values["no-vision"]) throw new UsageError("Give --vision or --no-vision, not both.");
+  if (values.vision) return true;
+  if (values["no-vision"]) return false;
+  return undefined;
+}
+
 /** Command-line settings, the nearest level: `--mode`, `--allow`, `--deny`. */
 export function flagSettings(values: Values): SettingsInput | undefined {
   const mode = parseMode(str(values.mode));
@@ -140,6 +151,7 @@ export async function openRunSurface(io: MainIo, options: OpenRunOptions): Promi
   const { values } = options;
   const persist = options.persist ?? !values["no-persist"];
   const maxTurns = parseMaxTurns(str(values["max-turns"]));
+  const vision = parseVision(values);
   return openSurface({
     root: options.root,
     home: homeOf(io),
@@ -154,6 +166,7 @@ export async function openRunSurface(io: MainIo, options: OpenRunOptions): Promi
     ...(values["no-semantic"] ? { semantic: false } : {}),
     ...(values["no-watch"] ? { watch: false } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
+    ...(vision !== undefined ? { vision } : {}),
     ...(options.policy ? { interactions: { policy: options.policy } } : {}),
   });
 }

@@ -37,6 +37,11 @@ export interface AcpOptions {
    * `outputLimit`. A model passed in (`model`, `resolveModel`) keeps its own cap; Lether is still told this one.
    */
   maxOutputTokens?: number;
+  /**
+   * The models this agent serves take images: Lether's `vision`, so `read` shows them the images it
+   * reads. It holds for whichever model the editor picks. Undefined: the settings' `vision`, else off.
+   */
+  vision?: boolean;
   /** Passed to every session's `assemble`: tests turn off language servers and file watching. */
   assemble?: Pick<AssembleOptions, "semantic" | "watch" | "stateDir"> & { external?: boolean };
 }
@@ -87,6 +92,7 @@ export async function runAcp(options: AcpOptions): Promise<number> {
       ...(options.home ? { home: options.home } : {}),
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
       ...(options.maxOutputTokens !== undefined ? { outputLimit: options.maxOutputTokens } : {}),
+      ...(options.vision !== undefined ? { vision: options.vision } : {}),
       // One state directory per checkout, as Lether's default is: its private git index and code index belong to one repository.
       assemble: { ...assembleRest, ...(stateDir ? { stateDir: join(stateDir, hashContent(canonicalRoot(root))) } : {}) },
     };

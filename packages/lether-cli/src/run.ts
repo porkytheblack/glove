@@ -4,7 +4,7 @@
  * or directory; `main.ts` wires those in.
  */
 import { SUBCOMMANDS, UsageError, parseCommandLine, str, type Subcommand } from "./cli/args.js";
-import { parseMaxOutputTokens, parseMaxTurns } from "./cli/session.js";
+import { parseMaxOutputTokens, parseMaxTurns, parseVision } from "./cli/session.js";
 import { doctorCommand } from "./cli/commands/doctor.js";
 import { mcpCommand } from "./cli/commands/mcp.js";
 import { pluginCommand } from "./cli/commands/plugin.js";
@@ -60,11 +60,13 @@ export async function main(argv: ReadonlyArray<string>, io: MainIo): Promise<num
         // Loaded only when used: the protocol SDK is not needed by any other command.
         const maxTurns = parseMaxTurns(str(values["max-turns"]));
         const maxOutputTokens = parseMaxOutputTokens(str(values["max-output-tokens"]));
+        const vision = parseVision(values);
         const { runAcp } = await import("lether-acp");
         return await runAcp({
           stdin: io.stdin, stdout: io.stdout, stderr: io.stderr, env: io.env, cwd: io.cwd, home: homeOf(io),
           ...(maxTurns !== undefined ? { maxTurns } : {}),
           ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+          ...(vision !== undefined ? { vision } : {}),
           ...(io.model ? { model: io.model } : {}), ...(io.resolveModel ? { resolveModel: io.resolveModel } : {}),
         });
       }
