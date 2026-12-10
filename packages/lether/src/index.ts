@@ -62,7 +62,7 @@ export { manifestLocator, commonPackage, type PackageLocator } from "./location.
 export { countTestCases, inspectChange, inspectChangeFully, isSourcePath, isTestPath, type AssertionChange, type ChangeInspection, type CheckFlag, type CheckFlagKind } from "./falsegreen.js";
 export { unifiedDiff, treeDiff } from "./diff.js";
 export {
-  IMAGE_KEEP_CALLS, IMAGE_MAX_BYTES, IMAGE_MAX_EDGE, IMAGES_ATTACHED, IMAGES_PER_CALL, IMAGES_PER_TURN,
+  IMAGE_ALLOWANCE, IMAGE_KEEP_CALLS, IMAGE_MAX_BYTES, IMAGE_MAX_EDGE, IMAGES_ATTACHED, IMAGES_PER_CALL,
   canvasResizer, sniffImage, type ImageInfo, type ImageResizer,
 } from "./vision.js";
 export * as code from "./code/index.js";

@@ -2,6 +2,7 @@
  * The tools a Lether thread works with: read, write, edit, glob, grep, shell,
  * tasks, verify, message, ask and submit_review.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import type { Session } from "./session.js";
 import { ThreadError, type LetherThread } from "./threads.js";
 import { hashContent, type HostWorkbench, type JobRead } from "./workbench.js";
 import type { NotificationKind } from "./hooks.js";
-import { IMAGES_PER_CALL, IMAGES_PER_TURN, IMAGE_MAX_EDGE, describeImage, prepareImage, sniffImage, type ImageInfo } from "./vision.js";
+import { IMAGES_PER_CALL, IMAGE_MAX_EDGE, describeImage, prepareImage, sniffImage, type ImageInfo } from "./vision.js";
 
 const ok = (text: string): ToolOutput => ({ ok: true, text });
 const fail = (text: string): ToolOutput => ({ ok: false, text });
@@ -197,14 +198,27 @@ async function imageRead(
   }
   const shelf = session.imageShelf(thread.id);
   const refused = (why: string) => ({ ok: false, text: `${described} Not shown. ${why}`, summary: `${path} (image, not shown)`, attached: 0 });
+  // An unchanged image that is still shown: nothing new to send, and it stays for a full stay again.
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const still = shelf.refresh(path, hash);
+  if (still) {
+    return {
+      ok: true,
+      text: `${described} Shown to you as ${still.id} in <images> already, and the file has not changed since, so it is not sent again.`,
+      summary: `${path} (image already shown)`,
+      attached: 0,
+    };
+  }
   if (attachedInCall >= IMAGES_PER_CALL) return refused(`One read call shows at most ${IMAGES_PER_CALL} images. Read it in another call.`);
-  if (shelf.attachedThisTurn >= IMAGES_PER_TURN) {
-    return refused(`This turn has already shown ${IMAGES_PER_TURN} images, the most one turn may. Work from what you have seen, or check this one with a script.`);
+  const allowance = session.imageAllowance;
+  if (shelf.shownSince(session.mutations) >= allowance) {
+    return refused(`You have been shown ${allowance} images since anything last changed, the most Lether shows without a change. Reading it again will not show it. Work from what you have seen, or check this one with a script; after you change a file or run a command, images are shown again.`);
   }
   const prepared = await prepareImage(bytes, image, await session.imageResizer());
   if (typeof prepared === "string") return refused(prepared);
   const attached = shelf.add({
     path,
+    hash,
     mediaType: prepared.mediaType,
     data: prepared.data.toString("base64"),
     width: prepared.width,

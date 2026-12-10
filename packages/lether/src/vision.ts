@@ -29,8 +29,12 @@ export const IMAGE_MAX_BYTES = 1_500_000;
 export const IMAGE_MAX_FILE_BYTES = 50_000_000;
 /** Images one read call may attach. */
 export const IMAGES_PER_CALL = 4;
-/** Images one thread may attach in one turn. */
-export const IMAGES_PER_TURN = 12;
+/**
+ * Images a thread is shown before anything changes, by default. A write, an edit or a command
+ * (by any thread) refills it: what was looked at may be different now. A count per turn would
+ * starve a long turn, where the work is to build, look, change and look again.
+ */
+export const IMAGE_ALLOWANCE = 24;
 /** Images attached to a thread's model input at once: the most recent ones. */
 export const IMAGES_ATTACHED = 4;
 /** Model calls an image stays attached for after the read that attached it. */
@@ -200,6 +204,8 @@ export interface AttachedImage {
   /** img1, img2 … within the thread. */
   id: string;
   path: string;
+  /** A digest of the file's bytes as read, to tell an unchanged file from a rebuilt one. */
+  hash: string;
   mediaType: string;
   /** Base64. Held in memory only. */
   data: string;
@@ -217,15 +223,41 @@ export interface AttachedImage {
 export class ImageShelf {
   private images: Array<AttachedImage & { calls: number }> = [];
   private counter = 0;
-  /** Images attached in the current turn. */
-  attachedThisTurn = 0;
+  private shown = 0;
+  private shownAt: number | undefined;
+
+  /**
+   * Images attached since `changes` last moved, where `changes` is the session's count of
+   * writes, edits and commands. Ask before `add`: this is what starts a new count.
+   */
+  shownSince(changes: number): number {
+    if (this.shownAt !== changes) {
+      this.shownAt = changes;
+      this.shown = 0;
+    }
+    return this.shown;
+  }
 
   add(image: Omit<AttachedImage, "id">): AttachedImage {
     const attached = { ...image, id: `img${++this.counter}`, calls: 0 };
+    // A rebuilt file replaces what was shown of it: two versions under one path would mislead.
+    this.images = this.images.filter((shown) => shown.path !== image.path);
     this.images.push(attached);
-    this.attachedThisTurn++;
+    this.shown++;
     while (this.images.length > IMAGES_ATTACHED) this.images.shift();
     return attached;
+  }
+
+  /**
+   * The attached image of this path with these bytes, kept for a full stay again; undefined
+   * when there is none. Reading an unchanged image that is still shown sends nothing new.
+   */
+  refresh(path: string, hash: string): AttachedImage | undefined {
+    const found = this.images.find((image) => image.path === path && image.hash === hash);
+    if (!found) return undefined;
+    found.calls = 0;
+    const { calls: _calls, ...image } = found;
+    return image;
   }
 
   /** The images to show on the model call about to be made; counts the call against each. */
@@ -238,7 +270,8 @@ export class ImageShelf {
   /** A new turn: nothing stays attached. */
   clear(): void {
     this.images = [];
-    this.attachedThisTurn = 0;
+    this.shown = 0;
+    this.shownAt = undefined;
   }
 
   get size(): number {

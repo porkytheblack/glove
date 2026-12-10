@@ -71,6 +71,8 @@ export interface AssembleOptions {
   vision?: boolean;
   /** Model names (as the settings' `models` give them) whose models take images: see `LetherOptions.visionModels`. */
   visionModels?: ReadonlyArray<string>;
+  /** Images a thread is shown before anything changes: see `SessionOptions.imageAllowance`. */
+  imageAllowance?: number;
   /**
    * "prompt" (default): use the stored decision, and ask `onTrust` when the
    * project is untrusted or changed. "trusted" trusts the project for this
@@ -333,6 +335,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       // The caller's word (a command-line flag) over the settings' `vision`.
       ...((options.vision ?? settings.vision) !== undefined ? { vision: options.vision ?? settings.vision } : {}),
       ...(options.visionModels?.length ? { visionModels: options.visionModels } : {}),
+      ...(options.imageAllowance !== undefined ? { imageAllowance: options.imageAllowance } : {}),
       ...(opened?.restore ? { restore: opened.restore } : {}),
       redact: redactSecrets,
       ...(options.redactEnvironment === false ? { redactEnvironment: false } : {}),

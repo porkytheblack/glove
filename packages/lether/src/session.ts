@@ -16,7 +16,7 @@ import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessag
 import { checkoutView, type CheckoutSnapshot, type CheckoutView } from "./threads/checkout.js";
 import { HostWorkbench } from "./workbench.js";
 import { EnvSecrets } from "./workbench/secrets.js";
-import { ImageShelf, canvasResizer, type ImageResizer } from "./vision.js";
+import { IMAGE_ALLOWANCE, ImageShelf, canvasResizer, type ImageResizer } from "./vision.js";
 
 /** What the session keeps about one thread's current turn. */
 interface TurnState {
@@ -148,6 +148,13 @@ export interface SessionOptions {
    * rules still apply in them. Default: none.
    */
   readRoots?: ReadonlyArray<string>;
+  /**
+   * Images a thread is shown before anything changes; a write, an edit or a command by any
+   * thread refills it. It bounds what looking costs when nothing is being changed, not how often
+   * a thread may look at what it rebuilds. Default 24. One call still shows at most 4 images, and
+   * 4 are attached at once.
+   */
+  imageAllowance?: number;
   /** Absent means nobody can approve: a call that would ask is refused. */
   approve?: Approver;
   hooks?: HookBus;
@@ -255,6 +262,8 @@ export class Session {
   private startTree: string | undefined;
   /** How many tool calls changed, or may have changed, the tree. */
   mutations = 0;
+  /** Images a thread is shown before anything changes: see `SessionOptions.imageAllowance`. */
+  readonly imageAllowance: number;
   /**
    * Aborted when the session is being disposed. Approvals and questions still
    * waiting are then answered as cancelled, so no thread is held by a person
@@ -272,6 +281,7 @@ export class Session {
       ? undefined
       : new EnvSecrets(() => this.workbench.shellEnv.apply({ ...process.env, ...this.workbench.baseEnv }));
     this.cacheAccounting = options.cacheAccounting ?? "auto";
+    this.imageAllowance = options.imageAllowance !== undefined && options.imageAllowance >= 0 ? Math.floor(options.imageAllowance) : IMAGE_ALLOWANCE;
     this.packages = options.packages ?? manifestLocator(this.workbench.root);
     this.workbench.readRoots = physicalRoots(options.readRoots);
     this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve, projectRoot: this.workbench.root, readRoots: this.workbench.readRoots });

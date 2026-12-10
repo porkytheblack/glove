@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
-  Gateway, IMAGES_ATTACHED, IMAGES_PER_CALL, IMAGES_PER_TURN, IMAGE_KEEP_CALLS, IMAGE_MAX_EDGE, Session, canvasResizer, createLether, openSurface,
+  Gateway, IMAGE_ALLOWANCE, IMAGES_ATTACHED, IMAGES_PER_CALL, IMAGE_KEEP_CALLS, IMAGE_MAX_EDGE, Session, canvasResizer, createLether, openSurface,
   readTool, sniffImage, type LetherOptions,
 } from "../src/index.js";
 import { ScriptedModel, tempProject, tempState, type Step } from "./helpers.js";
@@ -125,7 +125,7 @@ test("by bytes, not by name: a .png of text is text, a .txt holding a PNG is an 
   assert.match(String(blob.message ?? blob.data), /blob\.bin is a binary file/);
 });
 
-test("count bounds: per call, attached at once, and per turn", async () => {
+test("count bounds: per call, attached at once, and an allowance that a change refills", async () => {
   const images: Record<string, Buffer> = {};
   for (let i = 1; i <= 14; i++) images[`s${i}.png`] = png(10 + i, 10);
   const names = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `s${from + i}.png`);
@@ -137,22 +137,82 @@ test("count bounds: per call, attached at once, and per turn", async () => {
         assert.match(view.lastResult, /s6\.png: PNG image.*Not shown/);
         return { call: "read", input: { files: names(5, 8) } };
       },
-      { call: "read", input: { files: names(9, 12) } },
-      { call: "read", input: { files: names(13, 14) } },
+      { call: "read", input: { files: names(9, 10) } },
       (view) => {
-        assert.match(view.lastResult, new RegExp(`s13\\.png: PNG image.*This turn has already shown ${IMAGES_PER_TURN} images`));
+        // Eight shown and nothing changed since: the ninth is refused, and the refusal says what lifts it.
+        assert.match(view.lastResult, /s9\.png: PNG image.*Not shown\. You have been shown 8 images since anything last changed/);
+        assert.match(view.lastResult, /after you change a file or run a command, images are shown again/);
+        return { call: "shell", input: { command: "cp s1.png copy.png" } };
+      },
+      { call: "read", input: { files: names(9, 12) } },
+      (view) => {
+        assert.match(view.lastResult, /s9\.png: PNG image.*Shown to you as img9/);
+        assert.match(view.lastResult, /s12\.png: PNG image.*Shown to you as img12/);
         return { say: "Compared them." };
       },
     ],
   });
-  const { agent } = lether(model, images, { vision: true });
+  const { agent } = lether(model, images, { vision: true, imageAllowance: 8, rules: { allow: ["shell(cp *)"] } });
   await agent.run("Compare the screenshots.");
   const seen = model.seenBy("root");
   assert.equal(seen[1]!.media.length, IMAGES_PER_CALL);
   // After the second call: the four most recent (s5-s8) stay attached, s1-s4 are dropped.
   assert.equal(seen[2]!.media.length, IMAGES_ATTACHED);
   assert.deepEqual(seen[2]!.media.map((part) => part.name), names(5, 8));
-  assert.deepEqual(seen[3]!.media.map((part) => part.name), names(9, 12));
+  // The refused read attached nothing; the read after the command did.
+  assert.deepEqual(seen[3]!.media.map((part) => part.name), names(5, 8));
+  assert.deepEqual(seen[5]!.media.map((part) => part.name), names(9, 12));
+  assert.ok(IMAGE_ALLOWANCE >= 14, "the default covers one look at a report of some length");
+  await agent.dispose();
+});
+
+test("an unchanged image that is still shown is not sent again; a rebuilt one replaces it", async () => {
+  const model = new ScriptedModel({
+    root: [
+      { call: "read", input: { path: "page.png" } },
+      { call: "read", input: { path: "page.png" } },
+      (view) => {
+        assert.match(view.lastResult, /page\.png: PNG image, 40x30 px.*Shown to you as img1 in <images> already, and the file has not changed since/);
+        return { call: "shell", input: { command: "cp next.png page.png" } };
+      },
+      { call: "read", input: { path: "page.png" } },
+      (view) => {
+        assert.match(view.lastResult, /page\.png: PNG image, 50x20 px.*Shown to you as img2 in <images>/);
+        return { say: "Looked at both versions." };
+      },
+    ],
+  });
+  // An allowance of one: the second read of the same bytes must not need a second.
+  const { agent } = lether(model, { "page.png": png(40, 30), "next.png": png(50, 20) }, { vision: true, imageAllowance: 1, rules: { allow: ["shell(cp *)"] } });
+  await agent.run("Check the page, rebuild it, check again.");
+  const seen = model.seenBy("root");
+  assert.equal(seen[1]!.media.length, 1);
+  assert.equal(seen[2]!.media.length, 1, "the same image, once");
+  // The rebuilt page is the only page.png shown: the stale one is gone.
+  assert.equal(seen[4]!.media.length, 1);
+  const shown = sizeOf(seen[4]!.media[0]!.data!);
+  assert.deepEqual([shown?.width, shown?.height], [50, 20]);
+  await agent.dispose();
+});
+
+test("reading a shown image again keeps it for a full stay", async () => {
+  const filler: Step = { call: "read", input: { path: "README.md" } };
+  const model = new ScriptedModel({
+    root: [
+      { call: "read", input: { path: "a.png" } },
+      ...Array.from({ length: 5 }, () => filler),
+      { call: "read", input: { path: "a.png" } },
+      ...Array.from({ length: 7 }, () => filler),
+      { say: "Done." },
+    ],
+  });
+  const { agent } = lether(model, { "a.png": png(20, 20) }, { vision: true });
+  await agent.run("Keep an eye on a.png.");
+  const seen = model.seenBy("root");
+  // Without the second read it would have gone after IMAGE_KEEP_CALLS calls.
+  assert.ok(12 > IMAGE_KEEP_CALLS);
+  assert.equal(seen[12]!.media.length, 1);
+  assert.match(seen[7]!.lastResult, /Shown to you as img1 in <images> already/);
   await agent.dispose();
 });
 
