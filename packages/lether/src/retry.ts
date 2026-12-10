@@ -7,7 +7,7 @@
  * refused (a 400, a 401, a context that is too long) is not retried, and neither is a request the
  * caller aborted.
  */
-import type { ModelAdapter } from "glove-core";
+import type { ModelAdapter, NotifySubscribersFunction } from "glove-core";
 
 /** How long to wait before each further attempt. Its length is the default number of retries. */
 export const MODEL_RETRY_WAITS_MS: readonly number[] = [1000, 4000, 15000];
@@ -65,8 +65,8 @@ export interface RetryOptions {
 
 /**
  * `adapter`, with a request whose transport failed sent again after a wait. The adapter's own
- * name and system prompt are used as they are. What the failed attempt had already streamed has
- * been delivered and is delivered again by the attempt that succeeds.
+ * name and system prompt are used as they are. Text a failed attempt had already streamed has
+ * been delivered and is delivered again by the attempt that succeeds; its tool calls are not.
  */
 export function retrying(adapter: ModelAdapter, options: RetryOptions): ModelAdapter {
   if (!options.waitsMs.length) return adapter;
@@ -78,9 +78,18 @@ export function retrying(adapter: ModelAdapter, options: RetryOptions): ModelAda
     setSystemPrompt: (systemPrompt) => { system = systemPrompt; adapter.setSystemPrompt(systemPrompt); },
     prompt: async (request, notify, signal) => {
       for (let attempt = 0; ; attempt++) {
+        // A tool call announced by an attempt that then fails would stay requested for ever on
+        // whatever listens. From the first one on, the attempt's events wait for it to succeed.
+        const held: Array<() => Promise<void>> = [];
+        const guarded: NotifySubscribersFunction = async (name, data) => {
+          if (name === "tool_use" || held.length) held.push(() => notify(name, data));
+          else await notify(name, data);
+        };
         try {
           if (attempt > 0 && system !== undefined) adapter.setSystemPrompt(system);
-          return await adapter.prompt(request, notify, signal);
+          const result = await adapter.prompt(request, guarded, signal);
+          for (const send of held) await send();
+          return result;
         } catch (cause) {
           const reason = signal?.aborted ? undefined : transientFailure(cause);
           const waitMs = options.waitsMs[attempt];

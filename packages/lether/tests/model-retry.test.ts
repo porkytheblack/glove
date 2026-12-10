@@ -146,3 +146,25 @@ test("retrying: an abort during the wait ends it with the failure, and no furthe
   await assert.rejects(again.prompt({ messages: [] }, async () => undefined, controller.signal), /terminated/);
   assert.equal(calls, 2);
 });
+
+test("retrying: a tool call announced by an attempt that failed is never passed on, and order is kept", async () => {
+  let calls = 0;
+  const adapter: ModelAdapter = {
+    name: "blocks",
+    setSystemPrompt: () => undefined,
+    prompt: async (_request, notify) => {
+      const attempt = ++calls;
+      await notify("text_delta", { text: `text ${attempt}` });
+      await notify("tool_use", { id: `call_${attempt}`, name: "read", input: {} });
+      if (attempt === 1) throw cutStream();
+      await notify("model_response_complete", { text: "", tool_calls: [{ id: "call_2", tool_name: "read", input_args: {} }], stop_reason: "tool_use", tokens_in: 1, tokens_out: 1 });
+      return { messages: [{ sender: "agent", text: "", tool_calls: [{ id: "call_2", tool_name: "read", input_args: {} }] }], tokens_in: 1, tokens_out: 1 };
+    },
+  };
+  const seen: string[] = [];
+  const result = await retrying(adapter, { waitsMs: [1] }).prompt({ messages: [] }, async (name, data) => {
+    seen.push(name === "tool_use" ? `tool_use ${(data as { id: string }).id}` : name === "text_delta" ? `text_delta ${(data as { text: string }).text}` : name);
+  });
+  assert.equal(result.messages[0]!.tool_calls?.[0]?.id, "call_2");
+  assert.deepEqual(seen, ["text_delta text 1", "text_delta text 2", "tool_use call_2", "model_response_complete"]);
+});
