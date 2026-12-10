@@ -193,3 +193,60 @@ jobs:
       # run; left ungated it would rot silently.
       - name: Integration — analyst-desk selfcheck
         run: pnpm --filter glove-analyst-desk selfcheck
+
+  # Lether (the coding agent in packages/lether), its three surfaces and its
+  # benchmark. A separate job: the suites start real git repositories,
+  # worktrees and child processes, take a few minutes, and share nothing with
+  # the job above except the install. No API key and no model calls: every
+  # test drives a scripted model.
+  lether:
+    name: typecheck + test (lether + surfaces + bench)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Lether's grep tool and file listing run ripgrep.
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+      - run: pnpm install --frozen-lockfile
+
+      # `...` builds each package after its workspace deps; the bench has no
+      # build of its own, so `^...` builds only what it depends on.
+      - name: Build
+        run: >-
+          pnpm
+          --filter "lether..."
+          --filter "lether-cli..."
+          --filter "lether-daemon..."
+          --filter "lether-acp..."
+          --filter "lether-bench^..."
+          build
+
+      - name: Typecheck
+        run: >-
+          pnpm
+          --filter lether
+          --filter lether-cli
+          --filter lether-daemon
+          --filter lether-acp
+          --filter lether-bench
+          typecheck
+
+      - name: Test
+        run: >-
+          pnpm
+          --workspace-concurrency=1
+          --filter lether
+          --filter lether-cli
+          --filter lether-daemon
+          --filter lether-acp
+          --filter lether-bench
+          test
