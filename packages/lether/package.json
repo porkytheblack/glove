@@ -27,7 +27,12 @@
     "glove-js": "workspace:*",
     "glove-mcp": "workspace:*",
     "glove-scratchpad": "workspace:*",
+    "tree-sitter-go": "^0.25.0",
+    "tree-sitter-python": "^0.25.0",
+    "tree-sitter-rust": "^0.24.0",
+    "tree-sitter-typescript": "^0.23.2",
     "typescript": "^5.9.3",
+    "web-tree-sitter": "^0.25.10",
     "yaml": "^2.9.0",
     "zod": "^4.3.6"
   },

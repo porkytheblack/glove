@@ -55,3 +55,10 @@ export {
 export { manifestLocator, commonPackage, type PackageLocator } from "./location.js";
 export { inspectChange, isTestPath, type CheckFlag, type CheckFlagKind } from "./falsegreen.js";
 export { unifiedDiff, treeDiff } from "./diff.js";
+export * as code from "./code/index.js";
+export {
+  CodeIndex, CodeService, buildProjectCard, callersOf, codeExtension, codeService, codeTool, enclosingSymbol, packageFor,
+  renderProjectCard, repoMap,
+  type CallSite, type Callers, type CodeExtensionOptions, type CodeServiceOptions, type CodeSymbol, type MapOptions,
+  type MapResult, type PackageInfo, type ProjectCard, type WorkspacePackage,
+} from "./code/index.js";
