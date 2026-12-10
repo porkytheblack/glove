@@ -26,6 +26,8 @@ Run options
       --model <name>             the model, or <provider>/<model> (or LETHER_MODEL)
       --no-semantic              no language servers or TypeScript service
       --no-watch                 do not watch the checkout for outside changes
+      --max-turns <n>            at most n model calls per turn (1-1000); a turn that
+                                 reaches it ends with a note saying so
   -q, --quiet                    no progress on stderr (text output)
   -h, --help                     this help; lether help <command> for a command
   -v, --version                  versions of lether and its parts
@@ -33,7 +35,10 @@ Run options
 Headless runs
   Nobody is present to approve anything, so a call the permission policy would
   ask about is denied at once; stderr (or "denied" in json) names the rule that
+  would allow it, and the agent is told that nobody was present and which flag
   would allow it. Widen what may run with --mode, --allow or --approve-kinds.
+  Reads inside the project need no rule, read-only commands included (ls, cat,
+  grep, find, git status, git log), also with 2>&1 or a trailing | head or | wc.
   A question the agent asks gets no answer.
   An untrusted project's hooks, MCP servers, tools, allow rules and env do not
   run or apply; a note on stderr says what was withheld. Trust it with
@@ -55,6 +60,8 @@ Exit codes
   1    the gate was not satisfied (the work is not verified), or the turn failed
   2    usage error or missing configuration (no model, unknown option)
   130  interrupted (SIGINT); the run was stopped and the session saved
+  141  standard output was closed (a reader such as head went away); the run was
+       stopped and the session saved
 `;
 
 const COMMAND_HELP: Record<Subcommand, string> = {
@@ -103,7 +110,10 @@ Exits 1 when it found problems.
 The conversation is not changed; only files in the checkout are.
 `,
   acp: `Usage
-  lether acp        serve the Agent Client Protocol on standard input and output
+  lether acp [--max-turns <n>]   serve the Agent Client Protocol on standard input and output
+
+  --max-turns <n>   at most n model calls per prompt turn (1-1000); a turn that
+                    reaches it ends with stop reason max_turn_requests
 
 For editors that speak ACP: configure the editor to start this command. The
 model comes from LETHER_MODEL ("<provider>/<model>") or the first provider

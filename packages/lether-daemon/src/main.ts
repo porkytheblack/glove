@@ -24,6 +24,8 @@ const USAGE = `Usage: letherd --root <dir> [--root <dir> ...] [options]
   --max-sessions <n>           Default 16.
   --idle-minutes <n>           Close sessions idle this long. Default 30; 0 turns it off.
   --interaction-timeout <s>    Deny approvals nobody answers in this many seconds. Default: wait.
+  --unattended-timeout <s>     Cancel approvals and questions after this many seconds with no client
+                               attached (no event stream, no poll of /pending). Default 60; 0: wait.
   --no-persist                 Do not save sessions.
   --foundry                    Also serve Glove Foundry's API for Lether sessions.
   --foundry-port <n>           Default 0.
@@ -51,6 +53,7 @@ async function main(argv: string[]): Promise<number> {
       "max-sessions": { type: "string" },
       "idle-minutes": { type: "string" },
       "interaction-timeout": { type: "string" },
+      "unattended-timeout": { type: "string" },
       "no-persist": { type: "boolean" },
       foundry: { type: "boolean" },
       "foundry-port": { type: "string" },
@@ -77,6 +80,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const idleMinutes = positiveInt(values["idle-minutes"], "--idle-minutes");
   const timeout = positiveInt(values["interaction-timeout"], "--interaction-timeout");
+  const unattended = positiveInt(values["unattended-timeout"], "--unattended-timeout");
   const daemon = await startDaemon({
     ...(values.home ? { home: values.home } : {}),
     ...(values.host ? { host: values.host } : {}),
@@ -88,6 +92,7 @@ async function main(argv: string[]): Promise<number> {
     ...(values["max-sessions"] ? { maxSessions: positiveInt(values["max-sessions"], "--max-sessions")! } : {}),
     ...(idleMinutes !== undefined ? { idleMs: idleMinutes * 60_000 } : {}),
     ...(timeout !== undefined ? { interactionTimeoutMs: timeout * 1000 } : {}),
+    ...(unattended !== undefined ? { unattendedMs: unattended * 1000 } : {}),
     ...(values["no-persist"] ? { persist: false } : {}),
   });
   try {

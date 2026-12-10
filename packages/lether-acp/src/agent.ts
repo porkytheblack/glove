@@ -30,6 +30,8 @@ export interface AcpOptions {
   model?: ModelChoice;
   /** A model for a name (`models.*` in the settings, LETHER_MODEL, LETHER_MODELS), asked before glove-core's provider registry. */
   resolveModel?: (name: string) => ModelChoice | undefined;
+  /** The most model calls one prompt turn may make (Lether's default otherwise). */
+  maxTurns?: number;
   /** Passed to every session's `assemble`: tests turn off language servers and file watching. */
   assemble?: Pick<AssembleOptions, "semantic" | "watch" | "stateDir"> & { external?: boolean };
 }
@@ -78,6 +80,7 @@ export async function runAcp(options: AcpOptions): Promise<number> {
     const context: SessionContext = {
       client, capabilities, env: options.env, models, resolveModel, log,
       ...(options.home ? { home: options.home } : {}),
+      ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
       // One state directory per checkout, as Lether's default is: its private git index and code index belong to one repository.
       assemble: { ...assembleRest, ...(stateDir ? { stateDir: join(stateDir, hashContent(canonicalRoot(root))) } : {}) },
     };

@@ -3,11 +3,12 @@
  * out. It never exits the process and never reads the process's environment
  * or directory; `main.ts` wires those in.
  */
-import { SUBCOMMANDS, UsageError, parseCommandLine, type Subcommand } from "./cli/args.js";
+import { SUBCOMMANDS, UsageError, parseCommandLine, str, type Subcommand } from "./cli/args.js";
+import { parseMaxTurns } from "./cli/session.js";
 import { doctorCommand } from "./cli/commands/doctor.js";
 import { mcpCommand } from "./cli/commands/mcp.js";
 import { pluginCommand } from "./cli/commands/plugin.js";
-import { homeOf } from "./cli/io.js";
+import { ciSilencesTerminal, homeOf, isTerminal } from "./cli/io.js";
 import { rewindCommand } from "./cli/commands/rewind.js";
 import { sessionsCommand } from "./cli/commands/sessions.js";
 import { trustCommand } from "./cli/commands/trust.js";
@@ -57,9 +58,11 @@ export async function main(argv: ReadonlyArray<string>, io: MainIo): Promise<num
       case "rewind": return await rewindCommand(io, values, positionals);
       case "acp": {
         // Loaded only when used: the protocol SDK is not needed by any other command.
+        const maxTurns = parseMaxTurns(str(values["max-turns"]));
         const { runAcp } = await import("lether-acp");
         return await runAcp({
           stdin: io.stdin, stdout: io.stdout, stderr: io.stderr, env: io.env, cwd: io.cwd, home: homeOf(io),
+          ...(maxTurns !== undefined ? { maxTurns } : {}),
           ...(io.model ? { model: io.model } : {}), ...(io.resolveModel ? { resolveModel: io.resolveModel } : {}),
         });
       }
@@ -67,6 +70,12 @@ export async function main(argv: ReadonlyArray<string>, io: MainIo): Promise<num
     }
     if (values.json) throw new UsageError("--json is for subcommands; use --output-format json with -p.");
     if (values.print) return await runHeadless(io, values, positionals);
+    const silencing = io.runTui ? undefined : ciSilencesTerminal(io.env);
+    if (silencing && isTerminal(io)) {
+      // Ink would draw nothing until exit, leaving a person typing into a blank screen.
+      write(io.stderr, `lether: ${silencing} is set, so the terminal interface would draw nothing until it exits. Run it with ${silencing} unset (for example: env -u ${silencing} lether), or use -p "<prompt>" for a headless run.`);
+      return 2;
+    }
     // The interface (ink, react) is loaded only when used, so headless runs and subcommands start faster.
     return await runInteractive(io, values, positionals, io.runTui ?? (await import("./tui/index.js")).runTui);
   } catch (error) {

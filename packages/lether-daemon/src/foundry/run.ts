@@ -13,8 +13,8 @@
  * Lether with Foundry's decision. Cancelling or steering the run interrupts
  * the Lether turn.
  */
-import { ToolPermissionDeferred, type IGloveRunnable } from "glove-core";
-import type { AgentHandlerContext } from "glove-foundry";
+import type { IGloveRunnable } from "glove-core";
+import { FOUNDRY_APPROVAL_DIRECTORY_ENV, FoundryApprovalDisplayManager, type AgentHandlerContext } from "glove-foundry";
 import type { LetherEvent, LetherEventOf } from "lether";
 import { z } from "zod";
 import { connect, LetherdError, type LetherdClient } from "../client.js";
@@ -22,6 +22,16 @@ import { ConversationFileStore } from "./conversation-store.js";
 
 /** Where the run's process finds `daemon.json`: set by `startFoundryBridge` for the runtime's children. */
 export const DAEMON_HOME_ENV = "LETHER_DAEMON_HOME";
+
+/** How long a Foundry approval stays open for a decision: set by `startFoundryBridge` from its `approvalWaitMs`. */
+export const APPROVAL_WAIT_ENV = "LETHER_FOUNDRY_APPROVAL_WAIT_MS";
+
+const DEFAULT_APPROVAL_WAIT_MS = 10 * 60_000;
+
+function approvalWaitMs(): number {
+  const value = Number(process.env[APPROVAL_WAIT_ENV]);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_APPROVAL_WAIT_MS;
+}
 
 /** What a Foundry instance of `lether` carries: the checkout it works on. */
 export const instanceContextSchema = z.object({
@@ -68,39 +78,64 @@ async function sessionFor(client: LetherdClient, store: ConversationFileStore, c
 
 type ApprovalRequested = LetherEventOf<"approval.requested">;
 
-/** Ask Foundry about one Lether approval and answer Lether with the decision. */
-async function decide(glove: IGloveRunnable, client: LetherdClient, sessionId: string, event: ApprovalRequested): Promise<void> {
-  let allowed = false;
-  let note: string;
-  try {
-    allowed = await glove.displayManager.pushAndWait<unknown, boolean>({
-      renderer: "permission_request",
-      input: {
-        toolName: event.tool,
-        // Bounded and redacted by Lether already: what a person needs to decide, never the raw call.
-        toolInput: {
-          description: event.description,
-          ...(event.command !== undefined ? { command: event.command } : {}),
-          paths: event.paths,
-          kind: event.kind,
-          reason: event.reason,
-          lether: { session: sessionId, request: event.id, thread: event.thread },
-        },
-        ...(event.call ? { toolCallId: event.call } : {}),
+const SETTLED_NOTES: Record<string, string> = {
+  approved: "Approved in Foundry.",
+  denied: "Denied in Foundry.",
+  expired: "No decision came in Foundry within its approval wait, so the call was denied.",
+  cancelled: "The Foundry run was cancelled before anyone decided, so the call was denied.",
+};
+
+/**
+ * Ask Foundry about one Lether approval and answer Lether with the decision.
+ *
+ * A Lether turn cannot suspend at a call and resume in another process, so the approval is
+ * never durable here: it expires after the bridge's wait, and it is cancelled in Foundry as
+ * soon as Lether settles the request some other way (its own timeout, an interrupt, another
+ * client), so Foundry never shows a pending approval nobody can act on any more.
+ */
+async function decide(ctx: AgentHandlerContext, client: LetherdClient, sessionId: string, event: ApprovalRequested, settled: AbortSignal): Promise<void> {
+  const waitMs = approvalWaitMs();
+  let status = "failed";
+  const manager = new FoundryApprovalDisplayManager({
+    directory: process.env[FOUNDRY_APPROVAL_DIRECTORY_ENV],
+    runId: ctx.runId,
+    definitionId: ctx.definitionId,
+    agentId: ctx.agentId,
+    conversationId: ctx.conversationId,
+    workspaceId: ctx.workspaceId,
+    signal: AbortSignal.any([ctx.signal, settled]),
+    emit: (emitted) => {
+      if (emitted.type === "foundry.approval.settled") {
+        const data = emitted.data as { status?: unknown } | undefined;
+        if (typeof data?.status === "string") status = data.status;
+      }
+      ctx.emit(emitted);
+    },
+    policy: { durable: false, waitMs, expiresAfterMs: waitMs },
+  });
+  const allowed = await manager.pushAndWait<unknown, boolean>({
+    renderer: "permission_request",
+    input: {
+      toolName: event.tool,
+      // Bounded and redacted by Lether already: what a person needs to decide, never the raw call.
+      toolInput: {
+        description: event.description,
+        ...(event.command !== undefined ? { command: event.command } : {}),
+        paths: event.paths,
+        kind: event.kind,
+        reason: event.reason,
+        lether: { session: sessionId, request: event.id, thread: event.thread },
       },
-    }) === true;
-    note = allowed ? "Approved in Foundry." : "Denied in Foundry.";
-  } catch (cause) {
-    // Foundry suspends a run whose approval waits past `approvals.waitMs`. A Lether turn cannot
-    // suspend at a call and resume in another process, so the call is denied instead.
-    note = cause instanceof ToolPermissionDeferred
-      ? "No decision came within Foundry's approval wait, so the call was denied."
-      : "The Foundry approval failed, so the call was denied.";
-  }
+      ...(event.call ? { toolCallId: event.call } : {}),
+    },
+  }).catch(() => false) === true;
+  // Lether already settled it: answering again would only be refused.
+  if (settled.aborted) return;
+  const note = allowed ? SETTLED_NOTES.approved! : SETTLED_NOTES[status] ?? "The Foundry approval failed, so the call was denied.";
   await client.respond(sessionId, event.id, { decision: allowed ? "allow" : "deny", note }).catch(() => undefined);
 }
 
-export async function runLetherTurn(glove: IGloveRunnable, ctx: AgentHandlerContext): Promise<string> {
+export async function runLetherTurn(_glove: IGloveRunnable, ctx: AgentHandlerContext): Promise<string> {
   const home = daemonHome();
   const store = new ConversationFileStore(home, ctx.conversationId);
   if (ctx.eventTurn && !ctx.messageText.trim()) {
@@ -116,9 +151,18 @@ export async function runLetherTurn(glove: IGloveRunnable, ctx: AgentHandlerCont
 
   const watching = new AbortController();
   const decisions: Array<Promise<void>> = [];
+  const open = new Map<string, AbortController>();
   const watcher = (async () => {
     for await (const event of client.events(sessionId, { after, signal: watching.signal })) {
-      if ((event as LetherEvent).type === "approval.requested") decisions.push(decide(glove, client, sessionId, event as ApprovalRequested));
+      const typed = event as LetherEvent;
+      if (typed.type === "approval.requested") {
+        const settled = new AbortController();
+        open.set(typed.id, settled);
+        decisions.push(decide(ctx, client, sessionId, typed as ApprovalRequested, settled.signal)
+          .finally(() => open.delete(typed.id)));
+      } else if (typed.type === "approval.resolved") {
+        open.get(typed.id)?.abort();
+      }
     }
   })().catch(() => undefined);
 
@@ -140,5 +184,8 @@ export async function runLetherTurn(glove: IGloveRunnable, ctx: AgentHandlerCont
     ctx.signal.removeEventListener("abort", onAbort);
     watching.abort();
     await watcher;
+    // The turn is over: nothing will act on a decision any more, so close what is still open in Foundry.
+    for (const settled of open.values()) settled.abort();
+    await Promise.allSettled(decisions);
   }
 }

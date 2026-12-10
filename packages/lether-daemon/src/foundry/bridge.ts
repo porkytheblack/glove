@@ -22,7 +22,7 @@ import { defineApplication, discoverAgents, FileFoundryDataAdapter, FoundryRunti
 import { createFoundryClient } from "glove-foundry/client";
 import { bearer, tokenMatches } from "../auth.js";
 import type { Daemon } from "../daemon.js";
-import { DAEMON_HOME_ENV } from "./run.js";
+import { APPROVAL_WAIT_ENV, DAEMON_HOME_ENV } from "./run.js";
 
 export interface FoundryBridgeOptions {
   /** Default 0: a free port, written to `daemon.json` as `foundryPort`. */
@@ -60,6 +60,8 @@ export async function startFoundryBridge(daemon: Daemon, options: FoundryBridgeO
     throw new Error(`This process already bridges Foundry for the letherd at ${current}; one bridge per process.`);
   }
   process.env[DAEMON_HOME_ENV] = daemon.home;
+  const approvalWaitMs = options.approvalWaitMs ?? 10 * 60_000;
+  process.env[APPROVAL_WAIT_ENV] = String(approvalWaitMs);
   const agentsDir = agentsDirectory();
   const agents = await discoverAgents({ agentsDir });
   const token = daemon.token;
@@ -72,7 +74,7 @@ export async function startFoundryBridge(daemon: Daemon, options: FoundryBridgeO
       challenge: 'Bearer realm="letherd"',
       authorize: (input) => Effect.succeed(tokenMatches(token, bearer(input.authorization))),
     },
-    approvals: { waitMs: options.approvalWaitMs ?? 10 * 60_000 },
+    approvals: { waitMs: approvalWaitMs },
   });
   const runtime = new FoundryRuntime({
     rootDir: agentsDir,
@@ -108,7 +110,10 @@ export async function startFoundryBridge(daemon: Daemon, options: FoundryBridgeO
           await started.close();
         } finally {
           await runtime.stop();
-          if (process.env[DAEMON_HOME_ENV] === daemon.home) delete process.env[DAEMON_HOME_ENV];
+          if (process.env[DAEMON_HOME_ENV] === daemon.home) {
+            delete process.env[DAEMON_HOME_ENV];
+            delete process.env[APPROVAL_WAIT_ENV];
+          }
         }
       })(),
     };
@@ -118,7 +123,10 @@ export async function startFoundryBridge(daemon: Daemon, options: FoundryBridgeO
   } catch (cause) {
     await server?.close().catch(() => undefined);
     await runtime.stop().catch(() => undefined);
-    if (process.env[DAEMON_HOME_ENV] === daemon.home) delete process.env[DAEMON_HOME_ENV];
+    if (process.env[DAEMON_HOME_ENV] === daemon.home) {
+      delete process.env[DAEMON_HOME_ENV];
+      delete process.env[APPROVAL_WAIT_ENV];
+    }
     throw cause;
   }
 }

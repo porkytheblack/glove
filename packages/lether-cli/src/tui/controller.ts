@@ -7,7 +7,9 @@
  * Publishing is coalesced (one per frame at most), so a burst of
  * `text.delta` events costs one render, not one per chunk.
  */
-import { initialView, reduce, type EventView, type LetherEvent, type Surface } from "lether";
+import { initialView, reduce, type EventView, type LetherEvent, type Mode, type Surface } from "lether";
+
+const MODES: readonly Mode[] = ["plan", "default", "accept-edits", "auto"];
 import { BUILTINS, isBuiltin, parseSlash, projectHints } from "./commands.js";
 import { headLines, oneLine } from "./format.js";
 import {
@@ -167,8 +169,11 @@ export class TuiController {
   }
 
   private onEvent(event: LetherEvent): void {
-    const view = reduce(this.state.view, event);
-    if (view === this.state.view) return;
+    const reduced = reduce(this.state.view, event);
+    if (reduced === this.state.view) return;
+    // The event stream reports the mode the session started in; /mode changes it later.
+    const live = this.surface.lether.root.mode;
+    const view = reduced.mode !== undefined && reduced.mode !== live ? { ...reduced, mode: live } : reduced;
     const root = view.rootThread;
     const onRoot = root !== undefined && "thread" in event && event.thread === root;
     const ended = onRoot && (event.type === "turn.finished" || event.type === "turn.failed");
@@ -367,12 +372,19 @@ export class TuiController {
         return this.print(this.note([...KEYS_HELP, "", ...commands].join("\n"), "info", "Help"));
       }
       case "mode": {
-        const mode = view.mode ?? "default";
+        const mode = this.surface.lether.root.mode;
         const wanted = args.trim();
-        const text = !wanted || wanted === mode
-          ? `The permission mode is ${mode}. It is fixed when the session starts; start a new session to use another (plan, default, accept-edits, auto).`
-          : `The permission mode is fixed when the session starts, so it stays ${mode}. Start a new session in ${wanted} mode to use it.`;
-        return this.print(this.note(text, "info", "Mode"));
+        if (!wanted || wanted === mode) {
+          return this.print(this.note(`The permission mode is ${mode}. /mode <name> changes it: ${MODES.join(", ")}.`, "info", "Mode"));
+        }
+        if (!(MODES as readonly string[]).includes(wanted)) {
+          return this.print(this.note(`Unknown mode ${wanted}. Modes: ${MODES.join(", ")}.`, "error", "Mode"));
+        }
+        // The root thread's policy reads its mode on every call, so the change applies from the next call;
+        // threads already started keep the mode they were given.
+        this.surface.lether.root.mode = wanted as Mode;
+        this.set({ view: { ...this.state.view, mode: wanted as Mode } });
+        return this.print(this.note(`The permission mode is ${wanted} now (was ${mode}). It applies to this session's next calls.`, "info", "Mode"));
       }
       case "cost":
         return this.print(this.note(costReport(view), "info", "Cost"));

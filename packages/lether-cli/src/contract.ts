@@ -10,6 +10,8 @@ export interface TuiOptions {
   modelLabel: string;
   /** A first prompt to run at once. */
   initialPrompt?: string;
+  /** Aborted (SIGTERM, or SIGINT from outside the terminal): the interface stops its turn and quits. */
+  signal?: AbortSignal;
 }
 
 /** Runs until the user quits; resolves the process exit code. It does not close the surface. */

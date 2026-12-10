@@ -25,6 +25,7 @@ export const runTui: RunTui = async (options: TuiOptions) => {
     stdout.write("lether: the terminal interface needs an interactive terminal (stdin is not a TTY). Use -p \"<prompt>\" for a headless run.\n");
     return 2;
   }
+  if (options.signal?.aborted) return 130;
   let code = 0;
   let controller: TuiController | undefined;
   const clearScreen = (): void => {
@@ -43,12 +44,19 @@ export const runTui: RunTui = async (options: TuiOptions) => {
     }),
     { stdin, stdout, exitOnCtrlC: false, patchConsole: false },
   );
+  const onAbort = (): void => {
+    code = 130;
+    controller?.stop();
+    try { instance.unmount(); } catch { /* already unmounted */ }
+  };
+  options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     await instance.waitUntilExit();
   } catch (cause) {
     code = 1;
     try { stdout.write(`lether: the terminal interface failed: ${cause instanceof Error ? cause.message : String(cause)}\n`); } catch { /* the terminal is gone */ }
   } finally {
+    options.signal?.removeEventListener("abort", onAbort);
     controller?.stop();
     try { instance.unmount(); } catch { /* already unmounted */ }
     instance.cleanup();

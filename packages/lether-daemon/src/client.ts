@@ -20,6 +20,8 @@ export interface CreateSessionRequest {
   trust?: "stored" | "trusted" | "untrusted";
   resume?: string;
   label?: string;
+  /** The most model calls one turn may make (1-1000). */
+  maxTurns?: number;
 }
 
 /** A pending approval or question as the API shows it (no raw call descriptor). */

@@ -47,6 +47,18 @@ export function isTerminal(io: MainIo): boolean {
   return io.isTTY ?? Boolean((io.stdin as NodeJS.ReadStream).isTTY);
 }
 
+/**
+ * The variable that makes the terminal interface draw nothing, if one is set: Ink treats CI or
+ * CONTINUOUS_INTEGRATION (unless "0" or "false") as a CI log and writes frames only on exit.
+ */
+export function ciSilencesTerminal(env: Record<string, string | undefined>): string | undefined {
+  for (const key of ["CI", "CONTINUOUS_INTEGRATION"]) {
+    const value = env[key];
+    if (value !== undefined && value !== "0" && value !== "false") return key;
+  }
+  return undefined;
+}
+
 export async function readAll(stream: NodeJS.ReadableStream, signal?: AbortSignal): Promise<string> {
   const chunks: Buffer[] = [];
   const iterable = stream as AsyncIterable<Buffer | string>;

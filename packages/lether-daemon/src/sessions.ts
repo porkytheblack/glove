@@ -26,6 +26,8 @@ export interface CreateSessionInput {
   resume?: string;
   /** A free-form name a client can find the session by, such as "foundry:<conversation>". */
   label?: string;
+  /** The most model calls one turn may make (Lether's default otherwise). */
+  maxTurns?: number;
 }
 
 export interface TurnOutcome {
@@ -49,6 +51,7 @@ export interface SessionInfo {
   root: string;
   model: string;
   mode: ModeChoice;
+  maxTurns?: number;
   trust: string;
   /** The saved Lether session id, when the session is persisted. */
   letherSessionId?: string;
@@ -88,6 +91,13 @@ export interface SessionManagerOptions {
   maxQueue?: number;
   /** How long an approval or question waits for an answer. Default: no limit. */
   interactionTimeoutMs?: number;
+  /**
+   * How long an approval or question may wait while no client is attached
+   * (no event stream open and no poll of its pending requests): then it is
+   * cancelled, and the model is told nobody was there. Default 60 s; 0 or
+   * less waits for as long as `interactionTimeoutMs` allows.
+   */
+  unattendedMs?: number;
   /** Save sessions to disk (resumable). Default true. */
   persist?: boolean;
   /** Passed to `openSurface`. */
@@ -135,11 +145,17 @@ class ManagedSession {
   readonly outcomes = new Map<number, Promise<TurnOutcome>>();
   lastResult: TurnOutcome | undefined;
   closing: Promise<void> | undefined;
+  /** When a client last asked for the pending requests. */
+  lastPolled = 0;
+  /** When the last event stream closed. */
+  lastDetached = 0;
+  /** Armed while requests wait and no client may be attached. */
+  unattended: NodeJS.Timeout | undefined;
 
   constructor(
     readonly id: string,
     readonly surface: Surface,
-    readonly input: { root: string; model: string; mode: ModeChoice; label?: string },
+    readonly input: { root: string; model: string; mode: ModeChoice; label?: string; maxTurns?: number },
   ) {}
 
   touch(): void {
@@ -154,6 +170,7 @@ class ManagedSession {
       root: this.input.root,
       model: this.input.model,
       mode: this.input.mode,
+      ...(this.input.maxTurns !== undefined ? { maxTurns: this.input.maxTurns } : {}),
       trust: assembled.trust.state,
       ...(assembled.sessionId ? { letherSessionId: assembled.sessionId } : {}),
       rootThread: this.surface.lether.root.id,
@@ -229,6 +246,7 @@ export class SessionManager {
         persist: this.options.persist !== false,
         ...(this.options.watch !== undefined ? { watch: this.options.watch } : {}),
         ...(this.options.semantic !== undefined ? { semantic: this.options.semantic } : {}),
+        ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
         interactions: {
           ...(this.options.interactionTimeoutMs !== undefined ? { timeoutMs: this.options.interactionTimeoutMs } : {}),
           ...(this.options.persistAlwaysAllow === false ? {} : { alwaysAllow: (rules: string[]) => { for (const rule of rules) alwaysAllow?.(rule); } }),
@@ -248,8 +266,12 @@ export class SessionManager {
       throw new SessionError(503, "The daemon is shutting down.");
     }
     const id = `s_${randomBytes(12).toString("hex")}`;
-    const session = new ManagedSession(id, opened, { root, model: input.model ?? "default", mode, ...(input.label ? { label: input.label } : {}) });
+    const session = new ManagedSession(id, opened, {
+      root, model: input.model ?? "default", mode,
+      ...(input.label ? { label: input.label } : {}), ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
+    });
     this.sessions.set(id, session);
+    opened.interactions.onRequest(() => this.watchUnattended(session));
     return session.info();
   }
 
@@ -358,7 +380,36 @@ export class SessionManager {
   }
 
   pending(id: string): PendingInteraction[] {
-    return this.live(id).surface.interactions.pending();
+    const session = this.live(id);
+    session.lastPolled = Date.now();
+    return session.surface.interactions.pending();
+  }
+
+  private get unattendedMs(): number {
+    return this.options.unattendedMs ?? 60_000;
+  }
+
+  /**
+   * Cancel what waits on a person once no client has been attached for
+   * `unattendedMs`, so a client that went away mid-approval does not leave
+   * the turn (and the session, which never idles out while it waits) stuck.
+   */
+  private watchUnattended(session: ManagedSession): void {
+    const limit = this.unattendedMs;
+    if (limit <= 0 || session.unattended || session.closing) return;
+    const check = (): void => {
+      session.unattended = undefined;
+      if (session.closing || !session.surface.interactions.pending().length) return;
+      const quiet = Date.now() - Math.max(session.lastPolled, session.lastDetached);
+      if (session.streams > 0 || quiet < limit) {
+        session.unattended = setTimeout(check, session.streams > 0 ? limit : limit - quiet);
+        session.unattended.unref();
+        return;
+      }
+      session.surface.interactions.cancelAll(`no client was attached to this letherd session for ${Math.round(limit / 1000)} s to answer it`);
+    };
+    session.unattended = setTimeout(check, limit);
+    session.unattended.unref();
   }
 
   /** Count an open event stream, so the session is not closed as idle under it. Returns the release. */
@@ -371,6 +422,10 @@ export class SessionManager {
       released = true;
       session.streams--;
       session.touch();
+      if (session.streams === 0) {
+        session.lastDetached = Date.now();
+        this.watchUnattended(session);
+      }
     };
   }
 
@@ -378,11 +433,15 @@ export class SessionManager {
     const session = this.sessions.get(id);
     if (!session) return false;
     session.closing ??= (async () => {
+      if (session.unattended) clearTimeout(session.unattended);
       this.stopTurns(session, reason);
       const running = session.running?.done;
       // Give an interrupted turn a moment to unwind before its session is disposed under it.
       if (running) await Promise.race([running, new Promise((resolveWait) => setTimeout(resolveWait, 10_000).unref())]);
       try {
+        // Closed first, so an approval a thread asks for while the session is disposed is denied
+        // at once instead of holding the dispose up (`surface.close` only cancels what is open).
+        session.surface.interactions.close(reason);
         await session.surface.close(reason);
       } finally {
         this.sessions.delete(id);

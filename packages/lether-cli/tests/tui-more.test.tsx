@@ -201,12 +201,29 @@ test("runTui resolves 0 on Ctrl+C when idle", async () => {
   const stdout = new FakeStdout();
   try {
     const done = runTui({ surface, stdin: stdin as never, stdout: stdout as never, modelLabel: "scripted/test" });
-    // Ready means the app is reading keys. Not "the first frame was written": where CI is
-    // set, Ink writes frames only when it unmounts, so no frame arrives before the key does.
+    // Where CI is set, Ink writes frames only when it unmounts, so wait for
+    // raw mode instead of a frame.
     await until(() => stdin.rawMode.at(-1) === true, 30_000, "the app to start reading keys");
     await new Promise((resolve) => setTimeout(resolve, 100));
     stdin.write(KEY.ctrlC);
     assert.equal(await done, 0);
+  } finally {
+    await surface.close();
+  }
+});
+
+test("runTui: SIGINT (the signal) while an approval waits ends the interface with 130 and gives the terminal back", async () => {
+  const model = new ScriptedModel({ root: [{ call: "edit", input: { path: "a.txt", old: "one", new: "two" } }, { say: "Stopped." }] });
+  const { surface } = await testSurface(model);
+  const stdin = new FakeStdin();
+  const stdout = new FakeStdout();
+  const interrupt = new AbortController();
+  try {
+    const done = runTui({ surface, stdin: stdin as never, stdout: stdout as never, modelLabel: "scripted/test", initialPrompt: "Edit.", signal: interrupt.signal });
+    await until(() => surface.interactions.pending().length === 1, 60_000, "the approval");
+    interrupt.abort();
+    assert.equal(await done, 130);
+    assert.equal(stdin.rawMode.at(-1), false, "raw mode is off again");
   } finally {
     await surface.close();
   }

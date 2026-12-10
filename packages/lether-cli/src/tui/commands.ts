@@ -14,7 +14,7 @@ export interface CommandHint {
 
 export const BUILTINS: ReadonlyArray<CommandHint> = [
   { name: "help", description: "Keys and commands", source: "built-in" },
-  { name: "mode", args: "[name]", description: "Show the permission mode (fixed when the session starts)", source: "built-in" },
+  { name: "mode", args: "[name]", description: "Show the permission mode, or change it: plan, default, accept-edits, auto", source: "built-in" },
   { name: "cost", description: "Token use per thread and in total", source: "built-in" },
   { name: "tasks", description: "Show or hide the task ledger (Ctrl+T)", source: "built-in" },
   { name: "threads", description: "Show or hide the thread roster (Ctrl+O)", source: "built-in" },

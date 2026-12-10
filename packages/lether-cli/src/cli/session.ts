@@ -25,6 +25,18 @@ export function parseKinds(value: string | undefined): CallKind[] {
   return kinds as CallKind[];
 }
 
+/** The most model calls one turn may make: a whole number from 1 to 1000. */
+export const MAX_TURNS_LIMIT = 1000;
+
+export function parseMaxTurns(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1 || Number(trimmed) > MAX_TURNS_LIMIT) {
+    throw new UsageError(`--max-turns ${value}: give a whole number from 1 to ${MAX_TURNS_LIMIT}.`);
+  }
+  return Number(trimmed);
+}
+
 /** Command-line settings, the nearest level: `--mode`, `--allow`, `--deny`. */
 export function flagSettings(values: Values): SettingsInput | undefined {
   const mode = parseMode(str(values.mode));
@@ -85,6 +97,17 @@ export function trustNote(status: TrustStatus): string {
   return `lether: this project ${what}; withheld: ${parts.join(", ") || "nothing"}. Run "lether trust" to see them, "lether trust grant" to trust it, or pass --trust for this run.`;
 }
 
+/**
+ * Close a surface so that nothing can wait on a person while it closes: the
+ * broker is closed first, so an approval a child thread asks for during
+ * dispose is denied at once instead of holding dispose up (`surface.close`
+ * only cancels what is already open).
+ */
+export async function closeSurface(surface: Surface, reason: string): Promise<void> {
+  surface.interactions.close(reason);
+  await surface.close(reason);
+}
+
 export interface OpenRunOptions {
   root: string;
   model: ModelSetup;
@@ -100,6 +123,7 @@ export interface OpenRunOptions {
 export async function openRunSurface(io: MainIo, options: OpenRunOptions): Promise<Surface> {
   const { values } = options;
   const persist = options.persist ?? !values["no-persist"];
+  const maxTurns = parseMaxTurns(str(values["max-turns"]));
   return openSurface({
     root: options.root,
     home: homeOf(io),
@@ -112,6 +136,7 @@ export async function openRunSurface(io: MainIo, options: OpenRunOptions): Promi
     ...(options.onTrust ? { onTrust: (status: TrustStatus) => options.onTrust!(status) } : {}),
     ...(values["no-semantic"] ? { semantic: false } : {}),
     ...(values["no-watch"] ? { watch: false } : {}),
+    ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(options.policy ? { interactions: { policy: options.policy } } : {}),
   });
 }

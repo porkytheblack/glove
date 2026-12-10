@@ -115,7 +115,17 @@ async function streamEvents(request: IncomingMessage, response: ServerResponse, 
     if (!open) return;
     const line = encodeEvent(event);
     const chunk = sse ? `id: ${event.seq}\ndata: ${line.trimEnd()}\n\n` : line;
-    if (!response.write(chunk)) await new Promise<void>((resolveDrain) => { response.once("drain", resolveDrain); response.once("close", resolveDrain); });
+    if (response.write(chunk)) return;
+    // Both listeners go once either fires: a long stream to a slow client waits for drain many times.
+    await new Promise<void>((resolveDrain) => {
+      const done = (): void => {
+        response.off("drain", done);
+        response.off("close", done);
+        resolveDrain();
+      };
+      response.on("drain", done);
+      response.on("close", done);
+    });
   };
   const stop = () => {
     if (!open) return;
@@ -189,6 +199,7 @@ export function createApiHandler(context: ApiContext): (request: IncomingMessage
           ...(body.trust ? { trust: body.trust } : {}),
           ...(body.resume ? { resume: body.resume } : {}),
           ...(body.label ? { label: body.label } : {}),
+          ...(body.maxTurns !== undefined ? { maxTurns: body.maxTurns } : {}),
         });
         return reply(201, info);
       }

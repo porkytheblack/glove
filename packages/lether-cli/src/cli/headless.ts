@@ -3,10 +3,10 @@
  * policy would ask about is denied unless `--approve-kinds` covers it, and a
  * question gets no answer. The surface is closed on every path.
  */
-import { allowKinds, encodeEvent, firstOf, type InteractionPolicy, type LetherEvent, type RunResult, type Surface, type TrustStatus } from "lether";
+import { allowKinds, encodeEvent, firstOf, type InteractionPolicy, type LetherEvent, type PendingApproval, type RunResult, type Surface, type TrustStatus } from "lether";
 import { UsageError, str, type Values } from "./args.js";
 import { isTerminal, message, projectRoot, readAll, write, type MainIo } from "./io.js";
-import { chooseModel, flagSettings, openRunSurface, parseKinds, sessionChoice, trustNote } from "./session.js";
+import { chooseModel, closeSurface, flagSettings, openRunSurface, parseKinds, parseMaxTurns, sessionChoice, trustNote } from "./session.js";
 
 export type OutputFormat = "text" | "json" | "stream-json";
 const FORMATS: ReadonlyArray<OutputFormat> = ["text", "json", "stream-json"];
@@ -38,14 +38,27 @@ export interface HeadlessResult {
   exitCode: number;
 }
 
-const DENY_NOTE = "This is a headless run: nobody is present to approve the call, so it was denied.";
+/**
+ * What the model (and the json output) is told about a call nobody could
+ * approve: that nobody is present, and which flag would let it run next time.
+ */
+export function headlessNote(request: PendingApproval): string {
+  const ways: string[] = [];
+  const rule = request.alwaysAllow[0];
+  // A rule as long as a whole command would crowd out the rest; the json output still carries it.
+  if (rule && rule.length <= 200) ways.push(`--allow "${rule}"`);
+  if (request.callKind === "edit") ways.push("--mode accept-edits");
+  ways.push(`--approve-kinds ${request.callKind}`);
+  const last = ways.pop()!;
+  const options = ways.length ? `${ways.join(", ")} or ${last}` : last;
+  return `nobody is present to approve calls in this headless run (lether -p), so it was not run. Whoever starts the run can allow it with ${options}.`;
+}
 
 /** Deny approvals with a reason that names a way to allow them; leave questions unanswered. */
 export function headlessPolicy(kinds: ReturnType<typeof parseKinds>): InteractionPolicy {
   const deny: InteractionPolicy = (request) => {
     if (request.kind === "question") return { answer: undefined };
-    const rule = request.alwaysAllow[0];
-    return { decision: "deny", note: `${DENY_NOTE}${rule ? ` Re-run with --allow "${rule}" to allow it.` : ""}` };
+    return { decision: "deny", note: headlessNote(request) };
   };
   return kinds.length ? firstOf(allowKinds(kinds), deny) : deny;
 }
@@ -108,6 +121,7 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
   const format = (str(values["output-format"]) ?? "text") as OutputFormat;
   if (!FORMATS.includes(format)) throw new UsageError(`--output-format ${format}: use one of ${FORMATS.join(", ")}.`);
   const kinds = parseKinds(str(values["approve-kinds"]));
+  parseMaxTurns(str(values["max-turns"]));
   const flags = flagSettings(values);
   const session = sessionChoice(values);
   if (values["no-persist"] && session !== "new") throw new UsageError("--no-persist cannot continue or resume a session.");
@@ -140,6 +154,14 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
   }
   if (untrusted) write(io.stderr, trustNote(untrusted));
 
+  // A reader that goes away (`lether -p ... | head`) stops the run like an interrupt, so the
+  // session is still saved and closed; nothing more is written to the closed stream.
+  const out = guardOutput(io.stdout);
+  const stop = new AbortController();
+  const onClosed = () => { if (!stop.signal.aborted) stop.abort(new Error("Standard output was closed.")); };
+  out.closed.then(onClosed, onClosed);
+  const signal = io.signal ? AbortSignal.any([io.signal, stop.signal]) : stop.signal;
+
   const denied: HeadlessResult["denied"] = [];
   const asked = new Map<string, { tool: string; description: string; allowWith?: string }>();
   const stopWatching = surface.events.on((event) => {
@@ -152,7 +174,10 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
   const stopProgress = format === "text" && !values.quiet ? progress(io, surface) : () => undefined;
   // Replay: the session.started event was published while the surface was opened.
   const pump = format === "stream-json" ? (async () => {
-    for await (const event of surface.events.stream({ replay: true, buffer: 100_000 })) io.stdout.write(encodeEvent(event));
+    for await (const event of surface.events.stream({ replay: true, buffer: 100_000 })) {
+      if (out.isClosed()) continue;
+      await out.write(encodeEvent(event));
+    }
   })() : undefined;
 
   let result: RunResult | undefined;
@@ -175,7 +200,7 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
         if (notRun.length) write(io.stderr, `lether: the command's shell lines were not run: ${notRun.join("; ")}`);
       }
     }
-    if (!usageError && !io.signal?.aborted) result = await surface.lether.run(text, io.signal);
+    if (!usageError && !signal.aborted) result = await surface.lether.run(text, signal);
   } catch (cause) {
     error = message(cause);
   } finally {
@@ -184,8 +209,9 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     } finally {
       stopWatching();
       stopProgress();
-      await surface.close(io.signal?.aborted ? "The run was interrupted." : "The run finished.");
+      await closeSurface(surface, signal.aborted ? "The run was interrupted." : "The run finished.");
       await pump;
+      out.release();
     }
   }
 
@@ -194,7 +220,8 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     return 2;
   }
   const interrupted = Boolean(io.signal?.aborted);
-  const exitCode = interrupted ? 130 : error !== undefined || !result?.complete ? 1 : 0;
+  // 141 is what a shell reports for a writer stopped by SIGPIPE.
+  const exitCode = out.isClosed() ? 141 : interrupted ? 130 : error !== undefined || !result?.complete ? 1 : 0;
   const output: HeadlessResult = {
     type: "result",
     result: result?.text ?? "",
@@ -207,7 +234,7 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     notRun,
     ...(result?.stopped ? { stopped: result.stopped } : {}),
     ...(error !== undefined ? { error } : {}),
-    interrupted,
+    interrupted: interrupted || out.isClosed(),
     ...(summary?.sessionId ? { sessionId: summary.sessionId } : {}),
     model: chosen.setup.label,
     usage: summary?.usage ?? {},
@@ -216,16 +243,58 @@ export async function runHeadless(io: MainIo, values: Values, positionals: strin
     exitCode,
   };
 
+  if (out.isClosed()) {
+    write(io.stderr, "lether: standard output was closed; the run was stopped and the session saved.");
+    return exitCode;
+  }
   if (format === "text") {
-    if (output.result) write(io.stdout, output.result);
-    if (output.report) write(io.stdout, `\n${output.report}`);
+    if (output.result) await out.write(output.result.endsWith("\n") ? output.result : `${output.result}\n`);
+    if (output.report) await out.write(`\n${output.report}${output.report.endsWith("\n") ? "" : "\n"}`);
     if (error !== undefined) write(io.stderr, `lether: the turn failed: ${error}`);
     if (output.questions.length) write(io.stderr, `lether: the turn ended on ${output.questions.length === 1 ? "a question" : "questions"} nobody could answer: ${output.questions.join(" | ")}`);
     if (interrupted) write(io.stderr, "lether: interrupted.");
     else if (!output.complete && error === undefined) write(io.stderr, `lether: the completion gate was not satisfied${output.problems.length ? `: ${output.problems.join(" ")}` : "."}`);
     if (output.sessionId && !values.quiet) write(io.stderr, `lether: session ${output.sessionId} (continue it with --resume ${output.sessionId})`);
   } else {
-    io.stdout.write(`${JSON.stringify(output)}\n`);
+    await out.write(`${JSON.stringify(output)}\n`);
   }
   return exitCode;
+}
+
+/**
+ * Writes that wait for a slow reader (back-pressure) and stop once the
+ * stream fails or closes (EPIPE: the reader went away), instead of
+ * throwing an unhandled 'error' or waiting for a drain that never comes.
+ */
+export function guardOutput(stream: NodeJS.WritableStream): { write(text: string): Promise<void>; isClosed(): boolean; closed: Promise<void>; release(): void } {
+  let closed = false;
+  let markClosed!: () => void;
+  const closedPromise = new Promise<void>((resolve) => { markClosed = resolve; });
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    markClosed();
+  };
+  const onError = (): void => close();
+  stream.on("error", onError);
+  stream.on("close", close);
+  return {
+    closed: closedPromise,
+    isClosed: () => closed,
+    async write(text) {
+      if (closed) return;
+      let flushed: boolean;
+      try {
+        flushed = stream.write(text);
+      } catch {
+        return close();
+      }
+      if (flushed || closed) return;
+      await Promise.race([new Promise<void>((resolve) => stream.once("drain", () => resolve())), closedPromise]);
+    },
+    release() {
+      // The error listener stays: a late EPIPE after the last write must not crash the process either.
+      stream.off("close", close);
+    },
+  };
 }

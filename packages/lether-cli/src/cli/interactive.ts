@@ -7,11 +7,12 @@ import type { TrustStatus } from "lether";
 import type { RunTui } from "../contract.js";
 import { UsageError, str, type Values } from "./args.js";
 import { isTerminal, message, projectRoot, write, type MainIo } from "./io.js";
-import { chooseModel, flagSettings, openRunSurface, sessionChoice, trustNote } from "./session.js";
+import { chooseModel, closeSurface, flagSettings, openRunSurface, parseMaxTurns, sessionChoice, trustNote } from "./session.js";
 
 export async function runInteractive(io: MainIo, values: Values, positionals: string[], runTui: RunTui): Promise<number> {
   if (!isTerminal(io)) throw new UsageError("Standard input is not a terminal. Use lether -p \"<prompt>\" for a run without the terminal interface.");
   if (values["output-format"] !== undefined || values["approve-kinds"] !== undefined) throw new UsageError("--output-format and --approve-kinds apply to headless runs (-p).");
+  parseMaxTurns(str(values["max-turns"]));
   const flags = flagSettings(values);
   const session = sessionChoice(values);
   if (values["no-persist"] && session !== "new") throw new UsageError("--no-persist cannot continue or resume a session.");
@@ -36,19 +37,18 @@ export async function runInteractive(io: MainIo, values: Values, positionals: st
   }
   if (untrusted) write(io.stderr, trustNote(untrusted));
   const initialPrompt = positionals.join(" ").trim();
-  const onAbort = () => { void surface.close("The terminal interface was interrupted."); };
-  io.signal?.addEventListener("abort", onAbort, { once: true });
   try {
+    // A signal (SIGTERM, or SIGINT sent from outside: in raw mode Ctrl+C is a key) makes the interface quit.
     const code = await runTui({
       surface,
       stdin: io.stdin,
       stdout: io.stdout,
       modelLabel: chosen.setup.label,
       ...(initialPrompt ? { initialPrompt } : {}),
+      ...(io.signal ? { signal: io.signal } : {}),
     });
     return io.signal?.aborted ? 130 : code;
   } finally {
-    io.signal?.removeEventListener("abort", onAbort);
-    await surface.close("The terminal interface closed.");
+    await closeSurface(surface, io.signal?.aborted ? "The terminal interface was interrupted." : "The terminal interface closed.");
   }
 }

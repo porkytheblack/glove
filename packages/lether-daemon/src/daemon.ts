@@ -32,6 +32,8 @@ export interface DaemonOptions {
   idleMs?: number;
   maxQueue?: number;
   interactionTimeoutMs?: number;
+  /** How long a request may wait with no client attached before it is cancelled. Default 60 s; 0 turns it off. */
+  unattendedMs?: number;
   persist?: boolean;
   watch?: boolean;
   semantic?: boolean;
@@ -94,6 +96,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       ...(options.idleMs !== undefined ? { idleMs: options.idleMs } : {}),
       ...(options.maxQueue !== undefined ? { maxQueue: options.maxQueue } : {}),
       ...(options.interactionTimeoutMs !== undefined ? { interactionTimeoutMs: options.interactionTimeoutMs } : {}),
+      ...(options.unattendedMs !== undefined ? { unattendedMs: options.unattendedMs } : {}),
       ...(options.persist !== undefined ? { persist: options.persist } : {}),
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
       ...(options.semantic !== undefined ? { semantic: options.semantic } : {}),

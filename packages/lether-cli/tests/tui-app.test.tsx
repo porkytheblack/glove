@@ -109,6 +109,7 @@ test("deny leaves the file alone and the model's next step is shown", async () =
     const approvals = surface.events.history().filter((event) => event.type === "approval.resolved");
     assert.equal(approvals.length, 1);
     assert.equal(approvals[0]!.type === "approval.resolved" && approvals[0]!.note, "not now", "the note reached the broker");
+    assert.match(model.requests.at(-1)!.lastResult, /The user declined this call: not now/, "the model is told who declined and why");
   } finally {
     app.unmount();
     await surface.close();
@@ -247,7 +248,7 @@ test("/help, /cost and an unknown command render", async () => {
 
     await app.type("/mode auto");
     await app.enter();
-    await frameHas(app, "fixed when the session starts");
+    await frameHas(app, "The permission mode is auto now");
   } finally {
     app.unmount();
     await surface.close();
@@ -272,6 +273,9 @@ test("Esc interrupts a slow turn and the prompt comes back; input typed meanwhil
     await app.enter();
     let frame = await frameHas(app, "queued (1)");
     assert.match(frame, /1\. And then this\./);
+    // On a slow machine Esc could land before the model is called at all; the queued
+    // prompt would then take the hanging step and the test would wait it out.
+    await until(() => model.requests.length >= 1, 30_000, "the model to be asked");
     await app.write(KEY.escape);
     frame = await frameHas(app, "Second prompt answered.", 60_000);
     assert.match(frame, /Interrupted\./);
@@ -297,6 +301,37 @@ test("Ctrl+C interrupts a running turn, and a second Ctrl+C quits with 0", async
     await app.write(KEY.ctrlC);
     await until(() => app.exits.length === 1, 10_000, "the app to exit");
     assert.deepEqual(app.exits, [0]);
+  } finally {
+    app.unmount();
+    await surface.close();
+  }
+});
+
+test("/mode switches the live session's permission mode: an edit no longer asks; an unknown mode changes nothing", async () => {
+  const model = new ScriptedModel({
+    root: [
+      { call: "read", input: { path: "a.txt" } },
+      { call: "edit", input: { path: "a.txt", old: "one", new: "two" } },
+      { say: "Edited without asking." },
+    ],
+  });
+  const { surface, root } = await testSurface(model);
+  const app = await renderApp(surface);
+  try {
+    await app.type("/mode sideways");
+    await app.enter();
+    await frameHas(app, "Unknown mode sideways");
+    assert.equal(surface.lether.root.mode, "default");
+    await app.type("/mode accept-edits");
+    await app.enter();
+    await frameHas(app, "The permission mode is accept-edits now (was default)");
+    assert.equal(surface.lether.root.mode, "accept-edits");
+    await app.type("Change one to two.");
+    await app.enter();
+    const frame = await frameHas(app, "Edited without asking.");
+    assert.match(frame, /accept-edits/, "the status shows the live mode");
+    assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "two\n");
+    assert.equal(surface.events.history().filter((event) => event.type === "approval.requested").length, 0);
   } finally {
     app.unmount();
     await surface.close();

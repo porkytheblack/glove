@@ -33,6 +33,8 @@ export interface SessionContext {
   /** A model for a name the settings give a role (`models.lead`), as `assemble` asks. */
   resolveModel: (name: string) => ModelChoice | undefined;
   assemble: { semantic?: boolean; watch?: boolean; stateDir?: string; external?: boolean };
+  /** The most model calls one prompt turn may make. */
+  maxTurns?: number;
   log: (line: string) => void;
 }
 
@@ -164,6 +166,7 @@ export class AcpSession {
       ...(context.assemble.semantic !== undefined ? { semantic: context.assemble.semantic } : {}),
       ...(context.assemble.watch !== undefined ? { watch: context.assemble.watch } : {}),
       ...(context.assemble.stateDir ? { stateDir: context.assemble.stateDir } : {}),
+      ...(context.maxTurns !== undefined ? { maxTurns: context.maxTurns } : {}),
       events: { ...(context.assemble.external !== undefined ? { external: context.assemble.external } : {}) },
       interactions: {
         alwaysAllow: (rules: string[]) => {
@@ -486,13 +489,20 @@ export class AcpSession {
   // ── interactions ──────────────────────────────────────────────────────
 
   private async onInteraction(request: PendingInteraction): Promise<void> {
+    // After session/cancel the editor is owed no new prompts for the cancelled turn: a call the
+    // turn reaches before it notices the abort is refused here.
+    if (this.closed || this.turn?.controller.signal.aborted) {
+      this.surface.interactions.respond(request.id, request.kind === "approval" ? { decision: "deny", note: "the turn was cancelled in the editor, so the editor was not asked" } : { answer: undefined });
+      return;
+    }
     try {
       if (request.kind === "approval") await this.permission(request);
       else await this.question(request);
     } catch (cause) {
-      this.context.log(`${this.id}: ${request.id}: ${cause instanceof Error ? cause.message : String(cause)}`);
+      const message = cause instanceof Error ? cause.message : String(cause);
+      this.context.log(`${this.id}: ${request.id}: ${message}`);
       // Whatever went wrong, the turn must not wait forever: deny, or leave the question unanswered.
-      this.surface.interactions.respond(request.id, request.kind === "approval" ? { decision: "deny", note: "The editor did not answer." } : { answer: undefined });
+      this.surface.interactions.respond(request.id, request.kind === "approval" ? { decision: "deny", note: `the editor answered the permission request with an error, not a choice (${clip(scrub(message), 200)})` } : { answer: undefined });
     }
   }
 
@@ -529,11 +539,15 @@ export class AcpSession {
       this.outgoing.delete(controller);
     }
     const outcome = response.outcome;
-    const decision = outcome.outcome === "selected" && outcome.optionId === "allow" ? "allow"
-      : outcome.outcome === "selected" && outcome.optionId === "allow-always" && request.alwaysAllow.length ? "allow-always"
-      : "deny";
+    const chosen = outcome.outcome === "selected" ? options.find((option) => option.optionId === outcome.optionId) : undefined;
+    const decision = chosen?.optionId === "allow" ? "allow" : chosen?.optionId === "allow-always" ? "allow-always" : "deny";
+    // What the model is told: the option the person picked, by its label, or how the request ended.
+    const note = outcome.outcome === "cancelled" ? "the editor cancelled the permission request before anyone chose"
+      : !chosen ? `the editor answered with an option Lether did not offer (${clip(scrub(String(outcome.optionId)), 80)})`
+      : decision === "deny" ? `they chose "${chosen.name}" in the editor`
+      : undefined;
     // A cancelled request was answered already by cancelAll; respond then reports there is nothing open, which is fine.
-    this.surface.interactions.respond(request.id, { decision, ...(outcome.outcome === "cancelled" ? { note: "The request was cancelled." } : decision === "deny" ? { note: "The user rejected it in the editor." } : {}) });
+    this.surface.interactions.respond(request.id, { decision, ...(note ? { note } : {}) });
     if (call.synthetic) {
       this.update(call, { status: decision === "deny" ? "failed" : "completed" });
       this.calls.delete(call.id);
@@ -658,7 +672,9 @@ export class AcpSession {
     const mode = this.mode;
     const flags = this.flags;
     for (const stop of this.unsubscribe.splice(0)) stop();
-    await this.surface.close("The session is reopening with the project trusted.");
+    const reopening = "The session is reopening with the project trusted.";
+    this.surface.interactions.close(reopening);
+    await this.surface.close(reopening);
     await this.attach(this.id, flags, true);
     this.surface.lether.root.mode = mode;
     this.told = true;
@@ -719,6 +735,9 @@ export class AcpSession {
     await this.flush();
     this.closed = true;
     for (const stop of this.unsubscribe.splice(0)) stop();
+    // Closed first, so an approval a background thread asks for while the session is disposed is
+    // denied at once instead of holding the dispose up.
+    this.surface.interactions.close(reason);
     await this.surface.close(reason);
   }
 }

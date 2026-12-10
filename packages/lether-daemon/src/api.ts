@@ -14,6 +14,8 @@ export const createSessionBody = z.object({
   trust: z.enum(["stored", "trusted", "untrusted"]).optional(),
   resume: z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/).optional(),
   label: label.optional(),
+  /** The most model calls one turn may make. */
+  maxTurns: z.number().int().min(1).max(1000).optional(),
 }).strict();
 
 export const promptBody = z.object({

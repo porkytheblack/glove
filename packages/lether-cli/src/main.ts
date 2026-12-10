@@ -13,6 +13,14 @@ process.on("warning", (warning: Error & { code?: string }) => {
   process.stderr.write(`${warning.name}: ${warning.message}\n`);
 });
 
+// A reader that went away (`lether --help | head -1`) is EPIPE on the next write: where a run is
+// writing, the headless code stops the run; anywhere else it must just not crash the process.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+  });
+}
+
 const controller = new AbortController();
 let signals = 0;
 const onSignal = (signal: NodeJS.Signals) => {
@@ -27,6 +35,15 @@ const onSignal = (signal: NodeJS.Signals) => {
 process.on("SIGINT", onSignal);
 process.on("SIGTERM", onSignal);
 
+// Node leaves when nothing keeps its event loop alive, even while main still waits (a close held
+// up by an unref'd timer): that must not look like success.
+let settled = false;
+process.on("exit", (code) => {
+  if (settled || code !== 0) return;
+  try { process.stderr.write("lether: stopped before the session finished closing.\n"); } catch { /* stderr is gone */ }
+  process.exitCode = 1;
+});
+
 main(process.argv.slice(2), {
   stdin: process.stdin,
   stdout: process.stdout,
@@ -37,6 +54,7 @@ main(process.argv.slice(2), {
   isTTY: Boolean(process.stdin.isTTY),
 }).then(
   (code) => {
+    settled = true;
     process.exitCode = code;
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
@@ -44,6 +62,7 @@ main(process.argv.slice(2), {
     if (process.stdin.isTTY) process.stdin.pause();
   },
   (error) => {
+    settled = true;
     process.stderr.write(`lether: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   },
