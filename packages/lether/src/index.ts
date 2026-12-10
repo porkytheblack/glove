@@ -82,3 +82,4 @@ export {
   type PendingInteraction, type PendingApproval, type PendingQuestion, type RespondResult,
   type View as EventView, type ThreadView, type TranscriptEntry, type ToolEntry, type SessionStatus, type UsageTotals,
 } from "./events/index.js";
+export { openSurface, type Surface, type SurfaceOptions } from "./surface.js";
