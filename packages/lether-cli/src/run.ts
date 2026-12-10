@@ -1,14 +1,68 @@
-/** What `main` reads and writes; tests pass their own. */
-export interface MainIo {
-  stdin: NodeJS.ReadableStream;
-  stdout: NodeJS.WritableStream;
-  stderr: NodeJS.WritableStream;
-  env: Record<string, string | undefined>;
-  cwd: string;
+/**
+ * The lether command as a function: arguments and streams in, an exit code
+ * out. It never exits the process and never reads the process's environment
+ * or directory; `main.ts` wires those in.
+ */
+import { SUBCOMMANDS, UsageError, parseCommandLine, type Subcommand } from "./cli/args.js";
+import { doctorCommand } from "./cli/commands/doctor.js";
+import { mcpCommand } from "./cli/commands/mcp.js";
+import { pluginCommand } from "./cli/commands/plugin.js";
+import { rewindCommand } from "./cli/commands/rewind.js";
+import { sessionsCommand } from "./cli/commands/sessions.js";
+import { trustCommand } from "./cli/commands/trust.js";
+import { runHeadless } from "./cli/headless.js";
+import { MAIN_HELP, commandHelp } from "./cli/help.js";
+import { runInteractive } from "./cli/interactive.js";
+import { message, write, type MainIo } from "./cli/io.js";
+import { versionText } from "./cli/version.js";
+
+export type { MainIo } from "./cli/io.js";
+export type { HeadlessResult, OutputFormat } from "./cli/headless.js";
+
+function usage(io: MainIo, error: UsageError): number {
+  write(io.stderr, `lether: ${error.message}\n`);
+  write(io.stderr, error.topic && error.topic !== "help" ? commandHelp(error.topic) : MAIN_HELP);
+  return 2;
 }
 
 /** Run the lether command and return its exit code. */
 export async function main(argv: ReadonlyArray<string>, io: MainIo): Promise<number> {
-  io.stderr.write(`lether: nothing is implemented yet (${argv.length} argument${argv.length === 1 ? "" : "s"}).\n`);
-  return 2;
+  try {
+    const { subcommand, values, positionals } = parseCommandLine(argv);
+    if (values.version) {
+      io.stdout.write(versionText());
+      return 0;
+    }
+    if (subcommand === "help" || (values.help && !subcommand)) {
+      const topic = subcommand === "help" ? positionals[0] : undefined;
+      if (topic === undefined) {
+        write(io.stdout, MAIN_HELP);
+        return 0;
+      }
+      if (!(SUBCOMMANDS as ReadonlyArray<string>).includes(topic)) throw new UsageError(`There is no command ${topic}. Commands: ${SUBCOMMANDS.join(", ")}.`);
+      write(io.stdout, commandHelp(topic as Subcommand));
+      return 0;
+    }
+    if (values.help && subcommand) {
+      write(io.stdout, commandHelp(subcommand));
+      return 0;
+    }
+    switch (subcommand) {
+      case "sessions": return await sessionsCommand(io, values, positionals);
+      case "trust": return await trustCommand(io, values, positionals);
+      case "doctor": return await doctorCommand(io, values, positionals);
+      case "plugin": return await pluginCommand(io, values, positionals);
+      case "mcp": return await mcpCommand(io, values, positionals);
+      case "rewind": return await rewindCommand(io, values, positionals);
+      case undefined: break;
+    }
+    if (values.json) throw new UsageError("--json is for subcommands; use --output-format json with -p.");
+    if (values.print) return await runHeadless(io, values, positionals);
+    // The interface (ink, react) is loaded only when used, so headless runs and subcommands start faster.
+    return await runInteractive(io, values, positionals, io.runTui ?? (await import("./tui/index.js")).runTui);
+  } catch (error) {
+    if (error instanceof UsageError) return usage(io, error);
+    write(io.stderr, `lether: ${message(error)}`);
+    return 1;
+  }
 }
