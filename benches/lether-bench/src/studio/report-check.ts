@@ -69,20 +69,40 @@ export interface ReportParts {
   sourcesHeading?: string;
 }
 
-/** Split a report's text into its predictions part (from a heading about 2027 to the sources note or the end) and the rest. */
+/** A line as it repeats from page to page: a running header or footer, with its page number taken off. */
+const furnitureKey = (line: string): string =>
+  line.trim().replace(/^(?:page\s*)?\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?\s+(?=\D)/i, "").replace(/\s+(?:page\s*)?\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?$/i, "").toLowerCase();
+const FURNITURE_REPEATS = 3;
+/** A heading as a table of contents repeats it: without its number, its dot leader and page number, or a bracketed note. */
+const headingKey = (line: string): string =>
+  line.trim().replace(/^\d+(?:\.\d+)*[.)]?\s+/, "").replace(/[\s.·…]+\d{1,3}$/, "").replace(/\s*\(.*$/, "").toLowerCase();
+
+/**
+ * Split a report's text into its predictions part (from a heading about 2027 to the sources note or the end) and
+ * the rest. The title, a table of contents and a running header can all name 2027 before the part itself, so a
+ * line that repeats from page to page is not a heading, and a candidate counts only when enough text follows it
+ * before the next sources heading; when a later candidate repeats the chosen heading, the later one is the part.
+ */
 export function splitReport(text: string): ReportParts {
   const lines = text.split("\n");
+  const repeats = new Map<string, number>();
+  for (const line of lines) if (line.trim()) repeats.set(furnitureKey(line), (repeats.get(furnitureKey(line)) ?? 0) + 1);
+  const furniture = (line: string): boolean => (repeats.get(furnitureKey(line)) ?? 0) >= FURNITURE_REPEATS;
+  const sourcesHeading = (line: string): boolean => SOURCES_HEADING(line) && !furniture(line);
   const summary = lines.find(SUMMARY_HEADING)?.trim();
-  // The title and a table of contents can name 2027 before the part itself: take the first candidate after the
-  // executive summary that has text after it, preferring a heading that says "prediction".
   const summaryAt = lines.findIndex(SUMMARY_HEADING);
-  const candidates = lines.map((line, i) => (PREDICTIONS_HEADING(line) && i > summaryAt ? i : -1)).filter((i) => i >= 0);
-  const withText = candidates.filter((i) => countWords(lines.slice(i + 1, i + 40).join(" ")) >= 60);
-  const start = withText.find((i) => /predict/i.test(lines[i]!)) ?? withText[0] ?? candidates[candidates.length - 1] ?? -1;
-  const sourcesAt = lines.findIndex((line, i) => i > start && start >= 0 && SOURCES_HEADING(line));
-  const sources = lines.find(SOURCES_HEADING)?.trim();
+  const endAfter = (start: number): number => {
+    const at = lines.findIndex((line, i) => i > start && sourcesHeading(line));
+    return at === -1 ? lines.length : at;
+  };
+  const candidates = lines.map((line, i) => (PREDICTIONS_HEADING(line) && !furniture(line) && i > summaryAt ? i : -1)).filter((i) => i >= 0);
+  const withText = candidates.filter((i) => countWords(lines.slice(i + 1, endAfter(i)).join(" ")) >= REPORT_LIMITS.predictionsMinWords);
+  const first = withText.find((i) => /predict/i.test(lines[i]!)) ?? withText[0];
+  const same = first === undefined ? [] : withText.filter((i) => i > first && (headingKey(lines[first]!).startsWith(headingKey(lines[i]!)) || headingKey(lines[i]!).startsWith(headingKey(lines[first]!))));
+  const start = same[same.length - 1] ?? first ?? candidates[candidates.length - 1] ?? -1;
+  const sources = (lines.find(sourcesHeading) ?? lines.find(SOURCES_HEADING))?.trim();
   if (start === -1) return { body: text, predictions: "", ...(summary ? { summaryHeading: summary } : {}), ...(sources ? { sourcesHeading: sources } : {}) };
-  const end = sourcesAt === -1 ? lines.length : sourcesAt;
+  const end = endAfter(start);
   return {
     body: [...lines.slice(0, start), ...lines.slice(end)].join("\n"),
     predictions: lines.slice(start, end).join("\n"),

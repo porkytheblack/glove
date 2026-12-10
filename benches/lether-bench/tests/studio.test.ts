@@ -85,6 +85,43 @@ test("report parts: the predictions part runs from a heading about 2027 to the s
   assert.doesNotMatch(parts.body, /prediction$/m);
 });
 
+test("report parts: a running header that names 2027 is not the predictions heading, nor is its sources line the end", () => {
+  const filler = "word ".repeat(80);
+  const header = ["The State of AI in 2026 | predictions for 2027", "Sources: the study and the 2026 data pages"];
+  const page = (n: number, ...body: string[]) => [...header, ...body, `Page ${n}`];
+  const text = [
+    "The State of AI in 2026", "Executive summary", filler,
+    ...page(2, "1. Volume in 2026", filler), ...page(3, "2. Prices in 2026", filler),
+    ...page(4, "6. Predictions for 2027", "PREDICTION 1 (of 2)", filler, "PREDICTION 2 (of 2)", filler),
+    ...page(5, "7. Note on sources and method", "notes"),
+  ].join("\n");
+  const parts = splitReport(text);
+  assert.equal(parts.predictionsHeading, "6. Predictions for 2027");
+  assert.equal(parts.sourcesHeading, "7. Note on sources and method");
+  assert.ok(parts.predictions.split(/\s+/).length >= 160, parts.predictions);
+  assert.match(parts.predictions, /PREDICTION 2 \(of 2\)/);
+  assert.match(parts.body, /1\. Volume in 2026/);
+});
+
+test("report parts: a contents line that names the predictions part is not the part", () => {
+  const filler = "word ".repeat(80);
+  const text = [
+    "The State of AI in 2026", "Executive summary", filler,
+    "Contents", "1. Volume in 2026 ........ 2", "6. Predictions for 2027 (each labelled and argued from the data)", "7. Sources and method",
+    "1. Volume in 2026", filler, filler,
+    "6. Predictions for 2027", "PREDICTION 1", filler, "PREDICTION 2", filler,
+    "7. Sources and method", "notes",
+  ].join("\n");
+  const parts = splitReport(text);
+  assert.equal(parts.predictionsHeading, "6. Predictions for 2027");
+  assert.ok(parts.predictions.split(/\s+/).length >= 160, parts.predictions);
+  assert.match(parts.body, /1\. Volume in 2026\nword/);
+  // With no sources line in the contents, the contents line has the whole report after it: the heading that repeats it is the part.
+  const loose = splitReport(text.replace("7. Sources and method\n1. Volume", "1. Volume"));
+  assert.equal(loose.predictionsHeading, "6. Predictions for 2027");
+  assert.match(loose.body, /1\. Volume in 2026\nword/);
+});
+
 // ---------- Cache, skills setting, output limit (no tools) ----------
 
 test("the cache directory is ignored by git, and a task without its cache fails with one line naming the sources command", () => {
