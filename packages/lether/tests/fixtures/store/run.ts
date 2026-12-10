@@ -4,18 +4,19 @@
  *   hold  <root> <home> <session>  open a session and keep it open
  *   turn1 <root> <home>            run turn one in a new session, then exit
  *   turn2 <root> <home>            continue the latest session with turn two
- *   die   <root> <home>            start a turn and die in the middle of it
+ *   die   <root> <home> <state>    start a turn and die in the middle of it; the caller
+ *                                  owns <state>, since a killed process cleans up nothing
  */
 import { createLether } from "../../../src/index.js";
 import { openSession } from "../../../src/store/index.js";
 import { ScriptedModel, tempState } from "../../helpers.js";
 import { BASE, DYING, TURN_ONE, TURN_TWO, crashExtension } from "../../store-helpers.js";
 
-const [mode, root, home, session] = process.argv.slice(2) as [string, string, string, string | undefined];
+const [mode, root, home, last] = process.argv.slice(2) as [string, string, string, string | undefined];
 
 async function main(): Promise<void> {
   if (mode === "hold") {
-    await openSession({ root, home, session: session! });
+    await openSession({ root, home, session: last! });
     console.log("held");
     setInterval(() => undefined, 1000);
     return;
@@ -32,7 +33,7 @@ async function main(): Promise<void> {
   if (mode === "die") {
     const opened = await openSession({ root, home, session: "new" });
     console.log(JSON.stringify({ sessionId: opened.sessionId, pid: process.pid }));
-    const agent = createLether({ root, stateDir: tempState(), model: new ScriptedModel(DYING), ...BASE, extensions: [opened.extension, crashExtension()] });
+    const agent = createLether({ root, stateDir: last!, model: new ScriptedModel(DYING), ...BASE, extensions: [opened.extension, crashExtension()] });
     await agent.run("Fix sum.");
     throw new Error("the turn should have killed this process");
   }

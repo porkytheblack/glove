@@ -44,6 +44,12 @@ export interface TurnResult {
   /** Set when a budget (tokens or wall time) ended the turn: what ran out. */
   stopped?: string;
   /**
+   * Set when the model's last reply was cut off at its output limit and still was after the
+   * retries Lether allows: why it counts as cut off (the stop reason the adapter gave). Such a
+   * turn is not complete.
+   */
+  cutOff?: string;
+  /**
    * Checks the host ran itself in this turn, to complete a task or to pass
    * the completion gate, instead of sending the model back for them.
    */

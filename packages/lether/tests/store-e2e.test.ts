@@ -63,7 +63,8 @@ test("store: the same two turns in two separate node processes", async () => {
 test("store: a run that died mid-turn is resumed knowingly, and its child can be continued", async () => {
   const home = tempHome();
   const root = tempProject(BUGGY_PROJECT);
-  const died = await runScript(FIXTURE, ["die", root, home]);
+  // The process is killed, so its exit cleanup never runs: the state directory is this process's.
+  const died = await runScript(FIXTURE, ["die", root, home, tempState()]);
   assert.equal(died.signal, "SIGKILL", died.stderr);
   const { sessionId, pid } = JSON.parse(died.stdout.split("\n")[0]!) as { sessionId: string; pid: number };
   const [listed] = listSessions({ root, home });

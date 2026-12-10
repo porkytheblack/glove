@@ -5,8 +5,9 @@
  */
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
-import { PathError, normalizePath, withAccess, type AccessPolicy, type Vfs, type VfsEntry, type VfsStat } from "glove-vfs";
+import { basename, dirname, join, sep } from "node:path";
+import { AccessError, PathError, accessFor, normalizePath, withAccess, type AccessPolicy, type Vfs, type VfsEntry, type VfsStat } from "glove-vfs";
+import { physicalPath, rootRelative, within } from "../physical.js";
 import type { HostWorkbench } from "../workbench.js";
 
 /**
@@ -41,8 +42,36 @@ export const DEFAULT_WORKBENCH_ACCESS: AccessPolicy = {
 export class WorkbenchFs implements Vfs {
   private readonly root: string;
 
-  constructor(root: string, private readonly bench?: HostWorkbench) {
+  /**
+   * `fence`: the access policy `withAccess` applies by name, applied here
+   * again to where a link leads, so `notes.txt` linked to `.env` is not a
+   * way round it.
+   */
+  constructor(root: string, private readonly bench?: HostWorkbench, private readonly fence?: AccessPolicy) {
     this.root = realpathSync(root);
+  }
+
+  /** Where a host path really leads, as a virtual path; undefined when it leads nowhere inside. */
+  private physicalVirtual(host: string, followFinal = true): string | undefined {
+    const physical = followFinal ? physicalPath(host) : (() => {
+      const parent = physicalPath(dirname(host));
+      return parent === undefined ? undefined : join(parent, basename(host));
+    })();
+    if (physical === undefined || !within(this.root, physical)) return undefined;
+    const relative = rootRelative(this.root, physical);
+    return relative === "." ? "/" : `/${relative}`;
+  }
+
+  /** Refuse an operation whose path leads, through a link, to one the fence keeps from it. */
+  private fenced(path: string, host: string, need: "read" | "write", op: string, followFinal = true): void {
+    if (!this.fence) return;
+    const named = normalizePath(path);
+    const real = this.physicalVirtual(host, followFinal);
+    if (real === undefined || real === named) return;
+    const access = accessFor(this.fence, real);
+    if (access === "none" || (need === "write" && access === "read")) {
+      throw new AccessError(`cannot ${op} ${named}: it leads through a link to ${real}, which is ${access === "none" ? "not readable" : "read-only"} under this filesystem's access policy`);
+    }
   }
 
   /** The host path for a virtual path, refusing any that leaves the root, through a link or otherwise. */
@@ -68,12 +97,14 @@ export class WorkbenchFs implements Vfs {
 
   async read(path: string): Promise<Uint8Array> {
     const host = await this.host(path);
+    this.fenced(path, host, "read", "read");
     return new Uint8Array(await readFile(host));
   }
 
   async write(path: string, data: Uint8Array): Promise<void> {
     const host = await this.host(path);
     if (host === this.root) throw new PathError("cannot write to the root directory");
+    this.fenced(path, host, "write", "write");
     await mkdir(dirname(host), { recursive: true });
     // A dangling link at the target would otherwise be followed on write.
     const existing = await lstat(host).catch(() => undefined);
@@ -87,12 +118,15 @@ export class WorkbenchFs implements Vfs {
     if (p === "/") throw new PathError("cannot remove the root directory");
     // The link itself is removed, never what it points to.
     const host = await this.host(p, { followFinal: false });
+    this.fenced(p, host, "write", "rm", false);
     this.bench?.noteOwnWrite(host, null);
     await rm(host, { recursive: true, force: true });
   }
 
   async mkdir(path: string): Promise<void> {
-    await mkdir(await this.host(path), { recursive: true });
+    const host = await this.host(path);
+    this.fenced(path, host, "write", "mkdir");
+    await mkdir(host, { recursive: true });
   }
 
   async exists(path: string): Promise<boolean> {
@@ -101,6 +135,8 @@ export class WorkbenchFs implements Vfs {
 
   async stat(path: string): Promise<VfsStat | null> {
     const host = await this.host(path);
+    // What a link names is as invisible through the link as by its own name.
+    try { this.fenced(path, host, "read", "stat"); } catch { return null; }
     try {
       const info = await stat(host);
       return { kind: info.isDirectory() ? "dir" : "file", size: info.isDirectory() ? 0 : info.size, mtime: info.mtimeMs };
@@ -122,6 +158,7 @@ export class WorkbenchFs implements Vfs {
         // A link is listed by what it points to, and only when that is inside.
         const real = await realpath(child).catch(() => undefined);
         if (!real || !(real === this.root || real.startsWith(this.root + sep))) continue;
+        if (this.fence && accessFor(this.fence, `/${rootRelative(this.root, real)}`) === "none") continue;
       }
       const target = await stat(child).catch(() => undefined);
       if (!target) continue;
@@ -158,7 +195,7 @@ export class WorkbenchFs implements Vfs {
  * the bare tree; by default `DEFAULT_WORKBENCH_ACCESS` fences it.
  */
 export function workbenchFs(checkout: HostWorkbench | string, options: { access?: AccessPolicy | false } = {}): Vfs {
-  const fs = typeof checkout === "string" ? new WorkbenchFs(checkout) : new WorkbenchFs(checkout.root, checkout);
-  if (options.access === false) return fs;
-  return withAccess(fs, options.access ?? DEFAULT_WORKBENCH_ACCESS);
+  const access = options.access === false ? undefined : options.access ?? DEFAULT_WORKBENCH_ACCESS;
+  const fs = typeof checkout === "string" ? new WorkbenchFs(checkout, undefined, access) : new WorkbenchFs(checkout.root, checkout, access);
+  return access ? withAccess(fs, access) : fs;
 }

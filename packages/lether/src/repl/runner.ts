@@ -107,18 +107,27 @@ export async function runReplProgram(code: string, options: RunProgramOptions): 
     session, thread, workbench, signal: controller.signal,
     checkRead(path, fn) {
       let relative: string;
+      let decided: string[];
       try {
         relative = workbench.relative(path);
+        // A link is decided by its name and by what it names, as the read tool decides it.
+        decided = workbench.decisionPaths(path);
       } catch (cause) {
         return refuse(fn, path, cause instanceof Error ? cause.message : String(cause));
       }
-      const verdict = verdictFor({ tool: "read", kind: "read", paths: [relative] });
+      const verdict = verdictFor({ tool: "read", kind: "read", paths: decided });
       if (verdict.decision === "deny") refuse(fn, relative, verdict.reason);
       if (verdict.decision === "ask") refuse(fn, relative, `${verdict.reason} A program cannot ask for approval; use the read tool for this file.`);
       return relative;
     },
     mayRead(path) {
-      return verdictFor({ tool: "read", kind: "read", paths: [path] }).decision === "allow";
+      let decided: string[];
+      try {
+        decided = workbench.decisionPaths(path, ".");
+      } catch {
+        return false;
+      }
+      return verdictFor({ tool: "read", kind: "read", paths: decided }).decision === "allow";
     },
     check(call, fn) {
       const verdict = verdictFor(call);

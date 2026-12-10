@@ -23,6 +23,7 @@ import {
 } from "./threads.js";
 import { composeBrief } from "./threads/brief.js";
 import { hasUnintegratedWork, lookAtWorktree, openChildWorktree, reopenChildWorktree } from "./threads/worktrees.js";
+import type { NotificationKind } from "./hooks.js";
 import {
   askTool, describeFinding, editTool, globTool, grepTool, messageTool, readTool, shellSummary, shellTool, submitReviewTool,
   tasksTool, verifyTool, writeTool, type Review,
@@ -82,6 +83,13 @@ export interface LetherOptions extends SessionOptions {
   /** The most model calls one turn may make. Default 120. */
   maxTurns?: number;
   gate?: { strictness?: GateStrictness; maxRounds?: number };
+  /**
+   * The model's output-token limit, as its adapter was built with. Lether builds no adapter, so it
+   * cannot read it; it is only needed for adapters that do not report why a reply stopped: a reply
+   * of this many output tokens with no tool call is then taken as cut off. Raising the limit itself
+   * is the adapter's `maxTokens`.
+   */
+  outputLimit?: number;
   /**
    * Add tools to a thread's agent before it is built (MCP servers, skills).
    * Whatever is added is put behind the gateway like Lether's own tools.
@@ -143,6 +151,14 @@ function lastText(result: ModelPromptResult | Message | undefined): string {
   }
   return result.text ?? "";
 }
+
+/** Stop reasons adapters give for a reply that hit the output limit (Anthropic and Bedrock, OpenAI-style, Gemini). */
+const CUT_OFF_REASONS = new Set(["max_tokens", "length", "max_output_tokens"]);
+/** How many times one turn is sent back for a reply cut off at the output limit. */
+const CUT_OFF_RETRIES = 2;
+
+const CUT_OFF_MESSAGE = "Your last reply was cut off at the model's output limit before any tool call or answer, so nothing in it was done or delivered. Do not work long computations or long files out in the reply: run them with a tool (execute_js or shell) or write them with the write or edit tool, and keep the reply itself short. Carry on from where you were.";
+const EMPTY_MESSAGE = "You ended the turn without an answer: your last reply had no text and no tool call. Finish the work, or say what you did and found.";
 
 const runSchema = z.object({
   goal: z.string().describe("What to do, where, and what to report; it sees nothing else unless context is fork."),
@@ -235,6 +251,11 @@ export class Lether {
   private readonly compactionNotes = new Map<string, string>();
   /** Threads whose conversation is being compacted: their model requests go to the compact role's model. */
   private readonly compacting = new Set<string>();
+  /**
+   * Per thread, how its latest turn request (not compaction) ended, as the adapter reported it:
+   * the result Glove returns carries no stop reason, only the subscriber events do.
+   */
+  private readonly lastResponse = new Map<string, { request: string; stopReason?: string; toolCalls: number; tokensOut?: number }>();
   /** Threads being built: a second caller waits for the first build. */
   private readonly building = new Map<string, Promise<Live>>();
   /** Background children by thread id. */
@@ -287,6 +308,7 @@ export class Lether {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.session.ending.abort();
     await this.stopAllChildren();
     await this.settleWorktrees();
     for (const stop of this.unhook.splice(0)) stop();
@@ -390,11 +412,36 @@ export class Lether {
     const maxRounds = this.options.gate?.maxRounds ?? 3;
     const strictness = this.options.gate?.strictness ?? "standard";
     this.hostChecks.set(thread.id, 0);
-    let reply = lastText(await glove.processRequest(text, signal));
+    this.lastResponse.delete(thread.id);
+    let result: ModelPromptResult | Message | undefined = await glove.processRequest(text, signal);
+    let reply = lastText(result);
+    // Whether the turn's last model reply was empty; a later round with nothing to process keeps it.
+    let empty = result !== undefined && reply === "";
     let rounds = 0;
     let gate: GateResult;
     let stopped: string | undefined;
+    let cutOff: string | undefined;
+    let cutRetries = 0;
+    let emptyRetried = false;
+    let halted = false;
+    let sent = 0;
+    // Sending the model back to the same thread, for the gate or for a reply that did not land.
+    const sendBack = async (kind: string, content: string): Promise<void> => {
+      await glove.emitEvent({ id: `gate_${thread.id}_${Date.now()}_${kind}_${++sent}`, source: "lether:gate", kind, content, whenIdle: "defer" });
+      result = await glove.processEvents(signal);
+      const next = lastText(result);
+      if (result !== undefined) empty = next === "";
+      if (next) reply = next;
+    };
     for (;;) {
+      stopped = this.budgets.get(thread.id)?.stopped;
+      // A reply cut off at the output limit did nothing, whatever the gate would make of it.
+      cutOff = stopped || signal?.aborted ? undefined : this.cutOff(thread);
+      if (cutOff && cutRetries < CUT_OFF_RETRIES) {
+        cutRetries++;
+        await sendBack("output-limit", CUT_OFF_MESSAGE);
+        continue;
+      }
       gate = await completionGate(session.sessionFor(thread), thread, { strictness, reply });
       stopped = this.budgets.get(thread.id)?.stopped;
       // When all that is missing is evidence the host can make, it runs the checks itself
@@ -412,36 +459,49 @@ export class Lether {
         const stop = await session.hooks.emit(thread.depth === 0 ? "Stop" : "SubagentStop", { thread: thread.id, reply }, signal);
         // `continue: false` on a Stop hook means stop now, so it overrules a request for more work.
         if (stop.decision === "deny" && stop.stop === undefined) gate = { ...gate, ok: false, problems: [stop.reason ?? "A Stop hook asked for more work."] };
+        halted = stop.stop !== undefined;
       }
       // A child that asked a question and stopped is waiting, not stalling;
       // so is a thread whose turn ended on a question to the user.
       const waiting = (thread.depth > 0 && session.threads.openFor(thread.id).fromMe.length > 0) || gate.questions.length > 0;
-      if (gate.ok || waiting || stopped || rounds >= maxRounds) break;
+      if (cutOff || stopped || signal?.aborted) break;
+      // An empty last reply is sent back once, even past the gate: the turn's result would be
+      // nothing. A thread waiting on a reply or a question may end quietly.
+      if (empty && !waiting && !halted && !emptyRetried) {
+        emptyRetried = true;
+        await sendBack("empty-reply", EMPTY_MESSAGE);
+        continue;
+      }
+      if (gate.ok || waiting || rounds >= maxRounds) break;
       rounds++;
-      await glove.emitEvent({
-        id: `gate_${thread.id}_${Date.now()}_${rounds}`,
-        source: "lether:gate",
-        kind: "completion-gate",
-        content: failures.length ? `${gateMessage(gate, rounds, maxRounds)}\nThe host ran the checks; what failed:\n${failures.join("\n")}` : gateMessage(gate, rounds, maxRounds),
-        whenIdle: "defer",
-      });
-      const next = lastText(await glove.processEvents(signal));
-      if (next) reply = next;
+      await sendBack("completion-gate", failures.length ? `${gateMessage(gate, rounds, maxRounds)}\nThe host ran the checks; what failed:\n${failures.join("\n")}` : gateMessage(gate, rounds, maxRounds));
     }
-    const complete = gate.ok && !stopped;
-    const result: TurnResult = {
+    const cutNote = cutOff ? `The model's last reply was cut off at its output limit (${cutOff}) before any tool call or answer, after ${cutRetries} retr${cutRetries === 1 ? "y" : "ies"}.` : undefined;
+    const complete = gate.ok && !stopped && !cutOff;
+    const turn: TurnResult = {
       text: reply,
-      report: stopped ? `Stopped: ${stopped}.\n${gate.report}` : gate.report,
+      report: [stopped ? `Stopped: ${stopped}.` : "", cutNote ?? "", gate.report].filter(Boolean).join("\n"),
       complete,
       rounds,
-      problems: [...(stopped ? [`Stopped: ${stopped}.`] : []), ...(gate.ok ? [] : gate.problems)],
+      problems: [...(stopped ? [`Stopped: ${stopped}.`] : []), ...(cutNote ? [cutNote] : []), ...(gate.ok ? [] : gate.problems)],
       hostChecks: this.hostChecks.get(thread.id) ?? 0,
       ...(gate.questions.length ? { questions: gate.questions } : {}),
       ...(stopped ? { stopped } : {}),
+      ...(cutOff ? { cutOff } : {}),
     };
-    for (const extension of this.extensions) await extension.afterTurn?.(session, thread, result);
-    await session.hooks.emit("Notification", { thread: thread.id, kind: "turn-finished", complete, rounds, ...(stopped ? { stopped } : {}) }, signal);
-    return result;
+    for (const extension of this.extensions) await extension.afterTurn?.(session, thread, turn);
+    await session.hooks.emit("Notification", { thread: thread.id, kind: "turn-finished" satisfies NotificationKind, complete, rounds, ...(stopped ? { stopped } : {}), ...(cutOff ? { cutOff } : {}) }, signal);
+    return turn;
+  }
+
+  /** Why the thread's latest model reply counts as cut off at the output limit, if it does. */
+  private cutOff(thread: LetherThread): string | undefined {
+    const last = this.lastResponse.get(thread.id);
+    if (!last || last.toolCalls > 0) return undefined;
+    if (last.stopReason !== undefined) return CUT_OFF_REASONS.has(last.stopReason.toLowerCase()) ? `stop reason ${last.stopReason}` : undefined;
+    const limit = this.options.outputLimit;
+    if (limit !== undefined && last.tokensOut !== undefined && last.tokensOut >= limit) return `${last.tokensOut} output tokens, at the limit of ${limit}`;
+    return undefined;
   }
 
   /** Why the thread must stop now, once a budget has run out; remembered for the rest of the run. */
@@ -646,9 +706,30 @@ export class Lether {
     // Plan mode refuses everything but reads and the session's own records, so the model is not offered the rest.
     builder.filterTools(async (tools) => (thread.mode === "plan" ? tools.filter((tool) => PLAN_KINDS.has(kindOf(tool.name))) : tools));
     builder.addSubscriber({
+      // For `model_request` and `model_request_end`: how each turn request ended, for `cutOff`.
+      modelRequests: true,
       record: async (type, data) => {
         if (type === "token_consumption") {
           session.addUsage(thread.id, (data as { consumption: Parameters<Session["addUsage"]>[1] }).consumption);
+        } else if (type === "model_request") {
+          const request = data as { request_id: string; purpose: string };
+          if (request.purpose === "turn") this.lastResponse.set(thread.id, { request: request.request_id, toolCalls: 0 });
+        } else if (type === "model_request_end") {
+          // What every adapter returns, streamed or not: the calls asked for and the output tokens.
+          const end = data as { request_id: string; messages?: ReadonlyArray<Message>; tokens_out?: number };
+          const last = this.lastResponse.get(thread.id);
+          if (last?.request === end.request_id) {
+            if (end.tokens_out !== undefined) last.tokensOut = end.tokens_out;
+            const calls = (end.messages ?? []).reduce((sum, message) => sum + (message.tool_calls?.length ?? 0), 0);
+            last.toolCalls = Math.max(last.toolCalls, calls);
+          }
+        } else if (type === "model_response" || type === "model_response_complete") {
+          const response = data as { stop_reason?: string; tool_calls?: unknown[]; request_id?: string };
+          const last = this.lastResponse.get(thread.id);
+          if (last && (response.request_id === undefined || response.request_id === last.request)) {
+            if (response.stop_reason !== undefined) last.stopReason = response.stop_reason;
+            last.toolCalls = Math.max(last.toolCalls, response.tool_calls?.length ?? 0);
+          }
         } else if (type === "compaction_start") {
           this.compacting.add(thread.id);
           const outcome = await session.hooks.emit("PreCompact", { thread: thread.id, tokens: (data as { current_token_consumption: number }).current_token_consumption });
@@ -766,7 +847,8 @@ export class Lether {
     const prepared: Array<{ thread: LetherThread; spec: RunSpec; fresh: boolean }> = [];
     const undo = async () => {
       for (const entry of prepared) {
-        if (!entry.fresh) continue;
+        // A thread refused before it was registered never existed for anyone.
+        if (!entry.fresh || session.threads.get(entry.thread.id) !== entry.thread) continue;
         session.threads.setStatus(entry.thread.id, "cancelled");
         if (entry.thread.worktree?.state === "open") {
           await session.workbench.removeWorktree(entry.thread.worktree.name, { deleteBranch: true }).catch(() => undefined);
@@ -820,11 +902,12 @@ export class Lether {
           ...(spec.maxTokens ?? this.options.childBudget?.maxTokens ? { maxTokens: spec.maxTokens ?? this.options.childBudget!.maxTokens! } : {}),
           ...(spec.maxSeconds ? { maxWallMs: spec.maxSeconds * 1000 } : this.options.childBudget?.maxWallMs ? { maxWallMs: this.options.childBudget.maxWallMs } : {}),
         };
-        const thread = session.threads.spawn(parent.id, {
+        // Prepared, not registered: a call refused below must not leave a thread anyone saw start.
+        const thread = session.threads.prepare(parent.id, {
           agent, goal: spec.goal, overrides, context: spec.context ?? "fresh", ...(spec.name ? { name: spec.name } : {}),
           isolation: spec.isolation ?? this.kindIsolation(agent),
           ...(spec.background ? { background: true } : {}), ...(spec.detach ? { detach: true } : {}),
-        });
+        }, prepared.filter((entry) => entry.fresh).map((entry) => entry.thread));
         prepared.push({ thread, spec, fresh: true });
       }
       this.checkWriters(parent, prepared.map((entry) => entry.thread));
@@ -833,6 +916,7 @@ export class Lether {
       if (opening && open + opening > limits.maxWorktrees) {
         throw new ThreadError(`${open} worktree${open === 1 ? " is" : "s are"} open and this call would open ${opening} more; the limit is ${limits.maxWorktrees} (threads.maxWorktrees). Integrate or discard one first, or run a thread with isolation "shared".`);
       }
+      for (const entry of prepared) if (entry.fresh) session.threads.register(entry.thread);
     } catch (cause) {
       await undo();
       if (cause instanceof ThreadError) return { ok: false, text: `${cause.message}\nNo thread was started.` };
@@ -1107,10 +1191,16 @@ export class Lether {
     const running = [...this.background.values()].filter((run) => !run.finished);
     if (!running.length) return;
     for (const run of running) this.stopping.set(run.thread.id, "the session ended");
-    const settled = (ms: number) => Promise.race([
-      Promise.all(running.map((run) => run.done)),
-      new Promise<void>((resolve) => setTimeout(resolve, ms).unref()),
-    ]);
+    // The timers hold the event loop on purpose: when nothing else does (an approver waiting on a
+    // promise alone), an unref'd timer would let the process exit with dispose unsettled.
+    const settled = async (ms: number) => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([Promise.all(running.map((run) => run.done)), new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     await settled(DISPOSE_GRACE_MS);
     for (const run of running) if (!run.finished) run.controller.abort();
     await settled(10_000);
@@ -1223,7 +1313,8 @@ export class Lether {
     const answer = await session.approve({ thread: parent.id, call, input: { mode: "merge", branch }, verdict: { decision: "ask", reason } });
     const yes = typeof answer === "boolean" ? answer : answer.allow;
     const note = approvalNote(answer, (text) => session.redact(text));
-    return yes ? undefined : `${note ?? "The user declined the merge."} Use mode apply, or ask what they want.`;
+    const person = typeof answer === "boolean" || answer.answeredBy === undefined || answer.answeredBy === "user";
+    return yes ? undefined : `${note ?? "The user declined the merge."} Use mode apply${person ? ", or ask what they want" : ""}.`;
   }
 
   private async dropWorktree(thread: LetherThread, state: "integrated" | "discarded", reason?: string): Promise<void> {
@@ -1278,7 +1369,7 @@ export class Lether {
       ...this.keptWorktrees.map((kept) => `- ${kept.thread}: ${kept.path} (branch ${kept.branch})${kept.files.length ? `, changes to ${kept.files.slice(0, 10).join(", ")}${kept.files.length > 10 ? ", …" : ""}` : ""}`),
       "Continue the session to integrate or discard them, or remove them with git worktree remove.",
     ].join("\n");
-    await session.hooks.emit("Notification", { thread: this.root.id, kind: "worktrees-kept", text, worktrees: this.keptWorktrees.map((kept) => ({ ...kept })) });
+    await session.hooks.emit("Notification", { thread: this.root.id, kind: "worktrees-kept" satisfies NotificationKind, text, worktrees: this.keptWorktrees.map((kept) => ({ ...kept })) });
   }
 
   // ── the completion gate's thread rules ────────────────────────────────

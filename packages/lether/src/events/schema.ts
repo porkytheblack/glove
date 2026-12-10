@@ -33,7 +33,7 @@
  * | turn.started           | H      | `UserPromptSubmit` (root, unless a hook blocked it) / `SubagentStart` (child) |
  * | turn.finished          | X      | `afterTurn` |
  * | turn.failed            | S      | `turn_end` with status error or aborted |
- * | gate.round             | S      | `event_received` from source `lether:gate` |
+ * | gate.round             | S      | `event_received` from source `lether:gate`: a gate round, or a reply sent back for being cut off at the output limit or empty |
  * | model.request          | S      | `model_request` (subscriber with `modelRequests`); `tools` on a thread's first request and when its tool set changes |
  * | text.delta             | S      | `text_delta`, held back at a word boundary so a secret split across chunks is still redacted |
  * | message                | S      | `model_response_complete` / `model_response`, else `model_request_end` |
@@ -61,7 +61,7 @@
  * | worktrees.kept         | H      | `Notification` of kind `worktrees-kept` |
  * | compaction.started     | S      | `compaction_start` |
  * | compaction.finished    | S      | `compaction_end` |
- * | notification           | H      | every `Notification` |
+ * | notification           | H      | every `Notification`; `kind` is a `NotificationKind` (approval, question, turn-finished, worktrees-kept) |
  * | external.change        | X      | `session.workbench.onExternalChange` |
  * | hook.blocked           | H      | a deny outcome of `PreToolUse`, `PermissionRequest`, `UserPromptSubmit`, `TaskCompleted`, `PostToolUse(Failure)` |
  * | dropped                | —      | written by a consumer's queue (`stream()`, `history()`) where events were dropped |
@@ -131,6 +131,7 @@ export const eventSchemas = {
   "turn.finished": z.object({
     ...onThread, type: z.literal("turn.finished"),
     text, complete: z.boolean(), rounds: count, problems: list(line), questions: list(line), stopped: line.optional(),
+    cutOff: line.optional(),
   }),
   "turn.failed": z.object({ ...onThread, type: z.literal("turn.failed"), error: line, aborted: z.boolean() }),
   "gate.round": z.object({ ...onThread, type: z.literal("gate.round"), message: text }),

@@ -43,7 +43,8 @@ export async function openSurface(options: SurfaceOptions): Promise<Surface> {
     events,
     interactions,
     close: (reason = "the session is closing") => closing ??= (async () => {
-      interactions.cancelAll(reason);
+      // close, not cancelAll: a child that asks during dispose's grace is answered at once too.
+      interactions.close(reason);
       await assembled.dispose();
     })(),
   };

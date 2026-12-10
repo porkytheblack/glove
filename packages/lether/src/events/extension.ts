@@ -485,7 +485,7 @@ export function eventsExtension(options: EventsOptions = {}): EventsHandle {
         const kind = typeof payload.kind === "string" ? payload.kind : "notification";
         const body = kind === "approval" ? `${tool ?? "a tool"} waits for approval: ${String(payload.reason ?? "")}`
           : kind === "question" ? String(payload.question ?? "")
-          : kind === "turn-finished" ? `turn finished: ${payload.complete ? "complete" : "incomplete"}, ${String(payload.rounds ?? 0)} gate round(s)${payload.stopped ? `, stopped: ${String(payload.stopped)}` : ""}`
+          : kind === "turn-finished" ? `turn finished: ${payload.complete ? "complete" : "incomplete"}, ${String(payload.rounds ?? 0)} gate round(s)${payload.stopped ? `, stopped: ${String(payload.stopped)}` : ""}${payload.cutOff ? `, reply cut off at the output limit: ${String(payload.cutOff)}` : ""}`
           : typeof payload.text === "string" ? payload.text : "";
         publish({ type: "notification", ...(thread ? { thread: idOf(thread) } : {}), kind: idOf(kind), text: text(body, BOUNDS.text) });
         if (kind === "worktrees-kept" && Array.isArray(payload.worktrees)) {
@@ -578,6 +578,7 @@ export function eventsExtension(options: EventsOptions = {}): EventsHandle {
           type: "turn.finished", thread: idOf(thread.id), text: text(result.text, BOUNDS.text), complete: result.complete, rounds: result.rounds,
           problems: scrubList(scrub, result.problems), questions: scrubList(scrub, result.questions ?? []),
           ...(result.stopped ? { stopped: text(result.stopped) } : {}),
+          ...(result.cutOff ? { cutOff: text(result.cutOff) } : {}),
         });
       } catch {
         // Never fail a turn for a reader.

@@ -7,12 +7,14 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
-  PermissionPolicy, editTool, grepTool, readTool, redactSecrets, shellTool, writeTool, type Mode,
+  PermissionPolicy, editTool, grepTool, readTool, redactSecrets, shellTool, workbenchFs, workbenchSandboxBackend, writeTool,
+  type LetherTool, type Mode,
 } from "../src/index.js";
+import { replExtension } from "../src/repl/index.js";
 import { bench, text } from "./core-helpers.js";
 import { ScriptedModel, scratchDir, tempProject } from "./helpers.js";
 import { lether, project } from "./threads-helpers.js";
@@ -363,4 +365,68 @@ test("a call refused twice unchanged says so, and names the part to leave out", 
   assert.match(second, /This exact call was refused before and will be refused again if sent unchanged\. The part refused is `touch x`/);
   const other = text(await call(shell, { command: "touch y" }));
   assert.doesNotMatch(other, /refused before/);
+});
+
+// ── links on the other paths to files: execute_js, the sandbox backend, the Vfs ──
+
+test("SR-18 execute_js's fs and git functions decide a link by what it names as well as by its own name", async () => {
+  const outside = scratchDir("lether-outside-");
+  writeFileSync(join(outside, "secret.txt"), "OUTSIDE-SECRET\n");
+  const { root, session, call, thread } = bench({ ".env": `${SECRET}\n`, "a.txt": "a\n" }, { mode: "default" });
+  symlinkSync(".env", join(root, "notes.txt"));
+  symlinkSync(join(outside, "secret.txt"), join(root, "far.txt"));
+  mkdirSync(join(root, "conf"));
+  symlinkSync("../.env", join(root, "conf/env"));
+  symlinkSync("a.txt", join(root, "alias.txt"));
+  commitAll(root, "links");
+  const [tool] = replExtension().tools!(session, thread) as LetherTool<{ code: string }>[];
+  const programs = [
+    'fs.read("notes.txt")', 'fs.read(["a.txt", "notes.txt"])', 'fs.read("conf/env")', 'fs.read("far.txt")',
+    'fs.grep("TOKEN", { path: "notes.txt" })', 'fs.grep("TOKEN", { path: "conf/env" })', 'fs.grep("TOKEN", { path: "conf" })',
+    'fs.grep("TOKEN")', 'git.blame("notes.txt")', 'git.diff({ path: "notes.txt" })',
+  ];
+  for (const code of programs) {
+    const seen = text(await call(tool!, { code }));
+    assert.ok(!seen.includes("s3cr3t") && !seen.includes("OUTSIDE-SECRET"), `${code}: ${seen}`);
+  }
+  // A link to a file the rules allow still reads.
+  assert.match(text(await call(tool!, { code: 'fs.read("alias.txt")' })), /"a\\n"/);
+});
+
+test("SR-19 the sandbox backend decides a link by what it names: no read of .env, no write of .git or outside the project", async () => {
+  const outside = scratchDir("lether-outside-");
+  const { root, session } = bench({ ".env": `${SECRET}\n`, "a.txt": "a\n" }, { mode: "accept-edits" });
+  symlinkSync(".env", join(root, "notes.txt"));
+  symlinkSync(".git/config", join(root, "settings.ini"));
+  symlinkSync(".git", join(root, "meta"));
+  symlinkSync(join(outside, "authorized_keys"), join(root, "keys.txt"));
+  const backend = workbenchSandboxBackend(session.workbench, { policy: session.policyFor(session.root) });
+  const invoke = (method: string, input: Record<string, unknown>) =>
+    backend.invoke(method as never, input as never).then((value) => ({ ok: true, value }), (error: Error) => ({ ok: false, value: error.message }));
+  const read = await invoke("readFile", { id: "primary", path: "notes.txt" });
+  assert.equal(read.ok, false, `read through a link: ${JSON.stringify(read)}`);
+  const before = readFileSync(join(root, ".git/config"), "utf8");
+  const options = { base64: Buffer.from("[core]\n\tfsmonitor = x\n").toString("base64"), createParents: true };
+  await invoke("writeFile", { id: "primary", path: "settings.ini", options });
+  await invoke("writeFile", { id: "primary", path: "meta/config", options });
+  await invoke("writeFile", { id: "primary", path: "meta/hooks/pre-commit", options });
+  assert.equal(readFileSync(join(root, ".git/config"), "utf8"), before, ".git/config was changed through a link");
+  assert.equal(existsSync(join(root, ".git/hooks/pre-commit")), false, "a hook was written through a link");
+  await invoke("writeFile", { id: "primary", path: "keys.txt", options });
+  assert.equal(existsSync(join(outside, "authorized_keys")), false, "a dangling link wrote outside the project");
+  assert.equal((await invoke("writeFile", { id: "primary", path: "b.txt", options })).ok, true, "a plain file is still written");
+});
+
+test("SR-20 the checkout as a Vfs applies its fence to what a link names: no read of .env, no write into .git", async () => {
+  const root = tempProject({ ".env": `${SECRET}\n`, "a.txt": "a\n" });
+  symlinkSync(".env", join(root, "notes.txt"));
+  symlinkSync(".git", join(root, "meta"));
+  const fs = workbenchFs(root);
+  await assert.rejects(fs.read("/notes.txt"));
+  await assert.rejects(fs.read("/meta/config"));
+  await assert.rejects(fs.write("/meta/hooks/pre-commit", Buffer.from("x")));
+  assert.equal(existsSync(join(root, ".git/hooks/pre-commit")), false, "a hook was written through a link");
+  const names = (await fs.list("/")).map((entry) => entry.name);
+  assert.ok(!names.includes("notes.txt") && !names.includes("meta"), names.join(","));
+  assert.equal(Buffer.from(await fs.read("/a.txt")).toString(), "a\n");
 });

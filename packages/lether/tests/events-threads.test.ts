@@ -118,8 +118,7 @@ test("events: a child waiting on approval at dispose is answered once the surfac
   await agent.run("Start slow.");
   await until(() => interactions.pending().length === 1, 20_000, "the child's approval");
   const started = Date.now();
-  // Without this, dispose waits its 2 s grace for the stuck child (on unref'd timers, so with nothing else keeping the
-  // process alive the dispose promise is simply left pending). The broker cannot see dispose start, so the surface cancels first.
+  // The surface cancels first, as openSurface's close does; dispose also answers what is still waiting on its own.
   interactions.cancelAll("The session is ending.");
   await agent.dispose();
   assert.ok(Date.now() - started < 1500, `dispose took ${Date.now() - started} ms`);

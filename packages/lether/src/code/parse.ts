@@ -47,6 +47,20 @@ export interface CodeImport {
   reexport: boolean;
 }
 
+/**
+ * A name a file exports for something under another name: `export { x as y }`
+ * (target `x`), `export { x as y } from "./m"`, `export { default as y } from
+ * "./m"` (target `default`), `export * as ns from "./m"` (target `*`, the
+ * module itself), and `export default x` (name `default`).
+ */
+export interface CodeAlias {
+  name: string;
+  target: string;
+  /** The module it comes from, as written; absent when the target is in this file. */
+  source?: string;
+  line: number;
+}
+
 export interface CodeRef {
   name: string;
   line: number;
@@ -67,6 +81,8 @@ export interface ParsedFile {
   imports: CodeImport[];
   refs: CodeRef[];
   errors: SyntaxError[];
+  /** Exported aliases; TypeScript and JavaScript only. */
+  aliases?: CodeAlias[];
 }
 
 const EXTENSIONS: Record<string, { grammar: Grammar; language: LanguageName }> = {
@@ -170,6 +186,7 @@ function leadingDoc(node: Node): string | undefined {
 class Collector {
   readonly symbols: CodeSymbol[] = [];
   readonly imports: CodeImport[] = [];
+  readonly aliases: CodeAlias[] = [];
 
   add(node: Node, name: string, kind: SymbolKind, options: { container?: string; exported: boolean; signature: string; shape?: string; docNode?: Node; doc?: string }): void {
     const doc = options.doc ?? leadingDoc(options.docNode ?? node);
@@ -262,13 +279,27 @@ function extractTs(root: Node, out: Collector): void {
       case "export_statement": {
         const declaration = node.childForFieldName("declaration");
         const source = node.childForFieldName("source");
-        if (declaration) { visit(declaration, container, true, node); return; }
-        const value = node.childForFieldName("value");
-        if (value) {
-          if (value.type === "identifier") localExports.add(value.text);
-          else if (/class|function/.test(value.type)) visit(value, container, true, node);
+        const line = node.startPosition.row + 1;
+        const isDefault = node.children.some((child) => child?.type === "default");
+        if (declaration) {
+          const declared = declaration.childForFieldName("name");
+          if (isDefault && declared) out.aliases.push({ name: "default", target: declared.text, line });
+          visit(declaration, container, true, node);
           return;
         }
+        const value = node.childForFieldName("value");
+        if (value) {
+          if (value.type === "identifier") {
+            localExports.add(value.text);
+            if (isDefault) out.aliases.push({ name: "default", target: value.text, line });
+          } else if (/class|function/.test(value.type)) {
+            const declared = value.childForFieldName("name");
+            if (isDefault && declared) out.aliases.push({ name: "default", target: declared.text, line });
+            visit(value, container, true, node);
+          }
+          return;
+        }
+        const from = source ? stripQuotes(source.text) : undefined;
         const clause = node.namedChildren.find((child) => child?.type === "export_clause");
         const names: string[] = [];
         for (const spec of clause?.namedChildren ?? []) {
@@ -276,10 +307,14 @@ function extractTs(root: Node, out: Collector): void {
           if (!local) continue;
           names.push(local.text);
           if (!source) localExports.add(local.text);
+          const alias = spec?.childForFieldName("alias");
+          if (alias && alias.text !== local.text) out.aliases.push({ name: alias.text, target: local.text, ...(from ? { source: from } : {}), line });
         }
-        if (source) {
+        if (from) {
           const star = node.namedChildren.find((child) => child?.type === "namespace_export");
-          out.imports.push({ source: stripQuotes(source.text), names: clause ? names : [star ? "*" : "*"], line: node.startPosition.row + 1, reexport: true });
+          const ns = star?.namedChildren.find((child) => child?.type === "identifier");
+          if (ns) out.aliases.push({ name: ns.text, target: "*", source: from, line });
+          out.imports.push({ source: from, names: clause ? names : ["*"], line, reexport: true });
         }
         return;
       }
@@ -710,7 +745,7 @@ export async function parseSource(path: string, text: string): Promise<ParsedFil
     const cursor = tree.walk();
     const refs = minified ? [] : collectRefs(cursor, language.grammar);
     cursor.delete();
-    return { language: language.language, lines, symbols: out.symbols, imports: out.imports, refs, errors: collectErrors(root) };
+    return { language: language.language, lines, symbols: out.symbols, imports: out.imports, refs, errors: collectErrors(root), ...(out.aliases.length ? { aliases: out.aliases } : {}) };
   } finally {
     tree.delete();
   }

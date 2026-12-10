@@ -3,7 +3,7 @@
  * settings file.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { detectIndent, isObject, readJsonObject, writeFileAtomic } from "./json.js";
 import type { TrustExtras, TrustStore } from "./trust.js";
@@ -39,8 +39,10 @@ function pause(ms: number): void {
 
 /**
  * Create `lockPath` exclusively, retrying briefly while another writer holds it. A lock whose
- * file has not changed for `staleMs` is removed and the create tried again. The lock records a
- * token, so releasing never removes a lock another process has since taken over.
+ * file has not changed for `staleMs` is removed and the create tried again; a lock another
+ * writer took over meanwhile is put back. One window remains: a third writer creating the
+ * lock in the instant between the move and the putting back. The lock records a token, so
+ * releasing never removes a lock another process has since taken over.
  */
 function takeLock(lockPath: string, waitMs: number, staleMs: number): { release(): void } | undefined {
   mkdirSync(dirname(lockPath), { recursive: true });
@@ -59,8 +61,16 @@ function takeLock(lockPath: string, waitMs: number, staleMs: number): { release(
       if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
     }
     try {
+      const seen = readFileSync(lockPath, "utf8");
       if (Date.now() - statSync(lockPath).mtimeMs > staleMs) {
-        unlinkSync(lockPath);
+        // Another writer may have taken the stale lock over since it was read: move the file
+        // aside (atomic), and remove it only if it is still the lock that was judged stale.
+        const aside = `${lockPath}.${randomBytes(6).toString("hex")}`;
+        renameSync(lockPath, aside);
+        if (readFileSync(aside, "utf8") !== seen) {
+          try { linkSync(aside, lockPath); } catch { /* yet another writer holds it now; it is theirs */ }
+        }
+        unlinkSync(aside);
         continue;
       }
     } catch {

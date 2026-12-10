@@ -200,11 +200,22 @@ export class ThreadRegistry {
 
   /** Start a child of `parentId`. Limits and narrowing are enforced here. */
   spawn(parentId: string, spec: SpawnSpec): LetherThread {
+    return this.register(this.prepare(parentId, spec));
+  }
+
+  /**
+   * A child of `parentId` as `spawn` would start it, checked against the
+   * limits, but not registered: nothing sees it until `register`, so a call
+   * refused after this leaves no thread behind. `pending` are children
+   * prepared earlier in the same call and not registered yet; they count
+   * toward the limits and take the ids and names before this one.
+   */
+  prepare(parentId: string, spec: SpawnSpec, pending: ReadonlyArray<LetherThread> = []): LetherThread {
     const parent = this.require(parentId);
     if (parent.depth + 1 > this.limits.maxDepth) {
       throw new ThreadError(`Threads may be at most ${this.limits.maxDepth} deep (threads.maxDepth), so ${parent.id} cannot start a child.`);
     }
-    const children = [...this.threads.values()].filter((thread) => thread.depth > 0);
+    const children = [...this.threads.values(), ...pending].filter((thread) => thread.depth > 0);
     const live = children.filter((thread) => LIVE.has(thread.status)).length;
     if (live >= this.limits.maxLive) {
       throw new ThreadError(`${live} threads are already live (threads.maxLive is ${this.limits.maxLive}). Wait for one to finish or cancel it.`);
@@ -217,11 +228,11 @@ export class ThreadRegistry {
       throw new ThreadError(`A child cannot run in ${mode} mode when its parent is in ${parent.mode} mode. Permissions only narrow.`);
     }
     const base = spec.name?.trim() || slug(spec.goal);
-    const taken = new Set([...this.threads.values()].map((thread) => thread.name));
+    const taken = new Set([...this.threads.values(), ...pending].map((thread) => thread.name));
     let name = base;
     for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
     const child: LetherThread = {
-      id: `th_${++this.threadCounter}`,
+      id: `th_${this.threadCounter + pending.length + 1}`,
       name,
       parent: parent.id,
       depth: parent.depth + 1,
@@ -237,6 +248,15 @@ export class ThreadRegistry {
       ...(spec.background ? { background: true } : {}),
       ...(spec.detach ? { detach: true } : {}),
     };
+    return child;
+  }
+
+  /** Add a child `prepare` made. Children prepared together are registered in the order they were prepared. */
+  register(child: LetherThread): LetherThread {
+    if (child.id !== `th_${this.threadCounter + 1}` || this.threads.has(child.id)) {
+      throw new Error(`${child.id} was not prepared as the next thread, so it cannot be registered.`);
+    }
+    this.threadCounter++;
     this.threads.set(child.id, child);
     return child;
   }

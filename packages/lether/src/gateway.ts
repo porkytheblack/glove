@@ -11,8 +11,9 @@ import { getToolJsonSchema, type GloveFoldArgs, type IGloveRunnable, type Tool, 
 import { z } from "zod";
 import { inspectChangeFully } from "./falsegreen.js";
 import type { CallDescriptor, CallKind, Decision } from "./permissions.js";
-import type { Session } from "./session.js";
+import type { ApproverAnswer, Session } from "./session.js";
 import type { LetherThread } from "./threads.js";
+import type { NotificationKind } from "./hooks.js";
 
 export interface ToolOutput {
   ok: boolean;
@@ -114,9 +115,35 @@ const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
 const MUTATING: ReadonlySet<CallKind> = new Set(["edit", "shell"]);
 
 /** What a person or surface said with an approval answer, as the model may see it: redacted, at most 500 characters. */
-export function approvalNote(answer: boolean | { allow: boolean; reason?: string }, redact: (text: string) => string): string | undefined {
+export function approvalNote(answer: ApproverAnswer, redact: (text: string) => string): string | undefined {
   const raw = typeof answer === "boolean" ? undefined : answer.reason?.trim();
   return raw ? bound(redact(raw), 500) : undefined;
+}
+
+/**
+ * What to do after a declined approval. Told to ask a person only when a
+ * person answered: after a policy, a timeout or a cancellation nobody is
+ * there to ask.
+ */
+export function declinedGuidance(answer: ApproverAnswer): string {
+  const by = typeof answer === "boolean" ? undefined : answer.answeredBy;
+  return by === undefined || by === "user"
+    ? "Do not retry it unchanged; ask what they want instead."
+    : "Do not retry it unchanged: nobody is there to approve it now. Do the work another way, or leave it and say in your report that it needs approval.";
+}
+
+/** `promise`, or undefined once `signal` aborts first: an approver that never answers cannot hold a stopped thread. */
+export function unlessAborted<T>(promise: Promise<T> | T, signal: AbortSignal | undefined): Promise<T | undefined> {
+  if (!signal) return Promise.resolve(promise);
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise<T | undefined>((resolve, reject) => {
+    const onAbort = () => resolve(undefined);
+    signal.addEventListener("abort", onAbort, { once: true });
+    Promise.resolve(promise).then(
+      (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+      (cause: unknown) => { signal.removeEventListener("abort", onAbort); reject(cause); },
+    );
+  });
 }
 
 /** `text` in at most `max` characters: its start and its end, with a note of what was cut between them. */
@@ -363,14 +390,18 @@ export class Gateway {
       else if (asked.decision === "allow") verdict = { decision: "allow", reason: asked.reason ?? "A PermissionRequest hook allowed it." };
       else if (!session.approve) verdict = { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it.` };
       else {
-        await session.hooks.emit("Notification", { thread: thread.id, kind: "approval", tool: name, input, reason: verdict.reason }, signal);
-        const answer = await session.approve({ thread: thread.id, call, input, verdict });
-        const allowed = typeof answer === "boolean" ? answer : answer.allow;
-        // A person's or surface's note goes to the model: never a secret, never a wall of text.
-        const note = approvalNote(answer, (text) => session.redact(text));
-        verdict = allowed
-          ? { decision: "allow", reason: note || "Approved." }
-          : { decision: "deny", reason: note ? `${note}${/[.!?]$/.test(note) ? "" : "."} Do not retry it unchanged; ask what they want instead.` : "The user declined this call. Do not retry it unchanged; ask what they want instead." };
+        await session.hooks.emit("Notification", { thread: thread.id, kind: "approval" satisfies NotificationKind, tool: name, input, reason: verdict.reason }, signal);
+        const answer = await unlessAborted(session.approve({ thread: thread.id, call, input, verdict }), signal ? AbortSignal.any([signal, session.ending.signal]) : session.ending.signal);
+        if (answer === undefined) {
+          verdict = { decision: "deny", reason: `${session.ending.signal.aborted ? "The session ended" : "The thread was stopped"} before anyone answered the approval request.` };
+        } else {
+          const allowed = typeof answer === "boolean" ? answer : answer.allow;
+          // A person's or surface's note goes to the model: never a secret, never a wall of text.
+          const note = approvalNote(answer, (text) => session.redact(text));
+          verdict = allowed
+            ? { decision: "allow", reason: note || "Approved." }
+            : { decision: "deny", reason: `${note ? `${note}${/[.!?]$/.test(note) ? "" : "."}` : "The user declined this call."} ${declinedGuidance(answer)}` };
+        }
       }
     }
     if (verdict.decision === "deny") {

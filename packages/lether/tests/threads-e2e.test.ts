@@ -162,14 +162,15 @@ test("runs in one call go at the same time, and only one of them may write", asy
       },
       { say: "Both explored." },
     ],
-    th_4: [() => { order.push("a starts"); return { call: "shell", input: { command: "sleep 0.3" } }; }, () => { order.push("a ends"); return { say: "a done" }; }],
-    th_5: [() => { order.push("b starts"); return { call: "glob", input: { pattern: "test/*" } }; }, () => { order.push("b ends"); return { say: "b done" }; }],
+    // The refused call registered no thread, so the explorers are th_2 and th_3.
+    th_2: [() => { order.push("a starts"); return { call: "shell", input: { command: "sleep 0.3" } }; }, () => { order.push("a ends"); return { say: "a done" }; }],
+    th_3: [() => { order.push("b starts"); return { call: "glob", input: { pattern: "test/*" } }; }, () => { order.push("b ends"); return { say: "b done" }; }],
   });
   const { agent } = lether(model);
   const result = await agent.run("Look around.");
   assert.equal(result.text, "Both explored.");
   assert.deepEqual(order.slice(0, 2).sort(), ["a starts", "b starts"], "both children started before either finished");
-  assert.deepEqual(agent.session.threads.all().map((thread) => `${thread.id}:${thread.status}`), ["th_1:waiting", "th_2:cancelled", "th_3:cancelled", "th_4:done", "th_5:done"]);
+  assert.deepEqual(agent.session.threads.all().map((thread) => `${thread.id}:${thread.status}`), ["th_1:waiting", "th_2:done", "th_3:done"]);
 });
 
 test("a child cannot be given more than its parent has: mode, model, or a kind that does not exist", async () => {

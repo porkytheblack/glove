@@ -11,7 +11,7 @@ import type { CallDescriptor } from "../permissions.js";
 import type { Session } from "../session.js";
 import type { LetherThread } from "../threads.js";
 import { innermost, qualified } from "./code-index.js";
-import type { SymbolRow } from "./db.js";
+import type { AliasRow, SymbolRow } from "./db.js";
 import { isIndexable } from "./parse.js";
 import { resolveImport } from "./repo-map.js";
 import type { CodeDiagnostic, CodePosition } from "./semantic.js";
@@ -182,6 +182,58 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
     return { symbols: symbols.filter((symbol) => visible(symbol.path)).sort((a, b) => score(a) - score(b)), hidden: symbols.filter((symbol) => !visible(symbol.path)).length, partial };
   };
 
+  /**
+   * Where an exported alias leads: `export { x as y } from "./m"` to `x` in
+   * m, through `export { x } from` and `export *` barrels and `export
+   * default`, a few hops at most. One line per hop, and the definitions found.
+   */
+  const followAlias = async (alias: AliasRow): Promise<{ hops: string[]; symbols: SymbolRow[] }> => {
+    const db = await index.database();
+    const files = new Set(db.files().map((row) => row.path));
+    const pathAliases = await service.aliases();
+    const hops: string[] = [];
+    const symbols: SymbolRow[] = [];
+    const seen = new Set<string>();
+    const describe = (row: AliasRow) => `${row.path}:${row.line} exports ${row.target === "*" ? "the whole module" : row.target === "default" ? "the default export" : row.target} as ${row.name}${row.source ? ` from ${row.source}` : ""}.`;
+    const walk = async (file: string, target: string, depth: number): Promise<void> => {
+      if (!file || depth > 6 || seen.has(`${file}\u0000${target}`)) return;
+      seen.add(`${file}\u0000${target}`);
+      await index.ensure(file);
+      const found = db.symbolsIn(file).filter((symbol) => symbol.name === target && !symbol.container);
+      if (found.length) { symbols.push(...found); return; }
+      for (const row of db.aliasesNamed(target, file)) {
+        hops.push(describe(row));
+        await walk(row.source ? resolveImport(file, { source: row.source }, files, pathAliases)[0] ?? "" : file, row.target, depth + 1);
+      }
+      // `export { x } from "./m"` and `export * from "./m"` pass the name on unchanged.
+      for (const row of db.importsIn(file)) {
+        if (!row.reexport || !(row.names.includes(target) || row.names.includes("*"))) continue;
+        const next = resolveImport(file, row, files, pathAliases)[0];
+        if (next) await walk(next, target, depth + 1);
+      }
+    };
+    hops.push(describe(alias));
+    const start = alias.source ? resolveImport(alias.path, { source: alias.source }, files, pathAliases)[0] : alias.path;
+    if (!start) hops.push(`${alias.source} is not a file in this project, so where ${alias.target} is defined is not known here.`);
+    else if (alias.target === "*") hops.push(`${alias.name} is the module ${start}; ask for its names with op=outline.`);
+    else await walk(start, alias.target, 0);
+    return { hops, symbols: symbols.filter((symbol) => visible(symbol.path)) };
+  };
+
+  /** The alias lines and definitions for a name some file exports as an alias, or undefined when none does. */
+  const aliasAnswer = async (name: string): Promise<string | undefined> => {
+    const bare = name.split(".").pop()!;
+    const rows = (await index.database()).aliasesNamed(bare).filter((row) => visible(row.path));
+    if (!rows.length) return undefined;
+    const out: string[] = [];
+    for (const row of rows.slice(0, 5)) {
+      const { hops, symbols } = await followAlias(row);
+      out.push(...hops);
+      for (const symbol of symbols.slice(0, 10)) out.push(`  ${symbol.path}:${symbol.line} ${symbol.kind} ${qualified(symbol)}: ${symbol.signature}`);
+    }
+    return `${bare} is an exported alias:\n${out.join("\n")}`;
+  };
+
   const partialNote = (partial: boolean) => (partial ? `\nThe index has seen ${index.status().indexed} of ${index.status().files} source files so far; more may exist.` : "");
 
   const definition = async (path: string | undefined, input: CodeInput, signal?: AbortSignal): Promise<ToolOutput> => {
@@ -204,10 +256,14 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
     const name = nameFor(path, input);
     if (!name) return fail("Give `symbol` (a name), or `path` and `line` (and `column`) of a use of it.");
     const { symbols, hidden, partial } = await structuralDefinitions(name, path);
-    if (!symbols.length) return ok(`${note}No definition named ${name} in the structural index.${hidden ? ` (${hidden} hidden by permission rules.)` : ""}${partialNote(partial)}`);
+    const alias = await aliasAnswer(name);
+    if (!symbols.length) {
+      if (alias) return ok(`${note}Name-based (structural index, no type information). ${alias}${partialNote(partial)}`);
+      return ok(`${note}No definition named ${name} in the structural index.${hidden ? ` (${hidden} hidden by permission rules.)` : ""}${partialNote(partial)}`);
+    }
     const out = symbols.slice(0, 20).map((symbol) => `${symbol.path}:${symbol.line} ${symbol.kind} ${qualified(symbol)}: ${symbol.signature}`);
     if (symbols.length > 20) out.push(`… ${symbols.length - 20} more; qualify the name (Container.name).`);
-    return ok(`${note}Name-based (structural index, no type information): ${symbols.length} definition${symbols.length === 1 ? "" : "s"} named ${name}. Any symbol spelled the same matches; check the import when it matters.\n${out.join("\n")}${hidden ? `\n${hidden} hidden by permission rules.` : ""}${partialNote(partial)}`);
+    return ok(`${note}Name-based (structural index, no type information): ${symbols.length} definition${symbols.length === 1 ? "" : "s"} named ${name}. Any symbol spelled the same matches; check the import when it matters.\n${out.join("\n")}${hidden ? `\n${hidden} hidden by permission rules.` : ""}${alias ? `\n${alias}` : ""}${partialNote(partial)}`);
   };
 
   const references = async (path: string | undefined, input: CodeInput, signal?: AbortSignal): Promise<ToolOutput> => {
@@ -230,8 +286,10 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
     const bare = name.split(".").pop()!;
     const { refs, total, files, partial } = await index.references(bare, 2000);
     const { text, hidden } = await renderLocations(refs);
-    if (!total) return ok(`${note}No identifier named ${bare} in the indexed files.${partialNote(partial)}`);
-    return ok(`${note}Name-based (structural index, no type information): ${total} mention${total === 1 ? "" : "s"} of ${bare} in ${files} file${files === 1 ? "" : "s"}, the definitions included. Every identifier spelled ${bare} counts, whatever it refers to.\n${text}${hidden ? `\n${hidden} hidden by permission rules.` : ""}${partialNote(partial)}`);
+    const alias = await aliasAnswer(bare);
+    const aliasNote = alias ? `\n${alias}\nMentions under the original name are not counted here: ask for references to it too.` : "";
+    if (!total) return ok(`${note}No identifier named ${bare} in the indexed files.${aliasNote}${partialNote(partial)}`);
+    return ok(`${note}Name-based (structural index, no type information): ${total} mention${total === 1 ? "" : "s"} of ${bare} in ${files} file${files === 1 ? "" : "s"}, the definitions included. Every identifier spelled ${bare} counts, whatever it refers to.\n${text}${hidden ? `\n${hidden} hidden by permission rules.` : ""}${aliasNote}${partialNote(partial)}`);
   };
 
   const hover = async (path: string | undefined, input: CodeInput, signal?: AbortSignal): Promise<ToolOutput> => {

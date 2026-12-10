@@ -68,7 +68,7 @@ export interface ThreadView {
   children: string[];
   /** Whether a turn is in progress on this thread. */
   turn: "idle" | "running";
-  lastTurn?: { text: string; complete: boolean; rounds: number; problems: string[]; questions: string[]; stopped?: string };
+  lastTurn?: { text: string; complete: boolean; rounds: number; problems: string[]; questions: string[]; stopped?: string; cutOff?: string };
   /** The newest entries (at most `MAX_TRANSCRIPT`). */
   transcript: TranscriptEntry[];
 }
@@ -221,6 +221,7 @@ export function reduce(view: View, event: LetherEvent): View {
       target.lastTurn = {
         text: event.text, complete: event.complete, rounds: event.rounds, problems: event.problems, questions: event.questions,
         ...(event.stopped ? { stopped: event.stopped } : {}),
+        ...(event.cutOff ? { cutOff: event.cutOff } : {}),
       };
       break;
     }

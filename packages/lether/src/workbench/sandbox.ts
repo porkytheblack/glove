@@ -166,7 +166,7 @@ export function workbenchSandboxBackend(primary: HostWorkbench, options: Workben
         case "listFiles": {
           const b = await bench(input.id);
           const path = b.relative(input.path ?? ".", ".");
-          guard({ tool: "read", kind: "read", paths: [path] });
+          guard({ tool: "read", kind: "read", paths: b.decisionPaths(path, ".") });
           const dir = b.resolve(path, ".");
           const names = (await readdir(dir, { withFileTypes: true })).map((entry) => entry.name).sort();
           const offset = input.options?.offset ?? 0;
@@ -186,7 +186,7 @@ export function workbenchSandboxBackend(primary: HostWorkbench, options: Workben
         case "readFile": {
           const b = await bench(input.id);
           const path = b.relative(input.path, ".");
-          guard({ tool: "read", kind: "read", paths: [path] });
+          guard({ tool: "read", kind: "read", paths: b.decisionPaths(path, ".") });
           const data = await readFile(b.resolve(path, "."));
           const offset = Math.min(input.options?.offset ?? 0, data.length);
           const chunk = data.subarray(offset, offset + (input.options?.length ?? 1024 * 1024));
@@ -195,7 +195,8 @@ export function workbenchSandboxBackend(primary: HostWorkbench, options: Workben
         case "writeFile": {
           const b = await bench(input.id);
           const path = b.relative(input.path, ".");
-          guard({ tool: "write", kind: "edit", paths: [path] });
+          // Writing through a link writes what it names, so both are decided.
+          guard({ tool: "write", kind: "edit", paths: b.decisionPaths(path, ".") });
           const absolute = b.resolve(path, ".");
           if (input.options.createParents) await mkdir(dirname(absolute), { recursive: true });
           const data = Buffer.from(input.options.base64, "base64");
@@ -208,7 +209,8 @@ export function workbenchSandboxBackend(primary: HostWorkbench, options: Workben
           const b = await bench(input.id);
           const path = b.relative(input.path, ".");
           if (path === ".") throw new SandboxRefusal("forbidden", "The checkout root cannot be removed.");
-          guard({ tool: "write", kind: "edit", paths: [path] });
+          // A link among the parents leads the removal elsewhere; a final link is removed itself, but is decided as the write tool decides it.
+          guard({ tool: "write", kind: "edit", paths: b.decisionPaths(path, ".") });
           const absolute = b.resolve(path, ".");
           b.noteOwnWrite(absolute, null);
           await rm(absolute, { recursive: input.options?.recursive ?? false, force: false });

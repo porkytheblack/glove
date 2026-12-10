@@ -85,7 +85,18 @@ export interface Interactions {
   ask: Asker;
   /** Open requests, oldest first. */
   pending(): PendingInteraction[];
-  respond(id: string, response: InteractionResponse): RespondResult;
+  /**
+   * Answer one open request. `by` is who answered as the events and the model
+   * are told: "user" (default) for a person, "policy" for an answer the
+   * surface or its client gave on its own.
+   */
+  respond(id: string, response: InteractionResponse, options?: { by?: "user" | "policy" }): RespondResult;
+  /**
+   * End one open request without an answer, as `cancelAll` ends every one:
+   * an approval is denied with `reason` as its note, a question goes
+   * unanswered. For a client that failed or withdrew the request.
+   */
+  cancel(id: string, reason?: string): RespondResult;
   /** Called for each request that waits for a person (not for those a policy answered). */
   onRequest(listener: (request: PendingInteraction) => void): () => void;
   /** Answer every open request: approvals are denied, questions go unanswered. Returns how many. */
@@ -266,7 +277,9 @@ export function createInteractions(options: InteractionsOptions = {}): Interacti
     });
     let allowed = false;
     let reason: string | undefined;
+    let answeredBy: AnsweredBy = "user";
     const finish = (response: InteractionResponse, by: AnsweredBy): void => {
+      answeredBy = by;
       const decision: ApprovalDecision = "decision" in response ? response.decision : "deny";
       allowed = decision !== "deny";
       const note = "note" in response && response.note ? scrub(response.note, BOUNDS.line)
@@ -297,7 +310,8 @@ export function createInteractions(options: InteractionsOptions = {}): Interacti
       return true;
     }
     await wait(request, { decision: "deny" }, finish);
-    return reason ? { allow: allowed, reason } : allowed;
+    // Who answered decides what the model is told next: only a person can be asked again.
+    return reason || answeredBy !== "user" ? { allow: allowed, ...(reason ? { reason } : {}), answeredBy } : allowed;
   };
 
   const ask: Asker = async (question: UserQuestion) => {
@@ -338,7 +352,7 @@ export function createInteractions(options: InteractionsOptions = {}): Interacti
     approve,
     ask,
     pending: () => [...waiting.values()].map((entry) => ({ ...entry.request })),
-    respond(id, response) {
+    respond(id, response, respondOptions = {}) {
       const entry = waiting.get(id);
       if (!entry) return { ok: false, error: `There is no open request ${id}; it was answered, timed out or cancelled.` };
       const isApproval = entry.request.kind === "approval";
@@ -348,7 +362,13 @@ export function createInteractions(options: InteractionsOptions = {}): Interacti
       if (!isApproval && !(!("decision" in response) && (response.answer === undefined || typeof response.answer === "string"))) {
         return { ok: false, error: `${id} is a question: respond with { answer }.` };
       }
-      entry.settle(response, "user");
+      entry.settle(response, respondOptions.by ?? "user");
+      return { ok: true };
+    },
+    cancel(id, reason = "The request was cancelled.") {
+      const entry = waiting.get(id);
+      if (!entry) return { ok: false, error: `There is no open request ${id}; it was answered, timed out or cancelled.` };
+      entry.settle(entry.request.kind === "approval" ? { decision: "deny", note: reason } : { answer: undefined }, "cancelled");
       return { ok: true };
     },
     onRequest(listener) {

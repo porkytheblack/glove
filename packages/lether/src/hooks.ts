@@ -21,9 +21,11 @@ export type HookEvent =
 
 /**
  * What a `Notification` is about: `approval` (a call waits for a person),
- * `question` (the `ask` tool waits for an answer), `turn-finished`.
+ * `question` (the `ask` tool waits for an answer), `turn-finished`, and
+ * `worktrees-kept` (dispose left worktrees with unintegrated work on disk;
+ * the payload's `worktrees` lists them).
  */
-export type NotificationKind = "approval" | "question" | "turn-finished";
+export type NotificationKind = "approval" | "question" | "turn-finished" | "worktrees-kept";
 
 export interface HookPayload {
   event: HookEvent;

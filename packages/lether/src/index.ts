@@ -22,7 +22,7 @@ export {
 } from "./threads.js";
 export {
   DEFAULT_WORKBENCH_ACCESS, HostWorkbench, PathError, SandboxRefusal, ShellEnvironment, WorkbenchError, WorkbenchFs,
-  containsSecret, hashContent, isSecretName, redactSecrets, workbenchExtension, workbenchFs, workbenchSandboxBackend,
+  EnvSecrets, containsSecret, hashContent, isCredentialEnvName, isMaskableValue, isSecretName, redactSecrets, workbenchExtension, workbenchFs, workbenchSandboxBackend,
   type ExecOptions, type ExecResult, type ExternalChange, type ExternalChangeListener, type IntegrationResult,
   type JobInfo, type JobRead, type JobStatus, type ServiceOptions, type ServiceStart, type ShellOptions, type ShellOutcome,
   type WorkbenchExtensionOptions, type WorkbenchSandboxOptions, type WorktreeDiff, type WorktreeInfo,

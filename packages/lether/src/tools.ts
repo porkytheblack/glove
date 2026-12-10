@@ -7,13 +7,14 @@ import { join } from "node:path";
 import { z } from "zod";
 import { unifiedDiff } from "./diff.js";
 import { SCRIPT_CHECKS, detectCheckProfile, recogniseCheck, summarise } from "./evidence.js";
-import type { ToolOutput, ZodLetherTool } from "./gateway.js";
+import { unlessAborted, type ToolOutput, type ZodLetherTool } from "./gateway.js";
 import { describeAcceptance, type Acceptance, type LedgerOp } from "./ledger.js";
 import { matchPath, splitCommand } from "./permissions.js";
 import { isOutputFilter, literalWord } from "./shellread.js";
 import type { Session } from "./session.js";
 import { ThreadError, type LetherThread } from "./threads.js";
 import { hashContent, type HostWorkbench, type JobRead } from "./workbench.js";
+import type { NotificationKind } from "./hooks.js";
 
 const ok = (text: string): ToolOutput => ({ ok: true, text });
 const fail = (text: string): ToolOutput => ({ ok: false, text });
@@ -879,14 +880,15 @@ export function askTool(session: Session, thread: LetherThread): ZodLetherTool<{
       options: z.array(z.string().min(1)).max(8).optional().describe("Answers to offer. The user may still answer in their own words."),
     }),
     kind: "internal",
-    async run(input) {
+    async run(input, signal) {
       const question = input.question.trim();
       if (!session.ask) {
         session.noteQuestion(thread.id, question);
         return fail("Nobody is here to answer: this run has no user present. Block the task that depends on the answer with the tasks tool (op block, with this question as `question`), carry on with whatever does not depend on it, then end your turn. The question reaches the user in your report.");
       }
-      await session.hooks.emit("Notification", { thread: thread.id, kind: "question", question, ...(input.options ? { options: input.options } : {}) });
-      const answer = (await session.ask({ thread: thread.id, question, ...(input.options?.length ? { options: input.options } : {}) }))?.trim();
+      await session.hooks.emit("Notification", { thread: thread.id, kind: "question" satisfies NotificationKind, question, ...(input.options ? { options: input.options } : {}) });
+      // A stopped thread is not held by a question nobody answers.
+      const answer = (await unlessAborted(session.ask({ thread: thread.id, question, ...(input.options?.length ? { options: input.options } : {}) }), signal ? AbortSignal.any([signal, session.ending.signal]) : session.ending.signal))?.trim();
       if (!answer) {
         session.noteQuestion(thread.id, question);
         return fail("The user gave no answer. Block the task that depends on it with the question, or proceed on the safest reading and say which you chose.");

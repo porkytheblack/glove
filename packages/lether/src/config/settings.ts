@@ -13,8 +13,9 @@ import type { ThreadLimits } from "../threads.js";
 import { isObject, readJsonObject } from "./json.js";
 
 export type SettingsLevel = "managed" | "user" | "project" | "local" | "flags";
-export type ModelRole = "lead" | "explore" | "plan" | "verifier" | "compact" | "classify";
-export const MODEL_ROLES: ReadonlyArray<ModelRole> = ["lead", "explore", "plan", "verifier", "compact", "classify"];
+// No role for classifying: nothing in Lether asks a model to classify, so such a setting would do nothing.
+export type ModelRole = "lead" | "explore" | "plan" | "verifier" | "compact";
+export const MODEL_ROLES: ReadonlyArray<ModelRole> = ["lead", "explore", "plan", "verifier", "compact"];
 
 /** One handler in Claude Code's hook configuration shape. Types other than `command` are kept so they can be reported. */
 export interface HookHandlerConfig {

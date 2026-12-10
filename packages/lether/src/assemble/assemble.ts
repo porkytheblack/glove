@@ -61,6 +61,8 @@ export interface AssembleOptions {
   ask?: Asker;
   /** The most model calls one turn may make (Lether's default otherwise). */
   maxTurns?: number;
+  /** Mask values of credential-named environment variables in tool output, events and stored sessions. Default true. */
+  redactEnvironment?: boolean;
   /**
    * "prompt" (default): use the stored decision, and ask `onTrust` when the
    * project is untrusted or changed. "trusted" trusts the project for this
@@ -319,6 +321,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
       ...(opened?.restore ? { restore: opened.restore } : {}),
       redact: redactSecrets,
+      ...(options.redactEnvironment === false ? { redactEnvironment: false } : {}),
       packages,
       extensions,
     });

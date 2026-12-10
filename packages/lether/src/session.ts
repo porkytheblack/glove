@@ -14,6 +14,7 @@ import { PermissionPolicy, type CallDescriptor, type Mode, type Rules, type Verd
 import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessage } from "./threads.js";
 import { checkoutView, type CheckoutSnapshot, type CheckoutView } from "./threads/checkout.js";
 import { HostWorkbench } from "./workbench.js";
+import { EnvSecrets } from "./workbench/secrets.js";
 
 /** What the session keeps about one thread's current turn. */
 interface TurnState {
@@ -36,8 +37,13 @@ const newTurn = (): TurnState => ({ questions: [], checkpointed: false, sourceCh
 /** Asked when a call needs a person's approval. Resolve true to let it run. */
 export type Approver = (request: { thread: string; call: CallDescriptor; input: unknown; verdict: Verdict }) => ApproverAnswer | Promise<ApproverAnswer>;
 
-/** An approval: a plain yes or no, or one with the reason the model is told (why it was declined, say). */
-export type ApproverAnswer = boolean | { allow: boolean; reason?: string };
+/**
+ * An approval: a plain yes or no, or one with the reason the model is told
+ * (why it was declined, say). `answeredBy` says who answered when it was not
+ * a person (a policy, a timeout, a cancellation): the model is then not told
+ * to ask anyone, since nobody is there to ask.
+ */
+export type ApproverAnswer = boolean | { allow: boolean; reason?: string; answeredBy?: "user" | "policy" | "timeout" | "cancelled" };
 
 /** A question for the user, from the `ask` tool. */
 export interface UserQuestion {
@@ -154,6 +160,15 @@ export interface SessionOptions {
    */
   redact?: (text: string) => string;
   /**
+   * Mask the values of credential-named environment variables (KEY, TOKEN,
+   * SECRET, PASSWORD, CREDENTIALS, AUTH; 8 characters or more, not a plain
+   * short word) wherever `redact` applies: tool results the model reads,
+   * events, stored conversations. It covers the host's environment, the
+   * settings' `env` and what the shell session exported. Runs after `redact`.
+   * Default true; false turns it off.
+   */
+  redactEnvironment?: boolean;
+  /**
    * Whether a model's `tokens_in` includes cached input: "separate" (Anthropic),
    * "included" (OpenAI-style `prompt_tokens`), or "auto" (default: cache tokens are
    * added when they exceed `tokens_in`). Decides `Usage.input_total` and so budgets.
@@ -197,6 +212,7 @@ export class Session {
   /** Labels ranges in `read` and `grep` results with their enclosing symbol, when something set it. */
   symbols: SymbolSource | undefined;
   private readonly redactor: ((text: string) => string) | undefined;
+  private readonly envSecrets: EnvSecrets | undefined;
   private readonly cacheAccounting: CacheAccounting;
   /** Names this session's checkpoint chain. */
   readonly id: string;
@@ -221,6 +237,12 @@ export class Session {
   private startTree: string | undefined;
   /** How many tool calls changed, or may have changed, the tree. */
   mutations = 0;
+  /**
+   * Aborted when the session is being disposed. Approvals and questions still
+   * waiting are then answered as cancelled, so no thread is held by a person
+   * who will not answer, and each call still gets its result.
+   */
+  readonly ending = new AbortController();
 
   constructor(options: SessionOptions) {
     this.workbench = new HostWorkbench({ root: options.root, ...(options.stateDir ? { stateDir: options.stateDir } : {}) });
@@ -228,6 +250,9 @@ export class Session {
     this.approve = options.approve;
     this.ask = options.ask;
     this.redactor = options.redact;
+    this.envSecrets = options.redactEnvironment === false
+      ? undefined
+      : new EnvSecrets(() => this.workbench.shellEnv.apply({ ...process.env, ...this.workbench.baseEnv }));
     this.cacheAccounting = options.cacheAccounting ?? "auto";
     this.packages = options.packages ?? manifestLocator(this.workbench.root);
     this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve, projectRoot: this.workbench.root });
@@ -432,9 +457,10 @@ export class Session {
     return thread.mode === this.policy.mode ? this.policy : this.policy.withMode(thread.mode);
   }
 
-  /** A tool result as it may be shown or stored: the `redact` option applied. */
+  /** A tool result as it may be shown or stored: the `redact` option, then environment secrets, applied. */
   redact(text: string): string {
-    return this.redactor ? this.redactor(text) : text;
+    const out = this.redactor ? this.redactor(text) : text;
+    return this.envSecrets ? this.envSecrets.mask(out) : out;
   }
 
   // ── turns ──────────────────────────────────────────────────────────────

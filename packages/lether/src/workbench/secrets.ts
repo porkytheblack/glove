@@ -99,3 +99,67 @@ export function containsSecret(text: string): boolean {
 export function isSecretName(name: string): boolean {
   return /SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTH/i.test(name);
 }
+
+/** Name parts that mark an environment variable as a credential, for masking its value. */
+const CREDENTIAL_PART = /^(?:[A-Z0-9]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)|PASS|AUTH)$/;
+
+/**
+ * Whether an environment variable's value should be masked wherever it shows
+ * up: a name part such as KEY, APIKEY, GITHUB_TOKEN, CLIENT_SECRET, PASSWORD,
+ * CREDENTIALS or AUTH. Parts are matched whole, so KEYBOARD_LAYOUT and
+ * GIT_AUTHOR_NAME are not credentials.
+ */
+export function isCredentialEnvName(name: string): boolean {
+  return name.toUpperCase().split(/[^A-Z0-9]+/).some((part) => CREDENTIAL_PART.test(part));
+}
+
+/**
+ * Whether a value is worth masking: at least 8 characters, and either 16 or
+ * more or not a plain word, so `password`, `changeme` or `true` in a
+ * credential-named variable do not blank out every mention of the word.
+ */
+export function isMaskableValue(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < 8) return false;
+  return trimmed.length >= 16 || !/^[A-Za-z]+$/.test(trimmed);
+}
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Masks the values of credential-named environment variables in text, as
+ * `[REDACTED:$NAME]`. The environment is read on each call (a shell session
+ * can export new ones) and the pattern rebuilt only when it changed. One
+ * pass of one alternation over the text: linear in its length.
+ */
+export class EnvSecrets {
+  private signature = "";
+  private pattern: RegExp | undefined;
+  private names = new Map<string, string>();
+
+  constructor(private readonly environment: () => NodeJS.ProcessEnv) {}
+
+  private refresh(): void {
+    const found = new Map<string, string>();
+    for (const [name, value] of Object.entries(this.environment())) {
+      if (value === undefined || !isCredentialEnvName(name) || !isMaskableValue(value)) continue;
+      const trimmed = value.trim();
+      if (!found.has(trimmed)) found.set(trimmed, name);
+    }
+    const signature = [...found].map(([value, name]) => `${name}\u0000${value}`).sort().join("\u0001");
+    if (signature === this.signature) return;
+    this.signature = signature;
+    this.names = found;
+    // Longest first, so a value that contains another is replaced whole.
+    const values = [...found.keys()].sort((a, b) => b.length - a.length);
+    this.pattern = values.length ? new RegExp(values.map(escapeRegex).join("|"), "g") : undefined;
+  }
+
+  mask(text: string): string {
+    if (!text) return text;
+    this.refresh();
+    if (!this.pattern) return text;
+    this.pattern.lastIndex = 0;
+    return text.replace(this.pattern, (value) => `[REDACTED:$${this.names.get(value) ?? "secret"}]`);
+  }
+}

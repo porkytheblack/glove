@@ -7,12 +7,12 @@
 import { join } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { hashContent } from "../workbench.js";
-import type { CodeImport, CodeRef, CodeSymbol, LanguageName, ParsedFile } from "./parse.js";
+import type { CodeAlias, CodeImport, CodeRef, CodeSymbol, LanguageName, ParsedFile } from "./parse.js";
 
 type SqliteModule = typeof import("node:sqlite");
 
 /** Bump when the schema or what the parser extracts changes: the index is then rebuilt. */
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 
 let sqlite: Promise<SqliteModule> | undefined;
 
@@ -62,6 +62,10 @@ export interface ImportRow extends CodeImport {
   path: string;
 }
 
+export interface AliasRow extends CodeAlias {
+  path: string;
+}
+
 export class IndexDb {
   private readonly statements = new Map<string, StatementSync>();
 
@@ -83,7 +87,7 @@ export class IndexDb {
     const version = (this.db.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string } | undefined)?.value;
     if (version === SCHEMA_VERSION) return;
     this.db.exec(`
-      DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS refs;
+      DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS imports; DROP TABLE IF EXISTS refs; DROP TABLE IF EXISTS aliases;
       CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, language TEXT NOT NULL, lines INTEGER NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL);
       CREATE TABLE symbols (file INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, container TEXT, line INTEGER NOT NULL, end_line INTEGER NOT NULL, exported INTEGER NOT NULL, signature TEXT NOT NULL, shape TEXT NOT NULL, doc TEXT);
       CREATE INDEX symbols_name ON symbols (name);
@@ -93,6 +97,9 @@ export class IndexDb {
       CREATE TABLE refs (file INTEGER NOT NULL, name TEXT NOT NULL, line INTEGER NOT NULL, call INTEGER NOT NULL);
       CREATE INDEX refs_name ON refs (name);
       CREATE INDEX refs_file ON refs (file);
+      CREATE TABLE aliases (file INTEGER NOT NULL, name TEXT NOT NULL, target TEXT NOT NULL, source TEXT, line INTEGER NOT NULL);
+      CREATE INDEX aliases_name ON aliases (name);
+      CREATE INDEX aliases_file ON aliases (file);
     `);
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)").run(SCHEMA_VERSION);
   }
@@ -133,6 +140,8 @@ export class IndexDb {
       for (const i of parsed.imports) imp.run(id, i.source, i.names.join(","), i.line, i.reexport ? 1 : 0);
       const ref = this.statement("INSERT INTO refs (file, name, line, call) VALUES (?, ?, ?, ?)");
       for (const r of parsed.refs) ref.run(id, r.name, r.line, r.call ? 1 : 0);
+      const alias = this.statement("INSERT INTO aliases (file, name, target, source, line) VALUES (?, ?, ?, ?, ?)");
+      for (const a of parsed.aliases ?? []) alias.run(id, a.name, a.target, a.source ?? null, a.line);
       this.db.exec("COMMIT");
     } catch (cause) {
       this.db.exec("ROLLBACK");
@@ -157,6 +166,7 @@ export class IndexDb {
     this.statement("DELETE FROM symbols WHERE file = ?").run(row.id);
     this.statement("DELETE FROM imports WHERE file = ?").run(row.id);
     this.statement("DELETE FROM refs WHERE file = ?").run(row.id);
+    this.statement("DELETE FROM aliases WHERE file = ?").run(row.id);
     this.statement("DELETE FROM files WHERE id = ?").run(row.id);
   }
 
@@ -186,6 +196,14 @@ export class IndexDb {
   importsAll(): ImportRow[] {
     return (this.statement("SELECT f.path, i.source, i.names, i.line, i.reexport FROM imports i JOIN files f ON f.id = i.file").all() as unknown as Array<{ path: string; source: string; names: string; line: number; reexport: number }>)
       .map((row) => ({ path: row.path, source: row.source, names: row.names ? row.names.split(",") : [], line: row.line, reexport: Boolean(row.reexport) }));
+  }
+
+  /** Exported aliases named `name` (`export { x as name }` and the like), in any file; or those of one file. */
+  aliasesNamed(name: string, path?: string): AliasRow[] {
+    const rows = (path === undefined
+      ? this.statement("SELECT f.path, a.name, a.target, a.source, a.line FROM aliases a JOIN files f ON f.id = a.file WHERE a.name = ? ORDER BY f.path, a.line LIMIT 50").all(name)
+      : this.statement("SELECT f.path, a.name, a.target, a.source, a.line FROM aliases a JOIN files f ON f.id = a.file WHERE a.name = ? AND f.path = ? ORDER BY a.line").all(name, path)) as unknown as Array<{ path: string; name: string; target: string; source: string | null; line: number }>;
+    return rows.map((row) => ({ path: row.path, name: row.name, target: row.target, line: row.line, ...(row.source !== null ? { source: row.source } : {}) }));
   }
 
   importsIn(path: string): ImportRow[] {
