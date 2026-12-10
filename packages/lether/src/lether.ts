@@ -22,6 +22,7 @@ import {
   ENVELOPE_KEY, REPORT_KEY, ThreadError, createThreadEventFormatter, type Isolation, type LetherThread, type ThreadOverrides,
 } from "./threads.js";
 import { composeBrief } from "./threads/brief.js";
+import { MODEL_RETRY_WAITS_MS, retrying } from "./retry.js";
 import { imageParts } from "./vision.js";
 import { hasUnintegratedWork, lookAtWorktree, openChildWorktree, reopenChildWorktree } from "./threads/worktrees.js";
 import type { NotificationKind } from "./hooks.js";
@@ -91,6 +92,14 @@ export interface LetherOptions extends SessionOptions {
    * is the adapter's `maxTokens`.
    */
   outputLimit?: number;
+  /**
+   * How long to wait, in milliseconds, before each further attempt at a model request whose
+   * transport failed (a stream cut part way, a reset connection, a 429 or a 5xx): the list's length
+   * is how many times it is sent again. Such a request has changed nothing, so it is safe to repeat;
+   * a request the model refused or the caller aborted is not repeated. Default 1 s, 4 s, 15 s;
+   * an empty list turns it off. Each further attempt is announced as a `model-retry` notification.
+   */
+  modelRetryWaitsMs?: readonly number[];
   /**
    * Add tools to a thread's agent before it is built (MCP servers, skills).
    * Whatever is added is put behind the gateway like Lether's own tools.
@@ -562,7 +571,14 @@ export class Lether {
       const source = typeof choice === "function"
         ? (choice as (request: ModelRequest) => ModelSource)({ ...(thread.overrides.effort ? { effort: thread.overrides.effort } : {}), thread })
         : choice;
-      return typeof source === "function" ? source() : source;
+      const adapter = typeof source === "function" ? source() : source;
+      return retrying(adapter, {
+        waitsMs: options.modelRetryWaitsMs ?? MODEL_RETRY_WAITS_MS,
+        onRetry: (attempt, reason) => {
+          const text = `The model request failed in transit (${reason}); sending it again, attempt ${attempt + 1}.`;
+          void this.session.hooks.emit("Notification", { thread: thread.id, kind: "model-retry" satisfies NotificationKind, text, attempt, reason }).catch(() => undefined);
+        },
+      });
     };
     return () => {
       const stop = this.budgetStop(thread);

@@ -25,7 +25,7 @@ export type HookEvent =
  * `worktrees-kept` (dispose left worktrees with unintegrated work on disk;
  * the payload's `worktrees` lists them).
  */
-export type NotificationKind = "approval" | "question" | "turn-finished" | "worktrees-kept";
+export type NotificationKind = "approval" | "question" | "turn-finished" | "worktrees-kept" | "model-retry";
 
 export interface HookPayload {
   event: HookEvent;

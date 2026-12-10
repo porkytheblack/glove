@@ -87,3 +87,4 @@ export {
   type View as EventView, type ThreadView, type TranscriptEntry, type ToolEntry, type SessionStatus, type UsageTotals,
 } from "./events/index.js";
 export { openSurface, type Surface, type SurfaceOptions } from "./surface.js";
+export { MODEL_RETRY_WAITS_MS, retrying, transientFailure, type RetryOptions } from "./retry.js";

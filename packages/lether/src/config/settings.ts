@@ -6,7 +6,7 @@
  * before allow). At each level Claude Code's matching file is read first for
  * the keys Lether understands, then Lether's own file, which wins at that level.
  */
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { GateStrictness } from "../gate.js";
 import type { Mode } from "../permissions.js";
 import type { ThreadLimits } from "../threads.js";
@@ -43,7 +43,11 @@ export interface HookSource {
 
 /** The shape of a Lether settings file (and of `flags`). */
 export interface SettingsInput {
-  permissions?: { allow?: string[]; ask?: string[]; deny?: string[]; defaultMode?: string };
+  /**
+   * `readRoots`: directories outside the project, absolute, that reads may look in without
+   * asking (see `SessionOptions.readRoots`). From the project's own files they wait for trust.
+   */
+  permissions?: { allow?: string[]; ask?: string[]; deny?: string[]; defaultMode?: string; readRoots?: string[] };
   mode?: string;
   checks?: Record<string, string>;
   models?: Partial<Record<ModelRole, string>>;
@@ -61,7 +65,7 @@ export interface SettingsInput {
 }
 
 export interface LetherSettings {
-  permissions: { allow: string[]; ask: string[]; deny: string[] };
+  permissions: { allow: string[]; ask: string[]; deny: string[]; readRoots?: string[] };
   mode?: Mode;
   checks: Record<string, string>;
   models: Partial<Record<ModelRole, string>>;
@@ -153,6 +157,7 @@ interface Layer {
   level: SettingsLevel;
   file: string;
   permissions: { allow: string[]; ask: string[]; deny: string[] };
+  readRoots: string[];
   mode?: Mode;
   checks: Record<string, string>;
   models: Partial<Record<ModelRole, string>>;
@@ -222,11 +227,18 @@ function pluginMap(value: unknown, where: string, errors: string[]): Record<stri
 
 function readLayer(raw: Record<string, unknown>, level: SettingsLevel, file: string, format: "lether" | "claude", errors: string[], notes: string[]): Layer {
   const where = (key: string) => `${file}: ${key}`;
-  const layer: Layer = { level, file, permissions: { allow: [], ask: [], deny: [] }, checks: {}, models: {}, append: [], gate: {}, threads: {}, mcpServers: {}, env: {}, plugins: {} };
+  const layer: Layer = { level, file, permissions: { allow: [], ask: [], deny: [] }, readRoots: [], checks: {}, models: {}, append: [], gate: {}, threads: {}, mcpServers: {}, env: {}, plugins: {} };
   const permissions = raw.permissions;
   if (permissions !== undefined && !isObject(permissions)) errors.push(`${where("permissions")} must be an object`);
   if (isObject(permissions)) {
     for (const list of ["allow", "ask", "deny"] as const) layer.permissions[list] = stringList(permissions[list], where(`permissions.${list}`), errors);
+    // A Lether setting only: Claude Code's nearest, additionalDirectories, also lets edits there.
+    if (format === "lether") {
+      for (const root of stringList(permissions.readRoots, where("permissions.readRoots"), errors)) {
+        if (isAbsolute(root)) layer.readRoots.push(root);
+        else errors.push(`${where("permissions.readRoots")} has ${JSON.stringify(root)}, which is not an absolute path`);
+      }
+    }
     const defaultMode = permissions.defaultMode;
     if (typeof defaultMode === "string") {
       if (format === "lether" && LETHER_MODES.has(defaultMode)) layer.mode = defaultMode as Mode;
@@ -352,6 +364,14 @@ export function loadSettings(options: LoadSettingsOptions): LoadedSettings {
         settings.permissions[list].push(rule);
         listOrigins.push(at);
       }
+    }
+    for (const root of layer.readRoots) {
+      const at = origin("permissions.readRoots", root);
+      // Reading outside the project widens what the agent may see: the repository's own list waits for trust.
+      if (guarded) { withheld.push(at); continue; }
+      const roots = (settings.permissions.readRoots ??= []);
+      if (!roots.includes(root)) roots.push(root);
+      listOrigins.push(at);
     }
     if (layer.mode) {
       const current = settings.mode ?? "default";

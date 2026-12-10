@@ -45,7 +45,7 @@ export interface ResolveProjectOptions {
   trust?: TrustStore;
 }
 
-export type ProjectOptions = Pick<Partial<LetherOptions>, "rules" | "mode" | "checks" | "gate" | "threads" | "instructions">;
+export type ProjectOptions = Pick<Partial<LetherOptions>, "rules" | "readRoots" | "mode" | "checks" | "gate" | "threads" | "instructions">;
 
 export interface ResolvedProject {
   /** Spread into `createLether`. Rules and mode are here because `Session` builds its policy in its constructor. */
@@ -78,6 +78,7 @@ export function resolveProject(options: ResolveProjectOptions): ResolvedProject 
   const s = settings.settings;
 
   const projectOptions: ProjectOptions = { rules: { allow: s.permissions.allow, ask: s.permissions.ask, deny: s.permissions.deny } };
+  if (s.permissions.readRoots?.length) projectOptions.readRoots = [...s.permissions.readRoots];
   if (s.mode) projectOptions.mode = s.mode;
   if (Object.keys(s.checks).length) projectOptions.checks = { ...s.checks };
   if (Object.keys(s.gate).length) projectOptions.gate = { ...s.gate };

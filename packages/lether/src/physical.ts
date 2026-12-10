@@ -3,8 +3,8 @@
  * a link whose target does not exist yet (writing through it creates the
  * target, so it is the target that is written).
  */
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** Links followed before a path is given up on, as the kernel's own limit. */
 const MAX_LINKS = 40;
@@ -51,4 +51,29 @@ export function within(root: string, absolute: string): boolean {
 /** `absolute` relative to `root` with forward slashes, "." for the root itself. */
 export function rootRelative(root: string, absolute: string): string {
   return relative(root, absolute).split(sep).join("/") || ".";
+}
+
+/**
+ * Read roots as the directories they are: absolute, links resolved, existing
+ * directories only. A root given through a link means the directory it names
+ * now; a link swapped in later leads somewhere this list does not hold.
+ */
+export function physicalRoots(roots: ReadonlyArray<string> | undefined): string[] {
+  const out: string[] = [];
+  for (const root of roots ?? []) {
+    if (!isAbsolute(root)) continue;
+    try {
+      const real = realpathSync(resolve(root));
+      if (statSync(real).isDirectory() && !out.includes(real)) out.push(real);
+    } catch { /* missing: nothing to read there */ }
+  }
+  return out;
+}
+
+/** The read root `absolute` leads into, once its links are followed; undefined when none. */
+export function readRootOf(roots: ReadonlyArray<string>, absolute: string): string | undefined {
+  if (!roots.length || !isAbsolute(absolute)) return undefined;
+  const physical = physicalPath(absolute);
+  if (physical === undefined) return undefined;
+  return roots.find((root) => within(root, physical));
 }

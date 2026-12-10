@@ -85,6 +85,8 @@ A `Lether` also has `ready()`, `dispose()`, `glove()` (the root thread's Glove a
 | `kindOf` | `"other"` | The call kind of a tool Lether did not define. |
 | `maxTurns` | 120 | The most model calls one turn may make. |
 | `outputLimit` | none | The output-token cap the model adapter was built with. Needed only for adapters that report no stop reason, so a reply that long with no tool call is taken as cut off. Raising the cap itself is the adapter's `maxTokens`. |
+| `modelRetryWaitsMs` | `[1000, 4000, 15000]` | Waits before each further attempt at a model request whose transport failed (a stream cut part way, a reset connection, a 429 or a 5xx). Such a request has changed nothing, so it is sent again; one the model refused (a 400, a 401) or the caller aborted is not. Each further attempt is a `model-retry` notification. An empty list turns it off. |
+| `readRoots` | none | Directories outside the project, absolute, that `read` and read-only shell commands may read without asking (system fonts, a toolchain's headers). Deny and ask rules still apply in them, and a link that leads out of one is not followed. Also `permissions.readRoots` in settings; a project's own wait for trust. |
 | `vision` | `false` | The lead model takes images. `read` then shows a thread on it the PNG, JPEG, GIF and WebP files it reads (see below); without it, `read` describes them in text. |
 | `visionModels` | none | Names in `models` whose models take images. A thread on any other named model, the `plan` role's included, is never sent an image. |
 | `redact` | none | Applied to every tool result before hooks, the model or any store see it. |
@@ -132,7 +134,11 @@ Every call has a kind: `read`, `edit`, `shell`, `internal` (the session's own re
 | `accept-edits` | Edits also run. |
 | `auto` | Everything runs that no deny rule, ask rule or protected path stops. |
 
-- A shell line is split into its commands, and each must be allowed. Substitution, `eval` and here-documents ask.
+- A shell line is split into its commands, and each must be allowed. Substitution, `eval`, loops and a here-document given to a shell ask.
+- A glob is expanded when the line is decided, from the directory the command runs in, and the command is decided for the files it matches: a match that is denied, leads out of the project or is not a plain file is not read without asking.
+- After `cd dir &&`, the rest of the line is decided from `dir`. A `cd` out of the project, or one that may fail, leaves nothing after it decided as a project read.
+- A here-document is the receiving command's input, not a file read: the command is decided as usual, and an exact rule must name the here-document form to cover it. A substitution in an unquoted body still asks.
+- `> file` and `>> file` are decided as an edit of that file, with the edit tool's answer in every mode: a write outside the project, through a link out of it, or into Lether's or git's own files is not allowed unattended.
 - Read-only commands (`ls`, `cat`, `grep`, `find`, `git status`, `git diff`, `git log` and similar, with trailing filters such as `| head`) are decided as reads of the files they open, so they need no shell rule, and `cat .env` is refused like `read .env`.
 - Paths are decided as written and as they really lead, links followed.
 - Edits to `.lether/**`, `.claude/**`, `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**` and `.git` always ask. Reading or changing `.env` and `.env.*`, and reading `*.pem`, `id_rsa` and `id_ed25519`, are denied by default. Deny and ask patterns ignore case.
@@ -222,4 +228,5 @@ Lifecycle hooks are registered on a `HookBus` (`hooks.on(event, handler, { match
 - Threads, background children and MCP connections live in the process that runs Lether; nothing outlives it except the store and worktrees.
 - The workbench's full command logs are not redacted; results, events and stored conversations are.
 - The code index serves the primary checkout, not a child's worktree.
+- Read roots apply to `read` and to read-only shell commands; `glob`, `grep` and `code` look only inside the project.
 - `prompt` and `http` hook handlers, an OS sandbox, container backends and web tools are not built.

@@ -3,7 +3,6 @@
  * tasks, verify, message, ask and submit_review.
  */
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { unifiedDiff } from "./diff.js";
@@ -102,7 +101,7 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
     },
     shape: `{"path":"a.ts"} or {"files":["a.ts",{"path":"b.ts","offset":40,"limit":80}]}`,
     // A link is decided as the file it leads to as well: `notes.txt` linked to `.env` is a read of `.env`.
-    describe: (input) => ({ paths: [...new Set(readItems(input).flatMap((item) => workbench.decisionPaths(item.path)))] }),
+    describe: (input) => ({ paths: [...new Set(readItems(input).flatMap((item) => workbench.readPaths(item.path)))] }),
     async run(input) {
       const items = readItems(input);
       if (!items.length) return fail("Give path, or files with at least one entry.");
@@ -113,13 +112,13 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
       let allOk = true;
       let attachedHere = 0;
       for (const item of items) {
-        const path = workbench.relative(item.path);
+        const path = workbench.readRelative(item.path);
         const failed = (text: string) => { allOk = false; sections.push(items.length > 1 ? `==> ${path} <==\n${text}` : text); };
         if (budget <= 0) { failed("Not read: this call's output budget is used up. Read it in another call."); continue; }
         if (!(await workbench.exists(item.path))) { failed(`${path} does not exist.`); continue; }
         let bytes: Buffer;
         try {
-          bytes = await readFile(workbench.resolve(item.path));
+          bytes = await workbench.readBytes(item.path);
         } catch (cause) {
           failed(`${path} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
           continue;

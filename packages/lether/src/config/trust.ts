@@ -143,6 +143,13 @@ export function projectSurface(root: string, extras: TrustExtras = {}): { items:
         items.push({ kind: "permission", name: rule, source, detail: `Allows without asking: ${rule}`, hash: sha256(rule) });
       }
     }
+    // A directory outside the project that reads may look in widens permissions as an allow rule does.
+    if (file.format === "lether" && Array.isArray(permissions.readRoots)) {
+      for (const root of permissions.readRoots) {
+        if (typeof root !== "string") continue;
+        items.push({ kind: "permission", name: `readRoots(${root})`, source, detail: `Lets reads look in ${root}, outside the project, without asking`, hash: sha256(`readRoots:${root}`) });
+      }
+    }
     const modes: string[] = [];
     if (typeof permissions.defaultMode === "string") {
       const named = file.format === "lether" && WIDE_MODES.has(permissions.defaultMode) ? permissions.defaultMode : mapClaudeMode(permissions.defaultMode).mode;

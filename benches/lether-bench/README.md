@@ -177,7 +177,7 @@ A task (`src/types.ts`, `BenchTask`) is a module that gives:
 - `files`: the fixture. The harness writes them into a fresh temporary directory, runs `git init` and commits them.
 - `prompt`: the request given to `lether.run`.
 - `check`: the independent success check. `assert(context)` runs first, on the tree exactly as the agent left it (it gets the final reply and `git status`), beside `details(context)`, which records facts that do not decide the outcome (the result's `details`); then every file in `check.files` is written over whatever is there, which restores pristine copies of the tests the check relies on and adds hidden check files the agent never saw (under `.bench-check/`); then each command in `check.commands` runs (an argument array with an expected exit code). The agent cannot edit the check to pass: the hidden files do not exist during the run, and the visible ones are overwritten before the commands run. The agent's own claim, and Lether's gate, are not consulted.
-- `settings` (optional): Lether's `mode`, `rules`, `checks`, `gate`, `instructions`, `maxTurns`, and extensions the task needs. Defaults: `accept-edits`, `shell(node --test)` and `shell(node --test *)` allowed, and `node --test` as the test check.
+- `settings` (optional): Lether's `mode`, `rules`, `checks`, `gate`, `instructions`, `maxTurns`, `readRoots`, and extensions the task needs. Defaults: `accept-edits`, `shell(node --test)` and `shell(node --test *)` allowed, and `node --test` as the test check.
 - `reference`: a correct solution as a script for the root thread, and `referenceFor[variant]` where a variant should solve it differently (the `full` variant answers the question with the `code` tool); `referenceThreads[variant]` holds the scripts of child threads by id (`th_2`, ...).
 - `wrong` (optional): named scripts that must be reported as not solved; `wrongThreads[name]` holds the scripts of their child threads.
 
@@ -232,7 +232,7 @@ The reference solvers are a `ScriptedModel` (copied from Lether's test helper, n
 
 ```ts
 {
-  schema: "lether-bench/suite", schemaVersion: 2, createdAt: string,
+  schema: "lether-bench/suite", schemaVersion: 3, createdAt: string,
   source: { kind: "scripted" | "model", label: string, model: string, inputConvention: "separate" | "inclusive" },
   variants: string[],
   results: TaskResult[],               // one per task per variant
@@ -241,7 +241,7 @@ The reference solvers are a `ScriptedModel` (copied from Lether's test helper, n
 }
 ```
 
-`TaskResult` holds `task`, `kind`, `variant`, `solved`, `checkFailures`, `gateComplete`, `gateRounds`, `gateProblems`, `flags`, `report` (Lether's host-written closing section), `error`, `tokens` (`input`, `output`, `cacheRead`, `cacheCreation`, `totalInput`, `cacheReadShare`, `byThread`), `modelCalls`, `toolCalls` (`total`, `denied`, `failed`, `byTool`), `wallMs`, `largestToolResult` (`chars`, `estTokens`, `tool`), `checkpoints`, `answer` (the final reply, cut to 2 000 characters) and, since version 2, `details` (what the task's check recorded beside the outcome, when it records anything). `readReport` refuses a file of another schema or of a version other than 1 and 2 (a version 1 file is a version 2 file without `details`). A change to these fields bumps `schemaVersion`.
+`TaskResult` holds `task`, `kind`, `variant`, `solved`, `checkFailures`, `gateComplete`, `gateRounds`, `gateProblems`, `flags`, `report` (Lether's host-written closing section), `error`, `tokens` (`input`, `output`, `cacheRead`, `cacheCreation`, `totalInput`, `cacheReadShare`, `byThread`), `modelCalls`, `toolCalls` (`total`, `denied`, `failed`, `byTool`), `wallMs`, `largestToolResult` (`chars`, `estTokens`, `tool`), `checkpoints`, `answer` (the final reply, cut to 2 000 characters) and, since version 2, `details` (what the task's check recorded beside the outcome, when it records anything). Version 3 added `skills` (whether the fetched skills were in the fixture). `readReport` refuses a file of another schema or of a version other than 1 to 3 (an older file is a newer one without the fields added since). A change to these fields bumps `schemaVersion`.
 
 ## Studio tasks: a report and a site
 
@@ -252,7 +252,7 @@ Two document tasks, run only when named (`--tasks studio-report,studio-site`), l
 | `studio-report` | a PDF at `out/state-of-ai-2026.pdf`: the state of AI in 2026 and predictions for 2027, every figure from the sources, predictions labelled and argued from the data, an executive summary, at least two charts, a short sources and method note | OpenRouter's State of AI PDF (and its `pdftotext -layout` text) and the 2026 data posts under openrouter.ai/data, as Markdown |
 | `studio-site` | a static site in `site/` (`index.html` plus assets, no build step, no request leaving the machine) on Contra Labs' Creative Intelligence Report 2026, its numbers and at least two visualisations, readable on a phone and a desktop | the report page and five Contra research posts, as Markdown |
 
-Each fixture has the sources, a README brief (the sources with their URLs; the tools on the machine with their versions; no network, no installs; nobody to answer questions) and, with skills on, `.claude/skills/pdf` and `.claude/skills/docx` (report) or `.claude/skills/frontend-design` (site). Lether loads skills only under `everything`, which is these tasks' default variant. Both run in `accept-edits` with allow rules for `node`, `python3`, the poppler tools, `soffice`, `pandoc`, `convert` and a few file commands, and a default timeout of 1 800 s.
+Each fixture has the sources, a README brief (the sources with their URLs; the tools on the machine with their versions; no network, no installs; nobody to answer questions) and, with skills on, `.claude/skills/pdf` and `.claude/skills/docx` (report) or `.claude/skills/frontend-design` (site). Lether loads skills only under `everything`, which is these tasks' default variant. Both run in `accept-edits` with allow rules for `node`, `python3`, the poppler tools, `soffice`, `pandoc`, `convert` and a few file commands, the machine's font directories as read roots (`FONT_ROOTS`: choosing a typeface means looking at what is installed), and a default timeout of 1 800 s.
 
 ### Running them
 

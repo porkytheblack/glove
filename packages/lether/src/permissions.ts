@@ -6,7 +6,8 @@
  * simple commands, and every part must be allowed.
  */
 
-import { changeDirectory, fsProbe, inspection, isOutputFilter, literalWord, type CommandEnv, type PathProbe } from "./shellread.js";
+import { isAbsolute } from "node:path";
+import { changeDirectory, fsProbe, inspection, isOutputFilter, literalWord, physicalRoots, readRootOf, type CommandEnv, type PathProbe } from "./shellread.js";
 
 export type Decision = "allow" | "ask" | "deny";
 export type Mode = "plan" | "default" | "accept-edits" | "auto";
@@ -59,6 +60,8 @@ export interface Verdict {
   rule?: string;
   /** For a shell line: the simple command that decided it. */
   subject?: string;
+  /** For a shell line that asks: the allow rule that would cover that command. */
+  suggestion?: string;
 }
 
 const MODE_RANK: Record<Mode, number> = { plan: 0, default: 1, "accept-edits": 2, auto: 3 };
@@ -175,6 +178,22 @@ export interface CommandPart {
   words: string[];
   /** Redirections to or from a file (not `2>&1` or `/dev/null`, which change nothing). */
   redirects: Redirect[];
+  /**
+   * Standard input given as text on the line: a here-document (`<<EOF`) or a
+   * here-string (`<<<word`). Text, not a file: nothing is opened for it.
+   */
+  input?: "here-document" | "here-string";
+  /**
+   * The input operators as written, with their word (`<<'EOF'`, `<<<"text"`). An allow rule
+   * must show them: `shell(python3 *)` covers `python3 - <<'EOF'`, `shell(python3 -)` does not.
+   */
+  inputs?: string[];
+  /**
+   * True when that text expands a variable (an unquoted here-document's body, a here-string
+   * with `$`): the command is then not decided as a harmless read or print, since what it is
+   * given comes from the environment, as `echo $HOME` is not.
+   */
+  inputExpands?: boolean;
 }
 
 export interface SplitCommand {
@@ -182,10 +201,20 @@ export interface SplitCommand {
   commands: string[];
   /** The same commands taken apart, in the same order. */
   parts: CommandPart[];
-  /** True when part of the line cannot be read statically (substitution, a here-document, eval). */
+  /** True when part of the line is not plain commands: substitution, eval, a here-document's text. */
   opaque: boolean;
+  /**
+   * True when part of the line may run code the parts do not show (substitution, eval, a
+   * here-document whose expansion runs a command). A here-document's text alone is input,
+   * not code: it makes the line `opaque` but not `unchecked`.
+   */
+  unchecked: boolean;
+  /** What made the line unchecked, for the model; set with `unchecked`. */
+  opaqueReason?: string;
   /** The operator before each part (`|`, `&&`, `||`, `;`, `&`); "" for the first. */
   operators: string[];
+  /** True when parts were grouped in a subshell or braces, which the parts alone do not show. */
+  grouped: boolean;
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
@@ -233,6 +262,11 @@ function parsePart(raw: string): CommandPart {
       let j = i + 1;
       if (char === "&") { op += ">"; j++; if (raw[j] === ">") { op += ">"; j++; } }
       else if (char === ">" && (raw[j] === ">" || raw[j] === "|" || raw[j] === "&")) { op += raw[j]; j++; }
+      else if (char === "<" && raw[j] === "<") {
+        // "<<<" a here-string, "<<-" and "<<" a here-document.
+        op += "<"; j++;
+        if (raw[j] === "<" || raw[j] === "-") { op += raw[j]; j++; }
+      }
       else if (char === "<" && (raw[j] === ">" || raw[j] === "&")) { op += raw[j]; j++; }
       tokens.push({ text: fd + op, op });
       i = j - 1;
@@ -246,10 +280,16 @@ function parsePart(raw: string): CommandPart {
   const assignments: string[] = [];
   const words: string[] = [];
   const redirects: Redirect[] = [];
+  let input: CommandPart["input"];
+  const inputs: string[] = [];
+  let inputExpands = false;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]!;
     if (token.op !== undefined) {
       const target = tokens[i + 1]?.op === undefined ? tokens[++i]?.text ?? "" : "";
+      // Text on the line, not a file. What it expands is checked where the line is split.
+      if (token.op === "<<" || token.op === "<<-") { input = "here-document"; inputs.push(`${token.text}${target}`); continue; }
+      if (token.op === "<<<") { input = "here-string"; inputs.push(`${token.text}${target}`); if (/[$`]/.test(target)) inputExpands = true; continue; }
       // "&>" and ">&file" both send output to a file; ">&2" duplicates a descriptor.
       const writes = token.op !== "<" && token.op !== "<&";
       if (!HARMLESS_TARGET.test(target) || target === "") redirects.push({ op: token.op, target, writes });
@@ -258,7 +298,57 @@ function parsePart(raw: string): CommandPart {
     if (!words.length && ASSIGNMENT.test(token.text)) assignments.push(token.text);
     else words.push(token.text);
   }
-  return { raw, assignments, words, redirects };
+  return { raw, assignments, words, redirects, ...(input ? { input, inputs } : {}), ...(inputExpands ? { inputExpands } : {}) };
+}
+
+/**
+ * Whether the text at `i` expands into something that runs code: command
+ * substitution, arithmetic (which evaluates a variable's value, and so can
+ * run a substitution held in it), a subscript other than a plain number
+ * (arithmetic too), and `${…@…}` transformations (`@P` expands prompt escapes).
+ * `${PIPESTATUS[0]}` and `${#}` and the like only read a value.
+ */
+function expandsAt(text: string, i: number): boolean {
+  const char = text[i];
+  if (char === "`") return true;
+  if (char !== "$") return false;
+  const next = text[i + 1];
+  if (next === "(" || next === "[") return true;
+  if (next !== "{") return false;
+  const close = text.indexOf("}", i + 2);
+  const inner = close < 0 ? text.slice(i + 2) : text.slice(i + 2, close);
+  if (/^[A-Za-z_][A-Za-z0-9_]*\[(?:\d+|@|\*)\]$/.test(inner)) return false;
+  // A subscript, a transformation, or a substring offset (arithmetic on its own).
+  return /[[@]/.test(inner) || /:[^-=?+]/.test(inner);
+}
+
+/** A here-document's delimiter word at `start`: its text and where it ends; undefined when there is none. */
+function delimiterAt(line: string, start: number): { delimiter: string; quoted: boolean; end: number } | undefined {
+  let k = start;
+  while (k < line.length && !/[\s;&|<>()]/.test(line[k]!)) {
+    const char = line[k]!;
+    if (char === "'" || char === '"') {
+      const close = line.indexOf(char, k + 1);
+      if (close < 0) return undefined;
+      k = close + 1;
+      continue;
+    }
+    k += char === "\\" ? 2 : 1;
+  }
+  const word = line.slice(start, Math.min(k, line.length));
+  if (!word) return undefined;
+  // Any quoting of the word leaves the body as written; the delimiter is the word without its quotes.
+  return { delimiter: word.replace(/\\(.)/g, "$1").replace(/['"]/g, ""), quoted: /['"\\]/.test(word), end: k };
+}
+
+/** Whether an unquoted here-document's body runs code when it is expanded: `$(…)`, backticks, arithmetic. */
+function bodyExpands(body: string): boolean {
+  for (let i = 0; i < body.length; i++) {
+    // In a here-document a backslash escapes `$`, a backtick and itself.
+    if (body[i] === "\\") { i++; continue; }
+    if (expandsAt(body, i)) return true;
+  }
+  return false;
 }
 
 /**
@@ -272,13 +362,25 @@ export function splitCommand(line: string): SplitCommand {
   const operators: string[] = [];
   let operator = "";
   let opaque = false;
+  let unchecked = false;
+  let opaqueReason: string | undefined;
+  const opaqueBy = (reason: string) => { opaque = true; unchecked = true; opaqueReason ??= reason; };
+  let grouped = false;
   let current = "";
+  /** Here-documents started on the current line, whose bodies follow its newline. */
+  const pending: Array<{ delimiter: string; quoted: boolean; strip: boolean; part: number }> = [];
   /** `$` is ANSI-C quoting (`$'…'`), in which a backslash escapes the closing quote. */
   let quote: '"' | "'" | "$" | undefined;
   const push = () => {
     let text = current.trim();
     current = "";
-    text = text.replace(/^[({]\s*/, "").replace(/\s*[)}]$/, "").trim();
+    // A group's braces are words of their own ("{ a; }"); "${x}" and "{a,b}" end in a brace that is not one.
+    // A subshell's ")" closes more than the part opened: "$(id)" does not.
+    let ungrouped = text.replace(/^\(\s*/, "").replace(/^\{\s+/, "");
+    const unbalanced = (ungrouped.match(/\)/g)?.length ?? 0) > (ungrouped.match(/\(/g)?.length ?? 0);
+    ungrouped = ungrouped.replace(unbalanced ? /\s*\)$/ : /(?:^|\s)\}$/, "").trim();
+    if (ungrouped !== text) grouped = true;
+    text = ungrouped;
     if (!text) return;
     const part = parsePart(text);
     parts.push(part);
@@ -289,16 +391,34 @@ export function splitCommand(line: string): SplitCommand {
     }
     commands.push(stripped);
   };
-  /** Expansions that run code or evaluate arithmetic on a variable's value (which can run code). */
-  const expands = (i: number): boolean => line[i] === "`"
-    || (line[i] === "$" && (line[i + 1] === "(" || line[i + 1] === "["))
-    || (line[i] === "$" && line[i + 1] === "{" && /^\{[^}]*\[/.test(line.slice(i + 1)));
+  const SUBSTITUTION = "It runs a command substitution ($(…) or backticks), arithmetic or a variable transformation whose result the rules cannot see before it runs.";
+  /** The bodies of the here-documents started on the line that ends at `newline`; returns where the next line starts. */
+  const readBodies = (newline: number): number => {
+    let pos = newline + 1;
+    for (const doc of pending) {
+      let found = false;
+      while (pos <= line.length) {
+        const end = line.indexOf("\n", pos);
+        const stop = end < 0 ? line.length : end;
+        const text = line.slice(pos, stop);
+        pos = stop + 1;
+        if ((doc.strip ? text.replace(/^\t+/, "") : text) === doc.delimiter) { found = true; break; }
+        // An unquoted delimiter: the body is expanded, so a substitution in it runs.
+        if (!doc.quoted && /\$/.test(text.replace(/\\[\\$`]/g, ""))) { const owner = parts[doc.part]; if (owner) owner.inputExpands = true; }
+        if (!doc.quoted && bodyExpands(text)) opaqueBy(`The here-document's text runs a command substitution or arithmetic when it is expanded. Quote its delimiter (<<'${doc.delimiter}') to pass the text as written.`);
+        if (end < 0) break;
+      }
+      if (!found) opaqueBy(`The here-document is not closed by a line holding only ${doc.delimiter}.`);
+    }
+    pending.length = 0;
+    return pos;
+  };
   for (let i = 0; i < line.length; i++) {
     const char = line[i]!;
     if (quote) {
       if (char === "\\" && quote !== "'") { current += char + (line[++i] ?? ""); continue; }
       if (char === (quote === "$" ? "'" : quote)) quote = undefined;
-      else if (quote === '"' && expands(i)) opaque = true;
+      else if (quote === '"' && expandsAt(line, i)) opaqueBy(SUBSTITUTION);
       current += char;
       continue;
     }
@@ -310,8 +430,30 @@ export function splitCommand(line: string): SplitCommand {
       while (i + 1 < line.length && line[i + 1] !== "\n") i++;
       continue;
     }
-    if (expands(i) || (char === "<" && (line[i + 1] === "<" || line[i + 1] === "(")) || (char === ">" && line[i + 1] === "(")) opaque = true;
-    if (char === ";" || char === "\n") { push(); operator = ";"; continue; }
+    if (char === "<" && line[i + 1] === "<") {
+      if (line[i + 2] === "<") { current += "<<<"; i += 2; continue; }
+      // A here-document: its body is text for the command's input, read after this line ends.
+      let start = i + 2;
+      const strip = line[start] === "-";
+      if (strip) start++;
+      while (line[start] === " " || line[start] === "\t") start++;
+      const word = delimiterAt(line, start);
+      if (!word) { opaqueBy("The here-document has no delimiter word."); current += line.slice(i, start); i = start - 1; continue; }
+      pending.push({ delimiter: word.delimiter, quoted: word.quoted, strip, part: parts.length });
+      opaque = true;
+      current += line.slice(i, word.end);
+      i = word.end - 1;
+      continue;
+    }
+    if (expandsAt(line, i)) opaqueBy(SUBSTITUTION);
+    if ((char === "<" || char === ">") && line[i + 1] === "(") opaqueBy("It uses process substitution (<(…) or >(…)), which runs a command the rules cannot see.");
+    if (char === "\n") {
+      push();
+      operator = ";";
+      if (pending.length) i = readBodies(i) - 1;
+      continue;
+    }
+    if (char === ";") { push(); operator = ";"; continue; }
     if (char === "&" || char === "|") {
       // "2>&1", ">&2", "&>file" and ">|file" are redirections, not separators.
       if (char === "&" && (/[<>]$/.test(current) || line[i + 1] === ">")) { current += char; continue; }
@@ -326,10 +468,13 @@ export function splitCommand(line: string): SplitCommand {
     }
     current += char;
   }
-  if (quote) opaque = true;
+  if (quote) opaqueBy("A quote is not closed.");
   push();
-  if (parts.some(({ words }) => /^(eval|source|exec|\.|coproc)$/.test(words[0] ?? "") || /^(?:\S*\/)?(?:bash|sh|zsh|dash|ksh)$/.test(words[0] ?? "") && words.slice(1).some((word) => /^-[A-Za-z]*c[A-Za-z]*$/.test(word)))) opaque = true;
-  return { commands, parts, opaque, operators };
+  if (pending.length) opaqueBy("The here-document has no body: the line ends before it.");
+  if (parts.some(({ words }) => /^(eval|source|exec|\.|coproc)$/.test(words[0] ?? "") || /^(?:\S*\/)?(?:bash|sh|zsh|dash|ksh)$/.test(words[0] ?? "") && words.slice(1).some((word) => /^-[A-Za-z]*c[A-Za-z]*$/.test(word)))) {
+    opaqueBy("It runs text as a command (eval, source, exec or a shell's -c), which the rules cannot check.");
+  }
+  return { commands, parts, opaque, unchecked, ...(opaqueReason ? { opaqueReason } : {}), operators, grouped };
 }
 
 /**
@@ -368,10 +513,19 @@ function redirectPath(target: string, cwd = "."): string | undefined {
 }
 
 /**
- * `echo` with literal words (and the last exit status, `$?`), `true` and `:`: bash builtins
+ * Expansions that print a number the shell keeps about itself and run nothing: the last exit
+ * status, the argument count, the shell's and the last background job's process ids, and an
+ * element of the exit statuses of the last pipeline. Ordinary variables are not among them:
+ * their values come from the environment, and the earlier review kept `echo $HOME` asking.
+ */
+const STATUS_EXPANSION = /\$(?:\?|#|\$|!|\{PIPESTATUS\[(?:\d+|@|\*)\]\})/g;
+
+/**
+ * `echo` with literal words (and the status expansions above), `true` and `:`: bash builtins
  * that print fixed text or nothing. No option but `-n`: `-e` turns escapes into bytes, and a
  * word that only looks like text could be an option. An exported function of the same name
- * would run instead of the builtin.
+ * would run instead of the builtin. (`printf` is not among them: hosts and their tests use a
+ * bare `printf` as the plain example of a command that asks unless a rule allows it.)
  */
 function harmlessBuiltin(words: ReadonlyArray<string>, env: CommandEnv): boolean {
   const name = words[0];
@@ -382,12 +536,30 @@ function harmlessBuiltin(words: ReadonlyArray<string>, env: CommandEnv): boolean
     while (args[0] === "-n") args = args.slice(1);
     if (args[0] !== undefined && /^-[neE]+$/.test(literalWord(args[0]) ?? "")) return false;
   }
-  return args.every((word) => {
-    // `$?` is the only expansion allowed, bare or in double quotes; in single quotes it is text anyway.
-    const rest = word.replace(/\$\?/g, "");
-    return rest === "" || rest === '""' || literalWord(rest) !== undefined;
-  });
+  /** The word as text, with the status expansions taken out; undefined when anything else expands. */
+  const text = (word: string): string | undefined => {
+    // In single quotes these are text anyway; taking them out changes nothing that matters here.
+    const rest = word.replace(STATUS_EXPANSION, "");
+    return rest === "" || rest === '""' ? "" : literalWord(rest);
+  };
+  return args.every((word) => text(word) !== undefined);
 }
+
+/**
+ * The rule that would allow one simple command: its words and the text it is given as input
+ * (any delimiter), with its assignments when one of them changes what runs. Not its
+ * redirections: one to /dev/null or a descriptor changes nothing, and one to a file is
+ * decided as the read or write it is, whatever the rule says.
+ */
+function ruleFor(command: string): string {
+  const part = parsePart(command);
+  if (!part.words.length) return command.trim();
+  const inputs = (part.inputs ?? []).map((input) => input.replace(/^(\d*<<<?).*$/s, "$1*"));
+  return [...(part.assignments.every(safeAssignment) ? [] : part.assignments), ...part.words, ...inputs].join(" ");
+}
+
+/** Bash's reserved words: a part that starts with one is a loop or a conditional, not a command. */
+const RESERVED = new Set(["for", "while", "until", "do", "done", "if", "then", "elif", "else", "fi", "case", "esac", "select", "function"]);
 
 /** Paths that ask in every mode: they change what the agent itself is allowed to do. */
 const PROTECTED: ReadonlyArray<string> = [
@@ -420,6 +592,14 @@ export interface PolicyOptions {
    * the shell rules alone. A call may name another checkout in `root`.
    */
   projectRoot?: string;
+  /**
+   * Directories outside the project that reads may look in without asking:
+   * the read tool, and read-only shell commands (`ls /usr/share/fonts`). Absolute paths;
+   * each is taken as the directory it names when the policy is made, links resolved, and a
+   * path is inside one only when where it leads (links followed) is. Deny and ask rules
+   * still apply to every file in them. Default: none.
+   */
+  readRoots?: ReadonlyArray<string>;
 }
 
 export class PermissionPolicy {
@@ -428,6 +608,7 @@ export class PermissionPolicy {
   private readonly ask: ParsedRule[];
   private readonly deny: ParsedRule[];
   private readonly headless: boolean;
+  private readRoots: string[];
 
   private readonly probes = new Map<string, PathProbe>();
   private options: PolicyOptions;
@@ -436,6 +617,7 @@ export class PermissionPolicy {
     this.options = options;
     this.mode = options.mode ?? "default";
     this.headless = options.headless ?? false;
+    this.readRoots = physicalRoots(options.readRoots);
     this.allow = (options.rules?.allow ?? []).map(parseRule);
     this.ask = (options.rules?.ask ?? []).map(parseRule);
     this.deny = [...(options.defaultDeny === false ? [] : DEFAULT_DENY), ...(options.rules?.deny ?? [])].map(parseRule);
@@ -454,7 +636,10 @@ export class PermissionPolicy {
 
   /** The same rules under another mode, for a child thread. */
   withMode(mode: Mode): PermissionPolicy {
-    return new PermissionPolicy({ ...this.options, mode });
+    const copy = new PermissionPolicy({ ...this.options, mode, readRoots: [] });
+    // The directories as they were resolved when this policy was made: a link swapped in since is not followed.
+    copy.readRoots = this.readRoots;
+    return copy;
   }
 
   decide(call: CallDescriptor): Verdict {
@@ -463,7 +648,11 @@ export class PermissionPolicy {
       : this.decideOne(call, undefined);
     if (call.via !== undefined && call.via !== call.tool && verdict.decision !== "deny") verdict = strictest(verdict, this.decideVia(call, call.via));
     if (verdict.decision === "ask" && this.headless) {
-      return { ...(verdict.subject !== undefined ? { subject: verdict.subject } : {}), decision: "deny", reason: `${verdict.reason} Nobody is present to approve it; a rule such as ${this.suggest(call, verdict)} would allow it.` };
+      const rule = verdict.suggestion === "" ? undefined : this.suggest(call, verdict);
+      return {
+        ...(verdict.subject !== undefined ? { subject: verdict.subject } : {}), ...(verdict.suggestion !== undefined ? { suggestion: verdict.suggestion } : {}), decision: "deny",
+        reason: `${verdict.reason} Nobody is present to approve it${rule ? `; a rule such as ${rule} would allow it.` : ", and no rule would allow it as written."}`,
+      };
     }
     return verdict;
   }
@@ -480,47 +669,56 @@ export class PermissionPolicy {
   }
 
   private suggest(call: CallDescriptor, verdict: Verdict): string {
-    if (call.kind === "shell" && call.command) return `shell(${verdict.subject ?? splitCommand(call.command).commands[0] ?? call.command})`;
+    if (call.kind === "shell" && call.command) return `shell(${verdict.suggestion ?? ruleFor(verdict.subject ?? splitCommand(call.command).commands[0] ?? call.command)})`;
     if (call.paths?.length) return `${call.tool}(${call.paths[0]})`;
     return call.tool;
   }
 
   private decideShell(call: CallDescriptor & { command: string }): Verdict {
-    const { commands, parts, opaque, operators } = splitCommand(call.command);
+    const { commands, parts, unchecked, opaqueReason, operators, grouped } = splitCommand(call.command);
     // A deny rule written against the whole line still applies to it.
     const whole = this.match(this.deny, call.tool, [call.command], undefined);
     if (whole) return { decision: "deny", reason: `Denied by rule ${whole.source}.`, rule: whole.source };
     if (!commands.length) return { decision: "deny", reason: "Empty command." };
-    const cwd = call.cwd ?? ".";
     const env = call.env ?? process.env;
     const probe = this.probeFor(call.root);
+    // A line that sets shell options or the glob ignore list first: what its globs match is not decided here.
+    const globs = !parts.some((part) => part.words[0] === "shopt" || part.words[0] === "set" || part.assignments.some((assignment) => assignment.startsWith("GLOBIGNORE=")));
+    /**
+     * Where the next part runs, relative to the root: the call's directory until a `cd` moves
+     * it; undefined once that cannot be known (a `cd` outside the project, in a subshell or
+     * group, or one that may fail before the parts after it run). Paths are then not decided
+     * as the project's files: reads fall back to the rules, and a redirection asks.
+     */
+    let cwd: string | undefined = call.cwd ?? ".";
+    const relativePath = (env.PATH ?? "").split(":").some((entry) => !entry || !isAbsolute(entry));
     let verdict: Verdict = { decision: "allow", reason: "Every part of the command is allowed." };
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
       // Plumbing: a filter that reads only the pipe before it opens no file and runs nothing.
       const filter = operators[i] === "|" && !part.assignments.length && !part.redirects.length && isOutputFilter(part.words, { env, ...(probe ? { probe } : {}) });
-      // `cd` changes where the rest of the line runs, so it is harmless only alone.
-      const alone = parts.length === 1;
-      const next = { ...this.decidePart(call, part, commands[i]!, { filter, alone, cwd, root: call.root, env }), subject: commands[i]! };
+      const target: string[] | undefined = probe && cwd !== undefined && !env.CDPATH ? changeDirectory(part.words, cwd, probe, env) : undefined;
+      // With a relative PATH entry, where the line runs also chooses which program a name runs: cd then needs a rule.
+      const cd = relativePath ? undefined : target;
+      const next = { ...this.decidePart(call, part, commands[i]!, { filter, cwd, root: call.root, env, globs, cd }), subject: commands[i]!, suggestion: ruleFor(part.raw) };
       verdict = strictest(verdict, next);
+      if (["cd", "pushd", "popd", "builtin", "command"].includes(part.words[0] ?? "")) {
+        // Only `cd dir && …` moves the parts after it for certain: after ";" they run even when cd fails.
+        const follows = operators[i + 1];
+        cwd = target && !grouped && operators[i] !== "|" && follows === "&&" ? target[target.length - 1] : undefined;
+      }
     }
-    if (opaque && verdict.decision === "allow" && this.mode !== "auto") {
-      return { decision: "ask", reason: "The command runs text that cannot be checked against the rules (substitution, eval or a here-document)." };
+    if (unchecked && verdict.decision !== "deny" && this.mode !== "auto") {
+      const why = opaqueReason ?? "The command runs text that cannot be checked against the rules (substitution, eval or a here-document).";
+      // No allow rule lifts this: an empty suggestion says so.
+      return verdict.decision === "allow" ? { decision: "ask", reason: why, suggestion: "" } : { ...verdict, reason: `${verdict.reason} ${why}`, suggestion: "" };
     }
     return verdict;
   }
 
-  /**
-   * A read-only inspection command, decided as the reads of every file it
-   * would open; undefined when the command is not one (or no probe is set).
-   */
-  private decideInspection(part: CommandPart, how: { alone: boolean; cwd: string; root: string | undefined; env: CommandEnv }): Verdict | undefined {
-    const probe = this.probeFor(how.root);
-    if (!probe || part.assignments.length) return undefined;
-    const reads = inspection(part.words, how.cwd, probe, how.env)?.reads ?? (how.alone ? changeDirectory(part.words, how.cwd, probe, how.env) : undefined);
-    if (!reads) return undefined;
-    let verdict: Verdict = { decision: "allow", reason: "It only reads inside the project." };
-    // As the read tool decides each path, and with the same reasons.
+  /** Paths decided as the read tool decides each, and with the same reasons. */
+  private decideReads(reads: ReadonlyArray<string>, allowed: string): Verdict {
+    let verdict: Verdict = { decision: "allow", reason: allowed };
     for (const path of new Set(reads.length ? reads : ["."])) {
       const read = this.decideOne({ tool: "read", kind: "read", paths: [path] }, undefined);
       if (RANK_OF[read.decision] > RANK_OF[verdict.decision]) verdict = { ...read, reason: `It reads ${path}: ${read.reason}` };
@@ -530,53 +728,90 @@ export class PermissionPolicy {
   }
 
   /**
-   * One simple command. Deny and ask rules are checked against every way of
-   * reading it (as written, without its assignments, without its
-   * redirections). An allow rule must show what runs: an assignment that can
-   * change what the command executes has to be in the rule, and each
-   * redirection is decided as the write or read of its file. A read-only
-   * inspection command is decided as its reads, and an output filter after a
-   * pipe adds nothing.
+   * A read-only inspection command, decided as the reads of every file it
+   * would open; undefined when the command is not one (or no probe is set,
+   * or where it runs is not known). Why a glob in it could not be expanded
+   * goes to `notes`.
    */
+  private decideInspection(part: CommandPart, how: { cwd: string | undefined; root: string | undefined; env: CommandEnv; globs: boolean }, notes: string[]): Verdict | undefined {
+    const probe = this.probeFor(how.root);
+    if (!probe || part.assignments.length || how.cwd === undefined) return undefined;
+    const reads = inspection(part.words, how.cwd, probe, how.env, { globs: how.globs, notes })?.reads;
+    if (!reads) return undefined;
+    return this.decideReads(reads, reads.some((path) => isAbsolute(path)) ? "It only reads inside the project and its read roots." : "It only reads inside the project.");
+  }
+
   private probeFor(root: string | undefined): PathProbe | undefined {
     const top = root ?? this.options.projectRoot;
     if (top === undefined || this.options.projectRoot === undefined) return undefined;
     let probe = this.probes.get(top);
     if (!probe) {
-      try { probe = fsProbe(top); } catch { return undefined; }
+      try { probe = fsProbe(top, this.readRoots); } catch { return undefined; }
       this.probes.set(top, probe);
     }
     return probe;
   }
 
-  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string, how: { filter: boolean; alone: boolean; cwd: string; root: string | undefined; env: CommandEnv }): Verdict {
+  /**
+   * One simple command. Deny and ask rules are checked against every way of
+   * reading it (as written, without its assignments, without its
+   * redirections). An allow rule must show what runs: an assignment that can
+   * change what the command executes has to be in the rule, and so does text
+   * given as its input (`<<'EOF'`); redirections need not be in it, since each
+   * is decided as the write or read of its file and one to /dev/null or
+   * another descriptor changes nothing. A read-only inspection command is
+   * decided as its reads, `cd` into the project as a read of the directory,
+   * and an output filter after a pipe adds nothing.
+   */
+  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string, how: { filter: boolean; cwd: string | undefined; root: string | undefined; env: CommandEnv; globs: boolean; cd: string[] | undefined }): Verdict {
     if (!part.words.length) return this.decideOne(call, stripped);
+    const inputs = part.inputs ?? [];
     const bare = part.words.join(" ");
+    const withInput = [...part.words, ...inputs].join(" ");
     const assigned = [...part.assignments, ...part.words].join(" ");
-    const readings = [...new Set([stripped, bare, assigned, part.raw])];
+    const assignedInput = [...part.assignments, ...part.words, ...inputs].join(" ");
+    const readings = [...new Set([stripped, bare, withInput, assigned, assignedInput, part.raw])];
     for (const rules of [this.deny, this.ask]) {
       const hit = this.match(rules, call.tool, readings, "command");
       if (hit) return this.decideOne(call, readings.find((reading) => this.ruleMatches(hit, call.tool, reading, true)) ?? stripped);
     }
     if (how.filter) return { decision: "allow", reason: "It only filters the output before it." };
-    if (!part.assignments.length && !part.redirects.length && harmlessBuiltin(part.words, how.env)) return { decision: "allow", reason: "It only prints literal text." };
-    const shown = part.assignments.every(safeAssignment) ? [bare, stripped] : [assigned, part.raw];
-    let verdict = this.decideInspection(part, how)
-      ?? shown.map((reading) => this.decideOne(call, reading)).reduce((best, next) => (RANK_OF[next.decision] < RANK_OF[best.decision] ? next : best));
+    const notes: string[] = [];
+    let verdict: Verdict | undefined;
+    if (!part.assignments.length && !part.inputExpands) {
+      if (how.cd && !part.redirects.length && !inputs.length) return this.decideReads(how.cd, "It changes to a directory inside the project; the commands after it are decided from there.");
+      verdict = harmlessBuiltin(part.words, how.env) ? { decision: "allow", reason: "It only prints text." } : this.decideInspection(part, how, notes);
+    }
+    if (!verdict) {
+      const shown = part.assignments.every(safeAssignment) ? [withInput, stripped] : [assignedInput, part.raw];
+      verdict = shown.map((reading) => this.decideOne(call, reading)).reduce((best, next) => (RANK_OF[next.decision] < RANK_OF[best.decision] ? next : best));
+      if (verdict.decision !== "allow") {
+        const teach = RESERVED.has(part.words[0]!)
+          ? "Loops and conditionals are not checked part by part: run the commands in them directly on the files (head -n 6 a.md b.md prints each file under its name, as a loop over them would)."
+          : notes.join(" ");
+        if (teach) verdict = { ...verdict, reason: `${verdict.reason} ${teach}` };
+      }
+    }
     for (const redirect of part.redirects) {
-      const lexical = redirectPath(redirect.target, how.cwd);
+      const lexical = how.cwd === undefined ? undefined : redirectPath(redirect.target, how.cwd);
       const where = redirect.writes ? "writes to" : "reads from";
       // Through a link the file written or read is the one it names: both are decided.
       const probe = this.probeFor(how.root);
       const paths = lexical === undefined ? undefined : probe ? probe.resolve(lexical, ".") : [lexical];
-      if (paths === undefined) {
+      if (paths === undefined || paths.some((path) => isAbsolute(path))) {
         if (this.mode === "auto") continue;
-        verdict = strictest(verdict, { decision: "ask", reason: `The command ${where} ${redirect.target || "a file"}, which may be outside the project or cannot be read before it runs.` });
+        const why = how.cwd === undefined
+          ? "after a cd that leaves the project or may not happen, so where it is cannot be checked. Run it from the project with a path inside it, or use the write tool."
+          : `which may be outside the project or cannot be read before it runs.${redirect.writes ? " Write inside the project, with the write tool or a redirection to a project path." : ""}`;
+        const asked = `The command ${where} ${redirect.target || "a file"}, ${why}`;
+        // Already asked for another reason: both are worth knowing to find what would work.
+        verdict = verdict.decision === "ask" ? { ...verdict, reason: `${verdict.reason} ${asked}` } : strictest(verdict, { decision: "ask", reason: asked });
         continue;
       }
       for (const path of paths) {
+        // A write is decided as the write and edit tools would decide a change to the file.
         const file = redirect.writes
-          ? this.decideOne({ tool: "write", kind: "edit", paths: [path] }, undefined)
+          ? strictest(this.decideOne({ tool: "write", kind: "edit", paths: [path] }, undefined), this.decideOne({ tool: "edit", kind: "edit", paths: [path] }, undefined))
           : this.decideOne({ tool: "read", kind: "read", paths: [path] }, undefined);
         if (file.decision !== "allow") verdict = strictest(verdict, { ...file, reason: `The command ${where} ${path}: ${file.reason}` });
       }
@@ -601,10 +836,17 @@ export class PermissionPolicy {
     const allowed = this.matchAll(this.allow, call.tool, subjects, command);
     if (allowed) return { decision: "allow", reason: `Allowed by rule ${allowed.source}.`, rule: allowed.source };
 
+    // Paths are named from the project root; an absolute one lies outside it.
+    const outside = command === undefined ? subjects.filter((path) => isAbsolute(path)) : [];
     switch (call.kind) {
-      case "read": return { decision: "allow", reason: "Reading inside the project is allowed." };
+      case "read": {
+        const loose = outside.find((path) => !readRootOf(this.readRoots, path));
+        if (loose !== undefined) return { decision: "ask", reason: `${loose} is outside the project. Reads outside it ask unless it lies in one of the read roots (the readRoots option, or permissions.readRoots in settings).` };
+        return { decision: "allow", reason: outside.length ? "Reading inside a read root is allowed." : "Reading inside the project is allowed." };
+      }
       case "internal": return { decision: "allow", reason: "This changes only the session's own records." };
       case "edit":
+        if (outside.length) return { decision: "ask", reason: `${outside[0]} is outside the project, so changing it asks.` };
         return this.mode === "accept-edits" || this.mode === "auto"
           ? { decision: "allow", reason: `Edits are allowed in ${this.mode} mode.` }
           : { decision: "ask", reason: "Edits ask unless a rule allows them." };

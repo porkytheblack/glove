@@ -61,6 +61,8 @@ export interface TaskSettings {
   gate?: LetherOptions["gate"];
   instructions?: string;
   maxTurns?: number;
+  /** Directories outside the fixture the agent may read without asking: see `LetherOptions.readRoots`. */
+  readRoots?: string[];
   /** Extensions this task needs whatever the variant. Called once per run, so each run gets fresh ones. */
   extensions?: () => LetherExtension[];
 }

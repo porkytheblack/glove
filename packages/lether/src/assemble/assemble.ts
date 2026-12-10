@@ -63,6 +63,8 @@ export interface AssembleOptions {
   maxTurns?: number;
   /** The lead model adapter's output-token limit, for Lether's `outputLimit`: see `LetherOptions.outputLimit`. */
   outputLimit?: number;
+  /** Waits before each further attempt at a model request whose transport failed: see `LetherOptions.modelRetryWaitsMs`. */
+  modelRetryWaitsMs?: readonly number[];
   /** Mask values of credential-named environment variables in tool output, events and stored sessions. Default true. */
   redactEnvironment?: boolean;
   /** The lead model takes images, so `read` shows it images: see `LetherOptions.vision`. Default: the settings' `vision`, else false. */
@@ -317,6 +319,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(Object.keys(models).length ? { models } : {}),
       ...(Object.keys(roleModels).length ? { roleModels } : {}),
       ...(options_.rules ? { rules: options_.rules } : {}),
+      ...(options_.readRoots ? { readRoots: options_.readRoots } : {}),
       ...(options_.mode ? { mode: options_.mode } : {}),
       ...(options_.checks ? { checks: options_.checks } : {}),
       ...(options_.gate ? { gate: options_.gate } : {}),
@@ -326,6 +329,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(options.ask ? { ask: options.ask } : {}),
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
       ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
+      ...(options.modelRetryWaitsMs !== undefined ? { modelRetryWaitsMs: options.modelRetryWaitsMs } : {}),
       // The caller's word (a command-line flag) over the settings' `vision`.
       ...((options.vision ?? settings.vision) !== undefined ? { vision: options.vision ?? settings.vision } : {}),
       ...(options.visionModels?.length ? { visionModels: options.visionModels } : {}),

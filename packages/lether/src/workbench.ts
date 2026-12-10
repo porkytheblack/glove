@@ -15,7 +15,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { physicalPath, rootRelative } from "./physical.js";
+import { physicalPath, readRootOf, rootRelative } from "./physical.js";
 import { Job, type JobInfo, type JobRead } from "./workbench/jobs.js";
 import { ShellEnvironment, envCaptureScript, parseCapture } from "./workbench/shell-env.js";
 import { ChangeWatcher, inside, type ExternalChangeListener } from "./workbench/watcher.js";
@@ -182,6 +182,12 @@ export class HostWorkbench {
   baseEnv: Record<string, string> = {};
   /** The exported environment the shell session carries between commands. */
   readonly shellEnv = new ShellEnvironment(() => ({ ...process.env, ...this.baseEnv }));
+  /**
+   * Directories outside the root that reads may open (`readPaths`, `readFile`), absolute and
+   * links resolved, as `physicalRoots` gives them. Whether a call may is the policy's to say.
+   * Default: none.
+   */
+  readRoots: string[] = [];
   private cwdRelative = ".";
   private logCounter = 0;
   private jobCounter = 0;
@@ -240,12 +246,64 @@ export class HostWorkbench {
     return real === named ? [named] : [named, real];
   }
 
+  /**
+   * A path inside one of the read roots, absolute; undefined for any other. Only reads
+   * look there: `resolve`, and so every write, still refuses it.
+   */
+  private inReadRoot(path: string, from: string): string | undefined {
+    if (!this.readRoots.length) return undefined;
+    const absolute = isAbsolute(path) ? resolve(path) : resolve(this.root, from, path);
+    return readRootOf(this.readRoots, absolute) ? absolute : undefined;
+  }
+
+  /**
+   * As `decisionPaths`, for a read: a path in a read root is also accepted, as its
+   * absolute path and, when a link leads elsewhere in the read root, where it leads.
+   */
+  readPaths(path: string, from: string = this.cwdRelative): string[] {
+    try {
+      return this.decisionPaths(path, from);
+    } catch (cause) {
+      const absolute = this.inReadRoot(path, from);
+      if (absolute === undefined) throw cause;
+      const physical = physicalPath(absolute)!;
+      return physical === absolute ? [absolute] : [absolute, physical];
+    }
+  }
+
+  /** As `relative`, for a read: a path in a read root is given absolute. */
+  readRelative(path: string, from: string = this.cwdRelative): string {
+    try {
+      return this.relative(path, from);
+    } catch (cause) {
+      const absolute = this.inReadRoot(path, from);
+      if (absolute === undefined) throw cause;
+      return absolute;
+    }
+  }
+
+  /** The file a read opens: inside the root as `resolve` allows, or inside a read root. */
+  private readTarget(path: string): string {
+    try {
+      return this.resolve(path);
+    } catch (cause) {
+      const absolute = this.inReadRoot(path, this.cwdRelative);
+      if (absolute === undefined) throw cause;
+      return absolute;
+    }
+  }
+
   async exists(path: string): Promise<boolean> {
-    return existsSync(this.resolve(path));
+    return existsSync(this.readTarget(path));
   }
 
   async readFile(path: string): Promise<string> {
-    return readFile(this.resolve(path), "utf8");
+    return readFile(this.readTarget(path), "utf8");
+  }
+
+  /** As `readFile`, the bytes as they are: for telling what a file is before treating it as text. */
+  async readBytes(path: string): Promise<Buffer> {
+    return readFile(this.readTarget(path));
   }
 
   async writeFile(path: string, content: string): Promise<void> {
@@ -783,6 +841,7 @@ export class HostWorkbench {
       // Its own state directory: a shared private index would mix the two trees' oids.
       bench = new HostWorkbench({ root: this.worktreePath(name), stateDir: this.worktreeState(name) });
       bench.baseEnv = this.baseEnv;
+      bench.readRoots = this.readRoots;
       this.worktreeBenches.set(name, bench);
     }
     return bench;

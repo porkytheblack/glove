@@ -11,6 +11,7 @@ import { HookBus } from "./hooks.js";
 import { Ledger, type Acceptance, type LedgerSnapshot, type LedgerTask } from "./ledger.js";
 import { commonPackage, manifestLocator, type PackageLocator } from "./location.js";
 import { PermissionPolicy, type CallDescriptor, type Mode, type Rules, type Verdict } from "./permissions.js";
+import { physicalRoots } from "./physical.js";
 import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessage } from "./threads.js";
 import { checkoutView, type CheckoutSnapshot, type CheckoutView } from "./threads/checkout.js";
 import { HostWorkbench } from "./workbench.js";
@@ -140,6 +141,13 @@ export interface SessionOptions {
   stateDir?: string;
   mode?: Mode;
   rules?: Rules;
+  /**
+   * Directories outside the project that the read tools and read-only shell commands may
+   * read without asking (system fonts, a toolchain's headers). Absolute paths; links in them
+   * resolved now, and a path counts as inside one only when where it leads is. Deny and ask
+   * rules still apply in them. Default: none.
+   */
+  readRoots?: ReadonlyArray<string>;
   /** Absent means nobody can approve: a call that would ask is refused. */
   approve?: Approver;
   hooks?: HookBus;
@@ -265,7 +273,8 @@ export class Session {
       : new EnvSecrets(() => this.workbench.shellEnv.apply({ ...process.env, ...this.workbench.baseEnv }));
     this.cacheAccounting = options.cacheAccounting ?? "auto";
     this.packages = options.packages ?? manifestLocator(this.workbench.root);
-    this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve, projectRoot: this.workbench.root });
+    this.workbench.readRoots = physicalRoots(options.readRoots);
+    this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve, projectRoot: this.workbench.root, readRoots: this.workbench.readRoots });
     const saved = options.restore;
     this.threads = saved ? ThreadRegistry.from(saved.threads, options.threads) : new ThreadRegistry(options.threads);
     const savedRoot = this.threads.rootThread();
@@ -387,6 +396,7 @@ export class Session {
       bench = new HostWorkbench({ root: thread.checkout, stateDir: this.workbench.stateDir });
       // Settings env applies in every checkout of the session, not only the root's.
       bench.baseEnv = this.workbench.baseEnv;
+      bench.readRoots = this.workbench.readRoots;
       this.benches.set(thread.id, bench);
     }
     return bench;

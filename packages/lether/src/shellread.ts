@@ -10,7 +10,9 @@
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { physicalPath, rootRelative, within as inside } from "./physical.js";
+import { physicalPath, readRootOf, rootRelative, within as inside } from "./physical.js";
+
+export { physicalRoots, readRootOf } from "./physical.js";
 
 /** The environment a command runs with: what its name finds on PATH and what configuration it reads. */
 export type CommandEnv = Readonly<Record<string, string | undefined>>;
@@ -21,14 +23,18 @@ export interface PathProbe {
    * A path argument as root-relative paths: as written and, when a link inside the project
    * leads elsewhere, where it leads too. Undefined when it lies outside the root, or names
    * something other than a file or directory (a FIFO or device would hang the command).
+   * A path inside one of the read roots is returned absolute (as written and as the file it
+   * leads to), and only when what it leads to is inside that read root as well.
    */
   resolve(path: string, cwd: string): string[] | undefined;
-  /** True for an existing directory (root-relative). */
+  /** True for an existing directory (a path as `resolve` returns it). */
   isDirectory(path: string): boolean;
-  /** True when something exists at the path (root-relative). */
+  /** True when something exists at the path (a path as `resolve` returns it). */
   exists(path: string): boolean;
-  /** Every file under a directory, root-relative; undefined when there are too many or a link is among them. */
+  /** Every file under a directory, as `resolve` names paths; undefined when there are too many or a link is among them. */
   filesUnder(path: string): string[] | undefined;
+  /** The names in a directory (a path as `resolve` returns it); undefined when it is not one or cannot be read. */
+  entries(path: string): string[] | undefined;
   /** Files `git diff` can show: the index and HEAD. Undefined when git cannot say. */
   tracked(env?: CommandEnv): string[] | undefined;
   /**
@@ -129,11 +135,27 @@ function environmentHazard(name: string, env: CommandEnv, top: string | undefine
   return "hazard" in found ? found.hazard : undefined;
 }
 
-/** A probe over a project root, as the session uses it. */
-export function fsProbe(root: string): PathProbe {
+/**
+ * A probe over a project root, as the session uses it. `readRoots` are
+ * directories outside the project (system fonts, a toolchain's headers) that
+ * read-only commands may also look in; absolute, as `physicalRoots` gives them.
+ */
+export function fsProbe(root: string, readRoots: ReadonlyArray<string> = []): PathProbe {
   const top = realpathSync(resolve(root));
   const within = (absolute: string) => inside(top, absolute);
   const rel = (absolute: string) => rootRelative(top, absolute);
+  /** A path as `resolve` returns it, as an absolute path. */
+  const absoluteOf = (path: string) => (isAbsolute(path) ? path : join(top, path));
+  /** Where a path outside the project leads, when that is inside a read root and is a file or directory. */
+  const outside = (absolute: string): string[] | undefined => {
+    if (!readRootOf(readRoots, absolute)) return undefined;
+    const real = physicalPath(absolute)!;
+    try {
+      const stat = statSync(real);
+      if (!stat.isFile() && !stat.isDirectory()) return undefined;
+    } catch { /* not there: nothing is read */ }
+    return real === absolute ? [absolute] : [absolute, real];
+  };
   /** Run git for the probe itself: the system's git, never the repository's fsmonitor. */
   const git = (args: string[], env: CommandEnv): string => {
     const found = findProgram("git", env, top);
@@ -144,8 +166,8 @@ export function fsProbe(root: string): PathProbe {
   };
   return {
     resolve(path, cwd) {
-      const absolute = isAbsolute(path) ? resolve(path) : resolve(top, cwd, path);
-      if (!within(absolute)) return undefined;
+      const absolute = isAbsolute(path) ? resolve(path) : resolve(absoluteOf(cwd), path);
+      if (!within(absolute)) return outside(absolute);
       const real = physicalPath(absolute);
       if (real === undefined || !within(real)) return undefined;
       try {
@@ -158,14 +180,20 @@ export function fsProbe(root: string): PathProbe {
       return paths;
     },
     isDirectory(path) {
-      try { return statSync(join(top, path)).isDirectory(); } catch { return false; }
+      try { return statSync(absoluteOf(path)).isDirectory(); } catch { return false; }
     },
     exists(path) {
-      return existsSync(join(top, path));
+      return existsSync(absoluteOf(path));
+    },
+    entries(path) {
+      try { return readdirSync(absoluteOf(path)); } catch { return undefined; }
     },
     filesUnder(path) {
       const files: string[] = [];
-      const stack = [join(top, path)];
+      const base = absoluteOf(path);
+      // Under a read root, files are named absolute, as resolve names them there.
+      const name = within(base) ? rel : (absolute: string) => absolute;
+      const stack = [base];
       let seen = 0;
       while (stack.length) {
         const dir = stack.pop()!;
@@ -176,11 +204,11 @@ export function fsProbe(root: string): PathProbe {
           const full = join(dir, entry.name);
           if (entry.isSymbolicLink()) return undefined;
           if (entry.isDirectory()) stack.push(full);
-          else if (entry.isFile()) files.push(rel(full));
+          else if (entry.isFile()) files.push(name(full));
           else return undefined;
         }
       }
-      try { if (lstatSync(join(top, path)).isSymbolicLink()) return undefined; } catch { return undefined; }
+      try { if (lstatSync(base).isSymbolicLink()) return undefined; } catch { return undefined; }
       return files;
     },
     tracked(env = process.env) {
@@ -261,14 +289,54 @@ export function fsProbe(root: string): PathProbe {
  */
 export function literalWord(word: string): string | undefined {
   if (!word) return undefined;
-  let text = "";
-  // Segments: plain characters, '…', and "…" with nothing in it the shell expands.
-  for (const segment of word.match(/'[^']*'|"[^"$`\\!]*"|[A-Za-z0-9_\-+=.,:/@%^]+|[\s\S]/g) ?? []) {
-    if (segment.length > 1 && (segment[0] === "'" || segment[0] === '"')) text += segment.slice(1, -1);
-    else if (/^[A-Za-z0-9_\-+=.,:/@%^]+$/.test(segment)) text += segment;
-    else return undefined;
+  const chars = quotedChars(word);
+  if (!chars || chars.some((char) => !char.quoted && !PLAIN.test(char.char))) return undefined;
+  return chars.map((char) => char.char).join("");
+}
+
+/** Characters that mean themselves outside quotes. */
+const PLAIN = /^[A-Za-z0-9_\-+=.,:/@%^]$/;
+
+/**
+ * A word's characters after quote removal, each marked by whether quoting
+ * made it literal. Inside double quotes a backslash escapes only `$`, a
+ * backtick, `"` and itself (as bash reads it), so `"a\|b"` is the four
+ * characters `a\|b` and `"\$HOME"` is the text `$HOME`. Undefined when part
+ * of the word expands (`$`, a backtick or `!` in double quotes, any
+ * backslash outside them) or a quote is not closed. Unquoted characters
+ * are returned as they are, for the caller to judge.
+ */
+function quotedChars(word: string): Array<{ char: string; quoted: boolean }> | undefined {
+  const out: Array<{ char: string; quoted: boolean }> = [];
+  for (let i = 0; i < word.length; i++) {
+    const char = word[i]!;
+    if (char === "'") {
+      const end = word.indexOf("'", i + 1);
+      if (end < 0) return undefined;
+      for (const inner of word.slice(i + 1, end)) out.push({ char: inner, quoted: true });
+      i = end;
+      continue;
+    }
+    if (char === '"') {
+      let j = i + 1;
+      for (; j < word.length && word[j] !== '"'; j++) {
+        const inner = word[j]!;
+        if (inner === "$" || inner === "`" || inner === "!") return undefined;
+        if (inner === "\\") {
+          const next = word[j + 1];
+          if (next === undefined || next === "\n") return undefined;
+          if (next === "$" || next === "`" || next === '"' || next === "\\") { out.push({ char: next, quoted: true }); j++; continue; }
+        }
+        out.push({ char: inner, quoted: true });
+      }
+      if (j >= word.length) return undefined;
+      i = j;
+      continue;
+    }
+    if (char === "\\") return undefined;
+    out.push({ char, quoted: false });
   }
-  return text;
+  return out;
 }
 
 interface FlagSpec {
@@ -638,13 +706,161 @@ const INSPECTORS: Record<string, Inspector> = {
  * undefined otherwise. `words` are as `splitCommand` gives them (quotes kept).
  * `cd` is not here: whether it is harmless depends on what follows it.
  */
-export function inspection(words: ReadonlyArray<string>, cwd: string, probe: PathProbe, env: CommandEnv = process.env): Inspection | undefined {
+export function inspection(words: ReadonlyArray<string>, cwd: string, probe: PathProbe, env: CommandEnv = process.env, options: { globs?: boolean; notes?: string[] } = {}): Inspection | undefined {
   const list = words[0] === "!" ? words.slice(1) : [...words];
   const name = list[0];
   if (name === undefined || !Object.hasOwn(INSPECTORS, name)) return undefined;
-  const decided = INSPECTORS[name]!(list.slice(1), cwd, probe, env);
+  const args = expandGlobs(list.slice(1), cwd, probe, env, options.globs ?? true, options.notes);
+  if (!args) return undefined;
+  const decided = INSPECTORS[name]!(args, cwd, probe, env);
   // The name must run the system's program, reading no configuration the project can write.
   return decided && probe.programHazard(name, env) === undefined ? decided : undefined;
+}
+
+/** Most paths the globs of one command may expand to before it is asked about instead. */
+export const GLOB_LIMIT = 500;
+
+/** Shell state that changes what a glob matches (dotglob, nocaseglob, extglob, a GLOBIGNORE list). */
+const GLOB_STATE = ["BASHOPTS", "SHELLOPTS", "GLOBIGNORE"];
+
+type GlobToken = { text: string } | { any: true } | { one: true } | { set: string; negated: boolean };
+
+/**
+ * A word's glob as path segments of tokens; `undefined` when the word has no
+ * unquoted `*`, `?` or `[`; a string when it is a glob in a form not expanded
+ * here (braces, extglob, a range or class in brackets, a variable, a tilde).
+ */
+function globSegments(word: string): GlobToken[][] | undefined | string {
+  if (!/[*?[]/.test(word)) return undefined;
+  const chars = quotedChars(word);
+  if (!chars) return /[$`]/.test(word) ? "it expands a variable or a command as well" : undefined;
+  if (!chars.some((char) => !char.quoted && /[*?[]/.test(char.char))) return undefined;
+  const segments: GlobToken[][] = [[]];
+  const push = (token: GlobToken) => {
+    const segment = segments[segments.length - 1]!;
+    const last = segment[segment.length - 1];
+    if ("text" in token && last && "text" in last) last.text += token.text;
+    else segment.push(token);
+  };
+  for (let i = 0; i < chars.length; i++) {
+    const { char, quoted } = chars[i]!;
+    if (char === "/") { segments.push([]); continue; }
+    if (quoted || PLAIN.test(char)) { push({ text: char }); continue; }
+    if (char === "*") { push({ any: true }); continue; }
+    if (char === "?") { push({ one: true }); continue; }
+    if (char === "[") {
+      let j = i + 1;
+      const negated = chars[j]?.char === "!" || chars[j]?.char === "^";
+      if (negated) j++;
+      let set = "";
+      // A "]" first in the set is one of its characters.
+      if (chars[j]?.char === "]") { set += "]"; j++; }
+      for (; j < chars.length && !(chars[j]!.char === "]" && !chars[j]!.quoted); j++) set += chars[j]!.char;
+      if (j >= chars.length) return "it has an unclosed [";
+      // Ranges follow the locale's collation order, and classes ([:alpha:]) its tables: not decided here.
+      if (/[-[/]/.test(set) || !set) return "it has a range or class in brackets";
+      push({ set, negated });
+      i = j;
+      continue;
+    }
+    if (char === "~" && i === 0) return "it starts with ~";
+    if (char === "$" || char === "`") return "it expands a variable or a command as well";
+    return `it has ${char === "{" || char === "}" ? "braces" : `"${char}"`}, which this check does not expand`;
+  }
+  return segments;
+}
+
+function segmentRegex(tokens: ReadonlyArray<GlobToken>): RegExp {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const escapeSet = (text: string) => text.replace(/[\\\]^-]/g, "\\$&");
+  // As bash with dotglob off: a wildcard or set at the start of a name never matches its leading dot.
+  const first = tokens[0];
+  const lead = first && !("text" in first) ? "(?!\\.)" : "";
+  const body = tokens.map((token) => {
+    if ("text" in token) return escape(token.text);
+    if ("any" in token) return "[^/]*";
+    if ("one" in token) return "[^/]";
+    return `[${token.negated ? "^" : ""}${escapeSet(token.set)}]`;
+  }).join("");
+  return new RegExp(`^${lead}${body}$`, "u");
+}
+
+/**
+ * The words with each glob replaced by what it matches, sorted, as the shell
+ * would pass them; undefined (with a note saying why) when a glob cannot be
+ * expanded faithfully here, so the command is decided as before.
+ *
+ * The matches are listed when the command is decided, not when it runs: a
+ * file created or replaced in between (a link swapped in) is not seen. That
+ * is the same window a literal path has between its check and its use.
+ */
+function expandGlobs(words: ReadonlyArray<string>, cwd: string, probe: PathProbe, env: CommandEnv, enabled: boolean, notes?: string[]): string[] | undefined {
+  const out: string[] = [];
+  let total = 0;
+  for (const word of words) {
+    const segments = globSegments(word);
+    if (segments === undefined) { out.push(word); continue; }
+    const refuse = (why: string) => { notes?.push(`The pattern ${word} was not expanded to check what it reads: ${why}. Name the files instead.`); return undefined; };
+    if (typeof segments === "string") return refuse(segments);
+    if (!enabled) return refuse("the line changes shell options first");
+    const state = GLOB_STATE.find((name) => env[name]);
+    if (state) return refuse(`${state} is set, which changes what it matches`);
+    const absolute = segments[0]!.length === 0 && segments.length > 1;
+    const parts = absolute ? segments.slice(1) : segments;
+    // A trailing "/" keeps only directories.
+    const dirsOnly = parts.length > 1 && parts[parts.length - 1]!.length === 0;
+    if (dirsOnly) parts.pop();
+    if (parts.some((part) => !part.length)) return refuse("it has an empty path segment");
+    if (parts.some((part) => part.length === 1 && "text" in part[0]! && part[0].text === "..")) return refuse("it reaches out of the directory with ..");
+    let prefixes = [absolute ? "/" : ""];
+    let visited = 0;
+    for (let k = 0; k < parts.length; k++) {
+      const part = parts[k]!;
+      const last = k === parts.length - 1;
+      const next: string[] = [];
+      if (part.length === 1 && "text" in part[0]!) {
+        // A plain directory name on the way down is only joined on: the directories above a
+        // read root are outside every root, and the next glob lists (and checks) where it leads.
+        if (!last) { prefixes = prefixes.map((prefix) => `${prefix}${(part[0] as { text: string }).text}/`); continue; }
+        for (const prefix of prefixes) next.push(`${prefix}${part[0].text}`);
+      } else {
+        const regex = segmentRegex(part);
+        for (const prefix of prefixes) {
+          // The directory must itself be one the checks accept: inside the project or a read root.
+          const dir = probe.resolve(prefix || ".", cwd);
+          if (!dir) continue;
+          const names = probe.entries(dir[dir.length - 1]!);
+          if (!names) continue;
+          visited += names.length;
+          if (visited > WALK_LIMIT) return refuse(`it lists more than ${WALK_LIMIT} entries`);
+          for (const name of names.sort()) if (regex.test(name)) next.push(`${prefix}${name}`);
+        }
+      }
+      // A name that must be a directory (one more segment follows, or a trailing "/") is kept only when it is one.
+      prefixes = [];
+      for (const candidate of next) {
+        const found = probe.resolve(candidate, cwd);
+        // The shell would pass it on: a match the checks refuse (a link out, a FIFO) is not left out quietly.
+        if (!found) return refuse(`${candidate} is outside the project, leads out of it through a link, or is not a file or directory`);
+        const physical = found[found.length - 1]!;
+        if (!probe.exists(physical)) continue;
+        if (!last || dirsOnly) {
+          if (probe.isDirectory(physical)) prefixes.push(`${candidate}/`);
+        } else prefixes.push(candidate);
+      }
+      if (!prefixes.length) break;
+    }
+    if (!prefixes.length) return refuse("nothing matches it, or what matches is outside the project");
+    total += prefixes.length;
+    if (total > GLOB_LIMIT) return refuse(`it matches more than ${GLOB_LIMIT} paths`);
+    for (const match of prefixes.sort()) {
+      // A match read as an option, or a name that does not survive being written back, is not decided here.
+      if (match.startsWith("-")) return refuse(`${match} would be read as an option`);
+      if (/['\n\r\u0000-\u001f\u007f�]/u.test(match)) return refuse("a matching name has characters this check does not pass on");
+      out.push(`'${match}'`);
+    }
+  }
+  return out;
 }
 
 /** `cd <dir>` to a directory inside the project, as root-relative paths; undefined otherwise. */

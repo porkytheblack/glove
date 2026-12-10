@@ -10,7 +10,7 @@
  * made-up source set (`synthetic/`) instead.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LetherExtension } from "lether";
@@ -60,6 +60,12 @@ export const STUDIO_RULES = {
     "glove_read_skill",
   ],
 };
+
+/**
+ * Where the machine keeps its fonts. Choosing a typeface means looking at what is installed, so
+ * the agent may read these without asking; nothing else outside the fixture.
+ */
+export const FONT_ROOTS: string[] = ["/usr/share/fonts", "/usr/local/share/fonts"].filter((dir) => existsSync(dir));
 
 /** What the brief says about the machine. Versions checked on the machine the bench was calibrated on. */
 export const TOOLS_BRIEF = [
@@ -358,6 +364,7 @@ export function studioReportTask(options: StudioTaskOptions = {}): BenchTask {
     settings: {
       mode: "accept-edits",
       rules: STUDIO_RULES,
+      readRoots: FONT_ROOTS,
       checks: { build: `pdfinfo ${REPORT_PATH}` },
       extensions: () => [studioEnvironment()],
     },
@@ -389,6 +396,7 @@ export function studioSiteTask(options: StudioTaskOptions = {}): BenchTask {
     settings: {
       mode: "accept-edits",
       rules: STUDIO_RULES,
+      readRoots: FONT_ROOTS,
       checks: { build: `ls ${SITE_DIR}/index.html` },
       extensions: () => [studioEnvironment()],
     },
