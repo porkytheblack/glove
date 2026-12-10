@@ -73,3 +73,12 @@ export {
   type BriefContribution, type BriefRequest, type CheckoutSnapshot, type CheckoutView, type Isolation, type ThreadWorktree,
 } from "./threads/index.js";
 export { assemble, pluginServerName, type Assembled, type AssembledCommand, type AssembleOptions, type Expansion } from "./assemble/index.js";
+export * as events from "./events/index.js";
+export {
+  eventsExtension, createInteractions, encodeEvent, decodeEvent, isValidEvent, EventDecodeError, initialView, reduce, reduceAll,
+  allowKinds, denyAll, firstOf, rulesFor, EVENT_VERSION, EVENT_TYPES, BOUNDS as EVENT_BOUNDS, letherEventSchema,
+  type LetherEvent, type LetherEventType, type LetherEventOf, type LetherEventDraft, type EventsHandle, type EventsOptions,
+  type Interactions, type InteractionsOptions, type InteractionPolicy, type InteractionResponse, type ApprovalDecision,
+  type PendingInteraction, type PendingApproval, type PendingQuestion, type RespondResult,
+  type View as EventView, type ThreadView, type TranscriptEntry, type ToolEntry, type SessionStatus, type UsageTotals,
+} from "./events/index.js";
