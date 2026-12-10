@@ -133,15 +133,36 @@ export async function lookAtWorktree(session: Session, thread: LetherThread, evi
   return { files: diff.files, tree: diff.tree, lines };
 }
 
-/** True when the worktree holds work its parent has not brought in. */
-export async function hasUnintegratedWork(session: Session, thread: LetherThread): Promise<boolean> {
+/**
+ * Whether a thread's worktree holds work its parent has not brought in:
+ * `none` (no open worktree, or nothing unintegrated), `work` (with the
+ * changed files as `M path` lines) or `unknown` when the worktree could not
+ * be inspected (a stale lock on its index, a broken checkout). Unknown is
+ * never taken for none: the worktree may hold work, so it is kept.
+ */
+export type WorktreeWork =
+  | { state: "none" }
+  | { state: "work"; files: string[] }
+  | { state: "unknown"; reason: string };
+
+export async function worktreeWork(session: Session, thread: LetherThread): Promise<WorktreeWork> {
   const record = thread.worktree;
-  if (!record || record.state !== "open") return false;
+  if (!record || record.state !== "open") return { state: "none" };
   try {
     const diff = await session.workbench.worktreeDiff(record.name, { maxOutput: 200 });
     record.changed = diff.files.slice(0, RECORDED);
-    return diff.files.length > 0 && diff.tree !== record.integratedTree;
-  } catch {
-    return false;
+    return diff.files.length > 0 && diff.tree !== record.integratedTree ? { state: "work", files: diff.files } : { state: "none" };
+  } catch (cause) {
+    const message = (cause instanceof Error ? cause.message : String(cause)).split("\n")[0]!.trim();
+    return { state: "unknown", reason: message.length > 200 ? `${message.slice(0, 199)}…` : message };
   }
+}
+
+/**
+ * True when the worktree holds, or may hold, work its parent has not brought
+ * in: a worktree that cannot be inspected counts, so nothing treats it as
+ * empty. `worktreeWork` tells the two apart.
+ */
+export async function hasUnintegratedWork(session: Session, thread: LetherThread): Promise<boolean> {
+  return (await worktreeWork(session, thread)).state !== "none";
 }

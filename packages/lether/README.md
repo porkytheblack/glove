@@ -150,7 +150,7 @@ There is no OS-level sandbox: an allowed command runs with the user's rights.
 
 ## Threads and messages
 
-The `agent` tool starts up to eight children at once. A child sees only its goal unless it is started with `context: "fork"`. Its settings can narrow (`mode`, `tools`) but never widen, and it can be given another `model`, `effort`, `maxTurns`, `maxTokens` or `maxSeconds`. A child with `isolation: "worktree"` works in its own git worktree of the parent's files, and the parent brings its work back with `integrate`. A child with `background: true` returns at once; its report arrives later. At most one child in a shared checkout may change files.
+The `agent` tool starts up to eight children at once. A child sees only its goal unless it is started with `context: "fork"`. Its settings can narrow (`mode`, `tools`) but never widen, and it can be given another `model`, `effort`, `maxTurns`, `maxTokens` or `maxSeconds`. A child with `isolation: "worktree"` works in its own git worktree of the parent's files, and the parent brings its work back with `integrate`. A worktree that holds work not brought back, or that cannot be inspected, is kept when the session ends. A child with `background: true` returns at once; its report arrives later. At most one child in a shared checkout may change files.
 
 Threads talk with `message`. The host writes each envelope's header, so a thread cannot pose as another:
 
@@ -164,7 +164,7 @@ A thread cannot pass the gate while a question addressed to it is unanswered, an
 
 ## The ledger and the gate
 
-The ledger is a list of tasks with acceptance criteria (`check`, `command`, `review` or `stated`). The model changes it with operations against a revision; a stale revision is refused with the current ledger. A task completes only when each criterion that can be checked has passing evidence on the tree as it is now. Evidence is keyed on the git tree oid, so any edit makes older results stale without anything tracking them, and a check that already passed on the same tree is not run again.
+The ledger is a list of tasks with acceptance criteria (`check`, `command`, `review` or `stated`). The model changes it with operations against a revision; a stale revision is refused with the current ledger. A task completes only when each criterion that can be checked has passing evidence on the tree as it is now. Evidence is keyed on the git tree oid, so any edit makes older results stale without anything tracking them, and a check that already passed on the same tree is not run again. Files in a directory that is a git repository of its own (not a submodule) count towards the oid. A check that passed with a `scope` satisfies the gate only for changed files under that scope; when files outside it changed, the gate asks for the check again and the host runs it at the root.
 
 When the root thread ends its turn, the gate checks: no task left pending or in progress, no completed task whose evidence went stale, no unanswered question to the thread, and (at `standard` strictness, when files changed) passing `test` and `typecheck` results on the current tree. If only check results are missing, the host runs the checks itself. Otherwise the thread is sent back, at most `gate.maxRounds` times. The report is written from the host's records, and the gate also lists changes that weaken checks: deleted tests, new skips, fewer test cases, assertions changed with the code they test, and changed check commands.
 

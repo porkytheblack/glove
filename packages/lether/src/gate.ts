@@ -4,6 +4,7 @@
  * It reads host state only (the ledger, the evidence store and the tree), so
  * a reply that says "all tests pass" changes nothing here.
  */
+import type { Evidence } from "./evidence.js";
 import { inspectChangeFully } from "./falsegreen.js";
 import { describeAcceptance } from "./ledger.js";
 import type { Session } from "./session.js";
@@ -50,6 +51,39 @@ async function stillPresent(session: Session, startTree: string, tree: string): 
     ...inspection.flags.map((flag) => `${flag.kind}\u0000${flag.path}`),
     ...inspection.assertions.map((change) => `assertion-changed\u0000${change.path}`),
   ]);
+}
+
+/** Files that differ between two trees, relative to the project root. */
+async function changedPaths(session: Session, before: string, after: string): Promise<string[]> {
+  const lines = await session.workbench.changedBetween(before, after);
+  if (!lines.length) return [];
+  // Tree paths start at the top of the repository; scopes at the project root, which may be below it.
+  const probe = await session.workbench.run("git", ["rev-parse", "--show-prefix"], { cwd: "." });
+  const prefix = probe.exit === 0 ? probe.output.trim() : "";
+  return lines.map((line) => line.slice(2)).map((path) => (prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path));
+}
+
+/** Whether a check scope (a package path, or "." for the root) holds a path. */
+function covers(scope: string, path: string): boolean {
+  const dir = scope.replace(/^\.\/+/, "").replace(/\/+$/, "");
+  return dir === "" || dir === "." || path === dir || path.startsWith(`${dir}/`);
+}
+
+/**
+ * The changed files that no passing record of `check` on this tree covers.
+ * A record at the root, or at the scope `verify` takes by default for this
+ * thread, covers everything; otherwise each changed file must lie under the
+ * scope of a record whose newest result there passed.
+ */
+async function uncovered(
+  session: Session, thread: LetherThread, check: string, onTree: ReadonlyArray<Evidence>, changed: () => Promise<string[]>,
+): Promise<string[]> {
+  const newest = new Map<string, Evidence>();
+  for (const entry of onTree) if (entry.check === check) newest.set(entry.scope, entry);
+  const scopes = [...newest.values()].filter((entry) => entry.exit === 0).map((entry) => entry.scope);
+  if (scopes.some((scope) => covers(scope, ""))) return [];
+  if (scopes.includes(await session.defaultScope(thread.id))) return [];
+  return (await changed()).filter((path) => !scopes.some((scope) => covers(scope, path)));
 }
 
 export async function completionGate(
@@ -111,9 +145,21 @@ export async function completionGate(
   if (strictness !== "off" && changed && thread.depth === 0) {
     const wanted = strictness === "strict" ? checks : checks.filter((name) => name === "test" || name === "typecheck");
     const onTree = session.evidence.onTree(tree);
+    const startTree = await session.treeAtStart();
+    let changedFiles: Promise<string[]> | undefined;
     for (const name of wanted) {
       const record = [...onTree].reverse().find((entry) => entry.check === name);
-      if (record?.exit === 0) {
+      // A pass scoped to one package says nothing about changed files outside it.
+      const outside = record?.exit === 0
+        ? await uncovered(session, thread, name, onTree, () => (changedFiles ??= changedPaths(session, startTree, tree)))
+        : [];
+      if (record?.exit === 0 && outside.length) {
+        const scopes = [...new Set(onTree.filter((entry) => entry.check === name && entry.exit === 0).map((entry) => entry.scope))];
+        const files = `${outside.slice(0, 5).join(", ")}${outside.length > 5 ? `, and ${outside.length - 5} more` : ""}`;
+        runnable(name, ".");
+        unverified.push(`${name}: passed in ${scopes.join(", ")} only, not run for ${files}`);
+        problems.push(`The ${name} check passed in ${scopes.join(", ")} only; files outside it changed and it has not run on them as they are now (${files}). Run verify for them, or with scope ".".`);
+      } else if (record?.exit === 0) {
         if (!verified.some((line) => line.includes(`${name} passed`))) verified.push(`${name}: ${record.summary} (${record.id})`);
       } else if (record) {
         other = true;

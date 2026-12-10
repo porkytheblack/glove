@@ -24,7 +24,7 @@ import {
 import { composeBrief } from "./threads/brief.js";
 import { MODEL_RETRY_WAITS_MS, retrying } from "./retry.js";
 import { imageParts } from "./vision.js";
-import { hasUnintegratedWork, lookAtWorktree, openChildWorktree, reopenChildWorktree } from "./threads/worktrees.js";
+import { lookAtWorktree, openChildWorktree, reopenChildWorktree, worktreeWork } from "./threads/worktrees.js";
 import type { NotificationKind } from "./hooks.js";
 import {
   askTool, describeFinding, editTool, globTool, grepTool, messageTool, readTool, shellSummary, shellTool, submitReviewTool,
@@ -1392,30 +1392,36 @@ export class Lether {
 
   /**
    * At dispose: worktrees with nothing unintegrated are removed; those with
-   * work are left on disk (their processes stopped) and listed, never
-   * deleted without someone asking.
+   * work, and those that could not be inspected (they may hold work), are
+   * left on disk with their branches (their processes stopped) and listed,
+   * never deleted without someone asking.
    */
   private async settleWorktrees(): Promise<void> {
     const { session } = this;
+    /** Why a kept worktree's contents are not known, by thread. */
+    const unknown = new Map<string, string>();
     for (const thread of session.threads.all()) {
       const record = thread.worktree;
       if (!record || record.state !== "open") continue;
       try {
-        if (await hasUnintegratedWork(session, thread)) {
-          await session.checkoutOf(thread.id)?.workbench.dispose();
-          this.keptWorktrees.push({ thread: thread.id, name: record.name, path: record.path, branch: record.branch, files: (record.changed ?? []).map((line) => line.slice(2)) });
-        } else {
+        const work = await worktreeWork(session, thread);
+        if (work.state === "none") {
           await this.dropWorktree(thread, "discarded", "removed when the session ended: it held no changes");
+          continue;
         }
-      } catch {
-        // A worktree that cannot be inspected or removed is left where it is; it is listed below.
+        if (work.state === "unknown") unknown.set(thread.id, work.reason);
+        await session.checkoutOf(thread.id)?.workbench.dispose();
+        this.keptWorktrees.push({ thread: thread.id, name: record.name, path: record.path, branch: record.branch, files: (record.changed ?? []).map((line) => line.slice(2)) });
+      } catch (cause) {
+        // A worktree that cannot be removed is left where it is; it is listed below.
+        unknown.set(thread.id, cause instanceof Error ? cause.message.split("\n")[0]! : String(cause));
         this.keptWorktrees.push({ thread: thread.id, name: record.name, path: record.path, branch: record.branch, files: [] });
       }
     }
     if (!this.keptWorktrees.length) return;
     const text = [
       `Kept ${this.keptWorktrees.length} worktree${this.keptWorktrees.length === 1 ? "" : "s"} with work that was not integrated:`,
-      ...this.keptWorktrees.map((kept) => `- ${kept.thread}: ${kept.path} (branch ${kept.branch})${kept.files.length ? `, changes to ${kept.files.slice(0, 10).join(", ")}${kept.files.length > 10 ? ", …" : ""}` : ""}`),
+      ...this.keptWorktrees.map((kept) => `- ${kept.thread}: ${kept.path} (branch ${kept.branch})${kept.files.length ? `, changes to ${kept.files.slice(0, 10).join(", ")}${kept.files.length > 10 ? ", …" : ""}` : ""}${unknown.has(kept.thread) ? `; it could not be inspected (${unknown.get(kept.thread)}), so it was kept as it is` : ""}`),
       "Continue the session to integrate or discard them, or remove them with git worktree remove.",
     ].join("\n");
     await session.hooks.emit("Notification", { thread: this.root.id, kind: "worktrees-kept" satisfies NotificationKind, text, worktrees: this.keptWorktrees.map((kept) => ({ ...kept })) });
@@ -1462,14 +1468,18 @@ export class Lether {
       const ids = running.map((child) => child.id).join(", ");
       problems.push(`Background threads you started are still running: ${list}. Wait for them (agent tool, wait: ${ids}), stop them (agent tool, stop: ${ids}), or say in your reply why you are finishing without them.`);
     }
-    const unintegrated: LetherThread[] = [];
+    const unintegrated: Array<{ child: LetherThread; unknown?: string }> = [];
     for (const child of children) {
       if (child.status === "running" || held.has(`worktree:${child.id}`)) continue;
-      if (await hasUnintegratedWork(session, child)) unintegrated.push(child);
+      // A worktree that cannot be inspected may hold work: it holds the gate like one that does.
+      const work = await worktreeWork(session, child);
+      if (work.state !== "none") unintegrated.push({ child, ...(work.state === "unknown" ? { unknown: work.reason } : {}) });
     }
     if (unintegrated.length) {
-      for (const child of unintegrated) held.add(`worktree:${child.id}`);
-      const list = unintegrated.map((child) => `${child.id} (${child.name}: ${(child.worktree!.changed ?? []).length} file${(child.worktree!.changed ?? []).length === 1 ? "" : "s"} in ${child.worktree!.name})`).join(", ");
+      for (const { child } of unintegrated) held.add(`worktree:${child.id}`);
+      const list = unintegrated.map(({ child, unknown }) => unknown !== undefined
+        ? `${child.id} (${child.name}: could not be inspected in ${child.worktree!.name}: ${unknown}; it may hold work)`
+        : `${child.id} (${child.name}: ${(child.worktree!.changed ?? []).length} file${(child.worktree!.changed ?? []).length === 1 ? "" : "s"} in ${child.worktree!.name})`).join(", ");
       problems.push(`Work in child worktrees has not been brought into your checkout: ${list}. Integrate it with the integrate tool, discard it with agent({ discard: [...] }), or say in your reply why you are leaving it.`);
     }
     return problems.length ? problems.join("\n- ") : undefined;

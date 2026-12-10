@@ -10,7 +10,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -122,6 +122,12 @@ export class PathError extends Error {
   override readonly name = "PathError";
 }
 
+/** How many levels of embedded repositories (inside embedded repositories) the tree oid folds in. */
+const EMBEDDED_DEPTH = 4;
+
+/** Git's empty tree. */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
 export function hashContent(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex").slice(0, 16);
 }
@@ -192,6 +198,9 @@ export class HostWorkbench {
   private logCounter = 0;
   private jobCounter = 0;
   private gitDir: string | undefined | null;
+  /** The checkout's own git directory, absolute, once asked for. */
+  private absoluteGitDir: string | undefined;
+  private rootInRepository: { top: string; prefix: string } | undefined;
   private readonly jobs = new Map<string, Job>();
   private readonly worktreeBenches = new Map<string, HostWorkbench>();
   /** What Lether did to this root, shared by every workbench on it in this process. */
@@ -700,7 +709,118 @@ export class HostWorkbench {
     if (add.exit !== 0) throw new Error(`git add failed: ${add.output.trim()}`);
     const tree = await this.git(["write-tree"]);
     if (tree.exit !== 0) throw new Error(`git write-tree failed: ${tree.output.trim()}`);
-    return tree.output.trim();
+    const outer = tree.output.trim();
+    // A directory with a repository of its own is recorded as a gitlink (its HEAD), which does
+    // not change when files in it do; its files are folded in instead. One call when there are none.
+    const links = await this.embeddedRepositories(this.gitEnv(), this.root);
+    return links.length ? this.foldEmbedded(outer, ".", links, 1) : outer;
+  }
+
+  // ── embedded repositories in the tree oid ──────────────────────────────
+
+  /**
+   * Paths, relative to `dir`, of the gitlink entries (mode 160000) in the
+   * index `env` names, less the submodules `.gitmodules` lists there: the
+   * directories git saw as repositories of their own. The index is streamed,
+   * so a large one costs no memory.
+   */
+  private embeddedRepositories(env: Record<string, string>, dir: string): Promise<string[]> {
+    const submodules = new Set<string>();
+    try {
+      const text = readFileSync(join(dir, ".gitmodules"), "utf8");
+      for (const match of text.matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)) submodules.add(match[1]!);
+    } catch { /* no submodules */ }
+    return new Promise((resolvePromise, reject) => {
+      const child = spawn("git", ["ls-files", "--stage", "-z"], { cwd: dir, env: this.commandEnv(env, false), stdio: ["ignore", "pipe", "pipe"] });
+      const found: string[] = [];
+      let rest = "";
+      let errors = "";
+      const take = (entry: string) => {
+        // "<mode> <oid> <stage>\t<path>"
+        if (!entry.startsWith("160000 ")) return;
+        const path = entry.slice(entry.indexOf("\t") + 1);
+        if (path && !submodules.has(path)) found.push(path);
+      };
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        const entries = (rest + chunk).split("\0");
+        rest = entries.pop() ?? "";
+        for (const entry of entries) take(entry);
+      });
+      child.stderr.on("data", (chunk: Buffer) => { if (errors.length < 2000) errors += chunk.toString("utf8"); });
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (rest) take(rest);
+        if (code === 0) resolvePromise(found);
+        else reject(new Error(`git ls-files failed: ${errors.trim()}`));
+      });
+    });
+  }
+
+  /** The repository's git directory, absolute: where the objects of folded trees are written. */
+  private async objectsGitDir(): Promise<string> {
+    await this.ensureGit();
+    if (this.gitDir) return this.gitDir;
+    if (this.absoluteGitDir) return this.absoluteGitDir;
+    const probe = await this.spawnBounded("git", ["rev-parse", "--absolute-git-dir"], { cwd: "." });
+    if (probe.exit !== 0) throw new Error(`git rev-parse failed: ${probe.output.trim()}`);
+    return (this.absoluteGitDir = probe.output.trim());
+  }
+
+  /** The top of the work tree the root's index describes, and the root's path under it ("" or "dir/"). */
+  private async repositoryTop(): Promise<{ top: string; prefix: string }> {
+    await this.ensureGit();
+    if (this.gitDir) return { top: this.root, prefix: "" };
+    if (this.rootInRepository) return this.rootInRepository;
+    const probe = await this.spawnBounded("git", ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd: "." });
+    if (probe.exit !== 0) throw new Error(`git rev-parse failed: ${probe.output.trim()}`);
+    const [top = this.root, prefix = ""] = probe.output.split("\n");
+    return (this.rootInRepository = { top: top.trim(), prefix: prefix.trim() });
+  }
+
+  private async gitIn(rel: string,env: Record<string, string>, args: ReadonlyArray<string>): Promise<string> {
+    const result = await this.spawnBounded("git", args, { cwd: rel, env, maxOutput: 200_000 });
+    if (result.exit !== 0) throw new Error(`git ${args[0]} failed in ${rel}: ${result.output.trim()}`);
+    return result.output.trim();
+  }
+
+  /**
+   * The tree of the embedded repository at `rel` (relative to the root) as
+   * its files are now, written into this repository's objects through an
+   * index of its own; its own embedded repositories are folded in the same
+   * way, down to EMBEDDED_DEPTH levels.
+   */
+  private async embeddedTree(rel: string, depth: number): Promise<string> {
+    const dir = join(this.root, rel);
+    await mkdir(join(this.stateDir, "embedded"), { recursive: true });
+    const env = {
+      GIT_DIR: await this.objectsGitDir(),
+      GIT_WORK_TREE: dir,
+      GIT_INDEX_FILE: join(this.stateDir, "embedded", `${hashContent(rel)}.index`),
+    };
+    await this.gitIn(rel, env, ["add", "-A", "."]);
+    const tree = await this.gitIn(rel, env, ["write-tree"]);
+    if (depth >= EMBEDDED_DEPTH) return tree;
+    const links = await this.embeddedRepositories(env, dir);
+    return links.length ? this.foldEmbedded(tree, rel, links, depth + 1) : tree;
+  }
+
+  /** `tree` (the tree at `rel`) with each gitlink in `links` replaced by the embedded repository's files. */
+  private async foldEmbedded(tree: string, rel: string, links: ReadonlyArray<string>, depth: number): Promise<string> {
+    const subtrees: Array<[string, string]> = [];
+    for (const link of links) subtrees.push([link, await this.embeddedTree(rel === "." ? link : `${rel}/${link}`, depth)]);
+    const index = join(this.stateDir, "embedded", `${hashContent(`compose:${rel}`)}.index`);
+    await rm(index, { force: true });
+    // The root's tree is the whole repository's when the root is a directory inside it: paths
+    // given to update-index are read from the root, a --prefix from the top of the repository.
+    const { top, prefix } = rel === "." ? await this.repositoryTop() : { top: join(this.root, rel), prefix: "" };
+    const env = { GIT_DIR: await this.objectsGitDir(), GIT_WORK_TREE: top, GIT_INDEX_FILE: index };
+    await this.gitIn(rel, env, ["read-tree", tree]);
+    await this.gitIn(rel, env, ["update-index", "--force-remove", "--", ...links]);
+    for (const [link, subtree] of subtrees) {
+      if (subtree !== EMPTY_TREE) await this.gitIn(rel, env, ["read-tree", `--prefix=${prefix}${link}/`, subtree]);
+    }
+    return this.gitIn(rel, env, ["write-tree"]);
   }
 
   /** Record the working tree as a commit under refs/lether/checkpoints. Returns its tree oid. */

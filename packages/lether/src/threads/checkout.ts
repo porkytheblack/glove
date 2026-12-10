@@ -34,16 +34,28 @@ export interface CheckoutSnapshot {
  * build output) differ between checkouts, and the oid does not see them.
  */
 export class CheckoutEvidence extends EvidenceStore {
+  /** The highest number among this store's ids: a new record is numbered after it. */
+  private last = 0;
+
   constructor(private readonly prefix: string, saved: ReadonlyArray<Evidence> = []) {
     super();
-    // Replayed in order, the counter gives every record the id it had.
-    for (const record of saved) super.record({ ...record });
+    // Each saved record keeps the id (and time) it had; ids that later records point at stay valid.
+    for (const record of saved) {
+      const stored = super.record({ ...record });
+      stored.id = record.id;
+      this.last = Math.max(this.last, this.numberOf(record.id));
+    }
   }
 
   override record(evidence: Omit<Evidence, "id" | "at"> & { at?: string }): Evidence {
     const stored = super.record(evidence);
-    stored.id = `${this.prefix}${stored.id}`;
+    stored.id = `${this.prefix}E${++this.last}`;
     return stored;
+  }
+
+  private numberOf(id: string): number {
+    const match = /E(\d+)$/.exec(id.startsWith(this.prefix) ? id.slice(this.prefix.length) : id);
+    return match ? Number(match[1]) : 0;
   }
 }
 
