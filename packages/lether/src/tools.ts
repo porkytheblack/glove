@@ -11,7 +11,7 @@ import { describeAcceptance, type LedgerOp } from "./ledger.js";
 import { matchPath } from "./permissions.js";
 import type { Session } from "./session.js";
 import { ThreadError, type LetherThread } from "./threads.js";
-import { hashContent, type HostWorkbench } from "./workbench.js";
+import { hashContent, type HostWorkbench, type JobRead } from "./workbench.js";
 
 const ok = (text: string): ToolOutput => ({ ok: true, text });
 const fail = (text: string): ToolOutput => ({ ok: false, text });
@@ -325,43 +325,123 @@ function acceptanceCommands(session: Session): Set<string> {
   return commands;
 }
 
-export function shellTool(session: Session, thread: LetherThread): LetherTool<{ command: string; timeoutMs?: number }> {
+function describeJob(read: JobRead, label = read.handle): string {
+  const seconds = Math.round(read.durationMs / 1000);
+  const state = read.running ? `still running (${seconds} s so far)` : read.status === "killed" ? `stopped (exit ${read.exit})` : `exited ${read.exit} after ${seconds} s`;
+  return `${read.output.trimEnd() || "(no new output)"}\n\n${label}: ${state}.${read.truncated ? ` Output was cut; the full log is ${read.log}.` : ""}`;
+}
+
+type ShellInput = {
+  command?: string; timeoutMs?: number; background?: boolean;
+  handle?: string; kill?: boolean;
+  service?: string; readyPattern?: string; port?: number;
+};
+
+export function shellTool(session: Session, thread: LetherThread): LetherTool<ShellInput> {
   const workbench = session.workbenchFor(thread);
+  /** The command a read or kill acts on: it is governed by the rules for that command. */
+  const target = (input: ShellInput): string => {
+    if (input.handle !== undefined) {
+      const command = workbench.jobCommand(input.handle);
+      if (command === undefined) throw new Error(`There is no background command ${input.handle}. Handles are shown when a command moves to the background.`);
+      return command;
+    }
+    if (input.service !== undefined && input.command === undefined) {
+      const handle = workbench.serviceHandle(input.service);
+      if (!handle) throw new Error(`There is no service named ${input.service}. Start one with { service, command }.`);
+      return workbench.jobCommand(handle)!;
+    }
+    if (input.command === undefined || !input.command.trim()) throw new Error("Give a command, or a handle to read, or a service.");
+    return input.command;
+  };
   return {
     name: "shell",
-    description: "Run a shell command in the project. The working directory carries over between calls. Long output is cut in the middle; the full text is kept in a log file whose path is returned.",
+    description: [
+      "Run a shell command in the project. The working directory and exported variables carry over between calls, as in a terminal.",
+      "A command still running after timeoutMs moves to the background and you get a handle (bg_N) with the output so far; `background: true` does that at once.",
+      "`{ handle }` returns output since the last read and whether it still runs; `{ handle, kill: true }` stops it.",
+      "For a dev server use `{ service: \"name\", command, readyPattern or port }`: it waits until the server is ready. `{ service }` reads it, `{ service, kill: true }` stops it.",
+      "Long output is cut in the middle; the full text is kept in a log file whose path is returned.",
+    ].join(" "),
     inputSchema: z.object({
-      command: z.string(),
-      timeoutMs: z.number().int().min(1000).max(1_800_000).optional().describe("Default 120000."),
+      command: z.string().optional(),
+      timeoutMs: z.number().int().min(1000).max(1_800_000).optional().describe("How long to wait before moving the command to the background, or for a service to be ready. Default 120000 (60000 for a service)."),
+      background: z.boolean().optional().describe("Start in the background and return a handle at once."),
+      handle: z.string().optional().describe("A background command's handle, such as bg_1."),
+      kill: z.boolean().optional().describe("With handle or service: stop it and everything it started."),
+      service: z.string().optional().describe("A name for a long-running service such as a dev server."),
+      readyPattern: z.string().optional().describe("With service: a regular expression the output matches once it is ready."),
+      port: z.number().int().min(1).max(65535).optional().describe("With service: a port on 127.0.0.1 that accepts connections once it is ready."),
     }),
     kind: "shell",
-    describe: (input) => ({ command: input.command }),
+    describe: (input) => ({ command: target(input) }),
     async run(input, signal) {
-      const command = input.command.trim();
-      const scope = workbench.cwd;
-      const check = recogniseCheck(session.profile, command);
-      const counts = check !== undefined || (scope === "." && acceptanceCommands(session).has(command));
-      const before = counts ? await session.tree(true) : undefined;
-      const cwdBefore = workbench.cwd;
-      const result = await workbench.exec(command, { ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}), ...(signal ? { signal } : {}) });
-      session.touched();
-      if (workbench.cwd !== cwdBefore) await session.hooks.emit("CwdChanged", { thread: thread.id, cwd: workbench.cwd });
+      try {
+        if (input.handle !== undefined) {
+          const read = input.kill ? await workbench.killBackground(input.handle) : await workbench.readBackground(input.handle);
+          return ok(describeJob(read));
+        }
+        if (input.service !== undefined && input.command === undefined) {
+          const handle = workbench.serviceHandle(input.service);
+          if (!handle) return fail(`There is no service named ${input.service}. Start one with { service, command }.`);
+          const read = input.kill ? await workbench.stopService(input.service) : await workbench.readBackground(handle);
+          return ok(describeJob(read, `service ${input.service} (${handle})`));
+        }
+        const command = (input.command ?? "").trim();
+        if (!command) return fail("Give a command, or a handle to read, or a service.");
+        if (input.service !== undefined) {
+          const started = await workbench.startService({
+            name: input.service, command,
+            ...(input.readyPattern !== undefined ? { readyPattern: input.readyPattern } : {}),
+            ...(input.port !== undefined ? { port: input.port } : {}),
+            ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+          });
+          session.touched();
+          const state = started.ready
+            ? `service ${started.name} is ready as ${started.handle}. Read it with { handle: "${started.handle}" }; stop it with { service: "${started.name}", kill: true }.`
+            : `service ${started.name} did not start: ${started.reason}.`;
+          const body = `${started.output.trimEnd() || "(no output)"}\n\n${state}${started.truncated ? ` Full log: ${started.log}` : ""}`;
+          return started.ready ? ok(body) : fail(body);
+        }
 
-      const notes: string[] = [];
-      if (before !== undefined && !result.timedOut) {
-        const after = await session.tree(true);
-        const evidence = session.evidence.record({
-          check: check ?? command, scope: check ? scope : ".", tree: before, exit: result.exit,
-          summary: summarise(result.output, result.exit), durationMs: result.durationMs, ...(result.log ? { log: result.log } : {}),
+        const scope = workbench.cwd;
+        const check = recogniseCheck(session.profile, command);
+        const counts = !input.background && (check !== undefined || (scope === "." && acceptanceCommands(session).has(command)));
+        const before = counts ? await session.tree(true) : undefined;
+        const cwdBefore = workbench.cwd;
+        const outcome = await workbench.shell(command, {
+          ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
+          ...(input.background ? { background: true } : {}),
+          ...(signal ? { signal } : {}),
         });
-        notes.push(after === before
-          ? `Recorded as evidence ${evidence.id} (${check ?? "command"}, ${result.exit === 0 ? "passed" : "failed"}) for the current tree.`
-          : `The command changed files, so its result (${evidence.id}) does not count for the tree as it is now. Run it again to verify.`);
+        session.touched();
+        if (outcome.background) {
+          const { job } = outcome;
+          const why = outcome.reason === "requested" ? "Started in the background" : "Still running at the time limit, so it was moved to the background";
+          return ok(`${job.output.trimEnd() || "(no output yet)"}\n\n${why} as ${job.handle}. Read new output with { handle: "${job.handle}" }; stop it with { handle: "${job.handle}", kill: true }. Its directory and variable changes do not carry over.${before !== undefined ? " Its result is not recorded as evidence; run it in the foreground with a longer timeoutMs, or use verify." : ""}`);
+        }
+        const result = outcome.result;
+        if (workbench.cwd !== cwdBefore) await session.hooks.emit("CwdChanged", { thread: thread.id, cwd: workbench.cwd });
+
+        const notes: string[] = [];
+        if (before !== undefined) {
+          const after = await session.tree(true);
+          const evidence = session.evidence.record({
+            check: check ?? command, scope: check ? scope : ".", tree: before, exit: result.exit,
+            summary: summarise(result.output, result.exit), durationMs: result.durationMs, ...(result.log ? { log: result.log } : {}),
+          });
+          notes.push(after === before
+            ? `Recorded as evidence ${evidence.id} (${check ?? "command"}, ${result.exit === 0 ? "passed" : "failed"}) for the current tree.`
+            : `The command changed files, so its result (${evidence.id}) does not count for the tree as it is now. Run it again to verify.`);
+        }
+        if (result.log) notes.push(`Full output: ${result.log}`);
+        if (workbench.cwd !== cwdBefore) notes.push(`Working directory is now ${workbench.cwd}.`);
+        const body = `${result.output.trimEnd() || "(no output)"}\n\nexit ${result.exit} in ${result.durationMs} ms${notes.length ? `\n${notes.join("\n")}` : ""}`;
+        return result.exit === 0 ? ok(body) : fail(body);
+      } catch (cause) {
+        // A command never throws: the Executor would retry it, and a command is not idempotent.
+        return fail(cause instanceof Error ? cause.message : String(cause));
       }
-      if (result.log) notes.push(`Full output: ${result.log}`);
-      if (workbench.cwd !== cwdBefore) notes.push(`Working directory is now ${workbench.cwd}.`);
-      const body = `${result.output.trimEnd() || "(no output)"}\n\nexit ${result.exit} in ${result.durationMs} ms${notes.length ? `\n${notes.join("\n")}` : ""}`;
-      return result.exit === 0 ? ok(body) : fail(body);
     },
   };
 }

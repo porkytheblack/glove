@@ -2982,6 +2982,9 @@ importers:
       glove-core:
         specifier: workspace:*
         version: link:../glove
+      glove-execution:
+        specifier: workspace:*
+        version: link:../glove-execution
       glove-js:
         specifier: workspace:*
         version: link:../glove-js
@@ -2991,6 +2994,9 @@ importers:
       glove-scratchpad:
         specifier: workspace:*
         version: link:../glove-scratchpad
+      glove-vfs:
+        specifier: workspace:*
+        version: link:../glove-vfs
       tree-sitter-go:
         specifier: ^0.25.0
         version: 0.25.0

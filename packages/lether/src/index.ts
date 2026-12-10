@@ -20,7 +20,13 @@ export {
   type Deliver, type LetherThread, type MessageDraft, type MessageKind, type Relation, type SpawnSpec,
   type ThreadLimits, type ThreadMessage, type ThreadOverrides, type ThreadStatus,
 } from "./threads.js";
-export { HostWorkbench, PathError, hashContent, type ExecOptions, type ExecResult } from "./workbench.js";
+export {
+  DEFAULT_WORKBENCH_ACCESS, HostWorkbench, PathError, SandboxRefusal, ShellEnvironment, WorkbenchError, WorkbenchFs,
+  containsSecret, hashContent, isSecretName, redactSecrets, workbenchExtension, workbenchFs, workbenchSandboxBackend,
+  type ExecOptions, type ExecResult, type ExternalChange, type ExternalChangeListener, type IntegrationResult,
+  type JobInfo, type JobRead, type JobStatus, type ServiceOptions, type ServiceStart, type ShellOptions, type ShellOutcome,
+  type WorkbenchExtensionOptions, type WorkbenchSandboxOptions, type WorktreeDiff, type WorktreeInfo,
+} from "./workbench/index.js";
 export { editTool, globTool, grepTool, messageTool, readTool, shellTool, tasksTool, verifyTool, writeTool } from "./tools.js";
 export { ThreadStore } from "./store.js";
 export * as mcp from "./mcp/index.js";

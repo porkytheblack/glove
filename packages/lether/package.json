@@ -24,9 +24,11 @@
   },
   "dependencies": {
     "glove-core": "workspace:*",
+    "glove-execution": "workspace:*",
     "glove-js": "workspace:*",
     "glove-mcp": "workspace:*",
     "glove-scratchpad": "workspace:*",
+    "glove-vfs": "workspace:*",
     "tree-sitter-go": "^0.25.0",
     "tree-sitter-python": "^0.25.0",
     "tree-sitter-rust": "^0.24.0",
