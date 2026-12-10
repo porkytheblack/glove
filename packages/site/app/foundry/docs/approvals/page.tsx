@@ -118,6 +118,7 @@ export default defineTransmission({
           <tr><td><code>id</code></td><td><code>approval_&lt;uuid&gt;</code></td></tr>
           <tr><td><code>runId</code>, <code>definitionId</code>, <code>agentId</code>, <code>conversationId</code>, <code>workspaceId</code></td><td>Exactly which run, instance and conversation is asking.</td></tr>
           <tr><td><code>toolName</code>, <code>toolInput</code>, <code>toolCallId?</code></td><td>The tool, the JSON-serialized input that will run if approved, and the model&apos;s id for the waiting call.</td></tr>
+          <tr><td><code>toolCallUid?</code></td><td>Glove&apos;s own id for the waiting call. The tool receives the same value as <code>call.uid</code> when it runs, so anything you store with the decision can be matched to the call it was made for. See <Link href="/docs/core#tool-call-identity">Tool call identity</Link>.</td></tr>
           <tr><td><code>status</code></td><td>See below.</td></tr>
           <tr><td><code>requestedAt</code>, <code>expiresAt</code>, <code>resolvedAt?</code></td><td>ISO timestamps. <code>expiresAt</code> is <code>approvals.expiresAfterMs</code> (7 days) after <code>requestedAt</code>.</td></tr>
           <tr><td><code>url?</code></td><td>Where a person decides it, from your <code>approvals.url</code>.</td></tr>

@@ -1,6 +1,7 @@
 import type z from "zod";
 import type { ReactNode } from "react";
-import type { ToolInclude } from "glove-core/glove";
+import type { IGloveRunnable, ToolInclude } from "glove-core/glove";
+import type { ToolCallContext, ToolSelectionContext } from "glove-core/core";
 import type {
   ToolConfig,
   ToolDisplay,
@@ -24,11 +25,12 @@ interface DefineToolConfig<
    * Gate the tool behind a permission check.
    *
    * - `boolean` — applies to every invocation.
-   * - `(input) => boolean | Promise<boolean>` — called with the model-supplied
-   *   input on every call and awaited; resolve `true` to require a check for
-   *   this call, `false` to skip it (e.g. read-only commands).
+   * - `(input, call) => boolean | Promise<boolean>` — called with the
+   *   model-supplied input on every call and awaited; resolve `true` to
+   *   require a check for this call, `false` to skip it (e.g. read-only
+   *   commands). `call` identifies the call being checked.
    */
-  requiresPermission?: boolean | ((input: z.infer<I>) => boolean | Promise<boolean>);
+  requiresPermission?: boolean | ((input: z.infer<I>, call?: ToolCallContext) => boolean | Promise<boolean>);
   unAbortable?: boolean;
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:
@@ -42,9 +44,17 @@ interface DefineToolConfig<
    * means always. A tool left out is refused if the model calls it anyway.
    */
   include?: ToolInclude;
+  /**
+   * The same arguments a tool folded into Glove gets, with a typed display.
+   * `call` says which call this is: `{ uid, id?, name }`.
+   */
   do: (
     input: z.infer<I>,
     display: TypedDisplay<z.infer<D>, z.infer<R>>,
+    glove?: IGloveRunnable,
+    signal?: AbortSignal,
+    selection?: ToolSelectionContext,
+    call?: ToolCallContext,
   ) => Promise<unknown>;
   render?: (props: {
     props: z.infer<D>;
@@ -75,13 +85,20 @@ export function defineTool<
     include: config.include,
     displayStrategy: config.displayStrategy,
 
-    do: async (input: z.infer<I>, display: ToolDisplay): Promise<ToolResultData> => {
+    do: async (
+      input: z.infer<I>,
+      display: ToolDisplay,
+      glove?: IGloveRunnable,
+      signal?: AbortSignal,
+      selection?: ToolSelectionContext,
+      call?: ToolCallContext,
+    ): Promise<ToolResultData> => {
       const typed: TypedDisplay<z.infer<D>, z.infer<R>> = {
         pushAndWait: (data) => display.pushAndWait({ input: data }),
         pushAndForget: (data) => display.pushAndForget({ input: data }),
       };
 
-      const result = await config.do(input, typed);
+      const result = await config.do(input, typed, glove, signal, selection, call);
 
       // Auto-wrap raw return values into ToolResultData
       if (

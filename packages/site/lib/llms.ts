@@ -248,7 +248,7 @@ const agent = new Glove({
   .build();
 \`\`\`
 
-- Order: each tool's \`include\`, then its group's \`include\` and \`filter\`, then \`filterTools\` in order added. ctx = { messages, tools, signal }. Filters only narrow; matched by name. A tool left out is refused if called. \`do\` gets ctx as its 5th argument.
+- Order: each tool's \`include\`, then its group's \`include\` and \`filter\`, then \`filterTools\` in order added. ctx = { messages, tools, signal }. Filters only narrow; matched by name. A tool left out is refused if called. \`do\` gets ctx as its 5th argument. Its 6th is \`call\`: \`{ uid, id?, name }\`. \`uid\` is Glove's own id for the tool call (\`ToolCall.uid\`, \`ToolResult.call_uid\`, events \`uid\` / \`call_uid\`, permission requests \`toolCallUid\`): unique, never sent to a provider, the same across retries and across a suspended approval's resume. Provider ids (\`id\` / \`call_id\`) can repeat; match with \`toolResultAnswers(result, call)\`.
 - Mounters (\`mountMcp\`, glove-memory \`use*\`, \`useFacts\` 4th arg, \`mountMesh\`, \`mountWorkingEnvironment\`, \`mountDatabase\`, \`mountClassifier\`, \`mountImage\`, \`mountVideo\`, goal/form runners) take \`include\` / \`filter\` as one group.
 - REPL mounts (\`mountJs\` / \`mountPy\` / \`mountLisp\`, browser/sandbox scripts) apply \`include(fn, ctx)\` / \`filter(fns, ctx)\` to the FUNCTIONS in scope per request; a scoped mount refuses \`discovery: "full"\`.
 - \`glove.selectTools(tools, ctx)\` runs the same selection over any list.

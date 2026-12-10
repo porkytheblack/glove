@@ -191,7 +191,8 @@ Assigned to billing as T-4182.
 
 for (const message of await store.getMessages()) {
   if (!isDeferredToolResultsMessage(message)) continue;
-  // The same ToolResult shape a tool call gets: tool_name, call_id, result, duration_ms.
+  // The same ToolResult shape a tool call gets: tool_name, call_id, call_uid, result, duration_ms.
+  // call_uid is the uid of the call the model made; the tool was handed the same one.
   for (const result of message.deferred_tool_results ?? []) {
     console.log(result.tool_name, result.result.status, result.result.data);
   }

@@ -485,7 +485,8 @@ role is rejected.
 A Glove tool with requiresPermission: true (or a function of its input), or an
 outbound transmission with requiresPermission, waits on an approval record:
 status pending | approved | denied | expired | cancelled; identity = instance +
-conversation + run + tool + serialized input (+ toolCallId); fails closed (deny)
+conversation + run + tool + serialized input (+ toolCallId, toolCallUid — the
+same value the tool gets as call.uid when it runs); fails closed (deny)
 on expiry, cancellation or channel loss. Approvals are durable when the data
 adapter stores approvals and the event journal (FileFoundryDataAdapter and
 MemoryFoundryDataAdapter do): the run waits approvals.waitMs (60 s), then

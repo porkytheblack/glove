@@ -21,6 +21,7 @@ import type {
   SlotRenderProps,
   ToolResultRenderProps,
   TimelineEntry,
+  ToolEntry,
   EnhancedSlot,
   SlotDisplayStrategy,
   IGloveRunnable,
@@ -208,6 +209,7 @@ class ReactSubscriber implements SubscriberAdapter {
           tl.push({
             kind: "tool",
             id: e.id ?? toolId,
+            ...(e.uid ? { uid: e.uid } : {}),
             name: e.name,
             input: e.input,
             status: "running",
@@ -222,8 +224,13 @@ class ReactSubscriber implements SubscriberAdapter {
         this._currentToolCall = null;
 
         this.setState((s) => {
+          // Glove's id for the call decides when both sides have it: a
+          // provider that reuses its ids would otherwise overwrite earlier
+          // entries with a later call's result.
+          const answers = (entry: ToolEntry) =>
+            entry.uid !== undefined && e.call_uid !== undefined ? entry.uid === e.call_uid : entry.id === e.call_id;
           const timeline = s.timeline.map((entry) =>
-            entry.kind === "tool" && entry.id === e.call_id
+            entry.kind === "tool" && answers(entry)
               ? {
                   ...entry,
                   status: (e.result.status as "success" | "error" | "aborted"),
@@ -324,23 +331,29 @@ function isFrameworkInput(msg: Message): boolean {
  * (including `renderData` for post-renderers).
  */
 function messagesToTimeline(messages: Message[]): TimelineEntry[] {
-  // Build a lookup of call_id → tool result for matching
-  const resultsByCallId = new Map<string, { status: string; data: unknown; message?: string; renderData?: unknown }>();
+  // Results by Glove's id for the call, which is unique. History stored
+  // before calls had one is matched by the provider's id, as before.
+  type Shown = { status: string; data: unknown; message?: string; renderData?: unknown };
+  const byUid = new Map<string, Shown>();
+  const byCallId = new Map<string, Shown>();
+  const byLegacyCallId = new Map<string, Shown>();
+  const index = (tr: { call_id?: string; call_uid?: string; result: Shown }) => {
+    if (tr.call_uid) byUid.set(tr.call_uid, tr.result);
+    else if (tr.call_id) byLegacyCallId.set(tr.call_id, tr.result);
+    if (tr.call_id) byCallId.set(tr.call_id, tr.result);
+  };
   for (const msg of messages) {
-    if (!msg.tool_results) continue;
-    for (const tr of msg.tool_results) {
-      if (tr.call_id) {
-        resultsByCallId.set(tr.call_id, tr.result);
-      }
-    }
+    for (const tr of msg.tool_results ?? []) index(tr);
   }
   // A deferred tool's call is first answered with an acknowledgement. What it
   // did when the turn ended is reported later and is the result to show.
   for (const msg of messages) {
-    for (const tr of msg.deferred_tool_results ?? []) {
-      if (tr.call_id) resultsByCallId.set(tr.call_id, tr.result);
-    }
+    for (const tr of msg.deferred_tool_results ?? []) index(tr);
   }
+  const resultFor = (tc: { id?: string; uid?: string }): Shown | undefined => {
+    if (!tc.uid) return tc.id ? byCallId.get(tc.id) : undefined;
+    return byUid.get(tc.uid) ?? (tc.id ? byLegacyCallId.get(tc.id) : undefined);
+  };
 
   const timeline: TimelineEntry[] = [];
 
@@ -374,10 +387,11 @@ function messagesToTimeline(messages: Message[]): TimelineEntry[] {
       // Tool calls
       if (msg.tool_calls) {
         for (const tc of msg.tool_calls) {
-          const result = tc.id ? resultsByCallId.get(tc.id) : undefined;
+          const result = resultFor(tc);
           const entry: TimelineEntry = {
             kind: "tool",
             id: tc.id ?? `tool_${Math.random().toString(36).slice(2)}`,
+            ...(tc.uid ? { uid: tc.uid } : {}),
             name: tc.tool_name,
             input: tc.input_args,
             status: result
@@ -609,7 +623,7 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
         if (tool.render) {
           builder.fold({
             ...tool,
-            do: (input: any, display: any) => {
+            do: (input: any, display: any, ...rest) => {
               const wrapped = {
                 ...display,
                 pushAndWait: (opts: any) =>
@@ -617,7 +631,7 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
                 pushAndForget: (opts: any) =>
                   display.pushAndForget({ renderer: tool.name, ...opts }),
               };
-              return tool.do(input, wrapped);
+              return tool.do(input, wrapped, ...rest);
             },
           });
         } else {

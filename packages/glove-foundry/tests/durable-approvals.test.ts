@@ -101,10 +101,12 @@ test("a decision inside the live wait continues the same run", async () => {
     const approval = await pending(runtime);
     assert.equal(approval.url, `https://app.example/approvals/${approval.id}`);
     assert.ok(approval.toolCallId, "the approval names the waiting tool call");
+    assert.match(approval.toolCallUid ?? "", /^tc_/, "and carries Glove's own id for it");
     await runtime.resolveApproval(approval.id, "approve");
     const done = await finished(runtime, run.id);
     assert.equal(output(done)?.value, "sent: success");
     assert.equal((await sent()).length, 1);
+    assert.equal(JSON.parse((await sent())[0]!).callUid, approval.toolCallUid, "the tool ran as the call the approval was for");
     const settled = await eventually(async () => (await runtime.getApproval(approval.id))?.settledInRun && runtime.getApproval(approval.id), "the run to report it");
     assert.equal(settled?.status, "approved");
     assert.equal(settled?.resumeRunId, undefined, "nothing was resumed: the run read the decision itself");
@@ -152,10 +154,14 @@ test("an approval nobody answers suspends the run, survives a restart, and resum
     const resumed = await finished(second, decided.resumeRunId!);
     assert.equal(output(resumed)?.value, "sent: success");
     assert.equal((await sent()).length, 1, "the note went once");
+    assert.ok(approval.toolCallUid, "the approval carries Glove's id for the waiting call");
+    assert.equal(JSON.parse((await sent())[0]!).callUid, approval.toolCallUid, "resumed in another process, the tool is told the same call the approval was for");
+    assert.equal(decided.toolCallUid, approval.toolCallUid);
 
     const after = await transcript(conversation.id);
     const result = after.flatMap((message) => message.tool_results ?? []).find((item) => item.call_id === approval.toolCallId);
     assert.equal(result?.result.status, "success", "the waiting call got its real result");
+    assert.equal(result?.call_uid, approval.toolCallUid, "and the result names that call");
     assert.equal(after.at(-1)?.text, "sent: success");
     await assert.rejects(second.resolveApproval(approval.id, "deny"), /already approved/);
 

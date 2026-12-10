@@ -26,9 +26,11 @@ import {
   deferredToolAcknowledgement,
   deferredToolResultsMessage,
   getToolJsonSchema,
+  newToolCallUid,
   type IGloveRunnable,
   type ModelAdapter,
   type Tool,
+  type ToolCallContext,
   type ToolResult,
   type ToolResultData,
 } from "glove-core";
@@ -149,6 +151,8 @@ export interface RealtimeAgentConfig {
 /** A call to a deferred tool, acknowledged and waiting for the reply to finish. */
 interface QueuedCall {
   callId: string;
+  /** Glove's id for the call, given to the tool when it runs. */
+  uid: string;
   tool: Tool<unknown>;
   input: unknown;
 }
@@ -404,9 +408,13 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       input = parsed.data;
     }
 
+    // Tools are told which call they run under, as in a text turn. The uid
+    // is made here: this runtime keeps no history to read one from.
+    const context: ToolCallContext = { uid: newToolCallUid(), id: call.callId, name: call.name };
+
     if (tool.deferred) {
       // Answered now so the model can finish what it is saying; run once it has.
-      this.queued.push({ callId: call.callId, tool, input });
+      this.queued.push({ callId: call.callId, uid: context.uid, tool, input });
       this.awaitingReply = true;
       clearTimeout(this.replyTimer);
       this.replyTimer = setTimeout(() => {
@@ -421,7 +429,7 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
     this.emit("tool_started", call.name, input);
 
     try {
-      const result = await tool.run(input, undefined, undefined);
+      const result = await tool.run(input, undefined, undefined, undefined, context);
       this.cfg.onToolCall?.(call.name, "done", result);
       this.emit("tool_finished", call.name, result);
       if (!currentSession()) return;
@@ -465,12 +473,12 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
         const index = live() ? this.queued.indexOf(queued) : -1;
         if (index < 0) break;
         this.queued.splice(index, 1);
-        const { callId, tool, input } = queued;
+        const { callId, uid, tool, input } = queued;
         this.cfg.onToolCall?.(tool.name, "start", input);
         this.emit("tool_started", tool.name, input);
         let result: ToolResultData;
         try {
-          result = await tool.run(input, undefined, undefined);
+          result = await tool.run(input, undefined, undefined, undefined, { uid, id: callId, name: tool.name });
           this.cfg.onToolCall?.(tool.name, "done", result);
           this.emit("tool_finished", tool.name, result);
         } catch (err) {
@@ -480,7 +488,7 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
           result = { status: "error", data: null, message: error.message };
         }
         const { renderData: _rd, summary: _s, generateSummaryArgs: _gsa, ...wire } = result;
-        results.push({ tool_name: tool.name, call_id: callId, result: wire });
+        results.push({ tool_name: tool.name, call_id: callId, call_uid: uid, result: wire });
       }
     } finally {
       this.settlingQueued = false;
@@ -497,9 +505,10 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
     this.awaitingReply = false;
     clearTimeout(this.replyTimer);
     if (!calls.length) return;
-    this.reportQueued(calls.map(({ callId, tool }) => ({
+    this.reportQueued(calls.map(({ callId, uid, tool }) => ({
       tool_name: tool.name,
       call_id: callId,
+      call_uid: uid,
       result: { status: "aborted" as const, data: null, message: "Did not run: the caller interrupted before the reply it was waiting for had finished." },
     })));
   }

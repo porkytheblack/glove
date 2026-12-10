@@ -13,7 +13,7 @@ import type {
   SubscriberEvent,
   SubscriberEventDataMap,
 } from "glove-core";
-import { Glove, isTurnSuspended } from "glove-core";
+import { Glove, isTurnSuspended, toolResultAnswers } from "glove-core";
 import { isGenericDelivery, type FoundryHandledEvent } from "./event-delivery.js";
 import { builtinAllowed, FOUNDRY_BUILTINS_MOUNTED_EVENT, isFoundryBuiltin, type FoundryBuiltinsPolicy } from "./builtins.js";
 import { mountFoundryGuidance } from "./guidance.js";
@@ -206,7 +206,7 @@ async function hydrateInbox(
 }
 
 /** A decision on a durable approval, delivered to the conversation that asked (see runtime.resolveApproval). */
-export function approvalDecisionOf(delivery: FoundryConversationDelivery): Pick<FoundryApproval, "id" | "toolName" | "toolInput" | "toolCallId" | "status"> | undefined {
+export function approvalDecisionOf(delivery: FoundryConversationDelivery): Pick<FoundryApproval, "id" | "toolName" | "toolInput" | "toolCallId" | "toolCallUid" | "status"> | undefined {
   const event = delivery.durable?.event;
   if (event?.source !== "foundry:approval" || event.kind !== "approval.decided") return undefined;
   const approval = (event.metadata as { approval?: Partial<FoundryApproval> } | undefined)?.approval;
@@ -218,6 +218,7 @@ export function approvalDecisionOf(delivery: FoundryConversationDelivery): Pick<
     toolInput: approval.toolInput,
     status: approval.status,
     ...(typeof approval.toolCallId === "string" ? { toolCallId: approval.toolCallId } : {}),
+    ...(typeof approval.toolCallUid === "string" ? { toolCallUid: approval.toolCallUid } : {}),
   };
 }
 
@@ -1298,11 +1299,13 @@ async function executeDefinition(
           // Delivery is at least once: a decision whose call already has its
           // result was carried out before, so it starts no turn of its own.
           const answered = resumed === undefined && runtimeStore
-            ? new Set((await runtimeStore.getMessages()).flatMap((message) => (message.tool_results ?? []).map((result) => result.call_id)))
+            ? (await runtimeStore.getMessages()).flatMap((message) => message.tool_results ?? [])
             : undefined;
           const done = decisions.filter((delivery) => {
-            const callId = approvalDecisionOf(delivery)!.toolCallId;
-            return resumed !== undefined || (callId !== undefined && answered?.has(callId));
+            if (resumed !== undefined) return true;
+            // Glove's own id for the call decides; the provider's can repeat.
+            const decision = approvalDecisionOf(delivery)!;
+            return answered?.some((result) => toolResultAnswers(result, { id: decision.toolCallId, uid: decision.toolCallUid })) ?? false;
           });
           if (done.length) {
             consumed(done);

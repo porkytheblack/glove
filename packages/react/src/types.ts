@@ -1,10 +1,10 @@
-import type { Task, InboxItem, ContentPart, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolResultData } from "glove-core/core";
+import type { Task, InboxItem, ContentPart, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolCallContext, ToolResultData, ToolSelectionContext } from "glove-core/core";
 import type { Slot } from "glove-core/display-manager";
 import type { IGloveRunnable, ToolInclude } from "glove-core/glove";
 import type z from "zod";
 import type { ReactNode } from "react";
 
-export type { Task, InboxItem, ContentPart, Slot, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolResultData, IGloveRunnable };
+export type { Task, InboxItem, ContentPart, Slot, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolCallContext, ToolResultData, ToolSelectionContext, IGloveRunnable };
 
 // ─── Timeline ────────────────────────────────────────────────────────────────
 
@@ -13,7 +13,10 @@ export type TimelineEntry =
   | { kind: "agent_text"; text: string }
   | {
       kind: "tool";
+      /** The provider's id for the call. Some providers reuse theirs from turn to turn. */
       id: string;
+      /** Glove's id for the call, unique in the conversation. Absent for history stored before calls had one. */
+      uid?: string;
       name: string;
       input: unknown;
       status: "running" | "success" | "error" | "aborted";
@@ -143,11 +146,12 @@ export interface ToolConfig<I = any> {
    * Gate the tool behind a permission check.
    *
    * - `boolean` — applies to every invocation.
-   * - `(input) => boolean | Promise<boolean>` — called with the model-supplied
-   *   input on every call and awaited; resolve `true` to require a check for
-   *   this call, `false` to skip it (e.g. read-only commands).
+   * - `(input, call) => boolean | Promise<boolean>` — called with the
+   *   model-supplied input on every call and awaited; resolve `true` to
+   *   require a check for this call, `false` to skip it (e.g. read-only
+   *   commands). `call` identifies the call being checked.
    */
-  requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
+  requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>);
   unAbortable?: boolean;
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:
@@ -162,7 +166,20 @@ export interface ToolConfig<I = any> {
    */
   include?: ToolInclude;
   displayStrategy?: SlotDisplayStrategy;
-  do: (input: I, display: ToolDisplay) => Promise<ToolResultData>;
+  /**
+   * The same arguments a tool folded into Glove gets. `call` says which call
+   * this is: `{ uid, id?, name }`. `uid` is Glove's id for the call, the same
+   * on its timeline entry (`ToolEntry.uid`), its stored result and its
+   * permission request.
+   */
+  do: (
+    input: I,
+    display: ToolDisplay,
+    glove?: IGloveRunnable,
+    signal?: AbortSignal,
+    selection?: ToolSelectionContext,
+    call?: ToolCallContext,
+  ) => Promise<ToolResultData>;
   /** Colocated renderer for this tool's display slots. When present, the tool
    *  name is auto-used as the slot renderer key — no need to pass `renderer`
    *  in `display.pushAndWait()` / `display.pushAndForget()`. */

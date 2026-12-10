@@ -124,6 +124,7 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
     glove: IGloveRunnable,
     signal?: AbortSignal,
     selection?: ToolSelectionContext,
+    call?: ToolCallContext,               // { uid, id?, name } — which call this run is for. See "Tool call identity"
   ) => Promise<ToolResultData>,
   generateToolSummary?: (summaryArgs?: unknown) => Promise<string>,
   // ^ `glove` is the running Glove instance — used by subagent-folded tools (e.g. discovermcp's `activate`)
@@ -394,7 +395,7 @@ type SubscriberEvent =
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
   | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
-  | { type: "tool_use_result"; tool_name: string; call_id?: string; result: ToolResultData; id?: string; name?: string; duration_ms?: number }
+  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number; summary_message: Message }
   | { type: "token_consumption"; consumption: TokenConsumptionCounter }
@@ -435,7 +436,7 @@ interface SubscriberAdapter {
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |
 | `tool_use_start` | Core (Executor) | `{ id?, name, input, waited_ms }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
 | `tool_use_deferred` | Core (Executor) | `{ id?, name, input }` | A call to a `deferred` tool was checked and queued. Its `tool_use_start` and `tool_use_result` arrive when it runs: after the final response, before `turn_end` |
-| `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, result, id?, name?, duration_ms? }` | Tool execution finished |
+| `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
 | `compaction_start` | Core (Observer) | `{ current_token_consumption }` | Compaction begun |
 | `compaction_end` | Core (Observer) | `{ current_token_consumption, summary_message }` | Compaction finished |
 | `token_consumption` | Core (Observer) | `{ consumption: { tokens_in, tokens_out } }` | Token counter update — fires after each model turn alongside `store.addTokens` |
@@ -489,8 +490,12 @@ interface Message {
 ### Core Types
 
 ```typescript
-interface ToolCall { tool_name: string; input_args: unknown; id?: string; }
-interface ToolResult { tool_name: string; call_id?: string; result: ToolResultData; }
+interface ToolCall { tool_name: string; input_args: unknown; id?: string; uid?: string; }
+interface ToolResult { tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; }
+interface ToolCallContext { uid: string; id?: string; name: string; }   // handed to do / requiresPermission
+// id / call_id: the provider's id (sent back to it; may repeat across turns, may be absent).
+// uid / call_uid: Glove's own (tc_…), unique, never sent to a provider, saved with the call.
+// toolResultAnswers(result, call): match by uid when both have one, else by provider id.
 interface Task { id: string; content: string; activeForm: string; status: "pending" | "in_progress" | "completed"; }
 type PermissionStatus = "granted" | "denied" | "unset";
 
@@ -831,7 +836,8 @@ interface ToolConfig<I = any> {
   description: string;
   inputSchema?: z.ZodType<I>;            // Optional — provide this OR jsonSchema
   jsonSchema?: Record<string, unknown>;  // Raw JSON Schema alternative — executor skips Zod validation
-  do: (input: I, display: ToolDisplay, glove?: IGloveRunnable) => Promise<ToolResultData>;
+  do: (input: I, display: ToolDisplay, glove?: IGloveRunnable, signal?: AbortSignal,
+       selection?: ToolSelectionContext, call?: ToolCallContext) => Promise<ToolResultData>;
   render?: (props: SlotRenderProps) => ReactNode;
   renderResult?: (props: ToolResultRenderProps) => ReactNode;
   displayStrategy?: SlotDisplayStrategy;

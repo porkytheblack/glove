@@ -52,8 +52,8 @@ export default defineAgent({
     description: "Send a note",
     inputSchema: z.object({ to: z.string(), note: z.string() }),
     requiresPermission: true,
-    async do(input: { readonly to: string; readonly note: string }) {
-      appendFileSync(process.env.FOUNDRY_TEST_APPROVAL_LOG!, `${JSON.stringify(input)}\n`);
+    async do(input: { readonly to: string; readonly note: string }, _display: unknown, _glove: unknown, _signal: unknown, _selection: unknown, call?: { readonly uid: string }) {
+      appendFileSync(process.env.FOUNDRY_TEST_APPROVAL_LOG!, `${JSON.stringify({ ...input, callUid: call?.uid })}\n`);
       return { status: "success" as const, data: "delivered" };
     },
   }],
