@@ -114,6 +114,14 @@ export interface HookBlockRecord {
   reason: string;
 }
 
+/** A model request sent again after its transport failed. */
+export interface RetryRecord {
+  atMs: number;
+  thread?: string;
+  /** What Lether said: the reason and which attempt follows. */
+  text: string;
+}
+
 export interface AttemptTrace {
   schema: typeof TRACE_SCHEMA;
   schemaVersion: typeof TRACE_SCHEMA_VERSION;
@@ -142,6 +150,8 @@ export interface AttemptTrace {
   reports?: ReportRecord[];
   /** Calls a hook refused. */
   hookBlocks?: HookBlockRecord[];
+  /** Model requests sent again after a transport failure (absent in traces recorded before they were). */
+  retries?: RetryRecord[];
   /** Events the stream dropped, if any (it keeps the newest under pressure). */
   droppedEvents: number;
   result?: TaskResult;
@@ -181,6 +191,7 @@ export function createRecorder(meta: { task: string; variant: string; model: str
   const messages: MessageRecord[] = [];
   const reports: ReportRecord[] = [];
   const hookBlocks: HookBlockRecord[] = [];
+  const retries: RetryRecord[] = [];
   const callOwner = new Map<string, number>();
   let dropped = 0;
   let rootThread: string | undefined;
@@ -256,6 +267,9 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         return;
       case "hook.blocked":
         hookBlocks.push({ atMs: sinceStart(event.at), ...(event.thread ? { thread: event.thread } : {}), hook: event.hook, ...(event.tool ? { tool: event.tool } : {}), reason: event.reason });
+        return;
+      case "notification":
+        if (event.kind === "model-retry") retries.push({ atMs: sinceStart(event.at), ...(event.thread ? { thread: event.thread } : {}), text: event.text });
         return;
       case "dropped":
         dropped += event.count;
@@ -358,6 +372,7 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         messages,
         reports,
         hookBlocks,
+        retries,
         droppedEvents: dropped,
         ...(result ? { result } : {}),
       };
@@ -395,6 +410,7 @@ export function renderTrace(trace: AttemptTrace): string {
   for (const message of trace.messages ?? []) {
     lines.push(`  message ${message.id} ${message.from}→${message.to} ${message.kind}${message.re ? ` re ${message.re}` : ""}${message.expects ? ", expects reply" : ""} at ${(message.atMs / 1000).toFixed(1)}s: ${one(message.body, 200)}`);
   }
+  for (const retry of trace.retries ?? []) lines.push(`  retry on ${retry.thread ?? "?"} at ${(retry.atMs / 1000).toFixed(1)}s: ${one(retry.text, 200)}`);
   for (const block of trace.hookBlocks ?? []) lines.push(`  hook ${block.hook} refused ${block.tool ?? "?"} on ${block.thread ?? "?"} at ${(block.atMs / 1000).toFixed(1)}s: ${one(block.reason, 200)}`);
   for (const call of trace.modelCalls) {
     lines.push(`  #${call.n} [${call.thread}] +${(call.startMs / 1000).toFixed(1)}s model ${call.latencyMs}ms in ${call.tokensIn} out ${call.tokensOut} cache ${call.cacheRead}${call.stopReason ? ` stop ${call.stopReason}` : ""}${call.atLimit ? " AT THE OUTPUT LIMIT (cut off)" : ""}${call.error ? ` ERROR ${call.error}` : ""}`);

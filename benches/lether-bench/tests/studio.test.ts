@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   FigureIndex, ScriptedModel, VARIANTS, attemptDirName, bugfixTask, buildJudgeRequest, cleanEnv, evaluateReport, extractFigures, fetchSources,
   fixtureFiles, galleryHtml, ground, htmlToText, judgeAll, missingCacheLine, openRouterLinks, openRouterSources, parseScores, probePdf, readAttempts,
-  recordAttempt, referenceScripts, runTask, sameFigure, splitReport, studioReportTask, studioSiteTask, syntheticReportSources, syntheticSiteSources,
+  recordAttempt, referenceScripts, renderTrace, runTask, sameFigure, splitReport, studioReportTask, studioSiteTask, syntheticReportSources, syntheticSiteSources,
   writeAttemptRecord, writeGallery, analyseAttempt, type AttemptRecord, type BenchTask, type JudgeFn, type Variant,
 } from "../src/index.js";
 import { launchChromium } from "../src/studio/browser.js";
@@ -120,6 +120,25 @@ test("a model call that ends at the output limit is flagged in the trace and the
   const analysis = analyseAttempt(trace);
   assert.equal(analysis.cutOff.length, cut.length);
   assert.ok(analysis.narrative.some((line) => line.startsWith("Output limit:")));
+});
+
+test("a model request sent again after a cut stream is recorded in the trace, and the attempt goes on", async () => {
+  const inner = new ScriptedModel(referenceScripts(bugfixTask, VARIANTS.baseline!) as never);
+  let calls = 0;
+  const flaky = {
+    get name() { return inner.name; },
+    setSystemPrompt: (text: string) => inner.setSystemPrompt(text),
+    // What undici throws when a response stream is cut part way.
+    prompt: async (...args: Parameters<typeof inner.prompt>) => {
+      if (++calls === 2) throw new TypeError("terminated");
+      return inner.prompt(...args);
+    },
+  };
+  const { result, trace } = await recordAttempt(bugfixTask, { model: flaky as never, label: "reference", scripted: true, variant: VARIANTS.baseline! });
+  assert.equal(result.solved, true);
+  assert.equal(trace.retries?.length, 1);
+  assert.match(trace.retries![0]!.text, /failed in transit \(terminated\); sending it again, attempt 2/);
+  assert.match(renderTrace(trace), /retry on th_1 at/);
 });
 
 test("process: a build is running the program that writes the PDF, not checking its syntax; reading the sources is not reading the output back", async () => {
