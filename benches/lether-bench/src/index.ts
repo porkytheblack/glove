@@ -23,3 +23,20 @@ export {
   type AnalysisSummary, type AttemptAnalysis, type PhaseSegment,
 } from "./analyse.js";
 export { SHARD_MARKERS, ctfFacts, ctfNarrative, phaseOf, type CtfFacts, type Phase, type ShardStory } from "./tasks/ctf/analysis.js";
+export { SKILLS_PREFIX, fixtureFiles } from "./harness.js";
+export { machineNodePath } from "./fixture.js";
+export type { SkillsSetting } from "./types.js";
+export {
+  REPORT_PATH, REPORT_PROMPT, SITE_DIR, SITE_PROMPT, STUDIO_RULES, TOOLS_BRIEF, contraSources, openRouterSources, studioReport, studioReportTask,
+  studioSite, studioSiteTask, syntheticReportSources, syntheticSiteSources, type StudioSources,
+} from "./studio/tasks.js";
+export { evaluateReport, probePdf, splitReport, type ReportCheckInput } from "./studio/report-check.js";
+export { evaluateSite, staticExternalReferences, type SiteCheckInput } from "./studio/site-check.js";
+export { FigureIndex, extractFigures, ground, sameFigure, type Figure, type FigureKind, type Grounding } from "./studio/figures.js";
+export { htmlToText } from "./studio/html-text.js";
+export { DEFAULT_CACHE, FIXED_SOURCES, SKILL_NAMES, fetchSources, missingCacheLine, openRouterLinks, readManifest, type Manifest } from "./studio/sources.js";
+export { ATTEMPT_SCHEMA, attemptDirName, buildAttemptRecord, readAttempts, writeAttemptRecord, type AttemptRecord, type JudgeRecord } from "./studio/attempt.js";
+export { galleryHtml, writeGallery } from "./studio/gallery.js";
+export { CRITERIA, buildJudgeRequest, judgeAll, openRouterJudge, parseScores, type JudgeFn } from "./studio/judge.js";
+export { studioProcess, type StudioProcess } from "./studio/process.js";
+export type { CheckItem, StudioEvaluation } from "./studio/evaluation.js";

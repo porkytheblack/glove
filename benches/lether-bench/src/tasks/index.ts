@@ -6,6 +6,7 @@ import { falseGreenTask } from "./false-green.js";
 import { featureTask } from "./feature.js";
 import { questionTask } from "./question.js";
 import { refactorTask } from "./refactor.js";
+import { studioReport, studioSite } from "../studio/tasks.js";
 
 export { bugfixTask, ctfDeep, ctfVaultTask, falseGreenTask, featureTask, questionTask, refactorTask };
 
@@ -13,11 +14,13 @@ export { bugfixTask, ctfDeep, ctfVaultTask, falseGreenTask, featureTask, questio
 export const SUITE: ReadonlyArray<BenchTask> = [bugfixTask, refactorTask, featureTask, questionTask, falseGreenTask];
 
 /**
- * Tasks run only when named (`--tasks ctf-vault`, `--tasks ctf-deep`): the
- * capture-the-flag tasks are for comparing how models and variants approach
- * one larger problem, and would dominate the suite's totals.
+ * Tasks run only when named (`--tasks ctf-vault`, `--tasks ctf-deep`,
+ * `--tasks studio-report,studio-site`): the capture-the-flag tasks are for
+ * comparing how models and variants approach one larger problem, and would
+ * dominate the suite's totals; the studio tasks make documents, not code, and
+ * need sources fetched into a cache first.
  */
-export const EXTRA_TASKS: ReadonlyArray<BenchTask> = [ctfVaultTask, ctfDeep];
+export const EXTRA_TASKS: ReadonlyArray<BenchTask> = [ctfVaultTask, ctfDeep, studioReport, studioSite];
 
 /** Every task, by id. */
 export const ALL_TASKS: ReadonlyArray<BenchTask> = [...SUITE, ...EXTRA_TASKS];

@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TRACE_SCHEMA, type AttemptTrace, type ToolCallRecord } from "./recorder.js";
+import { STUDIO_TASKS, processNarrative, studioProcess, type StudioProcess } from "./studio/process.js";
 import { CTF_TASKS, ctfFacts, ctfNarrative, phaseOf, type CtfFacts, type Phase, type ScriptMemory } from "./tasks/ctf/analysis.js";
 
 export const SUMMARY_SCHEMA = "lether-bench/analysis";
@@ -85,6 +86,10 @@ export interface AttemptAnalysis {
   };
   coverage: Coverage;
   ctf?: CtfFacts;
+  /** For the studio tasks: skills, tooling, whether it looked at its output, builds. */
+  studio?: StudioProcess;
+  /** Model calls whose reply ended at the output limit: a tool call's input in such a reply was probably cut off. */
+  cutOff: Array<{ n: number; thread: string; tokensOut: number; stopReason?: string }>;
   narrative: string[];
 }
 
@@ -321,9 +326,11 @@ export function analyseAttempt(trace: AttemptTrace): AttemptAnalysis {
     shell: byTool.shell ?? 0,
     deadEnds: { repeated, refusedRetried, loops },
     coverage: coverageOf(trace, root),
+    cutOff: trace.modelCalls.filter((call) => call.atLimit).map((call) => ({ n: call.n, thread: call.thread, tokensOut: call.tokensOut, ...(call.stopReason ? { stopReason: call.stopReason } : {}) })),
     narrative: [],
   };
   if (CTF_TASKS.has(trace.task)) analysis.ctf = ctfFacts(trace, phases as Phase[]);
+  if (STUDIO_TASKS.has(trace.task)) analysis.studio = studioProcess(trace, (result?.details as { made?: { signals?: Record<string, string[]> } } | undefined)?.made);
   analysis.narrative = narrate(analysis);
   return analysis;
 }
@@ -338,6 +345,8 @@ function narrate(a: AttemptAnalysis): string[] {
     ? `Solved in ${a.modelCalls} model calls and ${a.toolCalls} tool calls, ${(a.wallMs / 1000).toFixed(0)} s.`
     : `Not solved (${a.whyNot.join("; ") || "no reason recorded"}), after ${a.modelCalls} model calls and ${a.toolCalls} tool calls, ${(a.wallMs / 1000).toFixed(0)} s.`);
   if (a.ctf) lines.push(...ctfNarrative(a.ctf));
+  if (a.studio) lines.push(...processNarrative(a.studio));
+  if (a.cutOff.length) lines.push(`Output limit: ${a.cutOff.length} model call${a.cutOff.length === 1 ? "" : "s"} ended at it (#${a.cutOff.map((call) => call.n).join(", #")}); what those replies wrote, a tool call's input included, was probably cut off.`);
   lines.push(`Phases: ${phaseLine(a.phases)}.`);
   const tools = Object.entries(a.byTool).sort((x, y) => y[1] - x[1]).map(([tool, n]) => `${tool} ${n}`).join(", ");
   lines.push(`Tools: ${tools || "none"}.`);

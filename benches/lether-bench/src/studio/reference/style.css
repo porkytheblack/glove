@@ -1,0 +1,18 @@
+:root { --ink: #1d2330; --paper: #fbfaf7; --accent: #2f5d8a; --muted: #4a5060; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: var(--ink); background: var(--paper); line-height: 1.6; }
+.hero, main, footer { max-width: 46rem; margin: 0 auto; padding: 1.5rem; }
+.hero h1 { font-size: clamp(2rem, 6vw, 3.4rem); line-height: 1.1; margin: 1rem 0; }
+.lede { font-size: 1.15rem; color: var(--muted); }
+nav a { color: var(--accent); }
+section { margin: 2.5rem 0; }
+h2 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+figure { margin: 1.5rem 0; }
+svg { width: 100%; height: auto; max-width: 480px; }
+figcaption { font-size: 0.9rem; color: var(--muted); }
+.bars { display: grid; gap: 0.6rem; margin: 1.5rem 0; max-width: 480px; }
+.row { display: grid; grid-template-columns: 5rem 1fr 3rem; align-items: center; gap: 0.5rem; }
+.track { display: block; height: 1.2rem; background: #e3e6ec; }
+.bar { display: block; height: 100%; background: var(--accent); }
+.value { text-align: right; }
+footer { font-size: 0.85rem; color: var(--muted); }

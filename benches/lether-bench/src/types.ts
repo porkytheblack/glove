@@ -1,7 +1,10 @@
 import type { LetherExtension, LetherOptions } from "lether";
 import type { Step } from "./scripted.js";
 
-export type TaskKind = "bugfix" | "refactor" | "feature" | "question" | "false-green" | "ctf";
+export type TaskKind = "bugfix" | "refactor" | "feature" | "question" | "false-green" | "ctf" | "document" | "site";
+
+/** Whether the fixture's `.claude/skills` is included in a run. */
+export type SkillsSetting = "on" | "off";
 
 /** What the harness can see when it checks a task. Paths are relative to the fixture root. */
 export interface CheckContext {
@@ -12,6 +15,12 @@ export interface CheckContext {
   exists(path: string): boolean;
   /** `git status --porcelain` of the fixture after the run: empty when nothing changed. */
   status: string;
+  /**
+   * A directory the check may write what it rendered into (page images,
+   * screenshots, its own results). Kept when the run was given an artifacts
+   * directory, removed with the run's state otherwise.
+   */
+  artifacts?: string;
 }
 
 export interface CheckCommand {
@@ -65,6 +74,19 @@ export interface BenchTask {
   prompt: string;
   check: TaskCheck;
   settings?: TaskSettings;
+  /**
+   * More fixture files, built when a run starts (so they can come from a
+   * cache that may be missing, and be binary). Merged over `files`.
+   */
+  assets?: () => Record<string, string | Uint8Array>;
+  /** Why this task cannot run now (a missing cache, say), in one line; undefined when it can. */
+  preflight?: () => string | undefined;
+  /** The variant this task runs under when none is named. */
+  defaultVariant?: string;
+  /** The time limit per attempt, in seconds, when none is given. */
+  defaultTimeoutS?: number;
+  /** Paths of what the agent was asked to make (files or directories), copied out before the fixture is removed. */
+  deliverables?: string[];
   /** A correct solution as a script for the root thread, for offline runs. */
   reference: Step[];
   /** A reference solution for one variant, where it differs (for example, one that uses an extension's tool). */

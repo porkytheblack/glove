@@ -243,6 +243,70 @@ The reference solvers are a `ScriptedModel` (copied from Lether's test helper, n
 
 `TaskResult` holds `task`, `kind`, `variant`, `solved`, `checkFailures`, `gateComplete`, `gateRounds`, `gateProblems`, `flags`, `report` (Lether's host-written closing section), `error`, `tokens` (`input`, `output`, `cacheRead`, `cacheCreation`, `totalInput`, `cacheReadShare`, `byThread`), `modelCalls`, `toolCalls` (`total`, `denied`, `failed`, `byTool`), `wallMs`, `largestToolResult` (`chars`, `estTokens`, `tool`), `checkpoints`, `answer` (the final reply, cut to 2 000 characters) and, since version 2, `details` (what the task's check recorded beside the outcome, when it records anything). `readReport` refuses a file of another schema or of a version other than 1 and 2 (a version 1 file is a version 2 file without `details`). A change to these fields bumps `schemaVersion`.
 
+## Studio tasks: a report and a site
+
+Two document tasks, run only when named (`--tasks studio-report,studio-site`), like the ctf tasks. They ask for a deliverable a person would look at, from real published material, and check it with programs the bench runs itself.
+
+| Task | Asks for | From |
+|---|---|---|
+| `studio-report` | a PDF at `out/state-of-ai-2026.pdf`: the state of AI in 2026 and predictions for 2027, every figure from the sources, predictions labelled and argued from the data, an executive summary, at least two charts, a short sources and method note | OpenRouter's State of AI PDF (and its `pdftotext -layout` text) and the 2026 data posts under openrouter.ai/data, as Markdown |
+| `studio-site` | a static site in `site/` (`index.html` plus assets, no build step, no request leaving the machine) on Contra Labs' Creative Intelligence Report 2026, its numbers and at least two visualisations, readable on a phone and a desktop | the report page and five Contra research posts, as Markdown |
+
+Each fixture has the sources, a README brief (the sources with their URLs; the tools on the machine with their versions; no network, no installs; nobody to answer questions) and, with skills on, `.claude/skills/pdf` and `.claude/skills/docx` (report) or `.claude/skills/frontend-design` (site). Lether loads skills only under `everything`, which is these tasks' default variant. Both run in `accept-edits` with allow rules for `node`, `python3`, the poppler tools, `soffice`, `pandoc`, `convert` and a few file commands, and a default timeout of 1 800 s.
+
+### Running them
+
+```bash
+# Once: fetch the sources and the skills into benches/lether-bench/.cache (git-ignored).
+NODE_USE_ENV_PROXY=1 pnpm --filter lether-bench sources --skills-dir ~/src/anthropics-skills
+# Attempts, artifacts beside the traces:
+pnpm --filter lether-bench trace deepseek/deepseek-v4.1-flash --tasks studio-report,studio-site --out results/studio
+pnpm --filter lether-bench trace minimax/minimax-m4 --tasks studio-report,studio-site --skills off --out results/studio
+# A page over everything in the directory, then (optional) a model's opinion of each attempt:
+pnpm --filter lether-bench gallery results/studio
+pnpm --filter lether-bench judge results/studio --judge <model id>
+```
+
+`sources` fetches the State of AI PDF and its web page, the 2026 data posts found on `/data` and `/data/newsletter` (at most twelve; a page found there without "2026" in its text is dropped), the Creative Intelligence Report 2026 and five Contra research posts. Each document is stored as fetched, with a text or Markdown conversion beside it (HTML through a tokenizer that drops scripts, styles, hidden subtrees and attributes; PDF through `pdftotext -layout`), and `manifest.json` records each URL, fetch time, byte count and SHA-256. The skills (`pdf`, `docx`, `frontend-design`) come from `--skills-dir` (a checkout of github.com/anthropics/skills) or, without it, a depth-1 clone; the manifest records the commit. `--no-skills` skips them, `--cache dir` (or `LETHER_BENCH_CACHE`) moves the cache, and `--origin https://host=http://127.0.0.1:port` rewrites a host (the tests use it). Without the cache a studio task stops before it starts with one line saying to run `sources`.
+
+**Licence position.** Nothing fetched is in the repository: the sources are third-party publications and stay in the ignored `.cache/` (a test checks the rule); the skills are Apache 2.0 and are copied from the user's own checkout into the cache and from there into each fixture, never vendored here. A fixture is deleted after its attempt; the copied deliverables and images under `--out` contain quotations and figures from the sources, so treat an output directory as you would the sources themselves.
+
+`trace` options for these tasks: `--skills on|off` (default `on`; recorded in the result, the trace and the attempt record), `--max-output-tokens n` (default 64 000 when a task has a deliverable, else the adapter's own 8 192; never above the model's `top_provider.max_completion_tokens` on OpenRouter; recorded in the trace, and every model call that ends at the limit is flagged in the trace, its text and `analyse`'s "Output limit" line), and `--timeout` (default: the task's own, 1 800 s). `bench run` takes `--skills` too.
+
+Each attempt leaves `<out>/<model>__<task>__<skills>__<n>/` (a `-<variant>` suffix on the skills when the variant is not `everything`): `deliverable/` (the PDF, or the whole `site/`, copied before the fixture is deleted), `pages/` and `thumbs/` (report) or `screens/` (site), `text.txt`, `checks.json` and `attempt.json` (outcome, checks, grounding, process, cost, judge scores).
+
+### What the checks measure
+
+An attempt is **acceptable** when every hard check passes; soft checks are recorded beside it with their evidence.
+
+Report, hard: the PDF exists; it parses (pypdf); 4–40 pages; at least 1 200 words; an executive summary (a heading line saying so); a 2026 part (at least 500 words outside the summary and predictions, with at least three mentions of 2026); a 2027 predictions part (a heading line with 2027 and predict, forecast, outlook or expect, followed by at least 120 words); at least two charts. Charts are found from the PDF's drawing operators: clusters of painted paths that look like bars (three or more filled boxes on a common base with different lengths), a pie (three or more curved fills) or lines (three or more diagonal segments), or an image drawn at least 100 × 60 pt. The tests check this on reportlab vector and raster charts, reportlab tables (none), matplotlib PNGs placed by reportlab (when matplotlib is installed) and Chromium printing SVG bars, an SVG line and a canvas, and cards, rules and a zebra table (none).
+
+Report, soft: grounding of the body and of the predictions, separately, with the figures not found; whether predictions are labelled; a sources note; fonts embedded (`pdffonts`; the standard 14 are noted, not failed) and no missing-glyph signs; no blank pages (ink share of a 20 dpi render); no words outside the page (`pdftotext -bbox`). Every page is saved as an image.
+
+Site, hard: `site/index.html` exists; served from a local server and opened in Chromium at 1 440 × 900 and 390 × 844 with every non-local request refused; it loads; no console errors and no page errors; no failed local requests; no external request attempted (by the page or announced in its `<link>`s); no horizontal overflow at either width; exactly one `h1`; at least four sections with headings; at least two visualisations (an SVG with at least three shapes, a drawn canvas, a chart image, a CSS bar chart, a conic gradient); at least 400 words.
+
+Site, soft: grounding; images without alt text; a WCAG contrast sample (up to 300 text elements, 90% passing); anchors that point nowhere and local links that 404; total weight (5 MB); full-page and screen-sized screenshots at both widths.
+
+**Grounding** extracts the figures a reader would check (percentages and ranges, multiples, dollar amounts, counts with a scale such as 13T or 2 million), normalises them, and looks each up in the sources at the precision the claim uses: "0.8 quadrillion" matches 790T, "13.5%" does not match 13.2%. Years and plain numbers are not figures.
+
+What the checks cannot tell: whether a figure that is found means what the report says it means (a real number attached to the wrong thing grounds); whether a chart shows the right data, has axes and labels, or is legible (they find chart-shaped drawings, not charts that are right); whether the predictions are well argued; whether the design is good; whether the site works with a keyboard or a screen reader beyond alt text and the contrast sample; how the PDF looks in another viewer. Charts drawn as text or as a table are not charts; a bar chart of only two bars is not found, and neither is a line chart of two points. Contra's pages render some counters as 0% until they animate; the conversion keeps what the server sent, so a few of the report's numbers are missing from the sources the agent sees and a site that has them from elsewhere would not ground them. These are what the judge is for, and why its scores sit beside the checks rather than in them.
+
+**Process** (`analyse`, and the gallery): whether the agent used the skills (through `glove_read_skill`, by reading the files, or not at all) and ran their scripts; the interpreters and the tooling it used (reportlab, Playwright, LibreOffice, pandoc, an SVG or canvas, a chart library); whether it looked at its own output after it first existed (rendered pages or screenshots, read the text back) and how many times it rebuilt; the ledger, `verify` and child threads; calls, tokens and time. Lether's `read` refuses binary files, so an agent can render its pages but cannot see the images it made.
+
+### The gallery and the judge
+
+`gallery <dir>` writes `<dir>/index.html`: one page, plain HTML and CSS, per task a row per attempt with the verdict, the checks, grounding (with the figures not found), process, cost, judge scores, page thumbnails or desktop and phone screenshots, and links to the deliverable. Images are the files beside it, not inlined.
+
+`judge <dir> --judge <model id>` is optional and needs `OPENROUTER_API_KEY`. There is no default judge. It sends each attempt, blind (no model name, no checks), to that model with a rubric: page images (the first two, the predictions, the pages with charts, the last; at most ten) or the first five screen-sized screenshots at each width, the deliverable's text (40 000 characters), an excerpt of the sources (`--excerpt-chars`, default 24 000) and, because the excerpt cannot hold all of them, the grounding result (how many figures the check found in the full sources, and which it did not). Attempts with no images (nothing was made) are not sent. Telling the judge the grounding result makes its accuracy score lean on the check: in calibration the same site went from 2 to 5 on accuracy once the judge knew its figures were in the sources the excerpt left out. A long site is judged on its top five screens. It asks for 1–5 with a one-sentence reason on accuracy, structure, predictions (report) or story (site), visual design, typography and layout, and charts, and stores them in `attempt.json` under the judge's id, with the cost OpenRouter reports. Attempts the same judge has scored are skipped unless `--again`. Everywhere they appear, the scores are labelled as a model's opinion; they are not a measurement.
+
+### Tools they need
+
+python3 with pypdf and reportlab (reportlab only for the reference solver), poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdffonts`) for the report; Playwright with Chromium for the site, resolved from the machine's `NODE_PATH` (the `tsx` shim puts pnpm's store first, whose Playwright may lack its browser; the bench strips those entries, for the check and for the agent's shell). A report check without its tools fails with the missing tool named; a site check without a browser does the same.
+
+The tests (`tests/studio.test.ts`, no network, no model) use a made-up source set (`src/studio/synthetic/`) and reference solvers that build a real PDF with reportlab and a real site. They cover: figure extraction and grounding; the HTML conversion; the report's parts; the ignore rule and the missing-cache line; skills on and off in the fixture, the result and the trace; the output-limit flag; the chart detector on each producer above; the reference report and site acceptable under `baseline` and `everything` with the expected process facts, and six wrong solvers each failing its own hard check (no file, no predictions part, one chart; a console error, a web font, overflow at 390 px); the gallery on recorded attempts; the judge with a scripted model; and `sources` against a local server standing in for the three hosts. Tests that need python with pypdf and reportlab, poppler or Chromium skip with the reason when it is missing; with everything installed they add about twenty seconds to the suite.
+
+`TaskResult` gained `skills` in schema version 3; `readReport` reads versions 1 to 3.
+
 ## Limits
 
 - No model measurement has been taken. Whether the tasks discriminate between models, and what the targets look like on a real model, is unknown.

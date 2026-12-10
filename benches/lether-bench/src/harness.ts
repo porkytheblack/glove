@@ -1,7 +1,7 @@
 /**
  * Running tasks through Lether and measuring them.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -15,7 +15,7 @@ import {
 } from "./schema.js";
 import { ScriptedModel, estimateTokens, type Step } from "./scripted.js";
 import { SUITE } from "./tasks/index.js";
-import type { BenchTask, TaskSettings, Variant } from "./types.js";
+import type { BenchTask, SkillsSetting, TaskSettings, Variant } from "./types.js";
 import { baseline } from "./variants.js";
 
 /** Settings every task starts from: edits allowed, `node --test` allowed and named as the test check. */
@@ -38,6 +38,25 @@ export interface RunTaskOptions {
   inspect?: (lether: Lether, result: RunResult | undefined) => void | Promise<void>;
   /** More extensions for this run, after the variant's and the task's: observers such as the trace's event recorder. */
   extensions?: () => LetherExtension[];
+  /** Include the fixture's `.claude/skills` (default on). Recorded in the result. */
+  skills?: SkillsSetting;
+  /**
+   * Keep what the check rendered and the task's deliverables here (created
+   * if missing). Without it they are removed with the fixture.
+   */
+  artifactsDir?: string;
+  /** The model adapter's output-token cap, passed to Lether so a reply cut off at it is recognised and continued. */
+  outputLimit?: number;
+}
+
+/** Where skills live in a fixture: what `--skills off` leaves out. */
+export const SKILLS_PREFIX = ".claude/skills/";
+
+/** The task's fixture files for a run: its files and assets, without skills when they are off. */
+export function fixtureFiles(task: BenchTask, skills: SkillsSetting = "on"): Record<string, string | Uint8Array> {
+  const files: Record<string, string | Uint8Array> = { ...task.files, ...task.assets?.() };
+  if (skills === "off") for (const path of Object.keys(files)) if (path.startsWith(SKILLS_PREFIX)) delete files[path];
+  return files;
 }
 
 /**
@@ -88,7 +107,8 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
   const variant = options.variant ?? baseline;
   const convention = options.inputConvention ?? "separate";
   const settings = { ...DEFAULT_SETTINGS, ...task.settings };
-  const root = createFixture(task.files);
+  const skills = options.skills ?? "on";
+  const root = createFixture(fixtureFiles(task, skills));
   const stateDir = mkdtempSync(join(tmpdir(), "lether-bench-state-"));
   const home = join(stateDir, "home");
   mkdirSync(home, { recursive: true });
@@ -115,6 +135,7 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
         watch: false,
         trust: "trusted",
         semantic: variant.assemble.semantic ?? true,
+        ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
         extensions,
       });
       built = { lether: assembled.lether, dispose: () => assembled.dispose() };
@@ -132,6 +153,7 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
         ...(settings.instructions ? { instructions: settings.instructions } : {}),
         ...(settings.maxTurns ? { maxTurns: settings.maxTurns } : {}),
         ...variant.options,
+        ...(options.outputLimit !== undefined ? { outputLimit: options.outputLimit } : {}),
         extensions,
       });
       built = { lether: created, dispose: () => created.dispose() };
@@ -161,7 +183,16 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
     lether = undefined;
 
     const answer = result?.text ?? "";
-    const check = await runCheck(task.check, root, answer);
+    const artifacts = options.artifactsDir ?? join(stateDir, "artifacts");
+    mkdirSync(artifacts, { recursive: true });
+    // Copied before the check runs, so the deliverable is kept exactly as the agent left it.
+    if (options.artifactsDir) {
+      for (const path of task.deliverables ?? []) {
+        const from = join(root, path);
+        if (existsSync(from)) cpSync(from, join(artifacts, "deliverable", path), { recursive: true });
+      }
+    }
+    const check = await runCheck(task.check, root, answer, { artifacts });
     // The gateway records the size of the text the model received for each call.
     const largest = calls.reduce<{ chars: number; tool: string | null }>((best, call) => (call.resultChars > best.chars ? { chars: call.resultChars, tool: call.tool } : best), { chars: 0, tool: null });
     return {
@@ -189,6 +220,7 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
       checkpoints,
       answer: answer.length > 2_000 ? `${answer.slice(0, 2_000)}…` : answer,
       ...(check.details ? { details: check.details } : {}),
+      skills,
     };
   } finally {
     await built?.dispose().catch(() => undefined);
@@ -230,6 +262,7 @@ export interface RunSuiteOptions {
   variants?: ReadonlyArray<Variant>;
   timeoutMs?: number;
   keep?: boolean;
+  skills?: SkillsSetting;
   onResult?: (result: TaskResult) => void;
 }
 
@@ -264,6 +297,7 @@ export async function runSuite(options: RunSuiteOptions): Promise<SuiteReport> {
         inputConvention: convention,
         ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
         ...(options.keep ? { keep: true } : {}),
+        ...(options.skills ? { skills: options.skills } : {}),
       });
       results.push(result);
       options.onResult?.(result);

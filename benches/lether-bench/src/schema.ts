@@ -5,8 +5,11 @@
 import type { TaskKind } from "./types.js";
 
 export const SCHEMA = "lether-bench/suite";
-/** Version 2 added `TaskResult.details`; a version 1 file is read as a version 2 one without it. */
-export const SCHEMA_VERSION = 2;
+/**
+ * Version 2 added `TaskResult.details`, version 3 `TaskResult.skills`; an
+ * older file is read as a version 3 one without them.
+ */
+export const SCHEMA_VERSION = 3;
 export const SCRIPTED_LABEL = "scripted (not a model measurement)";
 
 /**
@@ -67,6 +70,8 @@ export interface TaskResult {
   answer: string;
   /** Facts the task's check recorded beside solved (a decoy taken, which parts were right). Since schema version 2. */
   details?: Record<string, unknown>;
+  /** Whether the fixture's `.claude/skills` was included (`--skills`). Since schema version 3. */
+  skills?: "on" | "off";
 }
 
 export type TargetStatus = "pass" | "fail" | "n/a";

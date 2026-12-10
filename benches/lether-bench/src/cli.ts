@@ -2,7 +2,7 @@
  * lether-bench command line.
  *
  *   bench [--scripted] [--variants baseline,full] [--tasks id,id] [--out dir] [--name base]
- *         [--provider id] [--model name] [--timeout seconds] [--keep]
+ *         [--provider id] [--model name] [--timeout seconds] [--keep] [--skills on|off]
  *   compare <a.json> <b.json> [--a-variant name] [--b-variant name]
  */
 import { parseArgs } from "node:util";
@@ -57,11 +57,17 @@ async function run(argv: string[]): Promise<void> {
       model: { type: "string" },
       timeout: { type: "string" },
       keep: { type: "boolean", default: false },
+      skills: { type: "string", default: "on" },
     },
   });
   const variants = values.variants.split(",").map((name) => name.trim()).filter(Boolean).map((name) => VARIANTS[name] ?? fail(`Unknown variant "${name}". Known: ${Object.keys(VARIANTS).join(", ")}.`));
   const wanted = values.tasks?.split(",").map((id) => id.trim()).filter(Boolean);
   const tasks = wanted ? wanted.map((id) => findTask(id) ?? fail(`Unknown task "${id}". Known: ${ALL_TASKS.map((task) => task.id).join(", ")}.`)) : SUITE;
+  for (const task of tasks) {
+    const problem = task.preflight?.();
+    if (problem) fail(problem);
+  }
+  if (values.skills !== "on" && values.skills !== "off") fail("--skills is on or off.");
   const timeoutMs = values.timeout ? Number(values.timeout) * 1000 : undefined;
   if (timeoutMs !== undefined && !(timeoutMs > 0)) fail("--timeout is in seconds and must be positive.");
 
@@ -69,6 +75,7 @@ async function run(argv: string[]): Promise<void> {
     tasks, variants,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(values.keep ? { keep: true } : {}),
+    skills: values.skills as "on" | "off",
     onResult: (result: { task: string; variant: string; solved: boolean; gateRounds: number; modelCalls: number; wallMs: number }) =>
       process.stderr.write(`${result.variant}/${result.task}: ${result.solved ? "solved" : "NOT solved"}, ${result.modelCalls} model calls, ${result.gateRounds} gate rounds, ${(result.wallMs / 1000).toFixed(1)} s\n`),
   };

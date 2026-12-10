@@ -39,6 +39,14 @@ export interface ModelCallRecord {
   text: string;
   toolCalls: Array<{ id: string; tool: string }>;
   error?: string;
+  /** Why the model stopped, as the adapter reported it (`stop`, `length`, `tool_calls`, `max_tokens`, ...), when it did. */
+  stopReason?: string;
+  /**
+   * The reply ended at the output limit (output tokens at or above it, or a
+   * stop reason of `length`/`max_tokens`): what it wrote, a tool call's input
+   * included, was probably cut off.
+   */
+  atLimit?: boolean;
 }
 
 export interface ToolCallRecord {
@@ -115,6 +123,10 @@ export interface AttemptTrace {
   model: string;
   attempt: number;
   scripted: boolean;
+  /** Whether the fixture's `.claude/skills` was included (absent in traces recorded before it was a setting: on). */
+  skills?: "on" | "off";
+  /** The output limit per model call the adapter was given, when the run set one. */
+  maxOutputTokens?: number;
   startedAt: string;
   modelCalls: ModelCallRecord[];
   toolCalls: ToolCallRecord[];
@@ -154,7 +166,7 @@ export interface Recorder {
   finish(result: TaskResult | undefined): AttemptTrace;
 }
 
-export function createRecorder(meta: { task: string; variant: string; model: string; attempt?: number; scripted?: boolean }): Recorder {
+export function createRecorder(meta: { task: string; variant: string; model: string; attempt?: number; scripted?: boolean; skills?: "on" | "off"; maxOutputTokens?: number }): Recorder {
   const started = Date.now();
   const sinceStart = (at?: string) => (at ? Date.parse(at) : Date.now()) - started;
   const modelCalls: ModelCallRecord[] = [];
@@ -269,10 +281,17 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         modelCalls.push(record);
         const t0 = performance.now();
         try {
-          const result = await inner.prompt(request, notify, signal);
+          // The stop reason reaches the run only through the adapter's notifications.
+          const watch: typeof notify = async (event, data) => {
+            const reason = (data as { stop_reason?: unknown } | undefined)?.stop_reason;
+            if (typeof reason === "string") record.stopReason = reason;
+            return notify(event, data);
+          };
+          const result = await inner.prompt(request, watch, signal);
           record.latencyMs = Math.round(performance.now() - t0);
           record.tokensIn = result.tokens_in;
           record.tokensOut = result.tokens_out;
+          if ((meta.maxOutputTokens !== undefined && result.tokens_out >= meta.maxOutputTokens) || record.stopReason === "length" || record.stopReason === "max_tokens") record.atLimit = true;
           record.cacheRead = result.cache_read_input_tokens ?? 0;
           record.cacheCreation = result.cache_creation_input_tokens ?? 0;
           record.text = clip(result.messages.map((message) => message.text ?? "").filter(Boolean).join("\n"), TRACE_BOUNDS.text);
@@ -324,6 +343,8 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         model: meta.model,
         attempt: meta.attempt ?? 1,
         scripted: meta.scripted ?? false,
+        skills: meta.skills ?? "on",
+        ...(meta.maxOutputTokens !== undefined ? { maxOutputTokens: meta.maxOutputTokens } : {}),
         startedAt: new Date(started).toISOString(),
         modelCalls,
         toolCalls: order.map((id) => toolCalls.get(id)!),
@@ -342,14 +363,18 @@ export function createRecorder(meta: { task: string; variant: string; model: str
 }
 
 /** Run one task once with a recorder around it: the result and its trace. */
-export async function recordAttempt(task: BenchTask, options: RunTaskOptions & { model: ModelSource; label: string; attempt?: number; scripted?: boolean }): Promise<{ result: TaskResult; trace: AttemptTrace }> {
+export async function recordAttempt(task: BenchTask, options: RunTaskOptions & { model: ModelSource; label: string; attempt?: number; scripted?: boolean; maxOutputTokens?: number }): Promise<{ result: TaskResult; trace: AttemptTrace }> {
   const recorder = createRecorder({
     task: task.id, variant: options.variant?.name ?? "baseline", model: options.label,
     ...(options.attempt !== undefined ? { attempt: options.attempt } : {}), ...(options.scripted !== undefined ? { scripted: options.scripted } : {}),
+    skills: options.skills ?? "on",
+    ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
   });
-  const { label: _label, attempt: _attempt, scripted: _scripted, ...rest } = options;
+  const { label: _label, attempt: _attempt, scripted: _scripted, maxOutputTokens: _max, ...rest } = options;
   const result = await runTask(task, {
     ...rest,
+    // The cap the adapter was given is also Lether's output limit, unless the caller set one.
+    ...(rest.outputLimit === undefined && options.maxOutputTokens !== undefined ? { outputLimit: options.maxOutputTokens } : {}),
     model: recorder.model(options.model),
     extensions: () => [...(options.extensions?.() ?? []), recorder.extension()],
   });
@@ -358,7 +383,7 @@ export async function recordAttempt(task: BenchTask, options: RunTaskOptions & {
 
 /** A readable rendering of a trace: what the model said and called, what came back, in order. */
 export function renderTrace(trace: AttemptTrace): string {
-  const lines: string[] = [`===== ${trace.variant}/${trace.task} — ${trace.model} — attempt ${trace.attempt}${trace.scripted ? " (scripted, not a model measurement)" : ""}`, `started ${trace.startedAt}`];
+  const lines: string[] = [`===== ${trace.variant}/${trace.task} — ${trace.model} — attempt ${trace.attempt}${trace.scripted ? " (scripted, not a model measurement)" : ""}`, `started ${trace.startedAt}; skills ${trace.skills ?? "on"}${trace.maxOutputTokens ? `; output limit ${trace.maxOutputTokens} tokens per call` : ""}`];
   const byModelCall = new Map<number, ToolCallRecord[]>();
   for (const call of trace.toolCalls) if (call.modelCall !== undefined) byModelCall.set(call.modelCall, [...(byModelCall.get(call.modelCall) ?? []), call]);
   const one = (text: string, max = 300) => clip(text.replace(/\n/g, "⏎"), max);
@@ -368,7 +393,7 @@ export function renderTrace(trace: AttemptTrace): string {
   }
   for (const block of trace.hookBlocks ?? []) lines.push(`  hook ${block.hook} refused ${block.tool ?? "?"} on ${block.thread ?? "?"} at ${(block.atMs / 1000).toFixed(1)}s: ${one(block.reason, 200)}`);
   for (const call of trace.modelCalls) {
-    lines.push(`  #${call.n} [${call.thread}] +${(call.startMs / 1000).toFixed(1)}s model ${call.latencyMs}ms in ${call.tokensIn} out ${call.tokensOut} cache ${call.cacheRead}${call.error ? ` ERROR ${call.error}` : ""}`);
+    lines.push(`  #${call.n} [${call.thread}] +${(call.startMs / 1000).toFixed(1)}s model ${call.latencyMs}ms in ${call.tokensIn} out ${call.tokensOut} cache ${call.cacheRead}${call.stopReason ? ` stop ${call.stopReason}` : ""}${call.atLimit ? " AT THE OUTPUT LIMIT (cut off)" : ""}${call.error ? ` ERROR ${call.error}` : ""}`);
     if (call.text) lines.push(`    SAY: ${one(call.text)}`);
     for (const tool of byModelCall.get(call.n) ?? []) {
       lines.push(`    -> ${tool.tool} ${one(tool.input)}`);

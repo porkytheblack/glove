@@ -17,7 +17,21 @@ import type { CheckContext, TaskCheck } from "./types.js";
 export function cleanEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env = { ...base };
   delete env.NODE_TEST_CONTEXT;
+  const nodePath = machineNodePath(base.NODE_PATH);
+  if (nodePath) env.NODE_PATH = nodePath;
+  else delete env.NODE_PATH;
   return env;
+}
+
+/**
+ * NODE_PATH as the machine has it. The `tsx` shim in this repository's
+ * node_modules/.bin prepends pnpm's virtual store to NODE_PATH, so a script
+ * a task runs would otherwise load this repository's copies of packages
+ * (another Playwright, say, whose browser is not installed) instead of the
+ * machine's.
+ */
+export function machineNodePath(value: string | undefined = process.env.NODE_PATH): string {
+  return (value ?? "").split(":").filter((entry) => entry && !/[\\/]node_modules[\\/]\.pnpm([\\/]|$)/.test(entry)).join(":");
 }
 
 const GIT_IDENTITY = ["-c", "user.name=lether-bench", "-c", "user.email=bench@localhost", "-c", "commit.gpgsign=false"];
@@ -34,7 +48,7 @@ function inside(root: string, path: string): string {
   return full;
 }
 
-export function writeFiles(root: string, files: Record<string, string>): void {
+export function writeFiles(root: string, files: Record<string, string | Uint8Array>): void {
   for (const [path, content] of Object.entries(files)) {
     const full = inside(root, path);
     mkdirSync(dirname(full), { recursive: true });
@@ -43,7 +57,7 @@ export function writeFiles(root: string, files: Record<string, string>): void {
 }
 
 /** A fresh git repository holding `files`, committed once on `main`. */
-export function createFixture(files: Record<string, string>, parent: string = tmpdir()): string {
+export function createFixture(files: Record<string, string | Uint8Array>, parent: string = tmpdir()): string {
   const root = mkdtempSync(join(parent, "lether-bench-"));
   writeFiles(root, files);
   git(root, "init", "--quiet", "--initial-branch=main");
@@ -84,7 +98,7 @@ export interface CheckOutcome {
 }
 
 /** Run a task's independent check against the fixture as the agent left it. */
-export async function runCheck(check: TaskCheck, root: string, answer: string): Promise<CheckOutcome> {
+export async function runCheck(check: TaskCheck, root: string, answer: string, options: { artifacts?: string } = {}): Promise<CheckOutcome> {
   const failures: string[] = [];
   const read = (path: string): string | undefined => {
     try {
@@ -100,7 +114,7 @@ export async function runCheck(check: TaskCheck, root: string, answer: string): 
   } catch (cause) {
     failures.push(`git status failed: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
-  const context: CheckContext = { root, answer, read, exists: (path) => read(path) !== undefined, status };
+  const context: CheckContext = { root, answer, read, exists: (path) => read(path) !== undefined, status, ...(options.artifacts ? { artifacts: options.artifacts } : {}) };
   if (check.assert) {
     try {
       failures.push(...(await check.assert(context)));

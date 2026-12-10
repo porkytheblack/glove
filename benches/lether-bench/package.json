@@ -10,6 +10,9 @@
     "compare": "tsx src/cli.ts compare",
     "trace": "tsx --env-file-if-exists=../../.env src/trace.ts",
     "analyse": "tsx src/analyse-cli.ts",
+    "sources": "tsx src/studio/sources-cli.ts",
+    "gallery": "tsx src/studio/gallery-cli.ts",
+    "judge": "tsx --env-file-if-exists=../../.env src/studio/judge-cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=600000 --import tsx tests/*.test.ts"
   },
