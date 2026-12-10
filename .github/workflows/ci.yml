@@ -212,9 +212,17 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # Lether's grep tool and file listing run ripgrep.
+      # Lether's grep tool and file listing run ripgrep. The runner's package mirror list is
+      # sometimes not read by the first `apt-get update`, which leaves ripgrep unknown, so the
+      # pair is tried up to three times before the step fails.
       - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y ripgrep; then break; fi
+            echo "apt attempt $attempt failed"
+            sleep 10
+          done
+          rg --version
 
       - run: pnpm install --frozen-lockfile
 
