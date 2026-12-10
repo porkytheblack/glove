@@ -24,7 +24,9 @@
   },
   "dependencies": {
     "glove-core": "workspace:*",
+    "glove-js": "workspace:*",
     "glove-mcp": "workspace:*",
+    "glove-scratchpad": "workspace:*",
     "zod": "^4.3.6"
   },
   "devDependencies": {

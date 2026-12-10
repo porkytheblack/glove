@@ -29,3 +29,8 @@ export {
   type McpCatalogue, type McpCheck, type McpExtension, type McpExtensionOptions, type McpPromptCommand,
   type McpServerEntry, type McpServerStatus, type McpServerView,
 } from "./mcp/index.js";
+export * as repl from "./repl/index.js";
+export {
+  ReplRegistry, replExtension, runReplProgram,
+  type ReplCallContext, type ReplExtension, type ReplFunction, type ReplLimits, type ReplOptions,
+} from "./repl/index.js";

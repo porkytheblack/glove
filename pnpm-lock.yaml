@@ -2982,9 +2982,15 @@ importers:
       glove-core:
         specifier: workspace:*
         version: link:../glove
+      glove-js:
+        specifier: workspace:*
+        version: link:../glove-js
       glove-mcp:
         specifier: workspace:*
         version: link:../glove-mcp
+      glove-scratchpad:
+        specifier: workspace:*
+        version: link:../glove-scratchpad
       zod:
         specifier: ^4.3.6
         version: 4.3.6
