@@ -6,13 +6,17 @@
  * store keeps neither and the model is offered one task tool, not two.
  */
 import type { Message, StoreAdapter, TokenConsumptionCounter } from "glove-core";
+import { ContextMeter, addUsage, emptyUsage, type CacheAccounting } from "./store/pressure.js";
 
 export class ThreadStore implements StoreAdapter {
   private messages: Message[] = [];
-  private usage: Required<TokenConsumptionCounter> = { tokens_in: 0, tokens_out: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  private usage = emptyUsage();
   private turns = 0;
+  private readonly meter: ContextMeter;
 
-  constructor(readonly identifier: string) {}
+  constructor(readonly identifier: string, options: { cacheAccounting?: CacheAccounting } = {}) {
+    this.meter = new ContextMeter(options.cacheAccounting);
+  }
 
   async getMessages(): Promise<Message[]> {
     return this.messages;
@@ -20,20 +24,20 @@ export class ThreadStore implements StoreAdapter {
 
   async appendMessages(messages: Message[]): Promise<void> {
     this.messages.push(...messages);
+    this.meter.appended(messages, messages.map((message) => JSON.stringify(message).length));
   }
 
+  /** Context pressure, which core compacts by: see `ContextMeter`. Not what the thread has spent. */
   async getTokenCount(): Promise<number> {
-    return this.usage.tokens_in + this.usage.tokens_out;
+    return this.meter.value();
   }
 
   async addTokens(counter: TokenConsumptionCounter): Promise<void> {
-    this.usage.tokens_in += counter.tokens_in;
-    this.usage.tokens_out += counter.tokens_out;
-    this.usage.cache_creation_input_tokens += counter.cache_creation_input_tokens ?? 0;
-    this.usage.cache_read_input_tokens += counter.cache_read_input_tokens ?? 0;
+    addUsage(this.usage, counter);
+    this.meter.report(counter);
   }
 
-  /** Everything this thread has spent, for the session's totals. */
+  /** Everything this thread has spent, compactions included, for cost reporting. */
   async getTokenConsumption(): Promise<TokenConsumptionCounter> {
     return { ...this.usage };
   }
@@ -46,8 +50,9 @@ export class ThreadStore implements StoreAdapter {
     this.turns++;
   }
 
+  /** Called by compaction. Spending is kept: it already happened. */
   async resetCounters(): Promise<void> {
     this.turns = 0;
-    this.usage = { tokens_in: 0, tokens_out: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    this.meter.reset();
   }
 }
