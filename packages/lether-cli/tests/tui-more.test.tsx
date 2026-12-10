@@ -201,7 +201,9 @@ test("runTui resolves 0 on Ctrl+C when idle", async () => {
   const stdout = new FakeStdout();
   try {
     const done = runTui({ surface, stdin: stdin as never, stdout: stdout as never, modelLabel: "scripted/test" });
-    await until(() => stdout.written.includes("scripted/test"), 30_000, "the first frame");
+    // Ready means the app is reading keys. Not "the first frame was written": where CI is
+    // set, Ink writes frames only when it unmounts, so no frame arrives before the key does.
+    await until(() => stdin.rawMode.at(-1) === true, 30_000, "the app to start reading keys");
     await new Promise((resolve) => setTimeout(resolve, 100));
     stdin.write(KEY.ctrlC);
     assert.equal(await done, 0);
