@@ -1,0 +1,40 @@
+{
+  "name": "lether-acp",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "An Agent Client Protocol (ACP) adapter for the Lether coding agent, so editors that speak ACP can use it as their agent.",
+  "bin": {
+    "lether-acp": "./dist/main.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=180000 --import tsx tests/*.test.ts",
+    "dev": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
+    "glove-core": "workspace:*",
+    "lether": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

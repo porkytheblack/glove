@@ -34,7 +34,12 @@
       "@ffmpeg-installer/darwin-arm64",
       "@ffprobe-installer/darwin-arm64",
       "onnxruntime-node",
-      "sharp"
+      "sharp",
+      "tree-sitter-go",
+      "tree-sitter-javascript",
+      "tree-sitter-python",
+      "tree-sitter-rust",
+      "tree-sitter-typescript"
     ]
   },
   "devDependencies": {
