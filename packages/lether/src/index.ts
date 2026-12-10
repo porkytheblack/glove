@@ -36,3 +36,4 @@ export {
 } from "./repl/index.js";
 export * from "./config/index.js";
 export * from "./store/index.js";
+export * from "./compat/index.js";

@@ -27,6 +27,7 @@
     "glove-js": "workspace:*",
     "glove-mcp": "workspace:*",
     "glove-scratchpad": "workspace:*",
+    "yaml": "^2.9.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

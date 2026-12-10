@@ -2991,6 +2991,9 @@ importers:
       glove-scratchpad:
         specifier: workspace:*
         version: link:../glove-scratchpad
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
       zod:
         specifier: ^4.3.6
         version: 4.3.6
