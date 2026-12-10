@@ -5,6 +5,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { connectMcpEntry, type ConnectedMcpServerConnection, type McpAdapter, type McpCatalogueEntry, type McpPromptDef, type McpToolDef } from "glove-mcp";
 import { redact, resolveServer, type McpServerEntry, type ResolvedServer } from "./config.js";
 import { NotLoggedInError, loginCommand, mcpCredentialStore, storedAccessToken } from "./credentials.js";
@@ -74,6 +75,11 @@ export interface ConnectionOptions {
   clientInfo?: { name: string; version: string };
   /** The last word on whether an entry may start: approval, checked again here. */
   mayStart: (entry: McpServerEntry) => boolean;
+  /**
+   * A server's tools as listed on connecting, and again each time it announces that its tool list
+   * changed (`notifications/tools/list_changed`). The listing is redacted and cached first.
+   */
+  listed?: (entry: McpServerEntry, cached: CachedServer) => void;
 }
 
 interface Live {
@@ -82,6 +88,60 @@ interface Live {
 }
 
 const LOG_LIMIT = 1_000_000;
+
+/** How much error output may wait for a line end before it is written anyway. */
+const LINE_LIMIT = 64 * 1024;
+
+/**
+ * A server's error output, written to its log redacted. Output arrives in chunks that can split a
+ * secret, so text is held back until a line ends; a line that never ends is written once it grows
+ * past LINE_LIMIT, keeping back enough of its tail to finish any secret that straddles the cut.
+ */
+export class StderrLog {
+  private carry = "";
+  private readonly decoder = new StringDecoder("utf8");
+  private readonly keep: number;
+  private ended = false;
+
+  constructor(private readonly path: string, private readonly secrets: ReadonlyArray<string>) {
+    this.keep = Math.max(0, ...secrets.map((secret) => secret.length - 1));
+  }
+
+  write(chunk: Buffer | string): void {
+    if (this.ended) return;
+    this.carry += typeof chunk === "string" ? chunk : this.decoder.write(chunk);
+    const cut = this.carry.lastIndexOf("\n");
+    if (cut >= 0) {
+      this.append(this.carry.slice(0, cut + 1));
+      this.carry = this.carry.slice(cut + 1);
+    }
+    if (this.carry.length > LINE_LIMIT) {
+      // Redact first, so a secret wholly inside the part written is caught, then hold back a tail
+      // long enough to hold the start of a secret that continues in the next chunk.
+      this.carry = redact(this.carry, this.secrets);
+      const at = this.carry.length - this.keep;
+      this.append(this.carry.slice(0, at));
+      this.carry = this.carry.slice(at);
+    }
+  }
+
+  end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    const rest = this.carry + this.decoder.end();
+    this.carry = "";
+    if (rest) this.append(rest);
+  }
+
+  private append(text: string): void {
+    try {
+      let size = 0;
+      try { size = statSync(this.path).size; } catch { /* not written yet */ }
+      if (size > LOG_LIMIT) return;
+      appendFileSync(this.path, redact(text, this.secrets));
+    } catch { /* the log is a convenience; never let it break a call */ }
+  }
+}
 
 export class McpConnections {
   private readonly live = new Map<string, Promise<Live>>();
@@ -193,7 +253,12 @@ export class McpConnections {
       throw new McpUnavailableError(entry.name, "The session has ended.", false);
     }
     this.captureStderr(entry.name, connection, secrets);
-    await this.refreshCache(entry, connection, secrets).catch(() => undefined);
+    const relist = async () => {
+      const cached = await this.refreshCache(entry, connection, secrets);
+      if (!this.closed) this.options.listed?.(entry, cached);
+    };
+    connection.onToolsChanged?.(() => relist().catch(() => undefined));
+    await relist().catch(() => undefined);
     return { connection, secrets };
   }
 
@@ -203,14 +268,10 @@ export class McpConnections {
     if (!stream) return;
     const path = this.logPath(name);
     mkdirSync(join(this.options.cacheDir, "mcp", "logs"), { recursive: true });
-    stream.on("data", (chunk: Buffer | string) => {
-      try {
-        let size = 0;
-        try { size = statSync(path).size; } catch { /* not written yet */ }
-        if (size > LOG_LIMIT) return;
-        appendFileSync(path, redact(chunk.toString(), secrets));
-      } catch { /* the log is a convenience; never let it break a call */ }
-    });
+    const log = new StderrLog(path, secrets);
+    stream.on("data", (chunk: Buffer | string) => log.write(chunk));
+    stream.on("end", () => log.end());
+    stream.on("close", () => log.end());
   }
 
   /** List what the server offers now and store it under the entry's hash. */

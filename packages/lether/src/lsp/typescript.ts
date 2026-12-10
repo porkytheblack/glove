@@ -21,10 +21,14 @@ export const TYPESCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([".ts", ".tsx"
 export interface TypeScriptProviderOptions {
   root: string;
   /**
+   * Whether the user trusts the repository. Default false: Lether's own
+   * compiler answers, because loading the project's `typescript` runs code
+   * from the repository.
+   */
+  trusted?: boolean;
+  /**
    * Load `typescript` from the project's own `node_modules` when it has one,
-   * so answers match the project's compiler. Default true. Loading it runs
-   * code from the repository, so a host that has not yet trusted the
-   * repository should pass false.
+   * so answers match the project's compiler. Default: `trusted`.
    */
   useProjectTypeScript?: boolean;
   /** A compiler module to use instead of resolving one; for tests and embedders. */
@@ -36,8 +40,8 @@ export interface TypeScriptProvider extends SemanticProvider {
   readonly compiler: { version: string; from: "project" | "lether" | "given"; path?: string };
 }
 
-/** The project's `typescript` when it has one at its root, else Lether's own. */
-export function loadTypeScript(root: string, useProject = true): { ts: TypeScript; from: "project" | "lether"; path?: string } {
+/** With `useProject`, the project's `typescript` when it has one at its root; else Lether's own. */
+export function loadTypeScript(root: string, useProject = false): { ts: TypeScript; from: "project" | "lether"; path?: string } {
   if (useProject) {
     // Only the root's own node_modules: `require.resolve` would also search every parent directory.
     const manifest = join(root, "node_modules", "typescript", "package.json");
@@ -100,7 +104,7 @@ export function createTypeScriptProvider(options: TypeScriptProviderOptions): Ty
   const root = realRoot(options.root);
   const loaded = options.typescript
     ? { ts: options.typescript, from: "given" as const }
-    : loadTypeScript(root, options.useProjectTypeScript ?? true);
+    : loadTypeScript(root, options.useProjectTypeScript ?? options.trusted ?? false);
   const ts = loaded.ts;
   const registry = ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames, root);
   const configured = new Map<string, Project>();

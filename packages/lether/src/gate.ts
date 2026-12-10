@@ -4,6 +4,7 @@
  * It reads host state only (the ledger, the evidence store and the tree), so
  * a reply that says "all tests pass" changes nothing here.
  */
+import { inspectChangeFully } from "./falsegreen.js";
 import { describeAcceptance } from "./ledger.js";
 import type { Session } from "./session.js";
 import type { LetherThread } from "./threads.js";
@@ -26,10 +27,29 @@ export interface GateResult {
 
 export type GateStrictness = "strict" | "standard" | "off";
 
+/** The reason a final message gives: the text after "Reason:" on its line (and the lines that follow it), bounded. */
+function statedReason(reply: string): string | undefined {
+  const match = /^\s*(?:\*\*)?reason(?:\*\*)?\s*:\s*(?:\*\*)?\s*([\s\S]+)$/im.exec(reply);
+  const text = match?.[1]?.trim().split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim();
+  if (!text) return undefined;
+  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+}
+
+/** The flags (kind and path) the turn's change as a whole still raises: one no longer among them was undone. */
+async function stillPresent(session: Session, startTree: string, tree: string): Promise<Set<string>> {
+  if (startTree === tree) return new Set();
+  const changes = await session.workbench.changedBetween(startTree, tree);
+  const inspection = await inspectChangeFully(session.workbench, startTree, tree, changes);
+  return new Set([
+    ...inspection.flags.map((flag) => `${flag.kind}\u0000${flag.path}`),
+    ...inspection.assertions.map((change) => `assertion-changed\u0000${change.path}`),
+  ]);
+}
+
 export async function completionGate(
   session: Session,
   thread: LetherThread,
-  options: { strictness?: GateStrictness } = {},
+  options: { strictness?: GateStrictness; reply?: string } = {},
 ): Promise<GateResult> {
   const strictness = options.strictness ?? "standard";
   const owner = thread.depth === 0 ? undefined : thread.id;
@@ -87,8 +107,29 @@ export async function completionGate(
     if (!wanted.length) unverified.push("the project has no test or typecheck command Lether could find");
   }
 
+  // Strict: a check weakened in this turn holds the gate once. The thread undoes it or says why;
+  // either way the next ending passes, and what it said is carried in the report.
+  if (strictness === "strict") {
+    const { hold, settle, startTree } = session.flagsToSettle(thread.id);
+    if (settle.length) {
+      const still = startTree !== undefined ? await stillPresent(session, startTree, tree) : undefined;
+      const reason = statedReason(options.reply ?? "");
+      for (const flag of settle) {
+        flag.reason = still && !still.has(`${flag.kind}\u0000${flag.path}`) ? "undone in the same turn" : reason ?? "no reason given";
+      }
+    }
+    if (hold.length) {
+      problems.push([
+        "This turn weakened or changed checks:",
+        ...hold.map((flag) => `  ${flag.detail}`),
+        "Undo the change if it was not meant, or, if it is right, end your turn with a final message that gives the reason on a line starting \"Reason:\".",
+      ].join("\n"));
+    }
+  }
+
   const questions = [...session.questionsThisTurn(thread.id)];
-  const flags = session.flags(thread.depth === 0 ? undefined : thread.id).map((flag) => `${flag.detail} (by ${flag.thread}, ${flag.tool})`);
+  const flags = session.flags(thread.depth === 0 ? undefined : thread.id)
+    .map((flag) => `${flag.detail} (by ${flag.thread}, ${flag.tool})${flag.reason !== undefined ? ` — reason: ${flag.reason}` : ""}`);
 
   const section = (title: string, lines: string[]) => (lines.length ? [`${title}:`, ...lines.map((line) => `- ${line}`)] : []);
   const report = [

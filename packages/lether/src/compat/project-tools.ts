@@ -5,8 +5,10 @@
  * says the project is trusted.
  */
 import type { GloveFoldArgs } from "glove-core";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sha256 } from "../config/json.js";
 import { confined, isTrusted, listDir, shownPath, type Trust } from "./files.js";
 
 export interface ProjectToolSet {
@@ -42,7 +44,19 @@ function toolsOf(module: Record<string, unknown>): GloveFoldArgs<any>[] {
   return found;
 }
 
-export async function loadProjectTools(options: { root: string; trusted?: Trust }): Promise<ProjectToolSet> {
+export interface LoadProjectToolsOptions {
+  root: string;
+  trusted?: Trust;
+  /**
+   * The sha256 of each tool file the user trusted, by path relative to the
+   * root (as the trust record names it). When given, a file is imported only
+   * if the bytes read just before the import hash to its entry: a file
+   * changed or added since trust was given is never executed.
+   */
+  expect?: ReadonlyMap<string, string>;
+}
+
+export async function loadProjectTools(options: LoadProjectToolsOptions): Promise<ProjectToolSet> {
   const dir = join(options.root, ".lether", "tools");
   const names = (await listDir(dir)).filter((name) => TOOL_FILE.test(name));
   const files = names.map((name) => shownPath(join(dir, name), options.root));
@@ -56,9 +70,17 @@ export async function loadProjectTools(options: { root: string; trusted?: Trust 
     // A link out of the tools directory is not the project's tool.
     const path = await confined(dir, name);
     if (!path) { problems.push(`${shown}: resolves outside .lether/tools; not loaded.`); continue; }
+    let hash: string;
+    try { hash = sha256(await readFile(path)); } catch { problems.push(`${shown}: could not be read; not loaded.`); continue; }
+    if (options.expect && options.expect.get(shown) !== hash) {
+      problems.push(`${shown}: changed since the project was trusted; not loaded. Trust the project again to load it.`);
+      continue;
+    }
     let module: Record<string, unknown>;
     try {
-      module = (await import(pathToFileURL(path).href)) as Record<string, unknown>;
+      // The hash in the URL ties the module to the content that was checked: a file
+      // edited later is a different URL, never served from the cache under the old one.
+      module = (await import(`${pathToFileURL(path).href}?sha=${hash.slice(0, 16)}`)) as Record<string, unknown>;
     } catch (cause) {
       problems.push(`${shown}: could not be loaded: ${cause instanceof Error ? cause.message.split("\n")[0] : String(cause)}`);
       continue;

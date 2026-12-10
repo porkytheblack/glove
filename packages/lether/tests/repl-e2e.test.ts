@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { createLether } from "../src/index.js";
 import { replExtension } from "../src/repl/index.js";
-import { ScriptedModel, tempProject, tempState } from "./helpers.js";
+import { ScriptedModel, tempProject, tempState, scratchDir } from "./helpers.js";
 import { REPL_PROJECT } from "./repl-helpers.js";
 
 /** The program a model would send: grep, read the matching files at once, return a summary. */
@@ -54,7 +53,7 @@ test("one program greps, reads three files and returns a summary; the model sees
 });
 
 test("a program that reads .env and leaves the root is refused for those calls, and the refusals are in the result", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "lether-outside-"));
+  const outside = scratchDir("lether-outside-");
   writeFileSync(join(outside, "secret.txt"), "SENTINEL-OUTSIDE\n");
   const program = `
 const out = {};

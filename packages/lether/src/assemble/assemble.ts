@@ -203,6 +203,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
   let lead: ModelChoice = options.model;
   const models: Record<string, ModelChoice> = {};
   const agents: Record<string, AgentKind> = {};
+  const roleModels: { compact?: string; plan?: string } = {};
   for (const [role, name] of Object.entries(settings.models) as Array<[ModelRole, string]>) {
     const choice = options.resolveModel?.(name);
     if (!choice) {
@@ -211,6 +212,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
     }
     if (role === "lead") { lead = choice; continue; }
     models[name] = choice;
+    if (role === "compact" || role === "plan") roleModels[role] = name;
     const kind = ROLE_AGENTS[role];
     if (kind) agents[kind] = { ...BUILT_IN_AGENTS[kind]!, model: name };
   }
@@ -223,7 +225,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
   try {
     if (options.semantic !== false) semantic = sharedSemantic({ root, trusted, ...(env.PATH !== undefined ? { path: env.PATH } : {}) });
     const compat: CompatExtension = compatExtension({
-      root, home, plugins, project: choices, trusted: compatTrust,
+      root, home, plugins, project: choices, trusted: compatTrust, toolHashes: trustedTools,
       onWarning: (warning) => allProblems.push(warning),
     });
     const mcp: McpExtension = mcpExtension({
@@ -303,6 +305,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(options.stateDir ? { stateDir: options.stateDir } : {}),
       model: lead,
       ...(Object.keys(models).length ? { models } : {}),
+      ...(Object.keys(roleModels).length ? { roleModels } : {}),
       ...(options_.rules ? { rules: options_.rules } : {}),
       ...(options_.mode ? { mode: options_.mode } : {}),
       ...(options_.checks ? { checks: options_.checks } : {}),

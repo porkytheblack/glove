@@ -2,7 +2,9 @@
  * "Always allow": a rule the user approved, written to the project's local
  * settings file.
  */
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { detectIndent, isObject, readJsonObject, writeFileAtomic } from "./json.js";
 import type { TrustExtras, TrustStore } from "./trust.js";
 
@@ -18,6 +20,59 @@ export interface AppendRuleResult {
 
 const RULE = /^[^()\s]+(?:\s*\(.*\))?$/s;
 
+export interface AppendRuleOptions {
+  trust?: TrustStore;
+  extras?: TrustExtras;
+  /** How long to wait for another writer's lock. Default 2000 ms. */
+  lockWaitMs?: number;
+  /** A lock older than this is taken to be left by a process that died, and is taken over. Default 10000 ms. */
+  staleLockMs?: number;
+}
+
+const LOCK_WAIT_MS = 2_000;
+const STALE_LOCK_MS = 10_000;
+const LOCK_STEP_MS = 20;
+
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Create `lockPath` exclusively, retrying briefly while another writer holds it. A lock whose
+ * file has not changed for `staleMs` is removed and the create tried again. The lock records a
+ * token, so releasing never removes a lock another process has since taken over.
+ */
+function takeLock(lockPath: string, waitMs: number, staleMs: number): { release(): void } | undefined {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const token = `${process.pid} ${randomBytes(8).toString("hex")}\n`;
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      try { writeSync(fd, token); } finally { closeSync(fd); }
+      return {
+        release() {
+          try { if (readFileSync(lockPath, "utf8") === token) unlinkSync(lockPath); } catch { /* already gone */ }
+        },
+      };
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
+    }
+    try {
+      if (Date.now() - statSync(lockPath).mtimeMs > staleMs) {
+        unlinkSync(lockPath);
+        continue;
+      }
+    } catch {
+      // Released meanwhile: try again at once. Anything else is retried until the deadline.
+      if (Date.now() >= deadline) return undefined;
+      continue;
+    }
+    if (Date.now() >= deadline) return undefined;
+    pause(LOCK_STEP_MS);
+  }
+}
+
 /**
  * Add `rule` to `permissions.<list>` in `<root>/.lether/settings.local.json`.
  * Every other key is kept, in its order, and the file keeps its indentation
@@ -30,11 +85,25 @@ const RULE = /^[^()\s]+(?:\s*\(.*\))?$/s;
  * make the project look changed. Pass the same `extras` the project was
  * trusted with. A project that was not trusted stays so.
  */
-export function appendLocalRule(root: string, list: RuleList, rule: string, options: { trust?: TrustStore; extras?: TrustExtras } = {}): AppendRuleResult {
+export function appendLocalRule(root: string, list: RuleList, rule: string, options: AppendRuleOptions = {}): AppendRuleResult {
   const path = join(root, ".lether", "settings.local.json");
   const text = rule.trim();
   if (!RULE.test(text)) return { ok: false, changed: false, path, error: `${JSON.stringify(rule)} is not a rule: write Tool or Tool(specifier).` };
   if (list !== "allow" && list !== "ask" && list !== "deny") return { ok: false, changed: false, path, error: `${String(list)} is not allow, ask or deny.` };
+  // Two sessions (or two threads' approvals) may add rules at once; each reads, changes and
+  // writes the whole file, so without a lock one rule could be lost.
+  const lock = takeLock(`${path}.lock`, options.lockWaitMs ?? LOCK_WAIT_MS, options.staleLockMs ?? STALE_LOCK_MS);
+  if (!lock) {
+    return { ok: false, changed: false, path, error: `${path} is being changed by another Lether process (${path}.lock); try again, or remove the lock file if no other process is running.` };
+  }
+  try {
+    return appendLocked(root, path, list, text, options);
+  } finally {
+    lock.release();
+  }
+}
+
+function appendLocked(root: string, path: string, list: RuleList, text: string, options: AppendRuleOptions): AppendRuleResult {
   const read = readJsonObject(path);
   if (read.status === "error") return { ok: false, changed: false, path, error: `${read.error}. Fix or remove the file, then try again.` };
   const current = read.status === "loaded" ? read.value : {};

@@ -5,12 +5,13 @@
  */
 import {
   Glove, escapeXml,
-  type IGloveBuilder, type IGloveRunnable, type Message, type ModelAdapter, type ModelPromptResult, type ModelSource, type StoreAdapter,
+  type GloveFoldArgs, type IGloveBuilder, type IGloveRunnable, type Message, type ModelAdapter, type ModelPromptResult, type ModelSource, type StoreAdapter,
 } from "glove-core";
 import { z } from "zod";
 import { renderContext } from "./context.js";
 import { treeDiff } from "./diff.js";
 import type { AgentKind, LetherExtension, TurnResult } from "./extension.js";
+import type { CheckFlag } from "./falsegreen.js";
 import { completionGate, gateMessage, type GateResult, type GateStrictness } from "./gate.js";
 import { Gateway, type LetherTool, type ToolOutput } from "./gateway.js";
 import { describeAcceptance } from "./ledger.js";
@@ -88,6 +89,12 @@ export interface LetherOptions extends SessionOptions {
   mount?: (glove: IGloveBuilder, thread: LetherThread) => void | Promise<void>;
   /** How the gateway classifies a tool it did not define. Default "other". */
   kindOf?: (tool: string) => CallKind;
+  /**
+   * Models for work rather than for a kind of thread, by a name in `models`. `compact`: the model
+   * a thread's conversation is summarised on when it is compacted. `plan`: the model a thread runs
+   * on while it is in plan mode, unless it was started on a model by name.
+   */
+  roleModels?: { compact?: string; plan?: string };
 }
 
 /** What `run` returns: the reply, the host's report, and whether the completion gate was satisfied. */
@@ -97,6 +104,10 @@ interface Live {
   glove: IGloveRunnable;
   gateway: Gateway;
   store: StoreAdapter;
+  /** Tool names each extension contributed, and its `toolsVersion` when they were taken. */
+  contributed: Map<string, { names: string[]; version: number | undefined }>;
+  /** Every tool's kind, for the plan-mode filter. */
+  kinds: Map<string, CallKind>;
 }
 
 const SYSTEM_PROMPT = `You are Lether, a coding agent. You work inside one software project through the tools you are given, for a developer who will read your result but is not watching each step.
@@ -222,6 +233,8 @@ export class Lether {
   private readonly reviews: Review[] = [];
   /** Context PreCompact handlers returned, per thread, for the compaction under way. */
   private readonly compactionNotes = new Map<string, string>();
+  /** Threads whose conversation is being compacted: their model requests go to the compact role's model. */
+  private readonly compacting = new Set<string>();
   /** Threads being built: a second caller waits for the first build. */
   private readonly building = new Map<string, Promise<Live>>();
   /** Background children by thread id. */
@@ -290,6 +303,15 @@ export class Lether {
   }
 
   /**
+   * Changes that weakened or changed checks (spec 10.4), oldest first: by
+   * `thread` and the threads under it, or every one when it is absent. Under
+   * strict gating a flag carries the reason the thread gave for it.
+   */
+  flags(thread?: string): ReadonlyArray<CheckFlag> {
+    return this.session.flags(thread);
+  }
+
+  /**
    * The checkpoints taken so far, oldest first: one before the first change
    * of each turn of each thread.
    */
@@ -343,10 +365,14 @@ export class Lether {
     const { session } = this;
     const { glove } = await this.ensure(thread);
     session.beginTurn(thread.id);
+    // A compaction that failed part way never sent its end event.
+    this.compacting.delete(thread.id);
     const wall = thread.overrides.maxWallMs;
     this.budgets.set(thread.id, wall !== undefined ? { deadline: Date.now() + wall } : {});
     try {
       for (const extension of this.extensions) await extension.beforeTurn?.(session, thread);
+      const live = this.live.get(thread.id);
+      if (live) await this.refreshExtensionTools(thread, live);
       return await this.playTurn(thread, glove, text, signal);
     } catch (cause) {
       for (const extension of this.extensions) {
@@ -366,7 +392,7 @@ export class Lether {
     let gate: GateResult;
     let stopped: string | undefined;
     for (;;) {
-      gate = await completionGate(session.sessionFor(thread), thread, { strictness });
+      gate = await completionGate(session.sessionFor(thread), thread, { strictness, reply });
       stopped = this.budgets.get(thread.id)?.stopped;
       if (gate.ok && !stopped) {
         const stop = await session.hooks.emit(thread.depth === 0 ? "Stop" : "SubagentStop", { thread: thread.id, reply }, signal);
@@ -410,8 +436,7 @@ export class Lether {
     let reason: string | undefined = this.stopping.get(thread.id);
     const maxTokens = thread.overrides.maxTokens;
     if (!reason && maxTokens !== undefined) {
-      const usage = this.session.usageOf(thread.id);
-      const used = usage.tokens_in + usage.tokens_out;
+      const used = this.session.tokensUsed(thread.id);
       if (used >= maxTokens) reason = `the token budget ran out (${used} of ${maxTokens} tokens used)`;
     }
     if (!reason && budget.deadline !== undefined && Date.now() >= budget.deadline) {
@@ -424,9 +449,13 @@ export class Lether {
   /** The model a thread runs on, asked again before every request so effort, budgets and model functions apply. */
   private modelFor(thread: LetherThread): ModelSource {
     const { options } = this;
-    const choice = thread.overrides.model ? options.models?.[thread.overrides.model] : options.model;
-    if (!choice) throw new ThreadError(`No model is configured under the name ${thread.overrides.model}.`);
+    const named = thread.overrides.model ? options.models?.[thread.overrides.model] : options.model;
+    if (!named) throw new ThreadError(`No model is configured under the name ${thread.overrides.model}.`);
+    const role = (name: string | undefined): ModelChoice | undefined => (name !== undefined ? options.models?.[name] : undefined);
     const pick = (): ModelAdapter => {
+      const choice = (this.compacting.has(thread.id) ? role(options.roleModels?.compact) : undefined)
+        ?? (thread.mode === "plan" && !thread.overrides.model ? role(options.roleModels?.plan) : undefined)
+        ?? named;
       const source = typeof choice === "function"
         ? (choice as (request: ModelRequest) => ModelSource)({ ...(thread.overrides.effort ? { effort: thread.overrides.effort } : {}), thread })
         : choice;
@@ -475,19 +504,50 @@ export class Lether {
     return this.agents[thread.agent]?.tools?.includes("submit_review") ?? false;
   }
 
-  private async toolsFor(thread: LetherThread): Promise<LetherTool<any>[]> {
+  private async toolsFor(thread: LetherThread, contributed?: Live["contributed"]): Promise<LetherTool<any>[]> {
     const tools = this.coreTools(thread);
     const keep = this.keeps(thread, true);
     const taken = new Map(tools.map((tool) => [tool.name, "lether"]));
     for (const extension of this.extensions) {
+      const version = extension.toolsVersion?.();
+      const names: string[] = [];
       for (const tool of (await extension.tools?.(this.session, thread)) ?? []) {
         const owner = taken.get(tool.name);
         if (owner) throw new Error(`Extension ${extension.name} adds a tool named ${tool.name}, which ${owner} already provides.`);
         taken.set(tool.name, extension.name);
-        if (keep(tool)) tools.push(tool);
+        if (keep(tool)) { tools.push(tool); names.push(tool.name); }
       }
+      contributed?.set(extension.name, { names, version });
     }
     return tools;
+  }
+
+  /**
+   * Replace the tools of any extension whose tool list changed since the thread's agent was built.
+   * Run at the start of a turn, so a tool list never changes under the model mid-turn. The new
+   * tools go behind the same gateway, through the same kind filter, as those offered at build.
+   */
+  private async refreshExtensionTools(thread: LetherThread, live: Live): Promise<void> {
+    const changed = this.extensions.filter((extension) => extension.toolsVersion && live.contributed.get(extension.name)?.version !== extension.toolsVersion());
+    if (!changed.length) return;
+    const keep = this.keeps(thread, true);
+    const others = new Set([...live.kinds.keys()]);
+    for (const extension of changed) for (const name of live.contributed.get(extension.name)?.names ?? []) others.delete(name);
+    for (const extension of changed) {
+      const version = extension.toolsVersion!();
+      const previous = live.contributed.get(extension.name)?.names ?? [];
+      const next: LetherTool<any>[] = [];
+      for (const tool of (await extension.tools?.(this.session, thread)) ?? []) {
+        // A clash found mid-session is left out rather than failing the turn.
+        if (others.has(tool.name)) continue;
+        others.add(tool.name);
+        if (keep(tool)) next.push(tool);
+      }
+      live.glove.replaceTools(previous, next.map((tool) => live.gateway.fold(tool) as GloveFoldArgs<unknown>));
+      for (const name of previous) live.kinds.delete(name);
+      for (const tool of next) live.kinds.set(tool.name, tool.kind);
+      live.contributed.set(extension.name, { names: next.map((tool) => tool.name), version });
+    }
   }
 
   private async systemPrompt(thread: LetherThread): Promise<string> {
@@ -552,7 +612,8 @@ export class Lether {
       },
     });
     const own = new Map<string, CallKind>();
-    for (const tool of await this.toolsFor(thread)) {
+    const contributed: Live["contributed"] = new Map();
+    for (const tool of await this.toolsFor(thread, contributed)) {
       builder.fold(gateway.fold(tool));
       own.set(tool.name, tool.kind);
     }
@@ -574,9 +635,11 @@ export class Lether {
         if (type === "token_consumption") {
           session.addUsage(thread.id, (data as { consumption: Parameters<Session["addUsage"]>[1] }).consumption);
         } else if (type === "compaction_start") {
+          this.compacting.add(thread.id);
           const outcome = await session.hooks.emit("PreCompact", { thread: thread.id, tokens: (data as { current_token_consumption: number }).current_token_consumption });
           if (outcome.context.length) this.compactionNotes.set(thread.id, outcome.context.join("\n")); else this.compactionNotes.delete(thread.id);
         } else if (type === "compaction_end") {
+          this.compacting.delete(thread.id);
           this.compactionNotes.delete(thread.id);
           const end = data as { summary_message: Message; consumption: Parameters<Session["addUsage"]>[1] };
           // Compaction is a model request of its own and is not reported as token_consumption.
@@ -613,7 +676,7 @@ export class Lether {
         metadata: { [ENVELOPE_KEY]: envelope },
       });
     });
-    const entry: Live = { glove, gateway, store };
+    const entry: Live = { glove, gateway, store, contributed, kinds: own };
     this.live.set(thread.id, entry);
     // Messages sent while it was not built (or before a restart) reach it now.
     await session.threads.deliverPending(thread.id);
@@ -880,7 +943,7 @@ export class Lether {
         "<host-notes>",
         ...(tasks.length ? [`tasks: ${tasks.join("; ")}`] : []),
         ...reviews,
-        ...(result.stopped ? [`budget: ${result.stopped}; used ${(({ tokens_in, tokens_out }) => tokens_in + tokens_out)(session.usageOf(thread.id))} tokens`] : []),
+        ...(result.stopped ? [`budget: ${result.stopped}; used ${session.tokensUsed(thread.id)} tokens`] : []),
         ...(waiting ? [`waiting on: ${session.threads.openFor(thread.id).fromMe.map((message) => `${message.id} to ${message.to}`).join(", ")}. Answer with the message tool, then continue it with agent({ runs: [{ thread: "${thread.id}", goal: … }] }).`] : []),
         ...(result.complete ? [] : result.problems.map((problem) => `not done: ${problem}`)),
         ...(result.report ? [result.report] : []),

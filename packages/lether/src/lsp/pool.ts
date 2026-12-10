@@ -10,8 +10,8 @@
  * children with it.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
-import { delimiter, extname, isAbsolute, join } from "node:path";
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { delimiter, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { CodeDiagnostic, CodeLocation, CodePosition, SemanticProvider } from "../code/semantic.js";
 import { JsonRpcConnection, RpcTimeoutError, abortError } from "./jsonrpc.js";
 import { columnToUtf16, confine, fromUri, looksInside, preview, realRoot, splitLines, toRelative, toUri, utf16ToColumn } from "./paths.js";
@@ -21,7 +21,10 @@ export interface LspServerSpec {
   language: string;
   /** File extensions, lower case with the dot. */
   extensions: ReadonlyArray<string>;
-  /** A binary name looked up in the project's `node_modules/.bin`, then `PATH`; or an absolute path. */
+  /**
+   * A binary name looked up on `PATH` (and, for a trusted project, first in
+   * its `node_modules/.bin`); or an absolute path.
+   */
   command: string;
   args?: ReadonlyArray<string>;
   /** The LSP language id by extension. Default: the language. */
@@ -58,6 +61,14 @@ export interface LspPoolOptions {
   settleMs?: number;
   /** The `PATH` searched for servers. Default `process.env.PATH`. */
   path?: string;
+  /**
+   * Whether the project's own binaries may run: its `node_modules/.bin` is
+   * searched first, and `PATH` entries inside the project count. Default
+   * false: servers come only from absolute `PATH` entries outside the
+   * project, so a repository cannot put its own server in the way before
+   * the user has trusted it.
+   */
+  trusted?: boolean;
 }
 
 export interface LspServerStatus {
@@ -106,17 +117,35 @@ function executable(path: string): boolean {
   }
 }
 
-/** The binary for a command: the project's `node_modules/.bin` first, then absolute `PATH` entries. */
-export function resolveServer(root: string, command: string, searchPath = process.env.PATH ?? ""): string | undefined {
-  if (isAbsolute(command)) return executable(command) ? command : undefined;
+/** Whether `path`, followed through links, is the project root or inside it. */
+function insideRoot(root: string, path: string): boolean {
+  let real = resolve(path);
+  try { real = realpathSync(real); } catch { /* a missing path: judged as written */ }
+  let base = resolve(root);
+  try { base = realpathSync(base); } catch { /* as written */ }
+  return real === base || real.startsWith(base + sep);
+}
+
+/**
+ * The binary for a command. Untrusted (the default): absolute `PATH` entries
+ * outside the project only, and an absolute command only when it lies
+ * outside the project. Trusted: the project's `node_modules/.bin` first,
+ * then every absolute `PATH` entry.
+ */
+export function resolveServer(root: string, command: string, searchPath = process.env.PATH ?? "", options: { trusted?: boolean } = {}): string | undefined {
+  const trusted = options.trusted ?? false;
+  if (isAbsolute(command)) return executable(command) && (trusted || !insideRoot(root, command)) ? command : undefined;
   if (command.includes("/") || command.includes("\\")) return undefined;
-  const local = join(root, "node_modules", ".bin", command);
-  if (executable(local)) return local;
+  if (trusted) {
+    const local = join(root, "node_modules", ".bin", command);
+    if (executable(local)) return local;
+  }
   // A relative PATH entry would resolve against the project; only absolute ones are searched.
   for (const directory of searchPath.split(delimiter)) {
     if (!directory || !isAbsolute(directory)) continue;
+    if (!trusted && insideRoot(root, directory)) continue;
     const candidate = join(directory, command);
-    if (executable(candidate)) return candidate;
+    if (executable(candidate) && (trusted || !insideRoot(root, candidate))) return candidate;
   }
   return undefined;
 }
@@ -175,7 +204,7 @@ class Server {
     readonly spec: LspServerSpec,
     readonly binary: string,
     private readonly root: string,
-    private readonly options: Required<Omit<LspPoolOptions, "root" | "servers" | "path">>,
+    private readonly options: Required<Omit<LspPoolOptions, "root" | "servers" | "path" | "trusted">>,
   ) {}
 
   get name(): string {
@@ -484,6 +513,7 @@ export function createLspPool(options: LspPoolOptions): LspPool {
     settleMs: options.settleMs ?? 250,
   };
   const searchPath = options.path ?? process.env.PATH ?? "";
+  const trusted = options.trusted ?? false;
   /** Language to its server, or null when none in the table is installed. Resolved once. */
   const servers = new Map<string, Server | null>();
   let disposed = false;
@@ -493,7 +523,7 @@ export function createLspPool(options: LspPoolOptions): LspPool {
       let found: Server | null = null;
       for (const spec of table) {
         if (spec.language !== language) continue;
-        const binary = resolveServer(root, spec.command, searchPath);
+        const binary = resolveServer(root, spec.command, searchPath, { trusted });
         if (binary) { found = new Server(spec, binary, root, settings); break; }
       }
       servers.set(language, found);

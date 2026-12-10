@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { columnToUtf16, createLspPool, fromUri, resolveServer, toUri, utf16ToColumn } from "../src/lsp/index.js";
-import { tempProject } from "./helpers.js";
+import { tempProject, scratchDir } from "./helpers.js";
 import { alive, fakeServers, logLines, until } from "./lsp-helpers.js";
 
 function logFile(): string {
-  return join(mkdtempSync(join(tmpdir(), "lether-lsp-log-")), "log");
+  return join(scratchDir("lether-lsp-log-"), "log");
 }
 
 test("positions convert between code-point columns and UTF-16 units; URIs round-trip", () => {
@@ -129,7 +128,7 @@ test("a crashed server is restarted once, then its language is unavailable with 
 });
 
 test("a server that never answers initialize is killed, retried once, then unavailable", async () => {
-  const pidFile = join(mkdtempSync(join(tmpdir(), "lether-lsp-pid-")), "pids.json");
+  const pidFile = join(scratchDir("lether-lsp-pid-"), "pids.json");
   const root = tempProject({ "a.fk": "ok\n" }, { git: false });
   const pool = createLspPool({ root, servers: fakeServers({ FAKE_LSP_SLOW_START: "1", FAKE_LSP_PIDFILE: pidFile }), startTimeoutMs: 300 });
   try {
@@ -145,7 +144,7 @@ test("a server that never answers initialize is killed, retried once, then unava
 
 test("dispose stops the server and its children, also when it ignores shutdown and SIGTERM", async () => {
   for (const stubborn of [false, true]) {
-    const pidFile = join(mkdtempSync(join(tmpdir(), "lether-lsp-pid-")), "pids.json");
+    const pidFile = join(scratchDir("lether-lsp-pid-"), "pids.json");
     const root = tempProject({ "a.fk": "ok\n" }, { git: false });
     const env: Record<string, string> = { FAKE_LSP_PIDFILE: pidFile, ...(stubborn ? { FAKE_LSP_IGNORE_SHUTDOWN: "1", FAKE_LSP_IGNORE_TERM: "1" } : {}) };
     const pool = createLspPool({ root, servers: fakeServers(env) });
@@ -167,14 +166,15 @@ test("a server that is not installed is unsupported and nothing is spawned; reso
   await assert.rejects(pool.hover({ path: "a.py", line: 1, column: 1 }), /No language server is installed for a.py/);
   await pool.dispose();
 
-  const bin = mkdtempSync(join(tmpdir(), "lether-bin-"));
+  const bin = scratchDir("lether-bin-");
   mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
   for (const file of [join(bin, "my-ls"), join(root, "node_modules/.bin/my-ls"), join(root, "rel-ls")]) {
     writeFileSync(file, "#!/bin/sh\nexit 0\n");
     chmodSync(file, 0o755);
   }
-  assert.equal(resolveServer(root, "my-ls", bin), join(root, "node_modules/.bin/my-ls"));
-  assert.equal(resolveServer(mkdtempSync(join(tmpdir(), "lether-empty-")), "my-ls", bin), join(bin, "my-ls"));
+  assert.equal(resolveServer(root, "my-ls", bin, { trusted: true }), join(root, "node_modules/.bin/my-ls"));
+  assert.equal(resolveServer(root, "my-ls", bin), join(bin, "my-ls"), "untrusted, the project's node_modules is not searched");
+  assert.equal(resolveServer(scratchDir("lether-empty-"), "my-ls", bin), join(bin, "my-ls"));
   assert.equal(resolveServer(root, "rel-ls", `.:${root.slice(1)}`), undefined, "relative PATH entries are never searched");
   assert.equal(resolveServer(root, "../rel-ls", bin), undefined);
 });

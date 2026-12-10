@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { Message } from "glove-core";
 import {
   LetherDatabase, LetherStore, SessionLockedError, gitCommonDir, listSessions, openSession, projectDir, projectId, titleFrom, unansweredCalls,
 } from "../src/store/index.js";
-import { BUGGY_PROJECT, tempProject } from "./helpers.js";
+import { BUGGY_PROJECT, tempProject, scratchDir } from "./helpers.js";
 import { FIXTURE, runScript, tempHome } from "./store-helpers.js";
 
 /** Every shape of message Glove core and Lether write to a store. */
@@ -88,7 +87,7 @@ test("store: the database is in WAL mode under the project directory", () => {
 
 test("store: worktrees of one repository share a project id; a plain directory is keyed by its path", () => {
   const root = tempProject(BUGGY_PROJECT);
-  const worktree = join(mkdtempSync(join(tmpdir(), "lether-wt-")), "wt");
+  const worktree = join(scratchDir("lether-wt-"), "wt");
   execFileSync("git", ["worktree", "add", "--quiet", "-b", "side", worktree], { cwd: root, stdio: "pipe" });
   assert.equal(gitCommonDir(worktree), realpathSync(join(root, ".git")));
   assert.equal(projectId(worktree), projectId(root));

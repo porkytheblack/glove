@@ -207,7 +207,7 @@ export const eventSchemas = {
   "checkpoint.created": z.object({ ...onThread, type: z.literal("checkpoint.created"), id, tool: id, commit: id }),
   "flag.raised": z.object({
     ...onThread, type: z.literal("flag.raised"),
-    kind: z.enum(["deleted-test", "skip-marker", "check-changed"]), path: line, detail: line, tool: id,
+    kind: z.enum(["deleted-test", "skip-marker", "check-changed", "removed-tests", "assertion-changed"]), path: line, detail: line, tool: id,
   }),
   "location.changed": z.object({ ...onThread, type: z.literal("location.changed"), cwd: line }),
 

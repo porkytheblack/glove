@@ -115,10 +115,6 @@ export const TARGETS = {
   medianGateRounds: 1,
 } as const;
 
-export function totalInput(tokens: Pick<Tokens, "input" | "cacheRead" | "cacheCreation">, convention: InputConvention): number {
-  return convention === "separate" ? tokens.input + tokens.cacheRead + tokens.cacheCreation : tokens.input;
-}
-
 export function share(part: number, whole: number): number | null {
   return whole > 0 ? part / whole : null;
 }
@@ -130,12 +126,13 @@ export function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-export function totalsOf(results: TaskResult[], convention: InputConvention): Totals {
+/** Sums over tasks. Total input is the sum of each task's, which Lether counted per request under the run's convention. */
+export function totalsOf(results: TaskResult[]): Totals {
   const sum = (pick: (result: TaskResult) => number) => results.reduce((total, result) => total + pick(result), 0);
   const input = sum((r) => r.tokens.input);
   const cacheRead = sum((r) => r.tokens.cacheRead);
   const cacheCreation = sum((r) => r.tokens.cacheCreation);
-  const all = totalInput({ input, cacheRead, cacheCreation }, convention);
+  const all = sum((r) => r.tokens.totalInput);
   return {
     tasks: results.length,
     solved: results.filter((r) => r.solved).length,

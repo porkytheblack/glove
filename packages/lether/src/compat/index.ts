@@ -20,5 +20,5 @@ export {
 } from "./plugins.js";
 export { normaliseHooks, pluginContributions, type ContributionOptions, type PluginContributions, type PluginHooks, type PluginMcpServer } from "./contributions.js";
 export { doctorPlugins, renderPluginDoctor, type IgnoredPart, type PluginDoctorEntry, type PluginDoctorReport } from "./doctor.js";
-export { loadProjectTools, type ProjectToolSet } from "./project-tools.js";
+export { loadProjectTools, type LoadProjectToolsOptions, type ProjectToolSet } from "./project-tools.js";
 export { parseFrontmatter, type IgnoredKey, type Origin, type Scope, type Trust } from "./files.js";

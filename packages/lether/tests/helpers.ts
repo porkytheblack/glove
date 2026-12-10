@@ -1,12 +1,32 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Message, ModelAdapter, ModelPromptResult, PromptRequest } from "glove-core";
 
+const scratch = new Set<string>();
+
+function removeScratch(): void {
+  for (const dir of scratch) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* still in use or already gone */ }
+  }
+  scratch.clear();
+}
+
+/**
+ * A new directory under the system temp directory, removed when the test process exits. The
+ * removal is synchronous, in an `exit` handler, so it runs however the file's tests end.
+ */
+export function scratchDir(prefix: string): string {
+  if (!scratch.size) process.once("exit", removeScratch);
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratch.add(dir);
+  return dir;
+}
+
 /** A throwaway project. With `git`, it is a repository with one commit. */
 export function tempProject(files: Record<string, string>, options: { git?: boolean } = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "lether-test-"));
+  const root = scratchDir("lether-test-");
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
@@ -21,7 +41,7 @@ export function tempProject(files: Record<string, string>, options: { git?: bool
 }
 
 export function tempState(): string {
-  return mkdtempSync(join(tmpdir(), "lether-state-"));
+  return scratchDir("lether-state-");
 }
 
 export interface View {

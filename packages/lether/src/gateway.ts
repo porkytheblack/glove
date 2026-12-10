@@ -9,7 +9,7 @@
  */
 import { getToolJsonSchema, type GloveFoldArgs, type IGloveRunnable, type Tool, type ToolResultData } from "glove-core";
 import type { z } from "zod";
-import { inspectChange } from "./falsegreen.js";
+import { inspectChangeFully } from "./falsegreen.js";
 import type { CallDescriptor, CallKind, Decision } from "./permissions.js";
 import type { Session } from "./session.js";
 import type { LetherThread } from "./threads.js";
@@ -71,6 +71,8 @@ export interface GatewayRecord {
   decision: Decision;
   ok: boolean;
   durationMs: number;
+  /** Characters of the result the model received, hook context included. */
+  resultChars: number;
 }
 
 export interface GatewayOptions {
@@ -89,10 +91,16 @@ const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
 /** Calls that change, or may change, files: the ones checkpoints and change records are about. */
 const MUTATING: ReadonlySet<CallKind> = new Set(["edit", "shell"]);
 
+/** `text` in at most `max` characters: its start and its end, with a note of what was cut between them. */
 function bound(text: string, max: number): string {
   if (text.length <= max) return text;
-  const head = Math.floor(max * 0.6);
-  return `${text.slice(0, head)}\n… ${text.length - max} characters omitted; narrow the request to see them …\n${text.slice(-(max - head))}`;
+  const note = (omitted: number) => `\n… ${omitted} characters omitted; narrow the request to see them …\n`;
+  // The note's length depends on the count it states; this one is never shorter than the final one.
+  const room = max - note(text.length).length;
+  if (room <= 0) return text.slice(0, Math.max(0, max));
+  const head = Math.floor(room * 0.6);
+  const tail = room - head;
+  return `${text.slice(0, head)}${note(text.length - head - tail)}${tail ? text.slice(-tail) : ""}`;
 }
 
 function asText(result: ToolResultData): string {
@@ -209,8 +217,10 @@ export class Gateway {
   ): Promise<ToolResultData> {
     const started = Date.now();
     const { session, thread } = this;
-    const refuse = (decision: Decision, reason: string): ToolResultData => {
-      this.records.push({ thread: thread.id, tool: name, decision, ok: false, durationMs: Date.now() - started });
+    const refuse = (decision: Decision, why: string): ToolResultData => {
+      // A reason can carry a hook's words, which may quote anything.
+      const reason = bound(session.redact(why), this.maxResultChars);
+      this.records.push({ thread: thread.id, tool: name, decision, ok: false, durationMs: Date.now() - started, resultChars: reason.length });
       return { status: "error", message: reason, data: reason };
     };
 
@@ -224,7 +234,7 @@ export class Gateway {
     let call: CallDescriptor;
     try {
       const shape = describe(input);
-      call = { ...shape, tool: shape.tool ?? name, kind: shape.kind ?? kind };
+      call = { ...shape, tool: shape.tool ?? name, kind: shape.kind ?? kind, ...(shape.tool !== undefined && shape.tool !== name ? { via: name } : {}) };
     } catch (cause) {
       return refuse("deny", cause instanceof Error ? cause.message : String(cause));
     }
@@ -263,7 +273,7 @@ export class Gateway {
       output = await run(input, signal);
     } catch (cause) {
       if (signal?.aborted) {
-        this.records.push({ thread: thread.id, tool: name, decision: "allow", ok: false, durationMs: Date.now() - started });
+        this.records.push({ thread: thread.id, tool: name, decision: "allow", ok: false, durationMs: Date.now() - started, resultChars: 0 });
         return { status: "aborted", message: "The call was cancelled.", data: null };
       }
       output = { ok: false, text: cause instanceof Error ? cause.message : String(cause) };
@@ -272,16 +282,23 @@ export class Gateway {
     if (treeBefore !== undefined) await this.recordChange(name, treeBefore);
 
     const after = await session.hooks.emit(output.ok ? "PostToolUse" : "PostToolUseFailure", { thread: thread.id, tool: name, input, result: output.text }, signal);
-    let text = bound(output.text, this.maxResultChars);
     const notes = [...before.context, ...after.context];
     if (after.decision === "deny") notes.push(`A hook flagged this result: ${after.reason ?? "no reason given"}`);
     if (after.stop !== undefined) {
       this.halt?.(after.stop);
       notes.push(`A hook ended the turn: ${after.stop} End your turn now with a report of what you did and what is left.`);
     }
-    if (notes.length) text += `\n\n<hook-context>\n${notes.join("\n")}\n</hook-context>`;
+    // The model receives the result and the hooks' context together: both are redacted,
+    // and together they fit the bound, the context taking at most a quarter of it.
+    const max = this.maxResultChars;
+    const open = "\n\n<hook-context>\n";
+    const close = "\n</hook-context>";
+    const context = notes.length
+      ? `${open}${bound(session.redact(notes.join("\n")), Math.max(0, Math.floor(max / 4) - open.length - close.length))}${close}`
+      : "";
+    const text = context.length < max ? `${bound(output.text, max - context.length)}${context}` : bound(output.text, max);
 
-    this.records.push({ thread: thread.id, tool: name, decision: "allow", ok: output.ok, durationMs: Date.now() - started });
+    this.records.push({ thread: thread.id, tool: name, decision: "allow", ok: output.ok, durationMs: Date.now() - started, resultChars: text.length });
     let summary: string;
     try {
       summary = session.redact(output.summary ?? summarise(input, output));
@@ -304,9 +321,11 @@ export class Gateway {
       if (after === before) return;
       const changes = await session.workbench.changedBetween(before, after);
       session.noteWorked(thread.id, changes.map((line) => line.slice(2)));
-      for (const flag of await inspectChange(session.workbench, before, after, changes)) {
+      const inspection = await inspectChangeFully(session.workbench, before, after, changes);
+      for (const flag of inspection.flags) {
         session.noteFlag({ ...flag, thread: thread.id, tool, at: new Date().toISOString() });
       }
+      session.noteTestChange(thread.id, tool, inspection, before);
     } catch {
       // A record that cannot be made must not turn a call that worked into a failure.
     }

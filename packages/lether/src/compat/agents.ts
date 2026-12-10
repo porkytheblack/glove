@@ -44,7 +44,7 @@ const LETHER_TOOLS = new Set(["read", "write", "edit", "glob", "grep", "shell", 
 
 const MODES: Record<string, AgentKind["mode"]> = { plan: "plan", default: "default", acceptEdits: "accept-edits" };
 
-const KNOWN = new Set(["name", "description", "tools", "model", "permissionMode", "color"]);
+const KNOWN = new Set(["name", "description", "tools", "model", "permissionMode", "color", "isolation"]);
 const IGNORED_REASONS: Record<string, string> = {
   disallowedTools: "Not read: list the tools the agent may use in tools instead.",
   skills: "Every thread can read every skill; a per-agent skill list is not applied.",
@@ -119,6 +119,9 @@ export async function readAgentFile(file: string, origin: Origin, options: Pick<
     if (mode) kind.mode = mode;
     else ignored.push({ key: "permissionMode", reason: `${permission} cannot be granted by a file; the thread runs in its parent's mode or narrower.` });
   }
+  const isolation = data.isolation;
+  if (isolation === "shared" || isolation === "worktree") kind.isolation = isolation;
+  else if (isolation !== undefined) ignored.push({ key: "isolation", reason: `${JSON.stringify(isolation)} is not shared or worktree; threads of this kind work in the parent's checkout unless the caller asks for a worktree.` });
   for (const key of Object.keys(data)) {
     if (KNOWN.has(key)) continue;
     ignored.push({ key, reason: IGNORED_REASONS[key] ?? "Unknown frontmatter key." });

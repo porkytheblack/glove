@@ -82,6 +82,12 @@ export interface LetherExtension {
   brief?: BriefContribution["brief"];
   /** The conversation store for a thread. The first extension to return one wins. */
   store?: (thread: LetherThread, session: Session) => StoreAdapter | undefined | Promise<StoreAdapter | undefined>;
+  /**
+   * A number that changes when the tools this extension offers have changed (an MCP server
+   * announced a new tool list, say). Before each turn, a thread whose agent was built with
+   * another number has its tools from this extension asked for again and replaced.
+   */
+  toolsVersion?: () => number;
   /** Before each turn of a thread, once its agent is built and before the first model call. */
   beforeTurn?: (session: Session, thread: LetherThread) => void | Promise<void>;
   /** After each turn of a thread, gate rounds included. The place to save session state. */

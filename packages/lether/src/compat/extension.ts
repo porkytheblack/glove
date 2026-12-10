@@ -24,6 +24,11 @@ export interface CompatOptions {
   project?: Record<string, boolean> | ReadonlyArray<string>;
   /** Whether repository-provided code may run: here, project-local tools. Default: no. */
   trusted?: Trust;
+  /**
+   * The trusted sha256 of each `.lether/tools` file, by path relative to the
+   * root. When given, a tool file is imported only if it still has that hash.
+   */
+  toolHashes?: ReadonlyMap<string, string>;
   /** Token budget for the skill listing. */
   listingBudgetTokens?: number;
   /** Claude Code model names to Lether's model keys, for subagent files. */
@@ -88,7 +93,11 @@ export function compatExtension(options: CompatOptions & { name?: string; skills
         found.warnings.push(...found.agents.warnings);
       }
       if (want.tools) {
-        found.tools = await loadProjectTools({ root, ...(options.trusted !== undefined ? { trusted: options.trusted } : {}) });
+        found.tools = await loadProjectTools({
+          root,
+          ...(options.trusted !== undefined ? { trusted: options.trusted } : {}),
+          ...(options.toolHashes ? { expect: options.toolHashes } : {}),
+        });
         if (found.tools.untrusted) found.warnings.push(`Not loaded, because the project is not trusted: ${found.tools.files.join(", ")}.`);
         found.warnings.push(...found.tools.problems);
       }

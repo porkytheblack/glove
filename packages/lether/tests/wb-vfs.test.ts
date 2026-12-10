@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { toBytes, toText } from "glove-vfs";
 import { runVfsConformance } from "glove-vfs/testing";
 import { HostWorkbench, workbenchFs } from "../src/workbench/index.js";
-import { tempProject, tempState } from "./helpers.js";
+import { tempProject, tempState, scratchDir } from "./helpers.js";
 
 test("workbenchFs passes the glove-vfs conformance suite", async () => {
-  const passed = await runVfsConformance(() => workbenchFs(mkdtempSync(join(tmpdir(), "lether-vfs-")), { access: false }));
+  const passed = await runVfsConformance(() => workbenchFs(scratchDir("lether-vfs-"), { access: false }));
   assert.ok(passed.length >= 15, passed.join(", "));
   // And with the default fence on, which must not get in the way of ordinary files.
-  await runVfsConformance(() => workbenchFs(mkdtempSync(join(tmpdir(), "lether-vfs-"))));
+  await runVfsConformance(() => workbenchFs(scratchDir("lether-vfs-")));
 });
 
 test("writes reach the disk at once, where a command can see them", async () => {
@@ -26,7 +25,7 @@ test("writes reach the disk at once, where a command can see them", async () => 
 });
 
 test("links that leave the checkout are refused", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "lether-outside-"));
+  const outside = scratchDir("lether-outside-");
   writeFileSync(join(outside, "secret.txt"), "s\n");
   const root = tempProject({ "a.txt": "a\n" }, { git: false });
   symlinkSync(outside, join(root, "out"));

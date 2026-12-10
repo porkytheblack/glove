@@ -6,6 +6,7 @@ import type { TokenConsumptionCounter } from "glove-core";
 import { treeDiff } from "./diff.js";
 import { EvidenceStore, detectCheckProfile, type CheckProfile, type Evidence } from "./evidence.js";
 import type { CheckFlag } from "./falsegreen.js";
+import { promptTokens, type CacheAccounting } from "./store/pressure.js";
 import { HookBus } from "./hooks.js";
 import { Ledger, type Acceptance, type LedgerSnapshot, type LedgerTask } from "./ledger.js";
 import { commonPackage, manifestLocator, type PackageLocator } from "./location.js";
@@ -13,6 +14,24 @@ import { PermissionPolicy, type CallDescriptor, type Mode, type Rules, type Verd
 import { ThreadRegistry, type LetherThread, type ThreadLimits, type ThreadMessage } from "./threads.js";
 import { checkoutView, type CheckoutSnapshot, type CheckoutView } from "./threads/checkout.js";
 import { HostWorkbench } from "./workbench.js";
+
+/** What the session keeps about one thread's current turn. */
+interface TurnState {
+  questions: string[];
+  checkpointed: boolean;
+  /** A source file changed in this turn. */
+  sourceChanged: boolean;
+  /** Assertion lines changed in each test file this turn, by path. */
+  assertions: Map<string, { count: number; tool: string; flag?: CheckFlag }>;
+  /** Flags raised in this turn, for the strict gate. */
+  flags: CheckFlag[];
+  /** Flags the strict gate has already held the turn for once. */
+  held: Set<CheckFlag>;
+  /** The tree before the turn's first change, to tell whether a flagged change was undone. */
+  startTree?: string;
+}
+
+const newTurn = (): TurnState => ({ questions: [], checkpointed: false, sourceChanged: false, assertions: new Map(), flags: [], held: new Set() });
 
 /** Asked when a call needs a person's approval. Resolve true to let it run. */
 export type Approver = (request: { thread: string; call: CallDescriptor; input: unknown; verdict: Verdict }) => boolean | Promise<boolean>;
@@ -54,8 +73,19 @@ export interface Rewind {
   applied: boolean;
 }
 
-/** Token use, as the `token_consumption` events reported it. */
-export type Usage = Required<TokenConsumptionCounter>;
+/**
+ * Token use, as the `token_consumption` events reported it, plus two figures
+ * that mean the same whatever the provider: `input_total`, every input token
+ * counted once (providers disagree on whether `tokens_in` includes cached
+ * input; see `CacheAccounting`), and `model_calls`, compaction included.
+ * Budgets count `input_total + tokens_out`.
+ */
+export type Usage = Required<TokenConsumptionCounter> & {
+  input_total: number;
+  model_calls: number;
+};
+
+const emptyUsage = (): Usage => ({ tokens_in: 0, tokens_out: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, input_total: 0, model_calls: 0 });
 
 /** Everything a session knows that is not on disk in the checkout, as plain data. */
 export interface SessionSnapshot {
@@ -121,6 +151,12 @@ export interface SessionOptions {
    */
   redact?: (text: string) => string;
   /**
+   * Whether a model's `tokens_in` includes cached input: "separate" (Anthropic),
+   * "included" (OpenAI-style `prompt_tokens`), or "auto" (default: cache tokens are
+   * added when they exceed `tokens_in`). Decides `Usage.input_total` and so budgets.
+   */
+  cacheAccounting?: CacheAccounting;
+  /**
    * Which package owns a path, for `verify` with no scope and for the
    * `package` line. Default: the nearest manifest above the path.
    */
@@ -142,6 +178,7 @@ export class Session {
   /** Labels ranges in `read` and `grep` results with their enclosing symbol, when something set it. */
   symbols: SymbolSource | undefined;
   private readonly redactor: ((text: string) => string) | undefined;
+  private readonly cacheAccounting: CacheAccounting;
   /** Names this session's checkpoint chain. */
   readonly id: string;
   private readonly checkpointList: Checkpoint[] = [];
@@ -149,7 +186,7 @@ export class Session {
   private readonly usageBy = new Map<string, Usage>();
   private readonly workedBy = new Map<string, string[]>();
   /** Per thread, for the turn in progress: questions put to the user, and whether a checkpoint was taken. */
-  private readonly turns = new Map<string, { questions: string[]; checkpointed: boolean }>();
+  private readonly turns = new Map<string, TurnState>();
   /** Path to the hash of the content a thread last read or wrote there. */
   private readonly reads = new Map<string, string>();
   /** Files recently read or changed, newest last. */
@@ -172,6 +209,7 @@ export class Session {
     this.approve = options.approve;
     this.ask = options.ask;
     this.redactor = options.redact;
+    this.cacheAccounting = options.cacheAccounting ?? "auto";
     this.packages = options.packages ?? manifestLocator(this.workbench.root);
     this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve });
     const saved = options.restore;
@@ -206,11 +244,10 @@ export class Session {
     };
     this.ledger = saved ? Ledger.from(saved.ledger, deps) : new Ledger(deps);
     this.ledger.onChange(() => this.threads.noteProgress());
-    this.serialiseLedger();
     this.threads.meter = (id) => {
       const usage = this.usageBy.get(id);
       const maxTokens = this.threads.get(id)?.overrides.maxTokens;
-      return { tokens: usage ? usage.tokens_in + usage.tokens_out : 0, ...(maxTokens !== undefined ? { maxTokens } : {}) };
+      return { tokens: usage ? this.tokensUsed(id) : 0, ...(maxTokens !== undefined ? { maxTokens } : {}) };
     };
     this.id = saved?.id ?? randomBytes(6).toString("hex");
     if (saved) {
@@ -220,7 +257,10 @@ export class Session {
       this.mutations = saved.mutations;
       this.checkpointList.push(...(saved.checkpoints ?? []));
       this.flagList.push(...(saved.flags ?? []));
-      for (const [thread, usage] of Object.entries(saved.usage ?? {})) this.usageBy.set(thread, { ...usage });
+      for (const [thread, usage] of Object.entries(saved.usage ?? {})) {
+        // A session saved before input_total was kept: the rule applied to its sums is the best estimate.
+        this.usageBy.set(thread, { ...usage, input_total: usage.input_total ?? promptTokens(usage, this.cacheAccounting), model_calls: usage.model_calls ?? 0 });
+      }
       for (const [thread, paths] of Object.entries(saved.worked ?? {})) this.workedBy.set(thread, [...paths]);
       for (const [thread, checkout] of Object.entries(saved.checkouts ?? {})) this.savedCheckouts.set(thread, checkout);
       try { this.workbench.setCwd(saved.cwd); } catch { /* the directory is gone; start at the root */ }
@@ -254,23 +294,6 @@ export class Session {
     const all: Record<string, CheckoutSnapshot> = Object.fromEntries(this.savedCheckouts);
     for (const [thread, view] of this.checkoutViews) all[thread] = view.checkoutSnapshot();
     return Object.keys(all).length ? { checkouts: all } : {};
-  }
-
-  /**
-   * Concurrent threads apply ledger operations at the same time. An apply
-   * that completes a task waits for evidence between checking the revision
-   * and writing the list, so two applies that overlap would both pass the
-   * check and the later write would drop the earlier one's change. One at a
-   * time, the second is refused as stale and its thread retries.
-   */
-  private serialiseLedger(): void {
-    const apply = this.ledger.apply.bind(this.ledger);
-    let queue: Promise<unknown> = Promise.resolve();
-    this.ledger.apply = (...args: Parameters<Ledger["apply"]>) => {
-      const next = queue.then(() => apply(...args));
-      queue = next.catch(() => undefined);
-      return next;
-    };
   }
 
   /**
@@ -398,12 +421,12 @@ export class Session {
 
   /** A thread starts a turn (one request, gate rounds included). */
   beginTurn(thread: string): void {
-    this.turns.set(thread, { questions: [], checkpointed: false });
+    this.turns.set(thread, newTurn());
   }
 
-  private turn(thread: string): { questions: string[]; checkpointed: boolean } {
+  private turn(thread: string): TurnState {
     let turn = this.turns.get(thread);
-    if (!turn) this.turns.set(thread, (turn = { questions: [], checkpointed: false }));
+    if (!turn) this.turns.set(thread, (turn = newTurn()));
     return turn;
   }
 
@@ -477,6 +500,54 @@ export class Session {
   /** A change that can make checks pass without the code being right (spec 10.4). */
   noteFlag(flag: CheckFlag): void {
     this.flagList.push(flag);
+    this.turn(flag.thread).flags.push(flag);
+  }
+
+  /**
+   * Assertion lines a change altered or removed in test files, and whether
+   * it changed source. One flag per test file per turn ("assertions changed
+   * in <file>"), its count kept up to date for the rest of the turn and its
+   * detail saying so when the same turn changed source too. A renamed
+   * function inside an assertion is not a change (see `inspectChangeFully`).
+   */
+  noteTestChange(thread: string, tool: string, change: { assertions: ReadonlyArray<{ path: string; count: number }>; sourceChanged: boolean }, treeBefore?: string): void {
+    const turn = this.turn(thread);
+    turn.startTree ??= treeBefore;
+    if (change.sourceChanged) turn.sourceChanged = true;
+    for (const { path, count } of change.assertions) {
+      const entry = turn.assertions.get(path);
+      if (entry) entry.count += count;
+      else turn.assertions.set(path, { count, tool });
+    }
+    for (const [path, entry] of turn.assertions) {
+      const detail = `assertions changed in ${path} (${entry.count} line${entry.count === 1 ? "" : "s"})${turn.sourceChanged ? ", in the turn that changed the code it checks" : ""}`;
+      if (entry.flag) {
+        entry.flag.count = entry.count;
+        entry.flag.detail = detail;
+        continue;
+      }
+      entry.flag = { kind: "assertion-changed", path, detail, count: entry.count, thread, tool: entry.tool, at: new Date().toISOString() };
+      this.noteFlag(entry.flag);
+    }
+  }
+
+  /** Flags a thread raised in its current turn that it has not given a reason for. */
+  unexplainedFlags(thread: string): ReadonlyArray<CheckFlag> {
+    return (this.turns.get(thread)?.flags ?? []).filter((flag) => flag.reason === undefined);
+  }
+
+  /**
+   * For the strict gate: the flags of this turn it must hold for (raised and
+   * not yet held), and those it held once already and must now settle.
+   * Asking marks the first group held.
+   */
+  flagsToSettle(thread: string): { hold: CheckFlag[]; settle: CheckFlag[]; startTree?: string } {
+    const turn = this.turn(thread);
+    const open = turn.flags.filter((flag) => flag.reason === undefined);
+    const hold = open.filter((flag) => !turn.held.has(flag));
+    const settle = open.filter((flag) => turn.held.has(flag));
+    for (const flag of hold) turn.held.add(flag);
+    return { hold, settle, ...(turn.startTree !== undefined ? { startTree: turn.startTree } : {}) };
   }
 
   /** Flags raised by a thread and the threads under it; every flag when `thread` is absent. */
@@ -514,17 +585,26 @@ export class Session {
   // ── usage ──────────────────────────────────────────────────────────────
 
   addUsage(thread: string, counter: TokenConsumptionCounter): void {
-    const usage = this.usageBy.get(thread) ?? { tokens_in: 0, tokens_out: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    const usage = this.usageBy.get(thread) ?? emptyUsage();
     usage.tokens_in += counter.tokens_in;
     usage.tokens_out += counter.tokens_out;
     usage.cache_creation_input_tokens += counter.cache_creation_input_tokens ?? 0;
     usage.cache_read_input_tokens += counter.cache_read_input_tokens ?? 0;
+    // Per request: whether cached tokens are inside tokens_in can only be told one report at a time.
+    usage.input_total += promptTokens(counter, this.cacheAccounting);
+    usage.model_calls += 1;
     this.usageBy.set(thread, usage);
   }
 
   /** Tokens a thread has used, compaction included, across every process this session ran in. */
   usageOf(thread: string): Usage {
-    return { ...(this.usageBy.get(thread) ?? { tokens_in: 0, tokens_out: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }) };
+    return { ...(this.usageBy.get(thread) ?? emptyUsage()) };
+  }
+
+  /** What a token budget counts: every input token once, plus output. */
+  tokensUsed(thread: string): number {
+    const usage = this.usageBy.get(thread);
+    return usage ? usage.input_total + usage.tokens_out : 0;
   }
 
   /** Token use per thread id. */

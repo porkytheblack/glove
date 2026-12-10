@@ -58,7 +58,7 @@ function wordAt(lineText: string, column: number): string | undefined {
 
 export function codeTool(session: Session, thread: LetherThread, service: CodeService): LetherTool<CodeInput> {
   const workbench = session.workbenchFor(thread);
-  const { index, semantic } = service;
+  const { index } = service;
 
   const touched = (input: CodeInput): string[] => {
     const paths = [...(input.path !== undefined ? [input.path] : input.op === "map" ? ["."] : []), ...(input.paths ?? [])];
@@ -139,7 +139,11 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
     return wordAt(lines.get(path)![input.line - 1]!, input.column ?? 1);
   };
 
-  const semanticFor = (path: string | undefined) => (semantic && path && semantic.supports(path) ? semantic : undefined);
+  // Read when asked, not when the tool is made: the provider may be attached after.
+  const semanticFor = (path: string | undefined) => {
+    const semantic = service.semantic;
+    return semantic && path && semantic.supports(path) ? semantic : undefined;
+  };
 
   const outline = async (path: string): Promise<ToolOutput> => {
     if (!isIndexable(path)) return fail(`${path} is not a source file the index reads (TypeScript, JavaScript, Python, Go, Rust). Use read for it.`);
@@ -255,6 +259,7 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
   const diagnostics = async (paths: string[], signal?: AbortSignal): Promise<ToolOutput> => {
     if (!paths.length) return fail("Give `path` or `paths`: the files to check.");
     const out: string[] = [];
+    const semantic = service.semantic;
     const supported = semantic ? paths.filter((path) => semantic.supports(path)) : [];
     let semanticFailed: string | undefined;
     if (semantic && supported.length) {

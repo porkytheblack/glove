@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { definitionHash, expandVariables, loadMcpCatalogue, redact, resolveServer } from "../src/mcp/index.js";
 import { tempHome, writeUserConfig } from "./mcp-helpers.js";
+import { scratchDir } from "./helpers.js";
 
 function project(servers: Record<string, unknown>): string {
-  const root = mkdtempSync(join(tmpdir(), "lether-mcp-project-"));
+  const root = scratchDir("lether-mcp-project-");
   writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: servers }));
   return root;
 }
@@ -85,7 +85,7 @@ test("bad definitions and files are reported, not thrown", () => {
     "a__b": { command: "x" },
     weird: { command: "x", args: [1] },
   });
-  const root = mkdtempSync(join(tmpdir(), "lether-mcp-project-"));
+  const root = scratchDir("lether-mcp-project-");
   writeFileSync(join(root, ".mcp.json"), "{ not json");
   const catalogue = loadMcpCatalogue({ root, home, env: {} });
   const errors = Object.fromEntries(catalogue.entries.map((entry) => [entry.name, entry.error]));

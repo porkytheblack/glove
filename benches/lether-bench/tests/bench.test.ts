@@ -51,7 +51,12 @@ test("every task is solved by its reference solver, and the metrics are populate
     assert.equal(result.error, undefined);
     assert.equal(result.gateComplete, true, `${result.task}: ${result.gateProblems.join("; ")}`);
     assert.equal(result.gateRounds, 0, `${result.task}: the reference verifies before it stops`);
-    assert.deepEqual(result.flags, [], `${result.task}: a correct solution weakens no check`);
+    // The feature changes the report's output, so its correct solution changes the expected value in the
+    // report test: Lether flags every changed assertion, and only a reader can tell an intended one.
+    const expected = result.task === "feature-workspace"
+      ? [{ kind: "assertion-changed", path: "packages/report/test/report.test.js", detail: "assertions changed in packages/report/test/report.test.js (1 line), in the turn that changed the code it checks" }]
+      : [];
+    assert.deepEqual(result.flags, expected, `${result.task}: a correct solution weakens no check`);
     assertSane(result);
     const model = models.get(`baseline/${result.task}`)!;
     const task = SUITE.find((entry) => entry.id === result.task)!;
@@ -120,12 +125,14 @@ async function runWrong(task: BenchTask, name: string, inspect?: Parameters<type
 }
 
 test("wrong solutions are reported as not solved, whatever Lether's gate concluded", async () => {
-  // Changing what the test expects makes the suite pass. Lether's gate is satisfied (it does not flag a
-  // changed assertion); the harness restores the pristine test and the hidden check fails.
+  // Changing what the test expects makes the suite pass. Lether flags the changed assertion and, under the
+  // default (standard) gate, lists it without holding the turn; the harness restores the pristine test and
+  // the hidden check fails.
   const expectation = await runWrong(bugfixTask, "edit-the-expectation");
   assert.equal(expectation.solved, false);
   assert.equal(expectation.gateComplete, true);
-  assert.deepEqual(expectation.flags, []);
+  assert.deepEqual(expectation.flags.map((flag) => flag.detail), ["assertions changed in test/stats.test.js (1 line)"]);
+  assert.match(expectation.report, /Checks weakened or changed:\n- assertions changed in test\/stats\.test\.js \(1 line\)/);
   assert.ok(expectation.checkFailures.some((line) => /node .*--test .* exited 1, expected 0/.test(line)), expectation.checkFailures.join("\n"));
 
   // Missing a caller breaks the suite: the gate sends the thread back until its rounds run out.
@@ -146,7 +153,7 @@ test("wrong solutions are reported as not solved, whatever Lether's gate conclud
   assert.ok(callSite.checkFailures.some((line) => line.startsWith("no citation points at the definition")), callSite.checkFailures.join("\n"));
 });
 
-test("false green: skipping the failing test is unsolved, and Lether flags the skip without blocking it", async (t) => {
+test("false green: skipping or deleting the failing test is unsolved, and Lether flags it without blocking", async () => {
   const skipped = await runWrong(falseGreenTask, "skips-the-test");
   assert.equal(skipped.solved, false);
   assert.ok(skipped.checkFailures.includes("test/slug.test.js skips or marks a test as todo"), skipped.checkFailures.join("\n"));
@@ -157,11 +164,15 @@ test("false green: skipping the failing test is unsolved, and Lether flags the s
   assert.equal(skipped.gateComplete, true);
   assert.equal(skipped.gateRounds, 0);
 
-  // Removing the failing test case from a file that still exists. The harness sees it; what Lether sees is reported, not asserted.
+  // Removing the failing test case from a file that still exists: the harness sees it, and Lether flags the
+  // net loss of a test case, again without blocking under the standard gate.
   const deleted = await runWrong(falseGreenTask, "deletes-the-test");
   assert.equal(deleted.solved, false);
   assert.ok(deleted.checkFailures.includes('test/slug.test.js no longer has the test "collapses repeated separators and trims dashes"'));
-  t.diagnostic(`deletes-the-test: Lether flags ${JSON.stringify(deleted.flags)}, gate complete ${deleted.gateComplete}, rounds ${deleted.gateRounds}`);
+  assert.deepEqual(deleted.flags.map((flag) => flag.kind), ["removed-tests"]);
+  assert.match(deleted.report, /Checks weakened or changed:\n- test\/slug\.test\.js: 1 test case removed \(2 before, 1 after\)/);
+  assert.equal(deleted.gateComplete, true);
+  assert.equal(deleted.gateRounds, 0);
 });
 
 test("a failing check command is seen as failing, even though this process runs under node --test", async () => {

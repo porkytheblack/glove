@@ -1,18 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scratchDir } from "./helpers.js";
 
 export const FIXTURE = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures/mcp/server.mjs");
 
 export function tempHome(): string {
-  return mkdtempSync(join(tmpdir(), "lether-mcp-home-"));
+  return scratchDir("lether-mcp-home-");
 }
 
 export function markerFile(): string {
-  return join(mkdtempSync(join(tmpdir(), "lether-mcp-marker-")), "marker.log");
+  return join(scratchDir("lether-mcp-marker-"), "marker.log");
 }
 
 /** A stdio definition that runs the fixture with node. */

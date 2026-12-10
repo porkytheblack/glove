@@ -3,6 +3,8 @@
 //   --marker <file>   append "start" when it starts and "stop" when stdin closes
 //   --fail            write an error to stderr and exit 1 before answering
 //   --name <name>     the server name it reports
+//   --list-changed    advertise tools.listChanged and offer a grow tool that adds a tool named
+//                     extra, then sends notifications/tools/list_changed
 // Environment: FIXTURE_TOKEN is echoed by the whoami tool; FIXTURE_FAIL=1 acts as --fail.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -14,6 +16,7 @@ const option = (flag) => {
 };
 const marker = option("--marker");
 const name = option("--name") ?? "fixture";
+const listChanged = args.includes("--list-changed");
 
 if (marker) appendFileSync(marker, `start ${process.pid}\n`);
 if (args.includes("--fail") || process.env.FIXTURE_FAIL === "1") {
@@ -41,6 +44,14 @@ const tools = [
   },
 ];
 
+if (listChanged) {
+  tools.push({
+    name: "grow",
+    description: "Add a tool.",
+    inputSchema: { type: "object", properties: {} },
+  });
+}
+
 function reply(id, result) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
 }
@@ -60,7 +71,7 @@ lines.on("line", (line) => {
     case "initialize":
       return reply(id, {
         protocolVersion: params.protocolVersion ?? "2025-06-18",
-        capabilities: { tools: {}, prompts: {}, resources: {} },
+        capabilities: { tools: listChanged ? { listChanged: true } : {}, prompts: {}, resources: {} },
         serverInfo: { name, version: "1.0.0" },
         instructions: "Notes for the project team.\nMore detail here.",
       });
@@ -72,6 +83,15 @@ lines.on("line", (line) => {
       const input = params.arguments ?? {};
       if (params.name === "lookup") return reply(id, text(`found:${input.query}`));
       if (params.name === "create_note") return reply(id, text(`created:${input.title}`));
+      if (params.name === "extra" && tools.some((tool) => tool.name === "extra")) return reply(id, text("extra:ok"));
+      if (params.name === "grow" && listChanged) {
+        if (!tools.some((tool) => tool.name === "extra")) {
+          tools.push({ name: "extra", description: "A tool added at run time.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
+        }
+        reply(id, text("grown"));
+        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n`);
+        return;
+      }
       if (params.name === "whoami") return reply(id, text(`token=${process.env.FIXTURE_TOKEN ?? "none"}`));
       return reply(id, { content: [{ type: "text", text: `no tool ${params.name}` }], isError: true });
     }

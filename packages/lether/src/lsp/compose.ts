@@ -11,7 +11,7 @@ export interface SemanticProviderOptions extends Omit<LspPoolOptions, "root"> {
   root: string;
   /** False to use no language servers at all, only the in-process TypeScript provider. Default true. */
   languageServers?: boolean;
-  /** Passed to the TypeScript provider. */
+  /** Passed to the TypeScript provider. Default: `trusted`. */
   useProjectTypeScript?: TypeScriptProviderOptions["useProjectTypeScript"];
 }
 
@@ -22,11 +22,12 @@ export interface ComposedProvider extends SemanticProvider {
 
 export function createSemanticProvider(options: SemanticProviderOptions): ComposedProvider {
   const { root, languageServers = true, useProjectTypeScript, ...poolOptions } = options;
-  const pool = languageServers ? createLspPool({ root, ...poolOptions }) : undefined;
+  const trusted = options.trusted ?? false;
+  const pool = languageServers ? createLspPool({ root, ...poolOptions, trusted }) : undefined;
   // Loading the compiler is deferred to first use: a session that never asks pays nothing.
   let typescript: TypeScriptProvider | undefined;
   let disposed = false;
-  const ts = (): TypeScriptProvider => (typescript ??= createTypeScriptProvider({ root, ...(useProjectTypeScript !== undefined ? { useProjectTypeScript } : {}) }));
+  const ts = (): TypeScriptProvider => (typescript ??= createTypeScriptProvider({ root, trusted, ...(useProjectTypeScript !== undefined ? { useProjectTypeScript } : {}) }));
   const TS_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 
   /** Checked per call, so a server that becomes unavailable hands its files to the fallback. */

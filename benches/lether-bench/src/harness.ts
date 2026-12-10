@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { ModelSource } from "glove-core";
 import { createLether, type Lether, type LetherOptions, type RunResult } from "lether";
-import { counted, largestResult, newStats } from "./counting.js";
+import { counted, newStats } from "./counting.js";
 import { createFixture, runCheck } from "./fixture.js";
 import {
-  SCHEMA, SCHEMA_VERSION, SCRIPTED_LABEL, evaluateTargets, share, totalInput, totalsOf,
+  SCHEMA, SCHEMA_VERSION, SCRIPTED_LABEL, evaluateTargets, share, totalsOf,
   type InputConvention, type Source, type SuiteReport, type TaskResult, type Tokens,
 } from "./schema.js";
 import { ScriptedModel, estimateTokens, type Step } from "./scripted.js";
@@ -38,17 +38,18 @@ export interface RunTaskOptions {
   inspect?: (lether: Lether, result: RunResult | undefined) => void | Promise<void>;
 }
 
-function tokensOf(usage: ReturnType<Lether["usage"]>, convention: InputConvention): Tokens {
+/** Lether's usage, summed. Total input is Lether's own `input_total`, counted per request under the run's convention. */
+function tokensOf(usage: ReturnType<Lether["usage"]>): Tokens {
   const byThread: Tokens["byThread"] = {};
-  let input = 0, output = 0, cacheRead = 0, cacheCreation = 0;
+  let input = 0, output = 0, cacheRead = 0, cacheCreation = 0, all = 0;
   for (const [thread, entry] of Object.entries(usage)) {
-    byThread[thread] = { ...entry };
+    byThread[thread] = { tokens_in: entry.tokens_in, tokens_out: entry.tokens_out, cache_read_input_tokens: entry.cache_read_input_tokens, cache_creation_input_tokens: entry.cache_creation_input_tokens };
     input += entry.tokens_in;
     output += entry.tokens_out;
     cacheRead += entry.cache_read_input_tokens;
     cacheCreation += entry.cache_creation_input_tokens;
+    all += entry.input_total;
   }
-  const all = totalInput({ input, cacheRead, cacheCreation }, convention);
   return { input, output, cacheRead, cacheCreation, totalInput: all, cacheReadShare: share(cacheRead, all), byThread };
 }
 
@@ -69,6 +70,8 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
       root,
       stateDir,
       model: counted(options.model, stats),
+      // Lether counts total input under the run's convention, so the bench and the budgets agree.
+      cacheAccounting: convention === "separate" ? "separate" : "included",
       mode: settings.mode,
       rules: settings.rules,
       checks: settings.checks,
@@ -93,8 +96,8 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
     const calls = lether.calls();
     const byTool: Record<string, number> = {};
     for (const call of calls) byTool[call.tool] = (byTool[call.tool] ?? 0) + 1;
-    const flags = lether.session.flags().map((flag) => ({ kind: flag.kind, path: flag.path, detail: flag.detail }));
-    const tokens = tokensOf(lether.usage(), convention);
+    const flags = lether.flags().map((flag) => ({ kind: flag.kind, path: flag.path, detail: flag.detail }));
+    const tokens = tokensOf(lether.usage());
     const checkpoints = lether.checkpoints().length;
     await options.inspect?.(lether, result);
     await lether.dispose();
@@ -102,7 +105,8 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
 
     const answer = result?.text ?? "";
     const check = await runCheck(task.check, root, answer);
-    const largest = largestResult(stats);
+    // The gateway records the size of the text the model received for each call.
+    const largest = calls.reduce<{ chars: number; tool: string | null }>((best, call) => (call.resultChars > best.chars ? { chars: call.resultChars, tool: call.tool } : best), { chars: 0, tool: null });
     return {
       task: task.id,
       kind: task.kind,
@@ -210,7 +214,7 @@ export async function runSuite(options: RunSuiteOptions): Promise<SuiteReport> {
     source,
     variants: variants.map((variant) => variant.name),
     results,
-    totals: Object.fromEntries(variants.map((variant) => [variant.name, totalsOf(byVariant(variant.name), convention)])),
+    totals: Object.fromEntries(variants.map((variant) => [variant.name, totalsOf(byVariant(variant.name))])),
     targets: Object.fromEntries(variants.map((variant) => [variant.name, evaluateTargets(byVariant(variant.name))])),
   };
 }

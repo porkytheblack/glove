@@ -15,14 +15,39 @@ export interface CodeServiceOptions {
 }
 
 export class CodeService {
-  readonly index: CodeIndex;
-  readonly semantic: SemanticProvider | undefined;
+  private made: CodeIndex | undefined;
+  private stateDir: string | undefined;
+  private provider: SemanticProvider | undefined;
   private card: Promise<ProjectCard> | undefined;
   private seenMutations = -1;
 
   constructor(readonly session: Session, options: CodeServiceOptions = {}) {
-    this.index = new CodeIndex(session.workbench, { ...(options.stateDir ? { stateDir: options.stateDir } : {}) });
-    this.semantic = options.semantic;
+    this.configure(options);
+  }
+
+  /** The structural index, opened on first use with the state directory known by then. */
+  get index(): CodeIndex {
+    this.made ??= new CodeIndex(this.session.workbench, { ...(this.stateDir ? { stateDir: this.stateDir } : {}) });
+    return this.made;
+  }
+
+  get semantic(): SemanticProvider | undefined {
+    return this.provider;
+  }
+
+  /**
+   * Add options to a service that may already exist, so the result does not depend on who asked
+   * for it first. A setting that is already fixed and differs is an error rather than a silent loss.
+   */
+  configure(options: CodeServiceOptions): void {
+    if (options.semantic && options.semantic !== this.provider) {
+      if (this.provider) throw new Error("This session's code service already has a different semantic provider.");
+      this.provider = options.semantic;
+    }
+    if (options.stateDir !== undefined && options.stateDir !== this.stateDir) {
+      if (this.made) throw new Error("This session's code index is already open in another state directory.");
+      this.stateDir = options.stateDir;
+    }
   }
 
   /** A tool may have changed files since the last query: make the index look again. */
@@ -79,22 +104,24 @@ export class CodeService {
   }
 
   async dispose(): Promise<void> {
-    await this.index.close();
+    await this.made?.close();
   }
 }
 
 const services = new WeakMap<Session, CodeService>();
 
 /**
- * The session's code service, made on first use. The code extension makes
- * it with its options in `setup`; anything else that asks first gets one
- * with no semantic provider.
+ * The session's code service, made on first use. Options given by a later caller (the code
+ * extension's `setup`, say) are added to a service that already exists, so the order in which
+ * parts of Lether first ask for it does not matter.
  */
 export function codeService(session: Session, options?: CodeServiceOptions): CodeService {
   let service = services.get(session);
   if (!service) {
     service = new CodeService(session, options);
     services.set(session, service);
+  } else if (options) {
+    service.configure(options);
   }
   return service;
 }

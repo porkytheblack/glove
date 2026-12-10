@@ -1,16 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { installPlugin } from "../src/compat/index.js";
 import type { AssembleOptions } from "../src/index.js";
-import { BUGGY_PROJECT, ScriptedModel, tempProject } from "./helpers.js";
+import { BUGGY_PROJECT, ScriptedModel, tempProject, scratchDir } from "./helpers.js";
 import { FAKE_SERVER } from "./lsp-helpers.js";
 import { FIXTURE } from "./mcp-helpers.js";
 
 export function tempDir(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), `lether-asm-${prefix}-`));
+  return scratchDir(`lether-asm-${prefix}-`);
 }
 
 export function writeFiles(base: string, files: Record<string, string>): string {

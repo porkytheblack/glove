@@ -31,6 +31,12 @@ export interface CallDescriptor {
   paths?: ReadonlyArray<string>;
   /** The shell command, for `kind: "shell"`. */
   command?: string;
+  /**
+   * The tool the model called, when `tool` names another whose rules govern the call (the code
+   * tool is decided as a read; verify as a command). Deny and ask rules written for this tool
+   * apply as well, so `deny: ["code"]` holds.
+   */
+  via?: string;
 }
 
 export interface Verdict {
@@ -119,47 +125,162 @@ export function matchCommand(pattern: string, command: string): boolean {
   return spec.endsWith(" *") && normalised === spec.slice(0, -2);
 }
 
+/** A redirection of a simple command: `> out.txt`, `2>>log`, `< input`, `&> all.log`. */
+export interface Redirect {
+  /** The operator as written, without the file descriptor: `>`, `>>`, `>|`, `&>`, `&>>`, `>&`, `<`, `<>`, `<&`. */
+  op: string;
+  /** The target word as written (quotes kept). */
+  target: string;
+  /** True when the target is written to; false for an input redirection. */
+  writes: boolean;
+}
+
+/** One simple command, taken apart. */
+export interface CommandPart {
+  /** The command as written, assignments and redirections included. */
+  raw: string;
+  /** Leading `NAME=value` assignments, as written. */
+  assignments: string[];
+  /** The command's words, without assignments and redirections. */
+  words: string[];
+  /** Redirections to or from a file (not `2>&1` or `/dev/null`, which change nothing). */
+  redirects: Redirect[];
+}
+
 export interface SplitCommand {
-  /** The simple commands, in order. */
+  /** The simple commands, in order, with leading assignments dropped. */
   commands: string[];
+  /** The same commands taken apart, in the same order. */
+  parts: CommandPart[];
   /** True when part of the line cannot be read statically (substitution, a here-document, eval). */
   opaque: boolean;
 }
 
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+
+/** Targets a redirection may name without touching a file. */
+const HARMLESS_TARGET = /^(?:&?\d+-?|&?-|\/dev\/null|\/dev\/stdout|\/dev\/stderr)$/;
+
+/**
+ * Take one simple command apart into assignments, words and redirections.
+ * Quotes are kept in the words; `$'…'` is read with its backslash escapes,
+ * as bash reads it.
+ */
+function parsePart(raw: string): CommandPart {
+  const tokens: Array<{ text: string; op?: string }> = [];
+  let word = "";
+  let started = false;
+  const flush = () => {
+    if (started) tokens.push({ text: word });
+    word = "";
+    started = false;
+  };
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw[i]!;
+    if (char === "\\") { word += char + (raw[i + 1] ?? ""); i++; started = true; continue; }
+    if (char === "'" || char === '"' || (char === "$" && raw[i + 1] === "'")) {
+      const ansi = char === "$";
+      const close = ansi ? "'" : char;
+      let j = ansi ? i + 2 : i + 1;
+      while (j < raw.length && raw[j] !== close) {
+        if (raw[j] === "\\" && (ansi || close === '"')) j++;
+        j++;
+      }
+      word += raw.slice(i, j + 1);
+      started = true;
+      i = j;
+      continue;
+    }
+    if (/\s/.test(char)) { flush(); continue; }
+    if (char === ">" || char === "<" || (char === "&" && raw[i + 1] === ">")) {
+      // A file descriptor written right before the operator belongs to it: "2>".
+      const fd = /^\d+$/.test(word) ? word : "";
+      if (started && !fd) flush();
+      else { word = ""; started = false; }
+      let op = char;
+      let j = i + 1;
+      if (char === "&") { op += ">"; j++; if (raw[j] === ">") { op += ">"; j++; } }
+      else if (char === ">" && (raw[j] === ">" || raw[j] === "|" || raw[j] === "&")) { op += raw[j]; j++; }
+      else if (char === "<" && (raw[j] === ">" || raw[j] === "&")) { op += raw[j]; j++; }
+      tokens.push({ text: fd + op, op });
+      i = j - 1;
+      continue;
+    }
+    word += char;
+    started = true;
+  }
+  flush();
+
+  const assignments: string[] = [];
+  const words: string[] = [];
+  const redirects: Redirect[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.op !== undefined) {
+      const target = tokens[i + 1]?.op === undefined ? tokens[++i]?.text ?? "" : "";
+      // "&>" and ">&file" both send output to a file; ">&2" duplicates a descriptor.
+      const writes = token.op !== "<" && token.op !== "<&";
+      if (!HARMLESS_TARGET.test(target) || target === "") redirects.push({ op: token.op, target, writes });
+      continue;
+    }
+    if (!words.length && ASSIGNMENT.test(token.text)) assignments.push(token.text);
+    else words.push(token.text);
+  }
+  return { raw, assignments, words, redirects };
+}
+
 /**
  * Split a shell line into its simple commands on `;`, `&&`, `||`, `|`, `&`
- * and newlines, outside quotes. Leading `VAR=value` assignments are dropped.
+ * and newlines, outside quotes and comments, as bash reads them. Leading
+ * `VAR=value` assignments are dropped from `commands` and kept in `parts`.
  */
 export function splitCommand(line: string): SplitCommand {
   const commands: string[] = [];
+  const parts: CommandPart[] = [];
   let opaque = false;
   let current = "";
-  let quote: '"' | "'" | undefined;
+  /** `$` is ANSI-C quoting (`$'…'`), in which a backslash escapes the closing quote. */
+  let quote: '"' | "'" | "$" | undefined;
   const push = () => {
     let text = current.trim();
     current = "";
-    while (/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/.test(text)) {
-      text = text.replace(/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/, "");
-    }
     text = text.replace(/^[({]\s*/, "").replace(/\s*[)}]$/, "").trim();
-    if (text) commands.push(text);
+    if (!text) return;
+    const part = parsePart(text);
+    parts.push(part);
+    let stripped = text;
+    while (/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/.test(stripped)) {
+      stripped = stripped.replace(/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/, "");
+    }
+    commands.push(stripped);
   };
+  /** Expansions that run code or evaluate arithmetic on a variable's value (which can run code). */
+  const expands = (i: number): boolean => line[i] === "`"
+    || (line[i] === "$" && (line[i + 1] === "(" || line[i + 1] === "["))
+    || (line[i] === "$" && line[i + 1] === "{" && /^\{[^}]*\[/.test(line.slice(i + 1)));
   for (let i = 0; i < line.length; i++) {
     const char = line[i]!;
     if (quote) {
-      if (char === "\\" && quote === '"') { current += char + (line[++i] ?? ""); continue; }
-      if (char === quote) quote = undefined;
-      if (quote === '"' && (char === "`" || (char === "$" && line[i + 1] === "("))) opaque = true;
+      if (char === "\\" && quote !== "'") { current += char + (line[++i] ?? ""); continue; }
+      if (char === (quote === "$" ? "'" : quote)) quote = undefined;
+      else if (quote === '"' && expands(i)) opaque = true;
       current += char;
       continue;
     }
     if (char === "\\") { current += char + (line[++i] ?? ""); continue; }
+    if (char === "$" && line[i + 1] === "'") { quote = "$"; current += "$'"; i++; continue; }
     if (char === '"' || char === "'") { quote = char; current += char; continue; }
-    if (char === "`" || (char === "$" && line[i + 1] === "(") || (char === "<" && line[i + 1] === "<") || (char === "<" && line[i + 1] === "(")) opaque = true;
+    // A word that starts with "#" starts a comment, which runs to the end of the line.
+    if (char === "#" && (current === "" || /\s$/.test(current))) {
+      while (i + 1 < line.length && line[i + 1] !== "\n") i++;
+      continue;
+    }
+    if (expands(i) || (char === "<" && (line[i + 1] === "<" || line[i + 1] === "(")) || (char === ">" && line[i + 1] === "(")) opaque = true;
     if (char === ";" || char === "\n") { push(); continue; }
     if (char === "&" || char === "|") {
-      // "2>&1" and ">&2" are redirections, not separators.
-      if (char === "&" && /[<>]$/.test(current)) { current += char; continue; }
+      // "2>&1", ">&2", "&>file" and ">|file" are redirections, not separators.
+      if (char === "&" && (/[<>]$/.test(current) || line[i + 1] === ">")) { current += char; continue; }
+      if (char === "|" && /(?:^|[^>])>$/.test(current)) { current += char; continue; }
       if (line[i + 1] === char) i++;
       push();
       continue;
@@ -168,8 +289,43 @@ export function splitCommand(line: string): SplitCommand {
   }
   if (quote) opaque = true;
   push();
-  if (commands.some((command) => /^(eval|source|exec|\.)(\s|$)/.test(command) || /^(bash|sh|zsh)\s+-c\b/.test(command))) opaque = true;
-  return { commands, opaque };
+  if (parts.some(({ words }) => /^(eval|source|exec|\.|coproc)$/.test(words[0] ?? "") || /^(?:\S*\/)?(?:bash|sh|zsh|dash|ksh)$/.test(words[0] ?? "") && words.slice(1).some((word) => /^-[A-Za-z]*c[A-Za-z]*$/.test(word)))) opaque = true;
+  return { commands, parts, opaque };
+}
+
+/**
+ * Variables a command may set in front of itself without a rule having to
+ * show them: they change output, not what runs. Anything else (`PATH`,
+ * `NODE_OPTIONS`, `LD_PRELOAD`, `GIT_*`, `BASH_ENV` …) can make an allowed
+ * command run other code, so the rule must name the assignment.
+ */
+const SAFE_ASSIGNMENT = new Set([
+  "CI", "NODE_ENV", "FORCE_COLOR", "NO_COLOR", "TERM", "TZ", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES",
+  "COLUMNS", "LINES", "RUST_BACKTRACE", "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE",
+]);
+
+function safeAssignment(assignment: string): boolean {
+  const at = assignment.indexOf("=");
+  const name = assignment.slice(0, at);
+  const value = assignment.slice(at + 1);
+  return SAFE_ASSIGNMENT.has(name) && !/[`$\\]/.test(value);
+}
+
+/**
+ * A redirection target as a project path, or undefined when it may lie
+ * outside the project or cannot be read statically (a variable, a glob).
+ */
+function redirectPath(target: string): string | undefined {
+  let text = target;
+  if (/^'[^']*'$/.test(text) || /^"[^"$`\\]*"$/.test(text)) text = text.slice(1, -1);
+  if (!text || /[$`'"\\*?[\]{}~]/.test(text) || text.startsWith("/")) return undefined;
+  const segments: string[] = [];
+  for (const segment of text.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") { if (!segments.length) return undefined; segments.pop(); continue; }
+    segments.push(segment);
+  }
+  return segments.length ? segments.join("/") : undefined;
 }
 
 /** Paths that ask in every mode: they change what the agent itself is allowed to do. */
@@ -182,9 +338,10 @@ const DEFAULT_DENY: ReadonlyArray<string> = [
   "read(*.pem)", "read(id_rsa)", "read(id_ed25519)",
 ];
 
+const RANK_OF: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
+
 function strictest(a: Verdict, b: Verdict): Verdict {
-  const rank: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
-  return rank[b.decision] > rank[a.decision] ? b : a;
+  return RANK_OF[b.decision] > RANK_OF[a.decision] ? b : a;
 }
 
 export class PermissionPolicy {
@@ -222,13 +379,25 @@ export class PermissionPolicy {
   }
 
   decide(call: CallDescriptor): Verdict {
-    const verdict = call.kind === "shell" && call.command !== undefined
+    let verdict = call.kind === "shell" && call.command !== undefined
       ? this.decideShell(call as CallDescriptor & { command: string })
       : this.decideOne(call, undefined);
+    if (call.via !== undefined && call.via !== call.tool && verdict.decision !== "deny") verdict = strictest(verdict, this.decideVia(call, call.via));
     if (verdict.decision === "ask" && this.headless) {
       return { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it; a rule such as ${this.suggest(call)} would allow it.` };
     }
     return verdict;
+  }
+
+  /** Deny and ask rules written for the tool the model called, when another tool's rules decide the call. */
+  private decideVia(call: CallDescriptor, via: string): Verdict {
+    const command = call.kind === "shell" ? call.command : undefined;
+    const subjects = command !== undefined ? [command] : call.paths ?? [];
+    const denied = this.match(this.deny, via, subjects, command);
+    if (denied) return { decision: "deny", reason: `Denied by rule ${denied.source}.`, rule: denied.source };
+    const asked = this.match(this.ask, via, subjects, command);
+    if (asked) return { decision: "ask", reason: `Rule ${asked.source} asks first.`, rule: asked.source };
+    return { decision: "allow", reason: "No rule for the tool itself applies." };
   }
 
   private suggest(call: CallDescriptor): string {
@@ -238,15 +407,49 @@ export class PermissionPolicy {
   }
 
   private decideShell(call: CallDescriptor & { command: string }): Verdict {
-    const { commands, opaque } = splitCommand(call.command);
+    const { commands, parts, opaque } = splitCommand(call.command);
     // A deny rule written against the whole line still applies to it.
     const whole = this.match(this.deny, call.tool, [call.command], undefined);
     if (whole) return { decision: "deny", reason: `Denied by rule ${whole.source}.`, rule: whole.source };
     if (!commands.length) return { decision: "deny", reason: "Empty command." };
     let verdict: Verdict = { decision: "allow", reason: "Every part of the command is allowed." };
-    for (const command of commands) verdict = strictest(verdict, this.decideOne(call, command));
+    for (let i = 0; i < parts.length; i++) verdict = strictest(verdict, this.decidePart(call, parts[i]!, commands[i]!));
     if (opaque && verdict.decision === "allow" && this.mode !== "auto") {
       return { decision: "ask", reason: "The command runs text that cannot be checked against the rules (substitution, eval or a here-document)." };
+    }
+    return verdict;
+  }
+
+  /**
+   * One simple command. Deny and ask rules are checked against every way of
+   * reading it (as written, without its assignments, without its
+   * redirections). An allow rule must show what runs: an assignment that can
+   * change what the command executes has to be in the rule, and each
+   * redirection is decided as the write or read of its file.
+   */
+  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string): Verdict {
+    if (!part.words.length) return this.decideOne(call, stripped);
+    const bare = part.words.join(" ");
+    const assigned = [...part.assignments, ...part.words].join(" ");
+    const readings = [...new Set([stripped, bare, assigned, part.raw])];
+    for (const rules of [this.deny, this.ask]) {
+      const hit = this.match(rules, call.tool, readings, "command");
+      if (hit) return this.decideOne(call, readings.find((reading) => this.ruleMatches(hit, call.tool, reading, true)) ?? stripped);
+    }
+    const shown = part.assignments.every(safeAssignment) ? [bare, stripped] : [assigned, part.raw];
+    let verdict = shown.map((reading) => this.decideOne(call, reading)).reduce((best, next) => (RANK_OF[next.decision] < RANK_OF[best.decision] ? next : best));
+    for (const redirect of part.redirects) {
+      const path = redirectPath(redirect.target);
+      const where = redirect.writes ? "writes to" : "reads from";
+      if (path === undefined) {
+        if (this.mode === "auto") continue;
+        verdict = strictest(verdict, { decision: "ask", reason: `The command ${where} ${redirect.target || "a file"}, which may be outside the project or cannot be read before it runs.` });
+        continue;
+      }
+      const file = redirect.writes
+        ? this.decideOne({ tool: "write", kind: "edit", paths: [path] }, undefined)
+        : this.decideOne({ tool: "read", kind: "read", paths: [path] }, undefined);
+      if (file.decision !== "allow") verdict = strictest(verdict, { ...file, reason: `The command ${where} ${path}: ${file.reason}` });
     }
     return verdict;
   }

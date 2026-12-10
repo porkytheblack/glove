@@ -59,7 +59,7 @@ export {
   type Finding, type Review, type ReadInput, type EditInput, type GrepInput,
 } from "./tools.js";
 export { manifestLocator, commonPackage, type PackageLocator } from "./location.js";
-export { inspectChange, isTestPath, type CheckFlag, type CheckFlagKind } from "./falsegreen.js";
+export { countTestCases, inspectChange, inspectChangeFully, isSourcePath, isTestPath, type AssertionChange, type ChangeInspection, type CheckFlag, type CheckFlagKind } from "./falsegreen.js";
 export { unifiedDiff, treeDiff } from "./diff.js";
 export * as code from "./code/index.js";
 export {

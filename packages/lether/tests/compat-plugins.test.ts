@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
@@ -9,7 +8,7 @@ import {
   parseMarketplace, pluginContributions, pluginsDir, projectPluginChoices, readMarketplace, renderPluginDoctor,
 } from "../src/compat/index.js";
 import { RELEASE_TOOLS, tempHome, writeTree } from "./compat-helpers.js";
-import { tempProject } from "./helpers.js";
+import { tempProject, scratchDir } from "./helpers.js";
 
 function hasGit(): boolean {
   try { execFileSync("git", ["--version"], { stdio: "pipe" }); return true; } catch { return false; }
@@ -47,12 +46,12 @@ test("compat: install from a local path copies the plugin into home, enabled; en
 
 test("compat: install from a git repository by cloning it, tested against a local bare repository", { skip: hasGit() ? false : "git is not installed" }, async () => {
   const home = tempHome();
-  const work = mkdtempSync(join(tmpdir(), "lether-plugin-src-"));
+  const work = scratchDir("lether-plugin-src-");
   cpSync(RELEASE_TOOLS, work, { recursive: true });
   git(work, "init", "--quiet", "--initial-branch=main");
   git(work, "add", "-A");
   git(work, "commit", "--quiet", "-m", "plugin");
-  const bare = join(mkdtempSync(join(tmpdir(), "lether-plugin-bare-")), "release-tools.git");
+  const bare = join(scratchDir("lether-plugin-bare-"), "release-tools.git");
   git(work, "clone", "--quiet", "--bare", work, bare);
 
   const fromUrl = await installPlugin(`file://${bare}`, { home });
@@ -99,7 +98,7 @@ test("compat: pluginContributions returns namespaced skills, commands, agents, h
 
 test("compat: hooks and MCP servers named in the manifest, inline or by path; a path out of the plugin is refused", async () => {
   const home = tempHome();
-  const src = writeTree(mkdtempSync(join(tmpdir(), "lether-plugin-")), {
+  const src = writeTree(scratchDir("lether-plugin-"), {
     ".claude-plugin/plugin.json": JSON.stringify({
       name: "inline-bits",
       hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/guard.sh" }] }], Stop: "not a list" },
@@ -119,7 +118,7 @@ test("compat: hooks and MCP servers named in the manifest, inline or by path; a 
 });
 
 test("compat: a marketplace file lists plugins; relative sources install from beside it", async () => {
-  const market = mkdtempSync(join(tmpdir(), "lether-market-"));
+  const market = scratchDir("lether-market-");
   cpSync(RELEASE_TOOLS, join(market, "plugins", "release-tools"), { recursive: true });
   writeTree(market, {
     ".claude-plugin/marketplace.json": JSON.stringify({

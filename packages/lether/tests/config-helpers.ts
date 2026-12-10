@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { scratchDir } from "./helpers.js";
 
 /** A fake home directory, so no test reads or writes the real one. */
 export function tempHome(files: Record<string, string> = {}): string {
-  const home = mkdtempSync(join(tmpdir(), "lether-home-"));
+  const home = scratchDir("lether-home-");
   writeFiles(home, files);
   return home;
 }

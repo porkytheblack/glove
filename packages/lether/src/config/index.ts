@@ -15,5 +15,5 @@ export {
   INSTRUCTION_NAMES, NestedInstructions, displayPath, findNestedInstructionDirs, loadDirectoryInstructions, loadInstructions, onlyPointsAt,
   type InstructionFile, type LoadedInstructions,
 } from "./instructions.js";
-export { appendLocalRule, type AppendRuleResult, type RuleList } from "./local.js";
+export { appendLocalRule, type AppendRuleOptions, type AppendRuleResult, type RuleList } from "./local.js";
 export { resolveProject, type ExtraHooks, type ProjectOptions, type ResolveProjectOptions, type ResolvedProject } from "./project.js";

@@ -49,9 +49,11 @@ export interface SharedSemantic {
 
 export function sharedSemantic(options: { root: string; trusted: boolean; path?: string }): SharedSemantic {
   const path = options.path ?? process.env.PATH ?? "";
+  // Untrusted, the pool and the TypeScript provider already keep to binaries outside the
+  // project and to Lether's compiler; the absolute table here is a second line of defence.
   const provider = createSemanticProvider(options.trusted
-    ? { root: options.root, path }
-    : { root: options.root, path: pathOutside(options.root, path), servers: serversOutside(options.root, path), useProjectTypeScript: false });
+    ? { root: options.root, path, trusted: true }
+    : { root: options.root, path: pathOutside(options.root, path), servers: serversOutside(options.root, path), trusted: false });
   let disposed: Promise<void> | undefined;
   const shared: SemanticProvider = {
     supports: (file) => provider.supports(file),

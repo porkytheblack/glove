@@ -392,5 +392,5 @@ test("core: an extension's redact hides secrets from the model and the conversat
   assert.match(model.seenBy("root")[1]!.lastResult, /_authToken=\[secret\]/);
   const stored = JSON.stringify(await (await agent.glove()).store.getMessages());
   assert.doesNotMatch(stored, /npm_ABCDEF123/);
-  assert.deepEqual(agent.usage(), { th_1: { tokens_in: 2, tokens_out: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } });
+  assert.deepEqual(agent.usage(), { th_1: { tokens_in: 2, tokens_out: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, input_total: 2, model_calls: 2 } });
 });

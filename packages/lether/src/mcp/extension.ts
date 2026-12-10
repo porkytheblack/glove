@@ -121,6 +121,8 @@ export function mcpExtension(options: McpExtensionOptions = {}): McpExtension {
   /** Servers each thread has activated, in deferred mode. */
   const activeFor = new Map<string, Set<string>>();
   let rootId = "th_1";
+  /** Changes when a server's tools change mid-session; threads take the new list at their next turn. */
+  let version = 0;
 
   const ready = () => servers.filter((server) => server.state === "ready");
 
@@ -175,8 +177,29 @@ export function mcpExtension(options: McpExtensionOptions = {}): McpExtension {
     return tools;
   };
 
+  /**
+   * A server listed its tools again (on connecting, or after announcing a change). Rebuild its
+   * tools when the listing differs. Only an approved server can be connected, the hidden patterns
+   * and the deferral of tools still apply, and each new tool goes behind the gateway like the rest.
+   */
+  const listed = (entry: McpServerEntry, cached: CachedServer): void => {
+    const server = servers.find((candidate) => candidate.entry === entry && candidate.state === "ready");
+    if (!server || !connections) return;
+    const shape = (value: CachedServer | undefined) => JSON.stringify([value?.tools ?? [], value?.resources ?? false]);
+    if (shape(server.cached) === shape(cached)) return;
+    const taken = new Set<string>([ACTIVATE_TOOL]);
+    for (const other of ready()) if (other !== server) for (const tool of other.tools) taken.add(tool.name);
+    for (const tool of server.tools) owners.delete(tool.name);
+    server.cached = cached;
+    server.tools = toolsFrom({ connections, entry: server.entry }, cached, taken);
+    for (const tool of server.tools) owners.set(tool.name, server.entry.name);
+    version++;
+  };
+
   const extension: McpExtension = {
     name: "mcp",
+
+    toolsVersion: () => version,
 
     async setup(session: Session) {
       rootId = session.root.id;
@@ -205,6 +228,7 @@ export function mcpExtension(options: McpExtensionOptions = {}): McpExtension {
         ...(options.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.connectTimeoutMs } : {}),
         ...(options.requestTimeoutMs !== undefined ? { requestTimeoutMs: options.requestTimeoutMs } : {}),
         ...(options.clientInfo ? { clientInfo: options.clientInfo } : {}),
+        listed: (entry, cached) => listed(entry, cached),
       });
       // Servers never listed under this configuration are started once, here, to learn their tools.
       await Promise.all(ready().map(async (server) => {

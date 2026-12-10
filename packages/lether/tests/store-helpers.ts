@@ -1,16 +1,16 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Message, ModelAdapter, ModelPromptResult, PromptRequest } from "glove-core";
 import { z } from "zod";
 import type { LetherExtension } from "../src/index.js";
 import type { Step, View } from "./helpers.js";
+import { scratchDir } from "./helpers.js";
 
 /** A directory to stand in for the user's home. */
 export function tempHome(): string {
-  return mkdtempSync(join(tmpdir(), "lether-home-"));
+  return scratchDir("lether-home-");
 }
 
 export const BASE = { mode: "accept-edits" as const, rules: { allow: ["shell(node --test)"] }, checks: { test: "node --test" } };

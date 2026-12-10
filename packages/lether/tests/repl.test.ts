@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { defineFn } from "glove-js";
@@ -8,6 +7,7 @@ import { z } from "zod";
 import { editTool, readTool, writeTool } from "../src/index.js";
 import { describeTool, DEFAULT_LIMITS, replExtension, ReplRegistry } from "../src/repl/index.js";
 import { REPL_PROJECT, replSession, run } from "./repl-helpers.js";
+import { scratchDir } from "./helpers.js";
 
 /** The program's value: the first block of the result text. */
 function value(text: string): unknown {
@@ -71,7 +71,7 @@ test("a program cannot reach the host: no process, require, import, fetch, const
 });
 
 test("the read rules hold inside a program: .env, escapes, links, user denies and asks are refused and reported", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "lether-outside-"));
+  const outside = scratchDir("lether-outside-");
   writeFileSync(join(outside, "secret.txt"), "SENTINEL-OUTSIDE\n");
   const session = replSession({ ...REPL_PROJECT, "keys/deploy.txt": "SENTINEL-DENIED parseConfig\n", "notes/private.md": "SENTINEL-ASKED\n" }, {
     rules: { deny: ["read(keys/**)"], ask: ["read(notes/**)"] },
@@ -226,7 +226,7 @@ test("git functions: status, log, blame, diff and show, with revs that cannot pa
   assert.equal(got.pathDiff, true);
   assert.equal(got.show, "export const unrelated = 1;\n");
 
-  const marker = join(mkdtempSync(join(tmpdir(), "lether-git-")), "written");
+  const marker = join(scratchDir("lether-git-"), "written");
   for (const code of [`git.diff({ from: "--output=${marker}" })`, "git.show('HEAD:.env', 'src/util.ts')", "git.diff({ from: 'HEAD..HEAD' })"]) {
     const refused = await run(session, code);
     assert.equal(refused.ok, false, code);

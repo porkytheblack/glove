@@ -104,6 +104,7 @@ export class Ledger {
   private list: LedgerTask[] = [];
   private log: LedgerSnapshot["history"] = [];
   private listeners = new Set<() => void>();
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LedgerDeps = {}) {}
 
@@ -149,8 +150,20 @@ export class Ledger {
   /**
    * Apply operations as one change. A stale `base` revision, or any operation
    * that breaks a rule, refuses the whole batch and changes nothing.
+   *
+   * Applies run one at a time. Completing a task waits for evidence and
+   * hooks between checking the revision and writing the list, so two that
+   * overlapped would both pass the check and the later write would drop the
+   * earlier one's change; queued, the second sees the new revision and is
+   * refused as stale.
    */
-  async apply(ops: ReadonlyArray<LedgerOp>, base: number, by: string): Promise<LedgerResult> {
+  apply(ops: ReadonlyArray<LedgerOp>, base: number, by: string): Promise<LedgerResult> {
+    const next = this.queue.then(() => this.applyNow(ops, base, by));
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async applyNow(ops: ReadonlyArray<LedgerOp>, base: number, by: string): Promise<LedgerResult> {
     if (base !== this.revisionNumber) {
       return this.refuse(`The ledger is at revision ${this.revisionNumber}, not ${base}. Read it below and send the operations again with the current revision.`);
     }
