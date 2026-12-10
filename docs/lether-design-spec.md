@@ -1,6 +1,6 @@
 # Lether: a coding agent built with Glove Foundry
 
-Design spec, draft 1. Nothing here is implemented yet. Claims about Glove and Foundry were checked against this repository's source and carry file references; claims about third-party formats cite the published docs and must be re-checked when the compatibility layer is built.
+Design spec, draft 2. Nothing here is implemented yet. Claims about Glove and Foundry were checked against this repository's source and carry file references; claims about third-party formats cite the published docs and must be re-checked when the compatibility layer is built.
 
 Lether (a leather glove, minus a letter) is a coding agent that works in a real git checkout. It is a Glove Foundry project plus one long-lived helper process, and it is driven from a terminal UI, a headless CLI, or any Foundry client.
 
@@ -206,7 +206,8 @@ One `shell` tool, backed by persistent sessions in the Workbench:
 | `shell` | Run a command (section 5.4) | |
 | `tasks` | Operate on the ledger (section 9) | Replaces `glove_update_tasks`, which `filterTools` hides |
 | `verify` | Run checks and record evidence (section 10) | |
-| `agent` | Run one or more subagents (section 11) | Replaces serial use of `glove_invoke_subagent` |
+| `agent` | Start or continue child threads, several per call (section 11) | Replaces serial use of `glove_invoke_subagent` |
+| `message` | Send a message to another thread, or answer one (section 11.4) | Addressed by thread id; delivered in an XML envelope the host writes |
 | `ask` | Ask the user a question with options | `pushAndWait` in the TUI; an approval-style record in headless mode |
 | `execute_js` | One program over read-only functions (section 16) | `defineRepl` with `programmaticTools` |
 | `glove_read_skill`, `glove_invoke_skill` | Load a skill (section 12) | Core tools, with Lether's `SkillReader` |
@@ -291,7 +292,7 @@ interface LedgerTask {
   title: string;
   detail?: string;
   status: "pending" | "in_progress" | "blocked" | "completed" | "cancelled";
-  owner: string;                    // "lead" or a delegation id
+  owner: string;                    // a thread id; the root thread's by default
   dependsOn: string[];
   accept: Acceptance[];             // what must be true to complete it
   evidence: string[];               // evidence ids that satisfied `accept`
@@ -401,17 +402,162 @@ Review is risk-based, because it costs a second model pass: on by default for ch
 
 ## 11. Subagents and coordination
 
-### 11.1 Three kinds of help
+### 11.1 Threads, parents and children
+
+A **thread** is one agent's line of work: its own transcript, its own context window, its own settings and an id. All work in Lether happens on a thread, and every form of help in this section is a thread started by another thread.
+
+- **Root thread.** The user's session. Elsewhere in this spec "the lead" means the agent on the root thread.
+- **Parent and child.** A thread that starts another is its parent; the thread it starts is its child. A child has one parent and reports only to it. The user talks to the root and watches the children in the TUI.
+- **Continue, not only start.** A parent can send a further message to a child by id, and the child answers with its context intact.
+- **A child never holds more than its parent.** Permission mode, tools and sandbox grants can only narrow on the way down.
+
+```ts
+interface LetherThread {
+  id: string;                        // th_1, th_2 … unique within the root's session
+  name: string;                      // short label other threads see, e.g. "parser-fix"
+  parent?: string;                   // absent on the root
+  depth: number;                     // 0 for the root
+  agent: string;                     // "self", "explore", "plan", "verifier" or a custom agent
+  context: "fresh" | "fork";         // what it started with
+  where: "in-run" | "durable";
+  overrides: {
+    model?: string;  effort?: "low" | "medium" | "high";
+    mode?: string;   tools?: string[];
+    maxTurns?: number;  maxTokens?: number;
+  };
+  checkout: string;                  // the parent's checkout, or its own worktree
+  status: "running" | "waiting" | "done" | "failed" | "cancelled";
+  goal: string;
+}
+```
+
+Thread records live in `LetherStore`. The ledger's `owner`, the location block, hook payloads and the TUI all name threads by this id.
+
+Foundry's mesh already has a `FoundryMeshThread` (`packages/glove-foundry/src/mesh.ts:92`), which is a message exchange between two agents' conversations. In this spec "thread" always means a Lether thread, and the type is `LetherThread` to keep the two apart. Foundry's durable-subagent docs already use parent and child in the sense used here.
+
+### 11.2 Where a thread runs
+
+A child runs in one of two places. The third row is not a child: it is the same thread, resumed later.
 
 | Kind | Primitive | Lives | Use |
 | --- | --- | --- | --- |
-| In-run subagent | Foundry `defineSubagent` (a core subagent with projected tools) | Inside one tool call | Exploration, planning, focused review, anything read-only that returns a conclusion |
-| Durable worker | `durableSubagents` slot | Its own instance, conversations and runs | Writing code in parallel, long tasks, independent verification |
-| Scheduled self | `glove_foundry_sleep`, `glove_foundry_schedule` | A later run of the same conversation | Waiting on CI, periodic checks |
+| In-run child | Foundry `defineSubagent` (a core subagent with projected tools) | Inside one tool call | Exploration, planning, focused review, anything read-only that returns a conclusion |
+| Durable child | `durableSubagents` slot | Its own instance, conversations and runs | Writing code in parallel, long tasks, independent verification |
+| Same thread, later | `glove_foundry_sleep`, `glove_foundry_schedule` | A later run of the same conversation | Waiting on CI, periodic checks |
 
-Built-in in-run subagents: `explore` (small model, read-only tools, returns findings with references), `plan` (strong model, read-only, returns a proposed ledger), `general` (the lead's tools minus `agent`). Custom ones are discovered from `.lether/agents/*.md`, `.claude/agents/*.md` and enabled plugins, and built by the `subagents` resolver. A subagent cannot start subagents.
+Named agents built in: `explore` (small model, read-only tools, returns findings with references) and `plan` (strong model, read-only, returns a proposed ledger). Custom ones are discovered from `.lether/agents/*.md`, `.claude/agents/*.md` and enabled plugins, and built by the `subagents` resolver. `self` is not a named agent: it is the parent's own assembly, described next.
 
-### 11.2 Running several at once
+### 11.3 Spawning itself
+
+A named agent brings its own prompt and tool set. `agent: "self"` starts a child that is Lether again: the same system prompt, instruction files, skills, tools and gateway, on the same Workbench. The parent changes only what the goal needs.
+
+```ts
+agent({ runs: [
+  // a second attempt at a hard bug: everything the parent knows, a stronger model
+  { agent: "self", context: "fork", model: "strong", effort: "high",
+    prompt: "The cache fix failed twice. Find the real cause and report it with evidence." },
+  // a mechanical change: a cheap model, its own worktree, a hard budget
+  { agent: "self", context: "fresh", model: "small", where: "durable", maxTurns: 40,
+    prompt: "<brief>" },
+  // continue an existing child
+  { thread: "th_4", prompt: "The schema moved to packages/db. Redo step 2." },
+] })
+```
+
+| Setting | Values | Rule |
+| --- | --- | --- |
+| `agent` | `self` or a named agent | `self` copies the parent's assembly; a named agent brings its own prompt and tools |
+| `context` | `fresh`, `fork` | `fresh`: the child sees only the brief. `fork`: it starts with a copy of the parent's transcript up to the call. Default `fresh` |
+| `model` | A tier from settings (`small`, `default`, `strong`) or an allowed model id | The parent's model when omitted |
+| `effort` | `low`, `medium`, `high` | Applied where the model adapter has a reasoning setting |
+| `mode`, `tools` | A permission mode; a subset of the parent's tools | Narrowing only |
+| `maxTurns`, `maxTokens` | Numbers | Required for `self`, with defaults in settings. Spent from the parent's budget |
+| `where` | `in-run`, `durable` | `in-run` returns inside the parent's tool call. `durable` gets its own worktree and runs, and outlives the parent's turn |
+
+Every setting except `context: "fork"` also applies to named agents. When spawning itself pays:
+
+| Goal | Child |
+| --- | --- |
+| A second attempt at a problem the parent is stuck on | `self`, `fork`, stronger model, high effort |
+| The same mechanical change across many packages | One `self` per package: `fresh`, small model, `durable` |
+| Compare two approaches without filling the parent's context | Two `self` forks; the parent reads both reports and keeps one |
+| A long, noisy job such as reading logs | `self`, `fresh`, the parent's model; only the report returns |
+
+How each form is built:
+
+- **In-run child.** Lether's `agent` tool builds the child itself, in the shape of a core subagent factory, which receives the parent's store and controls (`packages/glove/src/extensions.ts:122-131`). For `self` it calls the modules that assembled the parent (`prompt.ts`, `tools.ts`, `gateway.ts`) with the overrides applied. Its transcript is a store from `createSubAgentStore(name, true)`, which is what lets the parent continue it.
+- **Fork.** `LetherStore` copies the parent's messages into the child's store, stopping before the parent's pending tool-call message, and the brief arrives as the child's next user message. A fork on the parent's model with the same tools reuses the provider's cached prefix. A fork on another model pays for the whole transcript once.
+- **Durable child.** A delegation to the `implementer` slot, which is assembled from the same modules as the root. A Foundry delegation carries only a task string (`packages/glove-foundry/src/delegation.ts:58`), so the overrides live in the thread record and the worker's `model` and `tools` resolvers read it by `ctx.delegation.id`.
+
+Limits the host enforces:
+
+- **Depth.** `threads.maxDepth` is 1 by default: a child is not offered the `agent` tool. Raising it is a settings change.
+- **Count and budget.** `threads.maxLive` caps live children per root. A child's turns and tokens are spent from its parent's budget, so a tree of threads cannot cost more than the root was allowed.
+- **Writers.** In-run children share the parent's checkout, so at most one child in an `agent` call may hold writing tools. The others are read-only or `durable`.
+- **Ledger and gate.** A child owns the tasks its parent assigned and can add sub-tasks under them. The completion gate runs per thread, on the tasks that thread owns, and the child's `submit_report` goes to its parent.
+- **Hooks.** `SubagentStart` and `SubagentStop` carry the thread id, parent id, depth and overrides, so a hook can refuse, for example, a strong-model child.
+
+### 11.4 Messages between threads
+
+Threads talk to each other with one tool, `message`, and every message reaches its reader in one XML envelope that names the sender, the recipient and the message it answers. The brief that starts a child and the report that ends it are the first and last messages of the same exchange.
+
+```ts
+message({ to: "th_1", kind: "question", expects: "reply", body: "…" })   // to: a thread id, "parent" or "children"
+message({ to: "th_3", re: "m_17", kind: "answer", body: "…" })           // re: the message this answers
+```
+
+What the readers see, over one back-and-forth:
+
+```xml
+<thread-message id="m_17" from="th_3" name="parser-fix" relation="child" to="th_1" kind="question" expects="reply">
+The fix needs a column added in packages/db/src/schema.ts. Do I own that file, or does th_4?
+</thread-message>
+
+<thread-message id="m_18" from="th_1" name="root" relation="parent" to="th_3" re="m_17" kind="answer">
+th_4 owns it. Ask th_4 for the column and keep your change behind the existing type.
+</thread-message>
+
+<thread-message id="m_19" from="th_3" name="parser-fix" relation="sibling" to="th_4" kind="question" expects="reply">
+I need refunds.captured_amount as a nullable integer. Can you add it in your migration?
+</thread-message>
+```
+
+| Attribute | Written by | Meaning |
+| --- | --- | --- |
+| `id` | Host | Message id, unique within the root's session. Also the idempotency key for delivery |
+| `from`, `name` | Host | The sender's thread id and its short name |
+| `relation` | Host | What the sender is to the reader: `parent`, `child` or `sibling` |
+| `to` | Sender | A thread id, `parent` or `children` |
+| `re` | Sender | The id of the message this one answers. A chain of `re` is one back-and-forth |
+| `kind` | Sender | `brief`, `note`, `question`, `answer`, `report` or `cancel` |
+| `expects` | Sender | `reply` while the sender is waiting; absent otherwise |
+
+Each thread knows who it can address from a roster that a context provider renders before every model call, next to the location block:
+
+```text
+<threads>
+you      th_3  parser-fix    self     model strong  depth 1
+parent   th_1  root          self                   running
+sibling  th_4  db-migration  self     model small   running   owns packages/db
+sibling  th_5  explore-auth  explore                done
+open     m_19 to th_4, waiting for a reply
+</threads>
+```
+
+Rules:
+
+- **Names.** A thread gets a short name when it is started (`name` in the `agent` call, otherwise derived from its goal). Ids address; names make the roster and the transcript readable.
+- **The host writes the header.** The sender supplies only `to`, `re`, `kind`, `expects` and the body. `id`, `from`, `name` and `relation` come from the thread record, so a thread cannot pose as another. The body is XML-escaped, so it cannot close the tag or forge a second message; core's default event formatter escapes the same way (`packages/glove/src/events.ts:110-131`).
+- **Who can be addressed.** Any thread in the same root session: parent, children and siblings. Nothing crosses to another root.
+- **A message is not the user.** The system prompt states that thread messages come from other agents. A child follows its parent's brief and later messages within what it was granted. A sibling's message is information or a request, never an order. No message changes permissions, tools or budget; only the `agent` call that started a thread sets those.
+- **Delivery.** A message is a core event: `emitEvent({ id, source: "thread:th_3", kind, content, whenIdle })`, rendered into the envelope by Lether's `EventFormatter` (the `events.formatter` option, `packages/glove/src/glove.ts:381`). A running thread reads it at its next tool step. A `question`, `answer` or `cancel` wakes an idle durable thread; a `note` waits for its next turn. The event id is the message id, so a repeated delivery is dropped.
+- **In-run children.** A parent is inside the `agent` call while its in-run children work, so a child's question to its parent comes back as that child's result with status `waiting`. The parent's answer, sent with `re`, continues the child. Siblings in the same call message each other directly.
+- **Durable children.** Messages cross processes through Foundry. Foundry's model-facing message tool accepts only the actual parent and declared children (`packages/glove-foundry/docs/durable-subagents.md`), so Lether's host code delivers sibling messages itself, addressed to the recipient's conversation.
+- **Open questions are tracked.** A message with `expects="reply"` stays open until a message with a matching `re` arrives. Open questions show in the roster. A thread cannot pass the completion gate while a question addressed to it is unanswered, and a child with an open question to its parent ends its turn as `waiting`.
+- **Bounds.** A body is capped at 2k tokens by default; longer material goes in a file and the message carries the path. `threads.maxExchange` (default 6) limits consecutive messages between two threads with no ledger change; past it the host stops the exchange and tells the parent.
+- **Record.** Every message is stored in `LetherStore` with sender, recipient, `re`, kind and delivery time, and the TUI shows each exchange as a conversation. `message` is a tool, so permission rules and `PreToolUse` hooks apply to it.
+
+### 11.5 Running several at once
 
 The Executor runs the tool calls of one model response one after another (`packages/glove/src/core.ts:1281`), so three `glove_invoke_subagent` calls in a response run serially. Until core can run read-only calls concurrently (section 18), Lether's `agent` tool takes a list:
 
@@ -423,7 +569,7 @@ It builds the children and awaits them together under a concurrency cap, and emi
 
 Write work is parallel through delegation instead. `glove_foundry_delegate({ to: "implementer", task })` returns at once; each delegation is its own conversation on the worker instance, so several run at the same time as separate processes, limited by `maxConcurrentRuns` and `execution.maxConcurrent`. The lead keeps working or talking to the user; results arrive in its conversation as `<delegation status="completed">` messages, into the running turn at the next tool step or as a new run.
 
-### 11.3 The handoff contract
+### 11.6 The handoff contract
 
 A subagent starts with nothing but its prompt, so the lead writes a brief with a fixed shape, and workers answer through a schema-validated `submit_report` tool instead of free text:
 
@@ -436,12 +582,12 @@ A subagent starts with nothing but its prompt, so the lead writes a brief with a
 | Acceptance criteria | Questions and risks |
 | Budget: turns and tokens | |
 
-A worker with a question uses `glove_foundry_ask`, which reaches the lead; the lead answers with `glove_foundry_reply` or asks the user.
+A child with a question sends its parent a `question` message (section 11.4); the parent answers with `re` or asks the user. For durable children the message travels on Foundry's `glove_foundry_ask` and `glove_foundry_reply` path.
 
-### 11.4 Keeping parallel writers apart
+### 11.7 Keeping parallel writers apart
 
 - **One worktree per delegation.** The worker creates it on first run from the commit named in its brief (idempotent on the delegation id) and is granted only that sandbox.
-- **Ownership in the ledger.** A delegated task's `owner` is the delegation id. The lead does not edit files a live delegation owns; the gateway refuses the edit and says who owns it.
+- **Ownership in the ledger.** A delegated task's `owner` is the child's thread id. The lead does not edit files a live delegation owns; the gateway refuses the edit and says who owns it.
 - **The lead integrates.** On a completed report the lead merges the worker's branch into its checkout, resolves conflicts itself, and runs the checks on the integrated tree. Worker evidence carries over only when the tree oid matches.
 - **Workers inherit little.** `inherit: { context: true }` copies the instance context once. Workers get the project's instruction files and skills through their own resolvers, the same Workbench, and no memory of the user's conversation.
 - **Cleanup.** The slot's `cleanup` removes worktrees and branches that were merged or abandoned.
@@ -644,6 +790,7 @@ Each row is a gap found in the source, what Lether does about it now, and the up
 | No SQLite `FoundryDataAdapter` | adapters in `glove-foundry/src` | File adapter, stated as temporary | Ship one |
 | Nothing reads `.mcp.json` | repo-wide search | Compat loader | Could live in glove-mcp |
 | `maxConsecutiveErrors` is declared and never read | `glove.ts:368` | None needed | Implement or remove |
+| Subagent settings are fixed when the subagent is defined; the invoke tool takes only a name and a prompt | `extensions.ts:340-341`, `glove-foundry/src/definition.ts:706-733` | Lether's `agent` tool builds each child itself and applies per-call overrides | Per-call model, tools and budget on core subagents, plus a fork option |
 
 Two smaller findings from the same reading, unrelated to Lether's design: `examples/coding-agent/tools.ts:280-282` builds a shell string from a search pattern, and `glove_foundry_tasks` returns `error:` instead of `message:` on a missing task (`core-tools.ts:881`).
 
@@ -658,13 +805,15 @@ Each milestone ends with a check that can be run. No dates.
 3. The gate loop works: after `defaultRun()`, `emitEvent` then `processEvents` continues in the same run and a suspended approval still propagates. Check: a scripted model that stops early is sent back exactly once.
 4. A stored approval round-trips from a client, including after the run has suspended. Check: approve 2 minutes late and the edit lands.
 
+The thread model adds three checks to M0. A parent continues an in-run child in a later run, and the child still has its transcript. A forked transcript is accepted by the model adapter and the child answers from the parent's context. A durable child runs on the model named in its thread record, not the worker definition's default.
+
 **M1. One agent, real repository.** `letherd`, TUI and headless CLI; Workbench with shell, files and checkpoints; direct tools and gateway; permission rules and modes; `LetherStore`; instruction files; location block; ledger and gate (without evidence). Check: fix a seeded bug in this repository end to end, rewind it, resume the session after killing the daemon.
 
 **M2. Understanding and verification.** Project card and check profile; structural index and repo map; language-server diagnostics on edit; `verify`, evidence and tree hashes; the gate uses evidence; host-written final section. Check: the agent cannot complete a task while a test fails, and editing a file after a green run makes the gate fail again.
 
 **M3. Ecosystem.** Skills reader, commands, hook bus with `command` and `module` handlers, MCP configuration and login, plugins, settings compatibility, trust prompt. Check: an unmodified public Claude Code plugin with a skill, a hook and an MCP server works; `lether plugin doctor` accounts for every part of it.
 
-**M4. Team.** `agent` tool with concurrent in-run subagents; `implementer` in worktrees; `verifier` and `review` acceptance; integration by the lead. Check: three implementers change three packages in parallel, the lead merges them, and the final report shows evidence on the merged tree.
+**M4. Team.** `agent` tool with thread records, concurrent in-run children, self-spawning with overrides and forked context, and messages between threads; `implementer` in worktrees; `verifier` and `review` acceptance; integration by the lead. Check: three implementers change three packages in parallel, the lead merges them, and the final report shows evidence on the merged tree.
 
 **M5. Efficiency.** `execute_js` over read functions; MCP hub; model tiers; the benchmark suite and its targets. Check: the suite runs in CI and each default-on feature has a measured effect recorded in the repository.
 
