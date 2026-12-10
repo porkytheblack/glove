@@ -56,7 +56,7 @@ This example runs as written in `tests/followups-readme.test.ts`, with a scripte
 | `cutOff` | Set when the model's last reply was cut off at its output limit after the retries Lether allows. |
 | `hostChecks` | Checks the host ran itself in this turn. |
 
-A `Lether` also has `ready()`, `dispose()`, `glove()` (the root thread's Glove agent), `calls()` (the gateway's record of every call), `flags()` (checks weakened or changed), `checkpoints()`, `rewind(id, { dryRun })`, `usage()` (per thread) and `reviewsSubmitted()`.
+A `Lether` also has `ready()`, `dispose()`, `glove()` (the root thread's Glove agent), `calls()` (the gateway's record of every call), `flags()` (checks weakened or changed), `checkpoints()`, `rewind(id, { dryRun })` (which first checkpoints the files as they are and returns that checkpoint as `undo`), `usage()` (per thread) and `reviewsSubmitted()`.
 
 ## Options
 
@@ -223,11 +223,14 @@ const lether = createLether({ root, model, extensions: [whoami] });
 
 Hooks are `name`, `setup`, `tools`, `context` (text before each model call), `instructions` (system prompt), `agents`, `mount`, `kindOf`, `brief` (text added to a child's brief), `store`, `toolsVersion`, `beforeTurn`, `afterTurn`, `turnFailed` and `dispose`. Tools an extension adds pass the gateway like Lether's own. `tests/extension.test.ts` runs an extension like this one.
 
-Lifecycle hooks are registered on a `HookBus` (`hooks.on(event, handler, { matcher })` or `hooks.onCommand(event, command)`), from settings in Claude Code's shape, or from `.lether/hooks/*.ts` modules. Events: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `ThreadMessage`, `Stop`, `FileChanged`, `CwdChanged`, `Notification`, `PreCompact` and `PostCompact`. A handler can deny, ask, allow, replace a tool's input, add context, or end the turn.
+Lifecycle hooks are registered on a `HookBus` (`hooks.on(event, handler, { matcher })` or `hooks.onCommand(event, command)`), from settings in Claude Code's shape, or from `.lether/hooks/*.ts` modules. Events: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostToolUseFailure`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `ThreadMessage`, `Stop`, `FileChanged`, `CwdChanged`, `Notification`, `PreCompact` and `PostCompact`. A handler can deny, ask, allow, replace a tool's input, add context, or end the turn. A deny from any hook wins. `approve` and `block` are read as allow and deny, and so is `hookSpecificOutput.decision.behavior`; a decision that is none of these counts as that hook having failed. A command hook that times out is killed with the processes it started, and its output is kept to 1,000,000 characters. Calls a program makes inside `execute_js` raise `PreToolUse` and `PostToolUse` under the tool they stand for (`fs.read` as `read`, `git.*` as `shell`, an MCP function under its tool's name), and a deny refuses the call; there a hook's changed input is ignored and its allow does not lift an ask.
+
+Hook modules and project tools are trusted with their folders: every loadable file under `.lether/hooks` and `.lether/tools` is part of what is trusted, and a module that imports a file from outside its folder is not loaded, with the reason in the trust question. Trust is recorded for what was shown; if the project changed while the question was open, it is asked again.
 
 ## Limits
 
 - Threads, background children and MCP connections live in the process that runs Lether; nothing outlives it except the store and worktrees.
+- An MCP server that stops is started again on the next call to it; one that will not start is marked failed. A call that was running when it stopped is not sent again, and a cancelled call is abandoned here but may still finish on the server.
 - The workbench's full command logs are not redacted; results, events and stored conversations are.
 - The code index serves the primary checkout, not a child's worktree.
 - Read roots apply to `read` and to read-only shell commands; `glob`, `grep` and `code` look only inside the project.
