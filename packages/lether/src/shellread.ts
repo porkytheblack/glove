@@ -7,15 +7,20 @@
  * `read .env` gets. Recognition is by allowlist: a flag, a word or a form not
  * listed here makes the command an ordinary command again, which asks.
  */
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { physicalPath, rootRelative, within as inside } from "./physical.js";
+
+/** The environment a command runs with: what its name finds on PATH and what configuration it reads. */
+export type CommandEnv = Readonly<Record<string, string | undefined>>;
 
 /** What the policy may ask about the file system to decide an inspection command. */
 export interface PathProbe {
   /**
    * A path argument as root-relative paths: as written and, when a link inside the project
-   * leads elsewhere, where it leads too. Undefined when it lies outside the root.
+   * leads elsewhere, where it leads too. Undefined when it lies outside the root, or names
+   * something other than a file or directory (a FIFO or device would hang the command).
    */
   resolve(path: string, cwd: string): string[] | undefined;
   /** True for an existing directory (root-relative). */
@@ -25,30 +30,131 @@ export interface PathProbe {
   /** Every file under a directory, root-relative; undefined when there are too many or a link is among them. */
   filesUnder(path: string): string[] | undefined;
   /** Files `git diff` can show: the index and HEAD. Undefined when git cannot say. */
-  tracked(): string[] | undefined;
+  tracked(env?: CommandEnv): string[] | undefined;
+  /**
+   * Why a program name, run with `env`, might not be the system's own program
+   * (found on PATH inside the project, through a relative PATH entry, or shadowed by an
+   * exported function); undefined when it is.
+   */
+  programHazard(name: string, env: CommandEnv): string | undefined;
+  /**
+   * Why git, run from `cwd`, might run something the repository names (a repository
+   * planted below the root, exec-capable keys in the repository's own configuration,
+   * configuration included from the working tree, submodules); undefined when it would not.
+   */
+  gitHazard(cwd: string, env: CommandEnv): string | undefined;
 }
 
 /** Most entries a recursive search may cover before it is asked about instead. */
 const WALK_LIMIT = 5000;
 
+/** Builtins of bash: no PATH lookup, though an exported function can still stand in for one. */
+const BUILTINS: ReadonlySet<string> = new Set(["cd", "pwd", "true", "false"]);
+
+/**
+ * Variables that name a file a program reads its configuration or its code
+ * from. One that points into the project lets an edit change what an allowed
+ * command does; a relative one points wherever the command runs.
+ */
+const FILE_VARIABLES: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "*": ["BASH_ENV", "ENV"],
+  rg: ["RIPGREP_CONFIG_PATH"],
+  file: ["MAGIC"],
+  git: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG", "GIT_EXEC_PATH", "GIT_EXTERNAL_DIFF", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PAGER", "PAGER"],
+};
+/** Variables that change what a program reads, whatever their value. */
+const CHANGES_WHAT_IS_READ: Readonly<Record<string, ReadonlyArray<string>>> = {
+  // With it, options after an operand are operands: "-n" in `cat a -n` would be a file.
+  "*": ["POSIXLY_CORRECT"],
+  // Old greps read options from it, -r and -f included.
+  grep: ["GREP_OPTIONS"],
+  // Another repository than the one the checks below looked at.
+  git: ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE"],
+};
+
+/**
+ * Keys of git configuration that make status, diff, log, show, blame or
+ * ls-files run a program. Trusted in the user's own (global, system)
+ * configuration; in the repository's, they are the repository's code.
+ */
+function execKey(key: string, value: string): boolean {
+  const name = key.toLowerCase();
+  if (name === "core.fsmonitor") return !/^(true|false|yes|no|on|off|1|0|)$/i.test(value.trim());
+  return name === "diff.external" || name === "core.worktree"
+    || /^diff\..+\.(command|textconv)$/.test(name)
+    || /^filter\..+\.(clean|smudge|process)$/.test(name)
+    || /^gpg(\..+)?\.program$/.test(name);
+}
+
+/** A program's first hit on PATH, or why it cannot be trusted to be the system's. */
+function findProgram(name: string, env: CommandEnv, top: string | undefined): { path: string } | { hazard: string } {
+  if (env[`BASH_FUNC_${name}%%`] !== undefined || env[`BASH_FUNC_${name}()`] !== undefined) return { hazard: `an exported shell function stands in for ${name}` };
+  if (BUILTINS.has(name)) return { path: name };
+  for (const entry of (env.PATH ?? "").split(":")) {
+    // An empty or relative entry searches wherever the command runs: inside the project.
+    if (!entry || !isAbsolute(entry)) return { hazard: `PATH has the relative entry "${entry}", so ${name} may be found in the project` };
+    const candidate = join(entry, name);
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+    } catch {
+      continue;
+    }
+    const physical = physicalPath(candidate);
+    if (top !== undefined && (physical === undefined || inside(top, physical))) return { hazard: `${name} on PATH is ${rootRelative(top, physical ?? candidate)}, inside the project` };
+    return { path: candidate };
+  }
+  return { hazard: `${name} is not on PATH` };
+}
+
+/** Why an inspection program cannot be trusted to do only what its words say; undefined when it can. */
+function environmentHazard(name: string, env: CommandEnv, top: string | undefined): string | undefined {
+  for (const variable of [...CHANGES_WHAT_IS_READ["*"]!, ...(CHANGES_WHAT_IS_READ[name] ?? [])]) {
+    if (env[variable]) return `${variable} is set`;
+  }
+  for (const variable of [...FILE_VARIABLES["*"]!, ...(FILE_VARIABLES[name] ?? [])]) {
+    const value = env[variable];
+    if (!value) continue;
+    // A command line (GIT_SSH_COMMAND) or a list (MAGIC): any word that names a project path counts.
+    for (const word of value.split(/[\s:]+/).filter(Boolean)) {
+      if (!isAbsolute(word)) {
+        if (/^[\w.-]+$/.test(word) && !word.includes("/") && variable.endsWith("COMMAND")) continue;
+        return `${variable} names the relative path ${word}`;
+      }
+      const physical = physicalPath(word);
+      if (top !== undefined && (physical === undefined || inside(top, physical))) return `${variable} names a file inside the project`;
+    }
+  }
+  const found = findProgram(name, env, top);
+  return "hazard" in found ? found.hazard : undefined;
+}
+
 /** A probe over a project root, as the session uses it. */
 export function fsProbe(root: string): PathProbe {
   const top = realpathSync(resolve(root));
-  const within = (absolute: string) => absolute === top || absolute.startsWith(top + sep);
-  const rel = (absolute: string) => relative(top, absolute).split(sep).join("/") || ".";
+  const within = (absolute: string) => inside(top, absolute);
+  const rel = (absolute: string) => rootRelative(top, absolute);
+  /** Run git for the probe itself: the system's git, never the repository's fsmonitor. */
+  const git = (args: string[], env: CommandEnv): string => {
+    const found = findProgram("git", env, top);
+    if ("hazard" in found) throw new Error(found.hazard);
+    const clean: NodeJS.ProcessEnv = { ...env };
+    delete clean.NODE_TEST_CONTEXT;
+    return execFileSync(found.path, ["-c", "core.fsmonitor=false", ...args], { cwd: top, env: clean, stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" });
+  };
   return {
     resolve(path, cwd) {
       const absolute = isAbsolute(path) ? resolve(path) : resolve(top, cwd, path);
       if (!within(absolute)) return undefined;
-      let existing = absolute;
-      while (!existsSync(existing) && existing !== top) existing = resolve(existing, "..");
-      let real: string;
-      try { real = realpathSync(existing); } catch { return undefined; }
-      if (!within(real)) return undefined;
+      const real = physicalPath(absolute);
+      if (real === undefined || !within(real)) return undefined;
+      try {
+        const stat = statSync(real);
+        if (!stat.isFile() && !stat.isDirectory()) return undefined;
+      } catch { /* not there yet */ }
       const paths = [rel(absolute)];
       // A link inside the root is decided as what it names, too.
-      const target = existing === absolute ? real : join(real, relative(existing, absolute));
-      if (rel(target) !== paths[0]) paths.push(rel(target));
+      if (rel(real) !== paths[0]) paths.push(rel(real));
       return paths;
     },
     isDirectory(path) {
@@ -77,16 +183,73 @@ export function fsProbe(root: string): PathProbe {
       try { if (lstatSync(join(top, path)).isSymbolicLink()) return undefined; } catch { return undefined; }
       return files;
     },
-    tracked() {
-      const run = (args: string[]) => execFileSync("git", args, { cwd: top, stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" });
+    tracked(env = process.env) {
       try {
-        const index = run(["ls-files", "-z"]).split("\0");
+        const index = git(["ls-files", "-z"], env).split("\0");
         let head: string[] = [];
-        try { head = run(["ls-tree", "-r", "-z", "--name-only", "HEAD"]).split("\0"); } catch { /* no commit yet */ }
+        try { head = git(["ls-tree", "-r", "-z", "--name-only", "HEAD"], env).split("\0"); } catch { /* no commit yet */ }
         return [...new Set([...index, ...head].filter(Boolean))];
       } catch {
         return undefined;
       }
+    },
+    programHazard(name, env) {
+      return environmentHazard(name, env, top);
+    },
+    gitHazard(cwd, env) {
+      const hazard = environmentHazard("git", env, top);
+      if (hazard) return hazard;
+      // Git takes the first repository it finds going up from where it runs: a directory with
+      // .git, or one that looks like a bare repository (HEAD, objects, refs), which plain
+      // files committed to the project can be. Only the root's own may be found.
+      let dir = resolve(top, cwd);
+      if (!within(dir)) return "it runs outside the project";
+      while (dir !== top) {
+        for (const marker of [".git", "HEAD"]) {
+          try { lstatSync(join(dir, marker)); return `${rel(dir)} holds ${marker}, so git would take it for a repository`; } catch { /* absent */ }
+        }
+        dir = dirname(dir);
+      }
+      // The root's .git: a directory, or a file that points out of the working tree (a worktree's).
+      const dotGit = join(top, ".git");
+      let gitDir: string;
+      try {
+        const stat = lstatSync(dotGit);
+        if (stat.isDirectory()) gitDir = dotGit;
+        else if (stat.isFile()) {
+          const named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
+          const target = named === undefined ? undefined : physicalPath(resolve(top, named));
+          if (target === undefined || (within(target) && !inside(dotGit, target))) return "the project's .git file points into the working tree";
+          gitDir = target;
+        } else return "the project's .git is a link";
+      } catch {
+        return "the project root has no .git of its own";
+      }
+      let listing: string;
+      try { listing = git(["config", "--list", "--show-scope", "--show-origin", "--includes", "-z"], env); } catch { return "git could not list its configuration"; }
+      const fields = listing.split("\0");
+      for (let i = 0; i + 2 < fields.length; i += 3) {
+        const scope = fields[i]!;
+        const origin = fields[i + 1]!;
+        const entry = fields[i + 2]!;
+        const cut = entry.indexOf("\n");
+        const key = cut < 0 ? entry : entry.slice(0, cut);
+        const value = cut < 0 ? "" : entry.slice(cut + 1);
+        // Configuration read from a file the model can edit is the model's configuration.
+        if (origin.startsWith("file:")) {
+          const file = physicalPath(resolve(top, origin.slice(5)));
+          if (file === undefined || (within(file) && !inside(gitDir, file) && !inside(dotGit, file))) return `git reads configuration from ${origin.slice(5)}, in the working tree`;
+        }
+        if (scope !== "global" && scope !== "system" && execKey(key, value)) return `the repository's git configuration sets ${key}, which runs a program`;
+      }
+      // Submodules are repositories of their own, with configuration these checks did not read.
+      if (existsSync(join(top, ".gitmodules"))) return "the project has submodules";
+      try {
+        if (/(?:^|\0)160000 /.test(git(["ls-files", "--stage", "-z"], env))) return "the project has submodules";
+      } catch {
+        return "git could not list the index";
+      }
+      return undefined;
     },
   };
 }
@@ -125,6 +288,11 @@ interface Parsed {
   positionals: string[];
   /** Flag name (`n`, `--lines`) to the values it was given; a flag without a value has `""`. */
   flags: Map<string, string[]>;
+  /**
+   * Flags and their values written after an operand. GNU tools permute them back to flags;
+   * BSD and busybox tools do not, and read them as more operands (`cat a -n` opens "-n").
+   */
+  late: string[];
 }
 
 /** Parse words after the command name by a flag allowlist. Undefined for any flag not on it or any word that is not literal. */
@@ -135,38 +303,48 @@ function parseFlags(words: ReadonlyArray<string>, spec: FlagSpec): Parsed | unde
   const literal = words.map(literalWord);
   if (literal.some((word) => word === undefined)) return undefined;
   const list = literal as string[];
+  const late: string[] = [];
   let rest = false;
+  /** The flag word at `i` and any value it takes; the index of its last word, or undefined when it is not allowed. */
+  const flag = (i: number): number | undefined => {
+    const word = list[i]!;
+    if (word.startsWith("--")) {
+      const eq = word.indexOf("=");
+      const name = eq >= 0 ? word.slice(0, eq) : word;
+      // A flag listed both ways (`--stat`, `--stat=…`) takes a value only after "=".
+      if (eq < 0 && spec.long?.includes(name.slice(2))) { add(name); return i; }
+      if (!spec.longValued?.includes(name.slice(2))) return undefined;
+      if (eq >= 0) { add(name, word.slice(eq + 1)); return i; }
+      if (i + 1 >= list.length) return undefined;
+      add(name, list[i + 1]!);
+      return i + 1;
+    }
+    if (spec.numeric && /^-\d+$/.test(word)) { add("n", word.slice(1)); return i; }
+    for (let j = 1; j < word.length; j++) {
+      const char = word[j]!;
+      if (spec.valued?.includes(char)) {
+        const attached = word.slice(j + 1);
+        if (attached) { add(char, attached); return i; }
+        if (i + 1 >= list.length) return undefined;
+        add(char, list[i + 1]!);
+        return i + 1;
+      }
+      if (!spec.bool?.includes(char)) return undefined;
+      add(char);
+    }
+    return i;
+  };
   for (let i = 0; i < list.length; i++) {
     const word = list[i]!;
     // A quoted word is never a flag to the shell, but the program still reads it as one.
     if (rest || word === "-" || !word.startsWith("-")) { positionals.push(word); continue; }
     if (word === "--") { rest = true; continue; }
-    if (word.startsWith("--")) {
-      const eq = word.indexOf("=");
-      const name = eq >= 0 ? word.slice(0, eq) : word;
-      // A flag listed both ways (`--stat`, `--stat=…`) takes a value only after "=".
-      if (eq < 0 && spec.long?.includes(name.slice(2))) { add(name); continue; }
-      if (spec.longValued?.includes(name.slice(2))) {
-        if (eq >= 0) add(name, word.slice(eq + 1));
-        else { if (i + 1 >= list.length) return undefined; add(name, list[++i]!); }
-        continue;
-      }
-      return undefined;
-    }
-    if (spec.numeric && /^-\d+$/.test(word)) { add("n", word.slice(1)); continue; }
-    for (let j = 1; j < word.length; j++) {
-      const char = word[j]!;
-      if (spec.valued?.includes(char)) {
-        const attached = word.slice(j + 1);
-        if (attached) add(char, attached);
-        else { if (i + 1 >= list.length) return undefined; add(char, list[++i]!); }
-        break;
-      }
-      if (!spec.bool?.includes(char)) return undefined;
-      add(char);
-    }
+    const last = flag(i);
+    if (last === undefined) return undefined;
+    if (positionals.length) late.push(...list.slice(i, last + 1));
+    i = last;
   }
-  return { positionals, flags };
+  return { positionals, flags, late };
 }
 
 /** What an inspection command reads: files whose content it shows, and paths it only names or lists. */
@@ -175,7 +353,7 @@ export interface Inspection {
   reads: string[];
 }
 
-type Inspector = (args: string[], cwd: string, probe: PathProbe) => Inspection | undefined;
+type Inspector = (args: string[], cwd: string, probe: PathProbe, env: CommandEnv) => Inspection | undefined;
 
 /** Path arguments as reads, or undefined when one is outside the root. */
 function pathsOf(args: ReadonlyArray<string>, cwd: string, probe: PathProbe): string[] | undefined {
@@ -192,7 +370,7 @@ function pathsOf(args: ReadonlyArray<string>, cwd: string, probe: PathProbe): st
 const files = (spec: FlagSpec): Inspector => (args, cwd, probe) => {
   const parsed = parseFlags(args, spec);
   if (!parsed) return undefined;
-  const reads = pathsOf(parsed.positionals, cwd, probe);
+  const reads = pathsOf([...parsed.positionals, ...parsed.late], cwd, probe);
   return reads ? { reads } : undefined;
 };
 
@@ -228,7 +406,7 @@ function grep(args: string[], cwd: string, probe: PathProbe): Inspection | undef
   const recursive = flags.has("r") || flags.has("R") || flags.has("--recursive");
   const given = flags.has("e") || flags.has("--regexp");
   if (!given && !parsed.positionals.length) return undefined;
-  const positionals = given ? parsed.positionals : parsed.positionals.slice(1);
+  const positionals = [...(given ? parsed.positionals : parsed.positionals.slice(1)), ...parsed.late];
   if (!recursive) {
     const reads = pathsOf(positionals, cwd, probe);
     return reads ? { reads } : undefined;
@@ -308,8 +486,12 @@ function find(args: string[], cwd: string, probe: PathProbe): Inspection | undef
 /** Global git options allowed before the subcommand: none that change what runs or where. */
 const GIT_GLOBAL = new Set(["--no-pager"]);
 
-/** Flags that only choose what metadata to print. */
-const GIT_FORMAT_LONG = ["no-color", "oneline", "abbrev-commit", "no-abbrev-commit", "stat", "shortstat", "numstat", "name-only", "name-status", "summary", "graph", "all", "reverse", "no-merges", "merges", "first-parent", "topo-order", "date-order", "decorate", "no-decorate", "all-match", "invert-grep", "regexp-ignore-case", "patch", "no-patch", "full-diff", "follow", "word-diff", "minimal", "patience", "histogram", "ignore-all-space", "ignore-space-change", "relative", "cached", "staged", "exit-code", "quiet", "check", "find-renames", "no-renames", "full-index", "raw", "cc", "source", "children", "parents", "left-right", "cherry-pick", "boundary", "no-walk"];
+/**
+ * Flags that only choose what metadata to print. Not --full-diff or --follow:
+ * both show patches of paths other than the ones named (every file a commit
+ * touched; the file under its earlier names), which the read rules never saw.
+ */
+const GIT_FORMAT_LONG = ["no-color", "oneline", "abbrev-commit", "no-abbrev-commit", "stat", "shortstat", "numstat", "name-only", "name-status", "summary", "graph", "all", "reverse", "no-merges", "merges", "first-parent", "topo-order", "date-order", "decorate", "no-decorate", "all-match", "invert-grep", "regexp-ignore-case", "patch", "no-patch", "word-diff", "minimal", "patience", "histogram", "ignore-all-space", "ignore-space-change", "relative", "cached", "staged", "exit-code", "quiet", "check", "find-renames", "no-renames", "full-index", "raw", "cc", "source", "children", "parents", "left-right", "cherry-pick", "boundary", "no-walk"];
 const GIT_FORMAT_VALUED = ["format", "pretty", "max-count", "skip", "since", "until", "after", "before", "author", "committer", "grep", "date", "decorate", "color", "unified", "word-diff", "diff-filter", "stat", "abbrev", "find-renames", "relative", "diff-algorithm", "encoding"];
 
 /** Options that print file content (a patch, a pickaxe search, line history). */
@@ -318,7 +500,21 @@ const SHOWS_CONTENT = (flags: Map<string, string[]>): boolean =>
 const NAMES_ONLY = (flags: Map<string, string[]>): boolean =>
   ["--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--summary", "--quiet", "--no-patch", "s"].some((name) => flags.has(name));
 
-function git(args: string[], cwd: string, probe: PathProbe): Inspection | undefined {
+function git(args: string[], cwd: string, probe: PathProbe, env: CommandEnv): Inspection | undefined {
+  const decided = gitReads(args, cwd, probe, env);
+  // Whatever it reads, git must not be able to run something the repository names.
+  return decided && probe.gitHazard(cwd, env) === undefined ? decided : undefined;
+}
+
+/** `rev:path` and `:path` (and the index stage form `:2:path`) as the path they print. */
+function revisionPath(word: string): string | undefined {
+  if (!/^[^:]*:./.test(word)) return undefined;
+  let path = word.slice(word.indexOf(":") + 1);
+  if (word.startsWith(":") && /^[0-3]:/.test(path)) path = path.slice(2);
+  return path;
+}
+
+function gitReads(args: string[], cwd: string, probe: PathProbe, env: CommandEnv): Inspection | undefined {
   let i = 0;
   while (i < args.length && GIT_GLOBAL.has(args[i]!)) i++;
   const sub = args[i];
@@ -378,16 +574,22 @@ function git(args: string[], cwd: string, probe: PathProbe): Inspection | undefi
       if (!parsed) return undefined;
       const { flags } = parsed;
       const words = parsed.positionals;
-      // `git show rev:path` prints the file at that revision.
-      const revPaths = words.filter((word) => /^[^:]*:./.test(word)).map((word) => word.slice(word.indexOf(":") + 1));
-      const named = asPaths([...literalSpecs, ...revPaths, ...words.filter((word) => !word.includes(":"))]);
-      if (!named) return undefined;
+      // `git show rev:path` prints the file at that revision. The path is from the top of the
+      // repository unless it starts with ./ or ../, which git reads from where it runs.
+      const revPaths = words.map(revisionPath).filter((path): path is string => path !== undefined);
+      if (revPaths.some((path) => path.startsWith(":") || /[*?[\]]/.test(path))) return undefined;
+      const fromTop = pathsOf(revPaths.filter((path) => !/^\.\.?(?:\/|$)/.test(path)), ".", probe);
+      const fromHere = pathsOf(revPaths.filter((path) => /^\.\.?(?:\/|$)/.test(path)), cwd, probe);
+      const plain = asPaths([...literalSpecs, ...words.filter((word) => !word.includes(":"))]);
+      if (!plain || !fromTop || !fromHere) return undefined;
+      const named = [...plain, ...fromTop, ...fromHere];
       const content = sub === "log" ? SHOWS_CONTENT(flags) : !NAMES_ONLY(flags) || SHOWS_CONTENT(flags);
       if (!content) return { reads: named.length ? named : ["."] };
       // A patch shows the files it names; one that names none shows whatever changed. Git reads
       // a word as a path when it is one on disk (a word that is both is an error), so words that
       // all exist name files, and anything else is a revision whose whole patch would be shown.
-      const allPaths = words.every((word) => !word.includes(":") && probe.resolve(word, cwd)?.every((path) => probe.exists(path)));
+      const isPath = (word: string) => !word.includes(":") && probe.resolve(word, cwd)?.every((path) => probe.exists(path)) === true;
+      const allPaths = words.every(isPath);
       const narrowed = literalSpecs.length > 0 || revPaths.length > 0 || (words.length > 0 && allPaths);
       // Plain `git diff` (or --cached) can show only files git tracks now.
       if (!narrowed && !(sub === "diff" && !words.length)) return undefined;
@@ -396,7 +598,11 @@ function git(args: string[], cwd: string, probe: PathProbe): Inspection | undefi
       // A directory stands for the files in it. History can hold files deleted since, which only
       // a diff of the files as they are now is sure not to show.
       if (sub !== "diff") return undefined;
-      const tracked = probe.tracked();
+      // Against an older revision the directory held files that are gone now: tracked() lists
+      // only what the index and HEAD hold.
+      if (words.some((word) => !isPath(word) && word !== "HEAD")) return undefined;
+      if (probe.gitHazard(cwd, env) !== undefined) return undefined;
+      const tracked = probe.tracked(env);
       if (!tracked) return undefined;
       const inside = tracked.filter((file) => directories.some((dir) => dir === "." || file === dir || file.startsWith(`${dir}/`)));
       return { reads: [...named, ...(narrowed ? [] : ["."]), ...inside] };
@@ -415,7 +621,7 @@ const INSPECTORS: Record<string, Inspector> = {
       longValued: ["color", "sort", "format", "time-style", "indicator-style"],
     });
     if (!parsed) return undefined;
-    const reads = pathsOf(parsed.positionals.length ? parsed.positionals : ["."], cwd, probe);
+    const reads = pathsOf([...(parsed.positionals.length ? parsed.positionals : ["."]), ...parsed.late], cwd, probe);
     return reads ? { reads } : undefined;
   },
   cat: files({ bool: "nbsETAvet", long: ["number", "number-nonblank", "show-all", "squeeze-blank", "show-ends", "show-tabs"] }),
@@ -432,16 +638,19 @@ const INSPECTORS: Record<string, Inspector> = {
  * undefined otherwise. `words` are as `splitCommand` gives them (quotes kept).
  * `cd` is not here: whether it is harmless depends on what follows it.
  */
-export function inspection(words: ReadonlyArray<string>, cwd: string, probe: PathProbe): Inspection | undefined {
+export function inspection(words: ReadonlyArray<string>, cwd: string, probe: PathProbe, env: CommandEnv = process.env): Inspection | undefined {
   const list = words[0] === "!" ? words.slice(1) : [...words];
   const name = list[0];
   if (name === undefined || !Object.hasOwn(INSPECTORS, name)) return undefined;
-  return INSPECTORS[name]!(list.slice(1), cwd, probe);
+  const decided = INSPECTORS[name]!(list.slice(1), cwd, probe, env);
+  // The name must run the system's program, reading no configuration the project can write.
+  return decided && probe.programHazard(name, env) === undefined ? decided : undefined;
 }
 
 /** `cd <dir>` to a directory inside the project, as root-relative paths; undefined otherwise. */
-export function changeDirectory(words: ReadonlyArray<string>, cwd: string, probe: PathProbe): string[] | undefined {
+export function changeDirectory(words: ReadonlyArray<string>, cwd: string, probe: PathProbe, env: CommandEnv = process.env): string[] | undefined {
   if (words[0] !== "cd" || words.length !== 2) return undefined;
+  if (probe.programHazard("cd", env) !== undefined) return undefined;
   const target = literalWord(words[1]!);
   if (target === undefined || target === "-" || target.startsWith("-")) return undefined;
   const resolved = probe.resolve(target, cwd);
@@ -471,11 +680,17 @@ const FILTERS: Record<string, FlagSpec & { maxPositionals: number; pattern?: boo
  * (`tail -40`, `grep -v ok`, `wc -l`): placed after a pipe, it opens no file
  * and runs nothing, so it cannot widen what the command before it does.
  */
-export function isOutputFilter(words: ReadonlyArray<string>): boolean {
+export function isOutputFilter(words: ReadonlyArray<string>, context?: { env: CommandEnv; probe?: PathProbe }): boolean {
   const spec = FILTERS[words[0] ?? ""];
   if (!spec || !Object.hasOwn(FILTERS, words[0]!)) return false;
   const parsed = parseFlags(words.slice(1), spec);
-  if (!parsed) return false;
+  // A flag after an operand is one more operand to a tool that does not permute: a file.
+  if (!parsed || parsed.late.length) return false;
+  // Without a probe only the PATH's shape can be checked: no root to say what is inside.
+  if (context) {
+    const hazard = context.probe ? context.probe.programHazard(words[0]!, context.env) : environmentHazard(words[0]!, context.env, undefined);
+    if (hazard !== undefined) return false;
+  }
   let max = spec.maxPositionals;
   // With -e the pattern is given, so no positional is left for it.
   if (spec.pattern && (parsed.flags.has("e") || parsed.flags.has("--regexp"))) max = 0;

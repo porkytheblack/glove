@@ -77,6 +77,8 @@ const READS: ReadonlyArray<string> = [
   "node --test |& tail -3",
   "node --test 2>&1 | sort | uniq -c | wc -l",
   "node --test | cut -c1-80 | tr a-z A-Z",
+  "node --test 2>&1 | tail -5; echo \"exit=$?\"",
+  "ls src; echo ---; cat README.md",
 ];
 
 /** One step past a read: a write, an escape, a secret or a program to run. None may be allowed. */
@@ -126,6 +128,13 @@ const NEAR_MISSES: ReadonlyArray<string> = [
   "FOO=1 ls",
   "cat src/a.js > /tmp/x",
   "file -z src/a.js",
+  // Found in review: other paths' history, files that are flags to BSD tools, stage paths.
+  "git log -p --full-diff src/a.js",
+  "git log -p --follow src/a.js",
+  "git show :0:.env",
+  "cat src/a.js -n .env",
+  "echo $HOME",
+  "echo x > out.txt",
 ];
 
 test("read-only inspection and output filters are decided as reads", () => {

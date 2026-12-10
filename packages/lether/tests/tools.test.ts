@@ -92,10 +92,10 @@ test("the policy decides before the tool runs: deny, ask with nobody there, ask 
   assert.equal(headless.session.mutations, 0);
 
   const asked: string[] = [];
-  const attended = bench({ "a.txt": "a\n" }, { mode: "default", approve: ({ call }) => { asked.push(call.command ?? call.tool); return call.command === "echo yes"; } });
-  assert.equal((await attended.call(shellTool(attended.session, attended.thread), { command: "echo yes" })).status, "success");
-  assert.match((await attended.call(shellTool(attended.session, attended.thread), { command: "echo no" })).message!, /declined/);
-  assert.deepEqual(asked, ["echo yes", "echo no"]);
+  const attended = bench({ "a.txt": "a\n" }, { mode: "default", approve: ({ call }) => { asked.push(call.command ?? call.tool); return call.command === "printf yes"; } });
+  assert.equal((await attended.call(shellTool(attended.session, attended.thread), { command: "printf yes" })).status, "success");
+  assert.match((await attended.call(shellTool(attended.session, attended.thread), { command: "printf no" })).message!, /declined/);
+  assert.deepEqual(asked, ["printf yes", "printf no"]);
 });
 
 test("hooks can block a call, rewrite its input, and add context to its result", async () => {

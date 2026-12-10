@@ -108,10 +108,10 @@ test("events: a background report that arrives as an event during the parent's t
 test("events: a child waiting on approval at dispose is answered once the surface cancels, and dispose is prompt", async (t) => {
   const model = new ScriptedModel({
     root: [
-      { call: "agent", input: { runs: [{ name: "slow", background: true, detach: true, isolation: "worktree", tools: ["shell"], goal: "Run echo hi." }] } },
+      { call: "agent", input: { runs: [{ name: "slow", background: true, detach: true, isolation: "worktree", tools: ["shell"], goal: "Run printf hi." }] } },
       { say: "Started it." },
     ],
-    th_2: [{ call: "shell", input: { command: "echo hi" } }, { say: "done" }],
+    th_2: [{ call: "shell", input: { command: "printf hi" } }, { say: "done" }],
   });
   const { agent, interactions, seen } = rig(model, { lether: { mode: "default" } });
   t.after(() => agent.dispose());

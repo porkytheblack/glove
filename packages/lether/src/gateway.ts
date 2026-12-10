@@ -113,6 +113,12 @@ const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
 /** Calls that change, or may change, files: the ones checkpoints and change records are about. */
 const MUTATING: ReadonlySet<CallKind> = new Set(["edit", "shell"]);
 
+/** What a person or surface said with an approval answer, as the model may see it: redacted, at most 500 characters. */
+export function approvalNote(answer: boolean | { allow: boolean; reason?: string }, redact: (text: string) => string): string | undefined {
+  const raw = typeof answer === "boolean" ? undefined : answer.reason?.trim();
+  return raw ? bound(redact(raw), 500) : undefined;
+}
+
 /** `text` in at most `max` characters: its start and its end, with a note of what was cut between them. */
 function bound(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -198,6 +204,8 @@ export class Gateway {
   private readonly maxResultChars: number;
   private readonly stopped: (() => string | undefined) | undefined;
   private readonly halt: ((reason: string) => void) | undefined;
+  /** Calls the policy refused, by tool and input, to tell a model that repeats one unchanged. */
+  private readonly refused = new Set<string>();
 
   constructor(
     private readonly session: Session,
@@ -359,8 +367,7 @@ export class Gateway {
         const answer = await session.approve({ thread: thread.id, call, input, verdict });
         const allowed = typeof answer === "boolean" ? answer : answer.allow;
         // A person's or surface's note goes to the model: never a secret, never a wall of text.
-        const raw = typeof answer === "boolean" ? undefined : answer.reason?.trim();
-        const note = raw ? bound(session.redact(raw), 500) : undefined;
+        const note = approvalNote(answer, (text) => session.redact(text));
         verdict = allowed
           ? { decision: "allow", reason: note || "Approved." }
           : { decision: "deny", reason: note ? `${note}${/[.!?]$/.test(note) ? "" : "."} Do not retry it unchanged; ask what they want instead.` : "The user declined this call. Do not retry it unchanged; ask what they want instead." };
@@ -369,7 +376,16 @@ export class Gateway {
     if (verdict.decision === "deny") {
       let extra: string | undefined;
       try { extra = await hint?.(input, verdict.reason); } catch { extra = undefined; }
-      return refuse("deny", `Not run: ${verdict.reason}${extra ? `\n${extra}` : ""}`);
+      // A model that sends a refused call again unchanged gets the same answer: say so plainly.
+      let key: string | undefined;
+      try { key = `${name}\u0000${JSON.stringify(input)}`; } catch { key = undefined; }
+      const again = key !== undefined && this.refused.has(key);
+      if (key !== undefined) this.remember(key);
+      const subject = "subject" in verdict && typeof verdict.subject === "string" ? verdict.subject : undefined;
+      const repeat = again
+        ? `\nThis exact call was refused before and will be refused again if sent unchanged.${subject && subject !== call.command ? ` The part refused is \`${subject}\`: run the other parts on their own, without it.` : " Change it, or do the job another way."}`
+        : "";
+      return refuse("deny", `Not run: ${verdict.reason}${extra ? `\n${extra}` : ""}${repeat}`);
     }
     const out = this.stopped?.();
     if (out) return refuse("deny", `Not run: ${out} End your turn now with a report of what you did and what is left.`);
@@ -424,6 +440,12 @@ export class Gateway {
     // result shrinks by having its data replaced with the summary. So the
     // full text goes in data only, and the message is one short headline.
     return { status: "error", message: headline(name, text), data: text, generateSummaryArgs };
+  }
+
+  private remember(key: string): void {
+    this.refused.add(key);
+    // A few hundred refusals is far past any one task; the oldest matter least.
+    if (this.refused.size > 256) this.refused.delete(this.refused.values().next().value!);
   }
 
   /** What a mutating call changed: the files the thread worked on, and changes that weaken checks. */

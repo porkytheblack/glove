@@ -94,7 +94,8 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
       return input;
     },
     shape: `{"path":"a.ts"} or {"files":["a.ts",{"path":"b.ts","offset":40,"limit":80}]}`,
-    describe: (input) => ({ paths: [...new Set(readItems(input).map((item) => workbench.relative(item.path)))] }),
+    // A link is decided as the file it leads to as well: `notes.txt` linked to `.env` is a read of `.env`.
+    describe: (input) => ({ paths: [...new Set(readItems(input).flatMap((item) => workbench.decisionPaths(item.path)))] }),
     async run(input) {
       const items = readItems(input);
       if (!items.length) return fail("Give path, or files with at least one entry.");
@@ -169,7 +170,7 @@ export function writeTool(session: Session, thread: LetherThread): ZodLetherTool
     description: "Create a file, or replace the whole content of one you have read. Prefer edit for a change to part of a file.",
     inputSchema: z.object({ path: z.string(), content: z.string() }),
     kind: "edit",
-    describe: (input) => ({ paths: [workbench.relative(input.path)] }),
+    describe: (input) => ({ paths: workbench.decisionPaths(input.path) }),
     async run(input) {
       const path = workbench.relative(input.path);
       const stale = await staleRead(session, workbench, path, input.path);
@@ -231,7 +232,7 @@ export function editTool(session: Session, thread: LetherThread): ZodLetherTool<
     kind: "edit",
     describe: (input) => {
       const items = editItems(input);
-      return typeof items === "string" ? {} : { paths: [...new Set(items.map((item) => workbench.relative(item.path)))] };
+      return typeof items === "string" ? {} : { paths: [...new Set(items.flatMap((item) => workbench.decisionPaths(item.path)))] };
     },
     async run(input) {
       const items = editItems(input);
@@ -341,7 +342,8 @@ export function grepTool(session: Session, thread: LetherThread): ZodLetherTool<
       if (typeof input.patterns === "string") input.patterns = [input.patterns];
       return input;
     },
-    describe: (input) => (input.path ? { paths: [workbench.relative(input.path)] } : {}),
+    // The read rules govern what it may open: `deny: ["read(*.pem)"]` holds for grep too.
+    describe: (input) => (input.path ? { paths: workbench.decisionPaths(input.path), tool: "read" } : { tool: "read" }),
     async run(input, signal) {
       const patterns = [...(input.pattern !== undefined ? [input.pattern] : []), ...(input.patterns ?? [])];
       if (!patterns.length) return fail("Give pattern, or patterns with at least one entry.");
@@ -350,16 +352,25 @@ export function grepTool(session: Session, thread: LetherThread): ZodLetherTool<
       const sections: string[] = [];
       const counts: string[] = [];
       let allOk = true;
+      // A search opens every file under its path. When the read rules refuse some of them, it
+      // searches the others by name instead, so a denied file is never opened.
+      const scope = await searchScope(session, thread, workbench, target, input.glob, signal);
+      if (typeof scope === "string") return fail(scope);
       for (const pattern of patterns) {
         const args = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300", "--max-count", "50"];
         if (input.ignoreCase) args.push("--ignore-case");
         if (input.context) args.push("--context", String(input.context));
-        if (input.glob) args.push("--glob", input.glob);
-        args.push("-e", pattern, "--", target);
-        let result = await workbench.run("rg", args, { cwd: ".", maxOutput, ...(signal ? { signal } : {}) });
+        if (input.glob && !scope.files) args.push("--glob", input.glob);
+        // Named files are searched with a file name on each line, as a directory search prints them.
+        args.push(...(scope.files ? ["--with-filename"] : []), "-e", pattern, "--", ...(scope.files ?? [target]));
+        let result = scope.files?.length === 0
+          ? { exit: 1, output: "", truncated: false, durationMs: 0, timedOut: false }
+          : await workbench.run("rg", args, { cwd: ".", maxOutput, ...(signal ? { signal } : {}) });
         if (result.exit === 127) {
-          const fallback = ["-rnE", ...(input.ignoreCase ? ["-i"] : []), ...(input.glob ? [`--include=${input.glob}`] : []), "--exclude-dir=.git", "--exclude-dir=node_modules", "-e", pattern, "--", target];
-          result = await workbench.run("grep", fallback, { cwd: ".", maxOutput, ...(signal ? { signal } : {}) });
+          const files = scope.files ?? (await listedUnder(session, thread, workbench, target, input.glob));
+          if (typeof files === "string") return fail(files);
+          const fallback = ["-nHE", ...(input.ignoreCase ? ["-i"] : []), "-e", pattern, "--", ...files];
+          result = files.length ? await workbench.run("grep", fallback, { cwd: ".", maxOutput, ...(signal ? { signal } : {}) }) : { exit: 1, output: "", truncated: false, durationMs: 0, timedOut: false };
         }
         let text: string;
         if (result.exit === 1 && !result.output.trim()) {
@@ -376,9 +387,41 @@ export function grepTool(session: Session, thread: LetherThread): ZodLetherTool<
         }
         sections.push(patterns.length > 1 ? `==> ${pattern} <==\n${text}` : text);
       }
-      return { ok: allOk, text: sections.join("\n\n"), summary: `grep ${counts.join("; ")}` };
+      const left = scope.left ? `\n(${scope.left} file${scope.left === 1 ? "" : "s"} the read rules deny ${scope.left === 1 ? "was" : "were"} not searched.)` : "";
+      return { ok: allOk, text: sections.join("\n\n") + left, summary: `grep ${counts.join("; ")}` };
     },
   };
+}
+
+/** Most files a search names one by one when the read rules leave some out. */
+const SEARCH_FILE_LIMIT = 2000;
+
+/** Whether the read rules let this thread open a path (a file a search would open). */
+function readable(session: Session, thread: LetherThread, path: string): boolean {
+  return session.policyFor(thread).decide({ tool: "read", kind: "read", paths: [path], via: "grep" }).decision === "allow";
+}
+
+/**
+ * What a search of `target` may open: everything (`files` absent) when the read rules allow
+ * every file ripgrep would open there, otherwise the files they allow, by name. A string is
+ * why the search cannot be made.
+ */
+async function searchScope(session: Session, thread: LetherThread, workbench: HostWorkbench, target: string, glob: string | undefined, signal?: AbortSignal): Promise<{ files?: string[]; left?: number } | string> {
+  const listed = await workbench.run("rg", ["--files", "--color", "never", ...(glob ? ["--glob", glob] : []), "--", target], { cwd: ".", maxOutput: 4_000_000, ...(signal ? { signal } : {}) });
+  if (listed.exit === 127) return {};
+  if (listed.truncated) return `Too many files under ${target} to check against the read rules; give a narrower path or glob.`;
+  const files = listed.output.split("\n").map((line) => line.trim().replace(/^\.\//, "")).filter(Boolean);
+  const allowed = files.filter((file) => readable(session, thread, file));
+  if (allowed.length === files.length) return {};
+  if (allowed.length > SEARCH_FILE_LIMIT) return `The read rules leave out some files under ${target}, and ${allowed.length} others are too many to name; give a narrower path or glob.`;
+  return { files: allowed, left: files.length - allowed.length };
+}
+
+/** Files under `target` the read rules allow, for a search without ripgrep. */
+async function listedUnder(session: Session, thread: LetherThread, workbench: HostWorkbench, target: string, glob: string | undefined): Promise<string[] | string> {
+  const under = (await workbench.listFiles()).filter((file) => (target === "." || file === target || file.startsWith(`${target}/`)) && (!glob || matchPath(glob, file)));
+  const allowed = under.filter((file) => readable(session, thread, file));
+  return allowed.length > SEARCH_FILE_LIMIT ? `Too many files under ${target} to search without ripgrep; give a narrower path or glob.` : allowed;
 }
 
 /** Commands named by an open task's `command` acceptance: their results are evidence too. */
@@ -451,7 +494,7 @@ function shellRefusalHint(session: Session, workbench: HostWorkbench, command: s
     return `This is the project's ${check.check} check: run verify ${JSON.stringify(input)} instead. It is allowed, and its result is recorded as evidence.`;
   }
   const first = splitCommand(command).parts[0]?.words[0];
-  if (first && INSPECTION_WORDS.has(first)) return "Use read, glob and grep to look at files; plain ls, cat, grep, find and git status/diff/log are allowed only on their own or piped into filters such as head.";
+  if (first && INSPECTION_WORDS.has(first)) return "Use read, glob and grep to look at files; ls, cat, grep, find and git status/diff/log run without asking when every part of the line does, so run the refused part on its own or leave it out.";
   return undefined;
 }
 
@@ -496,7 +539,7 @@ export function shellTool(session: Session, thread: LetherThread): ZodLetherTool
     describe: (input) => {
       const command = target(input);
       // Where it runs: read-only commands are decided as reads of paths relative to it.
-      const where = { cwd: workbench.cwd, root: workbench.root };
+      const where = { cwd: workbench.cwd, root: workbench.root, env: workbench.sessionEnvironment() };
       if (input.command !== undefined) return { command, ...where };
       // Reading or stopping a running job starts nothing: the command was allowed or approved when it
       // started, so asking again would ask a person twice about one command. A deny rule that now
@@ -951,7 +994,7 @@ export function verifyTool(session: Session, thread: LetherThread): ZodLetherToo
         if (chosen !== ".") {
           const own = packageProfile[name];
           // The rules were asked about the project's commands; a package's own must pass them too.
-          if (own && session.policyFor(thread).decide({ tool: "shell", kind: "shell", command: own }).decision === "allow") return { command: own, scope: chosen, cwd: runIn };
+          if (own && session.policyFor(thread).decide({ tool: "shell", kind: "shell", command: own, cwd: runIn, root: workbench.root }).decision === "allow") return { command: own, scope: chosen, cwd: runIn };
           if (input.scope) return session.profile[name] ? { command: session.profile[name]!, scope: chosen, cwd: chosen } : undefined;
         }
         return session.profile[name] ? { command: session.profile[name]!, scope: ".", cwd: "." } : undefined;

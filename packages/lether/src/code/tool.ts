@@ -60,10 +60,10 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
   const workbench = session.workbenchFor(thread);
   const { index } = service;
 
-  const touched = (input: CodeInput): string[] => {
-    const paths = [...(input.path !== undefined ? [input.path] : input.op === "map" ? ["."] : []), ...(input.paths ?? [])];
-    return paths.map((path) => workbench.relative(path));
-  };
+  const named = (input: CodeInput): string[] => [...(input.path !== undefined ? [input.path] : input.op === "map" ? ["."] : []), ...(input.paths ?? [])];
+  const touched = (input: CodeInput): string[] => named(input).map((path) => workbench.relative(path));
+  /** What the rules decide: each path, and where a link among them leads. */
+  const decided = (input: CodeInput): string[] => [...new Set(named(input).flatMap((path) => workbench.decisionPaths(path)))];
 
   /** The read rules, and any rule written for `code` itself, decide what a result may show. */
   const decide = (paths: string[]) => {
@@ -303,16 +303,18 @@ export function codeTool(session: Session, thread: LetherThread, service: CodeSe
     inputSchema: schema,
     kind: "read",
     // `read` rules govern it, so whatever read may not open, code may not either.
-    describe: (input) => ({ paths: touched(input), tool: "read" }),
+    describe: (input) => ({ paths: decided(input), tool: "read" }),
     async run(input, signal) {
       let paths: string[];
+      let decidedPaths: string[];
       try {
         paths = touched(input);
+        decidedPaths = decided(input);
       } catch (cause) {
         return fail(cause instanceof Error ? cause.message : String(cause));
       }
-      if (paths.length) {
-        const verdict = decide(paths);
+      if (decidedPaths.length) {
+        const verdict = decide(decidedPaths);
         if (verdict.decision !== "allow") return fail(`Not run: ${verdict.reason}`);
       }
       service.noticeChanges();

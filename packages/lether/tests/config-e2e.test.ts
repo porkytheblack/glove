@@ -17,7 +17,7 @@ test("an untrusted repository's hooks never run and its allow rules do not apply
   const root = projectIn(home, "repo", {
     "src/a.txt": "alpha\n",
     ".claude/settings.json": json({
-      permissions: { allow: ["Bash(echo hi)"] },
+      permissions: { allow: ["Bash(printf hi)"] },
       hooks: {
         SessionStart: [{ hooks: [{ type: "command", command: touch("project-session") }] }],
         UserPromptSubmit: [{ hooks: [{ type: "command", command: touch("project-prompt") }] }],
@@ -36,7 +36,7 @@ test("an untrusted repository's hooks never run and its allow rules do not apply
   const script = () => new ScriptedModel({
     root: [
       { call: "read", input: { path: "src/a.txt" } },
-      { call: "shell", input: { command: "echo hi" } },
+      { call: "shell", input: { command: "printf hi" } },
       { say: "done" },
     ],
   });

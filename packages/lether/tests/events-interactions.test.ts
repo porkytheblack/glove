@@ -103,13 +103,13 @@ test("interactions: two child threads wait for approval at once and are answered
   const model = new ScriptedModel({
     root: [
       { call: "agent", input: { runs: [
-        { name: "one", isolation: "worktree", tools: ["shell"], goal: "Run echo one." },
-        { name: "two", isolation: "worktree", tools: ["shell"], goal: "Run echo two." },
+        { name: "one", isolation: "worktree", tools: ["shell"], goal: "Run printf one." },
+        { name: "two", isolation: "worktree", tools: ["shell"], goal: "Run printf two." },
       ] } },
       { say: "Both ran." },
     ],
-    th_2: [{ call: "shell", input: { command: "echo one" } }, (view) => ({ say: /one/.test(view.lastResult) && !/declined/.test(view.lastResult) ? "one ran" : "one refused" })],
-    th_3: [{ call: "shell", input: { command: "echo two" } }, (view) => ({ say: /declined/.test(view.lastResult) ? "two refused" : "two ran" })],
+    th_2: [{ call: "shell", input: { command: "printf one" } }, (view) => ({ say: /one/.test(view.lastResult) && !/declined/.test(view.lastResult) ? "one ran" : "one refused" })],
+    th_3: [{ call: "shell", input: { command: "printf two" } }, (view) => ({ say: /declined/.test(view.lastResult) ? "two refused" : "two ran" })],
   });
   const { agent, interactions, seen } = rig(model, { lether: { mode: "default" } });
   t.after(() => agent.dispose());
@@ -119,8 +119,8 @@ test("interactions: two child threads wait for approval at once and are answered
   assert.deepEqual(pending.map((request) => request.thread).sort(), ["th_2", "th_3"]);
   const byThread = new Map(pending.map((request) => [request.thread, request]));
   const one = byThread.get("th_2")!;
-  assert.equal(one.kind === "approval" && one.description, "Run: echo one");
-  assert.deepEqual(one.kind === "approval" && one.alwaysAllow, ["shell(echo one)"]);
+  assert.equal(one.kind === "approval" && one.description, "Run: printf one");
+  assert.deepEqual(one.kind === "approval" && one.alwaysAllow, ["shell(printf one)"]);
   interactions.respond(byThread.get("th_3")!.id, { decision: "deny" });
   interactions.respond(one.id, { decision: "allow" });
   await running;

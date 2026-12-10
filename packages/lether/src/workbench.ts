@@ -15,6 +15,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { physicalPath, rootRelative } from "./physical.js";
 import { Job, type JobInfo, type JobRead } from "./workbench/jobs.js";
 import { ShellEnvironment, envCaptureScript, parseCapture } from "./workbench/shell-env.js";
 import { ChangeWatcher, inside, type ExternalChangeListener } from "./workbench/watcher.js";
@@ -214,16 +215,29 @@ export class HostWorkbench {
     const absolute = isAbsolute(path) ? resolve(path) : resolve(this.root, from, path);
     const within = (candidate: string) => candidate === this.root || candidate.startsWith(this.root + sep);
     if (!within(absolute)) throw new PathError(`${path} is outside the project root.`);
-    // A link inside the root must not lead out of it: check the nearest existing ancestor.
-    let existing = absolute;
-    while (!existsSync(existing) && existing !== this.root) existing = dirname(existing);
-    if (!within(realpathSync(existing))) throw new PathError(`${path} leaves the project root through a link.`);
+    // A link inside the root must not lead out of it, a dangling one included: writing through it creates its target.
+    const physical = physicalPath(absolute);
+    if (physical === undefined || !within(physical)) throw new PathError(`${path} leaves the project root through a link.`);
     return absolute;
   }
 
   /** A path relative to the root, as tool results print it. */
   relative(path: string, from: string = this.cwdRelative): string {
     return relative(this.root, this.resolve(path, from)).split(sep).join("/") || ".";
+  }
+
+  /**
+   * The root-relative paths a call on `path` acts on, for the permission
+   * policy: the path as named and, when a link leads elsewhere in the
+   * project, where it leads, so `notes.txt` linked to `.env` is decided as
+   * `.env` too. Throws as `resolve` does.
+   */
+  decisionPaths(path: string, from: string = this.cwdRelative): string[] {
+    const absolute = this.resolve(path, from);
+    const named = rootRelative(this.root, absolute);
+    const physical = physicalPath(absolute);
+    const real = physical === undefined ? named : rootRelative(this.root, physical);
+    return real === named ? [named] : [named, real];
   }
 
   async exists(path: string): Promise<boolean> {
@@ -486,6 +500,14 @@ export class HostWorkbench {
   }
 
   // ── process plumbing ───────────────────────────────────────────────────
+
+  /**
+   * The environment the next shell command gets, for the permission policy:
+   * which programs its names find on PATH, and which configuration they read.
+   */
+  sessionEnvironment(): NodeJS.ProcessEnv {
+    return this.commandEnv(undefined, true);
+  }
 
   /** The environment of a command: the session's exports when it is a session command, never NODE_TEST_CONTEXT. */
   private commandEnv(extra: Record<string, string> | undefined, session: boolean): NodeJS.ProcessEnv {

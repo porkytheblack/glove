@@ -117,12 +117,12 @@ test("-p --allow lets a shell command through; another command is still denied",
   let second = "";
   const model = new ScriptedModel({
     root: [
-      { call: "shell", input: { command: "echo allowed-output" } },
-      (view) => { first = view.lastResult; return { call: "shell", input: { command: "echo other" } }; },
+      { call: "shell", input: { command: "printf allowed-output" } },
+      (view) => { first = view.lastResult; return { call: "shell", input: { command: "printf other" } }; },
       (view) => { second = view.lastResult; return { say: "Ran it." }; },
     ],
   });
-  const out = await run(["-p", "Run echo.", "--no-semantic", "--no-watch", "--allow", "shell(echo allowed-output)", "--output-format", "json"], { cwd, home: tempHome(), model });
+  const out = await run(["-p", "Run printf.", "--no-semantic", "--no-watch", "--allow", "shell(printf allowed-output)", "--output-format", "json"], { cwd, home: tempHome(), model });
   assert.equal(out.code, 0, out.stderr);
   assert.match(first, /allowed-output/);
   assert.match(second, /Not run/);

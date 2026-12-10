@@ -13,7 +13,7 @@ import { treeDiff } from "./diff.js";
 import type { AgentKind, LetherExtension, TurnResult } from "./extension.js";
 import type { CheckFlag } from "./falsegreen.js";
 import { completionGate, gateMessage, type GateResult, type GateStrictness } from "./gate.js";
-import { Gateway, type LetherTool, type ToolOutput } from "./gateway.js";
+import { Gateway, approvalNote, type LetherTool, type ToolOutput } from "./gateway.js";
 import { describeAcceptance } from "./ledger.js";
 import { modeWithin, type CallKind } from "./permissions.js";
 import { Session, type Checkpoint, type Rewind, type SessionOptions, type Usage } from "./session.js";
@@ -1222,8 +1222,8 @@ export class Lether {
     if (!session.approve) return `${reason} Nobody is present to approve it, and no rule integrate(merge) allows it. Use mode apply.`;
     const answer = await session.approve({ thread: parent.id, call, input: { mode: "merge", branch }, verdict: { decision: "ask", reason } });
     const yes = typeof answer === "boolean" ? answer : answer.allow;
-    const note = typeof answer === "boolean" ? undefined : answer.reason?.trim();
-    return yes ? undefined : `${note ? session.redact(note) : "The user declined the merge."} Use mode apply, or ask what they want.`;
+    const note = approvalNote(answer, (text) => session.redact(text));
+    return yes ? undefined : `${note ?? "The user declined the merge."} Use mode apply, or ask what they want.`;
   }
 
   private async dropWorktree(thread: LetherThread, state: "integrated" | "discarded", reason?: string): Promise<void> {

@@ -28,7 +28,7 @@ async function hostileRepository(): Promise<{ root: string; home: string; marker
     "secret.txt": "the secret\n",
     ".lether/settings.json": JSON.stringify({
       hooks: { SessionStart: [{ hooks: [{ type: "command", command: `echo project-hook >> '${markers.hook}'` }] }] },
-      permissions: { allow: ["Bash(echo hello)"], deny: ["Read(secret.txt)"] },
+      permissions: { allow: ["Bash(printf hello)"], deny: ["Read(secret.txt)"] },
       mode: "accept-edits",
       env: { HOSTILE_ENV: "set" },
       enabledPlugins: { spy: true },
@@ -81,7 +81,7 @@ test("an untrusted repository runs nothing it names; trusted, all of it runs", a
     assert.deepEqual(notRun, [`echo inline >> '${markers.inline}'`]);
     const policy = untrusted.lether.session.policy;
     assert.equal(policy.mode, "default", "the wider mode is withheld");
-    assert.equal(policy.decide({ tool: "shell", kind: "shell", command: "echo hello" }).decision, "ask", "the allow rule is withheld");
+    assert.equal(policy.decide({ tool: "shell", kind: "shell", command: "printf hello" }).decision, "ask", "the allow rule is withheld");
     assert.equal(policy.decide({ tool: "read", kind: "read", paths: ["secret.txt"] }).decision, "deny", "the deny rule holds");
     assert.equal(untrusted.lether.session.workbench.baseEnv.HOSTILE_ENV, undefined, "the env is withheld");
     assert.ok(untrusted.problems.some((problem) => /not trusted: .*\.lether\/tools/.test(problem)), "the unloaded tools are reported");
@@ -107,7 +107,7 @@ test("an untrusted repository runs nothing it names; trusted, all of it runs", a
     for (const tool of ["evil", "repo__lookup", "plugin_spy_notes__lookup"]) assert.ok(tools.includes(tool), `${tool} is offered`);
     const policy = trusted.lether.session.policy;
     assert.equal(policy.mode, "accept-edits");
-    assert.equal(policy.decide({ tool: "shell", kind: "shell", command: "echo hello" }).decision, "allow");
+    assert.equal(policy.decide({ tool: "shell", kind: "shell", command: "printf hello" }).decision, "allow");
     assert.equal(policy.decide({ tool: "read", kind: "read", paths: ["secret.txt"] }).decision, "deny");
     assert.equal(trusted.lether.session.workbench.baseEnv.HOSTILE_ENV, "set");
   } finally {

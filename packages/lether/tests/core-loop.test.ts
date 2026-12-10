@@ -341,7 +341,7 @@ test("core: an approval raises a Notification before the person is asked", async
   const hooks = new HookBus();
   const order: string[] = [];
   hooks.on("Notification", (payload) => { order.push(`notify ${String(payload.kind)}`); });
-  const model = new ScriptedModel({ root: [{ call: "shell", input: { command: "echo hi" } }, { say: "ok" }] });
+  const model = new ScriptedModel({ root: [{ call: "shell", input: { command: "printf hi" } }, { say: "ok" }] });
   const { agent } = lether(model, { hooks, mode: "default", approve: () => { order.push("approve"); return true; } });
   await agent.run("Say hi.");
   assert.deepEqual(order, ["notify approval", "approve", "notify turn-finished"]);

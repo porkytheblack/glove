@@ -6,7 +6,7 @@
  * simple commands, and every part must be allowed.
  */
 
-import { changeDirectory, fsProbe, inspection, isOutputFilter, type PathProbe } from "./shellread.js";
+import { changeDirectory, fsProbe, inspection, isOutputFilter, literalWord, type CommandEnv, type PathProbe } from "./shellread.js";
 
 export type Decision = "allow" | "ask" | "deny";
 export type Mode = "plan" | "default" | "accept-edits" | "auto";
@@ -43,6 +43,13 @@ export interface CallDescriptor {
    * apply as well, so `deny: ["code"]` holds.
    */
   via?: string;
+  /**
+   * The environment a shell command runs with, when the caller knows it (the shell tool's
+   * session). Read-only commands are decided as reads only when their names find the
+   * system's programs on its PATH and it points them at no configuration in the project.
+   * Default: this process's environment.
+   */
+  env?: CommandEnv;
 }
 
 export interface Verdict {
@@ -106,8 +113,13 @@ function escapeRegex(text: string): string {
 
 const PATTERNS = new Map<string, RegExp>();
 
-/** `**` crosses directories, `*` stays inside one. A pattern with no `/` matches at any depth. */
-export function matchPath(pattern: string, path: string): boolean {
+/**
+ * `**` crosses directories, `*` stays inside one. A pattern with no `/` matches at any depth.
+ * `caseless` matches as a case-insensitive file system resolves names (macOS, Windows), where
+ * `.ENV` opens `.env`: for rules that refuse, matching more is the safe side.
+ */
+export function matchPath(pattern: string, path: string, caseless = false): boolean {
+  if (caseless) return matchPath(pattern.toLowerCase(), path.toLowerCase());
   const clean = path.replace(/^\.\//, "");
   const regex = PATTERNS.get(pattern) ?? compilePath(pattern);
   if (regex.test(clean)) return true;
@@ -355,9 +367,34 @@ function redirectPath(target: string, cwd = "."): string | undefined {
   return segments.length ? segments.join("/") : undefined;
 }
 
+/**
+ * `echo` with literal words (and the last exit status, `$?`), `true` and `:`: bash builtins
+ * that print fixed text or nothing. No option but `-n`: `-e` turns escapes into bytes, and a
+ * word that only looks like text could be an option. An exported function of the same name
+ * would run instead of the builtin.
+ */
+function harmlessBuiltin(words: ReadonlyArray<string>, env: CommandEnv): boolean {
+  const name = words[0];
+  if (name !== "echo" && name !== "true" && name !== ":") return false;
+  if (env[`BASH_FUNC_${name}%%`] !== undefined || env[`BASH_FUNC_${name}()`] !== undefined) return false;
+  let args = words.slice(1);
+  if (name === "echo") {
+    while (args[0] === "-n") args = args.slice(1);
+    if (args[0] !== undefined && /^-[neE]+$/.test(literalWord(args[0]) ?? "")) return false;
+  }
+  return args.every((word) => {
+    // `$?` is the only expansion allowed, bare or in double quotes; in single quotes it is text anyway.
+    const rest = word.replace(/\$\?/g, "");
+    return rest === "" || rest === '""' || literalWord(rest) !== undefined;
+  });
+}
+
 /** Paths that ask in every mode: they change what the agent itself is allowed to do. */
 const PROTECTED: ReadonlyArray<string> = [
-  ".lether/**", ".claude/**", ".git/**", ".github/workflows/**", ".gitlab-ci.yml", ".circleci/**",
+  ".lether/**", ".claude/**", ".github/workflows/**", ".gitlab-ci.yml", ".circleci/**",
+  // A repository's configuration at any depth, and a .git file that says where it is: git
+  // runs what they name (core.fsmonitor, diff drivers) when it finds them.
+  "**/.git", "**/.git/**",
 ];
 
 const DEFAULT_DENY: ReadonlyArray<string> = [
@@ -426,7 +463,7 @@ export class PermissionPolicy {
       : this.decideOne(call, undefined);
     if (call.via !== undefined && call.via !== call.tool && verdict.decision !== "deny") verdict = strictest(verdict, this.decideVia(call, call.via));
     if (verdict.decision === "ask" && this.headless) {
-      return { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it; a rule such as ${this.suggest(call, verdict)} would allow it.` };
+      return { ...(verdict.subject !== undefined ? { subject: verdict.subject } : {}), decision: "deny", reason: `${verdict.reason} Nobody is present to approve it; a rule such as ${this.suggest(call, verdict)} would allow it.` };
     }
     return verdict;
   }
@@ -455,14 +492,16 @@ export class PermissionPolicy {
     if (whole) return { decision: "deny", reason: `Denied by rule ${whole.source}.`, rule: whole.source };
     if (!commands.length) return { decision: "deny", reason: "Empty command." };
     const cwd = call.cwd ?? ".";
+    const env = call.env ?? process.env;
+    const probe = this.probeFor(call.root);
     let verdict: Verdict = { decision: "allow", reason: "Every part of the command is allowed." };
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
       // Plumbing: a filter that reads only the pipe before it opens no file and runs nothing.
-      const filter = operators[i] === "|" && !part.assignments.length && !part.redirects.length && isOutputFilter(part.words);
+      const filter = operators[i] === "|" && !part.assignments.length && !part.redirects.length && isOutputFilter(part.words, { env, ...(probe ? { probe } : {}) });
       // `cd` changes where the rest of the line runs, so it is harmless only alone.
       const alone = parts.length === 1;
-      const next = { ...this.decidePart(call, part, commands[i]!, { filter, alone, cwd, root: call.root }), subject: commands[i]! };
+      const next = { ...this.decidePart(call, part, commands[i]!, { filter, alone, cwd, root: call.root, env }), subject: commands[i]! };
       verdict = strictest(verdict, next);
     }
     if (opaque && verdict.decision === "allow" && this.mode !== "auto") {
@@ -475,10 +514,10 @@ export class PermissionPolicy {
    * A read-only inspection command, decided as the reads of every file it
    * would open; undefined when the command is not one (or no probe is set).
    */
-  private decideInspection(part: CommandPart, how: { alone: boolean; cwd: string; root: string | undefined }): Verdict | undefined {
+  private decideInspection(part: CommandPart, how: { alone: boolean; cwd: string; root: string | undefined; env: CommandEnv }): Verdict | undefined {
     const probe = this.probeFor(how.root);
     if (!probe || part.assignments.length) return undefined;
-    const reads = inspection(part.words, how.cwd, probe)?.reads ?? (how.alone ? changeDirectory(part.words, how.cwd, probe) : undefined);
+    const reads = inspection(part.words, how.cwd, probe, how.env)?.reads ?? (how.alone ? changeDirectory(part.words, how.cwd, probe, how.env) : undefined);
     if (!reads) return undefined;
     let verdict: Verdict = { decision: "allow", reason: "It only reads inside the project." };
     // As the read tool decides each path, and with the same reasons.
@@ -510,7 +549,7 @@ export class PermissionPolicy {
     return probe;
   }
 
-  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string, how: { filter: boolean; alone: boolean; cwd: string; root: string | undefined }): Verdict {
+  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string, how: { filter: boolean; alone: boolean; cwd: string; root: string | undefined; env: CommandEnv }): Verdict {
     if (!part.words.length) return this.decideOne(call, stripped);
     const bare = part.words.join(" ");
     const assigned = [...part.assignments, ...part.words].join(" ");
@@ -520,21 +559,27 @@ export class PermissionPolicy {
       if (hit) return this.decideOne(call, readings.find((reading) => this.ruleMatches(hit, call.tool, reading, true)) ?? stripped);
     }
     if (how.filter) return { decision: "allow", reason: "It only filters the output before it." };
+    if (!part.assignments.length && !part.redirects.length && harmlessBuiltin(part.words, how.env)) return { decision: "allow", reason: "It only prints literal text." };
     const shown = part.assignments.every(safeAssignment) ? [bare, stripped] : [assigned, part.raw];
     let verdict = this.decideInspection(part, how)
       ?? shown.map((reading) => this.decideOne(call, reading)).reduce((best, next) => (RANK_OF[next.decision] < RANK_OF[best.decision] ? next : best));
     for (const redirect of part.redirects) {
-      const path = redirectPath(redirect.target, how.cwd);
+      const lexical = redirectPath(redirect.target, how.cwd);
       const where = redirect.writes ? "writes to" : "reads from";
-      if (path === undefined) {
+      // Through a link the file written or read is the one it names: both are decided.
+      const probe = this.probeFor(how.root);
+      const paths = lexical === undefined ? undefined : probe ? probe.resolve(lexical, ".") : [lexical];
+      if (paths === undefined) {
         if (this.mode === "auto") continue;
         verdict = strictest(verdict, { decision: "ask", reason: `The command ${where} ${redirect.target || "a file"}, which may be outside the project or cannot be read before it runs.` });
         continue;
       }
-      const file = redirect.writes
-        ? this.decideOne({ tool: "write", kind: "edit", paths: [path] }, undefined)
-        : this.decideOne({ tool: "read", kind: "read", paths: [path] }, undefined);
-      if (file.decision !== "allow") verdict = strictest(verdict, { ...file, reason: `The command ${where} ${path}: ${file.reason}` });
+      for (const path of paths) {
+        const file = redirect.writes
+          ? this.decideOne({ tool: "write", kind: "edit", paths: [path] }, undefined)
+          : this.decideOne({ tool: "read", kind: "read", paths: [path] }, undefined);
+        if (file.decision !== "allow") verdict = strictest(verdict, { ...file, reason: `The command ${where} ${path}: ${file.reason}` });
+      }
     }
     return verdict;
   }
@@ -544,7 +589,7 @@ export class PermissionPolicy {
     const denied = this.match(this.deny, call.tool, subjects, command);
     if (denied) return { decision: "deny", reason: `Denied by rule ${denied.source}.`, rule: denied.source };
 
-    if (call.kind === "edit" && subjects.some((path) => PROTECTED.some((pattern) => matchPath(pattern, path)))) {
+    if (call.kind === "edit" && subjects.some((path) => PROTECTED.some((pattern) => matchPath(pattern, path, true)))) {
       return { decision: "ask", reason: "This path configures the agent or the repository's automation, so changing it always asks." };
     }
     const asked = this.match(this.ask, call.tool, subjects, command);
@@ -578,17 +623,17 @@ export class PermissionPolicy {
     }
   }
 
-  private ruleMatches(rule: ParsedRule, tool: string, subject: string | undefined, isCommand: boolean): boolean {
+  private ruleMatches(rule: ParsedRule, tool: string, subject: string | undefined, isCommand: boolean, caseless = false): boolean {
     if (!toolMatches(rule.tool, tool)) return false;
     if (rule.specifier === undefined) return true;
     if (subject === undefined) return false;
-    return isCommand ? matchCommand(rule.specifier, subject) : matchPath(rule.specifier, subject);
+    return isCommand ? matchCommand(rule.specifier, subject) : matchPath(rule.specifier, subject, caseless);
   }
 
-  /** A rule that matches any subject (deny and ask: one hit is enough). */
+  /** A rule that matches any subject (deny and ask: one hit is enough, and a path matches whatever its case). */
   private match(rules: ReadonlyArray<ParsedRule>, tool: string, subjects: ReadonlyArray<string>, command: string | undefined): ParsedRule | undefined {
     return rules.find((rule) => subjects.length
-      ? subjects.some((subject) => this.ruleMatches(rule, tool, subject, command !== undefined))
+      ? subjects.some((subject) => this.ruleMatches(rule, tool, subject, command !== undefined, true))
       : this.ruleMatches(rule, tool, undefined, false));
   }
 
