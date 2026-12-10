@@ -9,6 +9,7 @@
     "bench": "tsx --env-file-if-exists=../../.env src/cli.ts run",
     "compare": "tsx src/cli.ts compare",
     "trace": "tsx --env-file-if-exists=../../.env src/trace.ts",
+    "analyse": "tsx src/analyse-cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=600000 --import tsx tests/*.test.ts"
   },

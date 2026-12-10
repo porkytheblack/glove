@@ -82,7 +82,8 @@ export function writeReport(report: SuiteReport, dir: string = DEFAULT_RESULTS_D
 export function readReport(path: string): SuiteReport {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SuiteReport>;
   if (parsed.schema !== SCHEMA) throw new Error(`${path} is not a lether-bench result (schema ${String(parsed.schema)}).`);
-  if (parsed.schemaVersion !== SCHEMA_VERSION) throw new Error(`${path} has schema version ${String(parsed.schemaVersion)}; this harness reads version ${SCHEMA_VERSION}.`);
+  const version = parsed.schemaVersion as number | undefined;
+  if (version !== SCHEMA_VERSION && version !== 1) throw new Error(`${path} has schema version ${String(version)}; this harness reads versions 1 and ${SCHEMA_VERSION}.`);
   return parsed as SuiteReport;
 }
 

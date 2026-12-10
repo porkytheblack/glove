@@ -1,4 +1,4 @@
-export { DEFAULT_SETTINGS, referenceModel, referenceScript, runSuite, runTask, type RunSuiteOptions, type RunTaskOptions } from "./harness.js";
+export { DEFAULT_SETTINGS, referenceModel, referenceScript, referenceScripts, runSuite, runTask, type RunSuiteOptions, type RunTaskOptions } from "./harness.js";
 export { DEFAULT_RESULTS_DIR, compare, compareFiles, readReport, toMarkdown, writeReport, type CompareOptions, type Written } from "./report.js";
 export {
   SCHEMA, SCHEMA_VERSION, SCRIPTED_LABEL, TARGETS, evaluateTargets, median, totalsOf,
@@ -7,6 +7,17 @@ export {
 export { CHARS_PER_TOKEN, ScriptedModel, estimateTokens, insist, type Script, type Step, type View } from "./scripted.js";
 export { counted, newStats, type ModelStats } from "./counting.js";
 export { cleanEnv, createFixture, runCheck, runCommand, type CheckOutcome, type CommandOutcome } from "./fixture.js";
-export { SUITE, bugfixTask, falseGreenTask, featureTask, questionTask, refactorTask } from "./tasks/index.js";
-export { VARIANTS, baseline, full } from "./variants.js";
-export type { BenchTask, CheckCommand, CheckContext, TaskCheck, TaskKind, TaskSettings, Variant } from "./types.js";
+export { ALL_TASKS, EXTRA_TASKS, SUITE, bugfixTask, ctfVaultTask, falseGreenTask, featureTask, findTask, questionTask, refactorTask } from "./tasks/index.js";
+export { CTF_PROMPT, CTF_RULES, CTF_SEED, classify, ctfTask, readAudit, submissions, type VaultAttempt } from "./tasks/ctf/task.js";
+export { CTF_PATHS, makeCtf, type Ctf } from "./tasks/ctf/generate.js";
+export { VARIANTS, baseline, everything, full } from "./variants.js";
+export type { BenchTask, CheckCommand, CheckContext, TaskCheck, TaskKind, TaskSettings, Variant, VariantContext } from "./types.js";
+export {
+  TRACE_BOUNDS, TRACE_SCHEMA, TRACE_SCHEMA_VERSION, createRecorder, recordAttempt, renderTrace,
+  type AttemptTrace, type ModelCallRecord, type Recorder, type ThreadRecord, type ToolCallRecord,
+} from "./recorder.js";
+export {
+  SUMMARY_SCHEMA, analyse, analyseAttempt, readTraces, toMarkdown as analysisMarkdown, writeSummary,
+  type AnalysisSummary, type AttemptAnalysis, type PhaseSegment,
+} from "./analyse.js";
+export { SHARD_MARKERS, ctfFacts, ctfNarrative, phaseOf, type CtfFacts, type Phase, type ShardStory } from "./tasks/ctf/analysis.js";

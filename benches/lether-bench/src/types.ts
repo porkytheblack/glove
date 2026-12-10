@@ -1,7 +1,7 @@
 import type { LetherExtension, LetherOptions } from "lether";
 import type { Step } from "./scripted.js";
 
-export type TaskKind = "bugfix" | "refactor" | "feature" | "question" | "false-green";
+export type TaskKind = "bugfix" | "refactor" | "feature" | "question" | "false-green" | "ctf";
 
 /** What the harness can see when it checks a task. Paths are relative to the fixture root. */
 export interface CheckContext {
@@ -36,6 +36,12 @@ export interface TaskCheck {
   assert?: (context: CheckContext) => string[] | Promise<string[]>;
   files?: Record<string, string>;
   commands?: CheckCommand[];
+  /**
+   * Facts about the attempt beyond solved or not (took a decoy, which parts
+   * were right), read from the tree as the agent left it, beside `assert`.
+   * Recorded in the result as `details`; they never decide `solved`.
+   */
+  details?: (context: CheckContext) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 
 /** Lether options a task can set. Anything not set takes the harness default. */
@@ -63,8 +69,20 @@ export interface BenchTask {
   reference: Step[];
   /** A reference solution for one variant, where it differs (for example, one that uses an extension's tool). */
   referenceFor?: Record<string, Step[]>;
+  /** Scripts for child threads (by thread id, such as th_2) of a variant's reference solution. */
+  referenceThreads?: Record<string, Record<string, Step[]>>;
   /** Scripts that must be reported as not solved, by name. Used by the bench's own tests. */
   wrong?: Record<string, Step[]>;
+}
+
+/** Where one run of a task happens, for variants that need to know. */
+export interface VariantContext {
+  /** The fixture's root. */
+  root: string;
+  /** The run's state directory (removed after the run). */
+  stateDir: string;
+  /** An empty home directory for this run, so nothing reads the real user's settings, plugins or trust. */
+  home: string;
 }
 
 /** A named configuration the suite runs under. */
@@ -72,7 +90,15 @@ export interface Variant {
   name: string;
   description: string;
   /** Called once per task run, so each Lether gets its own extension instances. */
-  extensions: () => LetherExtension[];
+  extensions: (context: VariantContext) => LetherExtension[];
   /** Lether options applied after the task's own. */
   options?: Partial<Pick<LetherOptions, "maxTurns" | "gate" | "instructions">>;
+  /**
+   * Build the Lether with `assemble()` (settings, skills and agent files, MCP,
+   * the code tool with language services, execute_js with its code and MCP
+   * groups) instead of `createLether` with `extensions` alone. The task's
+   * settings reach it as command-line settings; `maxTurns` has no equivalent
+   * there and is not applied.
+   */
+  assemble?: { semantic?: boolean };
 }

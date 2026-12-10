@@ -1,21 +1,21 @@
 /**
  * Running tasks through Lether and measuring them.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { ModelSource } from "glove-core";
-import { createLether, type Lether, type LetherOptions, type RunResult } from "lether";
+import { assemble, createLether, type Lether, type LetherExtension, type LetherOptions, type RunResult, type SettingsInput } from "lether";
 import { counted, newStats } from "./counting.js";
-import { createFixture, runCheck } from "./fixture.js";
+import { cleanEnv, createFixture, runCheck } from "./fixture.js";
 import {
   SCHEMA, SCHEMA_VERSION, SCRIPTED_LABEL, evaluateTargets, share, totalsOf,
   type InputConvention, type Source, type SuiteReport, type TaskResult, type Tokens,
 } from "./schema.js";
 import { ScriptedModel, estimateTokens, type Step } from "./scripted.js";
 import { SUITE } from "./tasks/index.js";
-import type { BenchTask, Variant } from "./types.js";
+import type { BenchTask, TaskSettings, Variant } from "./types.js";
 import { baseline } from "./variants.js";
 
 /** Settings every task starts from: edits allowed, `node --test` allowed and named as the test check. */
@@ -36,21 +36,51 @@ export interface RunTaskOptions {
   keep?: boolean;
   /** Called with the Lether before it is disposed, for tests that look at its state. */
   inspect?: (lether: Lether, result: RunResult | undefined) => void | Promise<void>;
+  /** More extensions for this run, after the variant's and the task's: observers such as the trace's event recorder. */
+  extensions?: () => LetherExtension[];
 }
 
-/** Lether's usage, summed. Total input is Lether's own `input_total`, counted per request under the run's convention. */
-function tokensOf(usage: ReturnType<Lether["usage"]>): Tokens {
+/**
+ * Lether's usage, summed. Total input follows the run's convention:
+ * `separate` adds cache reads and writes to `tokens_in`, `inclusive` takes
+ * `tokens_in` as it is. That is what Lether's `input_total` counts under the
+ * same convention; it is computed here because an assembled Lether is not
+ * told the convention.
+ */
+function tokensOf(usage: ReturnType<Lether["usage"]>, convention: InputConvention): Tokens {
   const byThread: Tokens["byThread"] = {};
-  let input = 0, output = 0, cacheRead = 0, cacheCreation = 0, all = 0;
+  let input = 0, output = 0, cacheRead = 0, cacheCreation = 0;
   for (const [thread, entry] of Object.entries(usage)) {
     byThread[thread] = { tokens_in: entry.tokens_in, tokens_out: entry.tokens_out, cache_read_input_tokens: entry.cache_read_input_tokens, cache_creation_input_tokens: entry.cache_creation_input_tokens };
     input += entry.tokens_in;
     output += entry.tokens_out;
     cacheRead += entry.cache_read_input_tokens;
     cacheCreation += entry.cache_creation_input_tokens;
-    all += entry.input_total;
   }
+  const all = convention === "separate" ? input + cacheRead + cacheCreation : input;
   return { input, output, cacheRead, cacheCreation, totalInput: all, cacheReadShare: share(cacheRead, all), byThread };
+}
+
+interface Built {
+  lether: Lether;
+  dispose(): Promise<void>;
+}
+
+/** The task's settings as command-line settings, for an assembled Lether. */
+function asFlags(settings: TaskSettings, variant: Variant): SettingsInput {
+  const gate = variant.options?.gate ?? settings.gate;
+  const instructions = variant.options?.instructions ?? settings.instructions;
+  return {
+    ...(settings.mode ? { mode: settings.mode } : {}),
+    permissions: {
+      allow: [...(settings.rules?.allow ?? [])],
+      ask: [...(settings.rules?.ask ?? [])],
+      deny: [...(settings.rules?.deny ?? [])],
+    },
+    ...(settings.checks ? { checks: { ...settings.checks } as Record<string, string> } : {}),
+    ...(gate ? { gate } : {}),
+    ...(instructions ? { prompt: { append: instructions } } : {}),
+  };
 }
 
 /** Run one task once: fresh fixture, fresh Lether, independent check, everything cleaned up. */
@@ -60,27 +90,53 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
   const settings = { ...DEFAULT_SETTINGS, ...task.settings };
   const root = createFixture(task.files);
   const stateDir = mkdtempSync(join(tmpdir(), "lether-bench-state-"));
+  const home = join(stateDir, "home");
+  mkdirSync(home, { recursive: true });
   const stats = newStats();
+  let built: Built | undefined;
   let lether: Lether | undefined;
   let result: RunResult | undefined;
   let error: string | undefined;
   let wallMs = 0;
   try {
-    lether = createLether({
-      root,
-      stateDir,
-      model: counted(options.model, stats),
-      // Lether counts total input under the run's convention, so the bench and the budgets agree.
-      cacheAccounting: convention === "separate" ? "separate" : "included",
-      mode: settings.mode,
-      rules: settings.rules,
-      checks: settings.checks,
-      ...(settings.gate ? { gate: settings.gate } : {}),
-      ...(settings.instructions ? { instructions: settings.instructions } : {}),
-      ...(settings.maxTurns ? { maxTurns: settings.maxTurns } : {}),
-      ...variant.options,
-      extensions: [...variant.extensions(), ...(task.settings?.extensions?.() ?? [])],
-    });
+    const context = { root, stateDir, home };
+    const extensions = [...variant.extensions(context), ...(task.settings?.extensions?.() ?? []), ...(options.extensions?.() ?? [])];
+    const model = counted(options.model, stats);
+    if (variant.assemble) {
+      const assembled = await assemble({
+        root,
+        home,
+        env: cleanEnv(),
+        model,
+        stateDir,
+        flags: asFlags(settings, variant),
+        // One run, nothing to resume; the fixture changes only through the agent; the bench trusts its own fixture.
+        persist: false,
+        watch: false,
+        trust: "trusted",
+        semantic: variant.assemble.semantic ?? true,
+        extensions,
+      });
+      built = { lether: assembled.lether, dispose: () => assembled.dispose() };
+    } else {
+      const created = createLether({
+        root,
+        stateDir,
+        model,
+        // Lether counts total input under the run's convention, so the bench and the budgets agree.
+        cacheAccounting: convention === "separate" ? "separate" : "included",
+        mode: settings.mode,
+        rules: settings.rules,
+        checks: settings.checks,
+        ...(settings.gate ? { gate: settings.gate } : {}),
+        ...(settings.instructions ? { instructions: settings.instructions } : {}),
+        ...(settings.maxTurns ? { maxTurns: settings.maxTurns } : {}),
+        ...variant.options,
+        extensions,
+      });
+      built = { lether: created, dispose: () => created.dispose() };
+    }
+    lether = built.lether;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("the task timed out")), options.timeoutMs ?? 15 * 60_000);
     const started = performance.now();
@@ -97,10 +153,11 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
     const byTool: Record<string, number> = {};
     for (const call of calls) byTool[call.tool] = (byTool[call.tool] ?? 0) + 1;
     const flags = lether.flags().map((flag) => ({ kind: flag.kind, path: flag.path, detail: flag.detail }));
-    const tokens = tokensOf(lether.usage());
+    const tokens = tokensOf(lether.usage(), convention);
     const checkpoints = lether.checkpoints().length;
     await options.inspect?.(lether, result);
-    await lether.dispose();
+    await built.dispose();
+    built = undefined;
     lether = undefined;
 
     const answer = result?.text ?? "";
@@ -131,9 +188,10 @@ export async function runTask(task: BenchTask, options: RunTaskOptions): Promise
       largestToolResult: { chars: largest.chars, estTokens: estimateTokens(largest.chars), tool: largest.tool },
       checkpoints,
       answer: answer.length > 2_000 ? `${answer.slice(0, 2_000)}…` : answer,
+      ...(check.details ? { details: check.details } : {}),
     };
   } finally {
-    await lether?.dispose().catch(() => undefined);
+    await built?.dispose().catch(() => undefined);
     if (options.keep) {
       process.stderr.write(`kept ${task.id}: fixture ${root}, state ${stateDir}\n`);
     } else {
@@ -150,7 +208,12 @@ export function referenceScript(task: BenchTask, variant: Variant): Step[] {
 
 /** A fresh scripted model playing the task's reference solution. */
 export function referenceModel(task: BenchTask, variant: Variant): ModelSource {
-  return new ScriptedModel({ root: referenceScript(task, variant) }, `reference:${task.id}`);
+  return new ScriptedModel(referenceScripts(task, variant), `reference:${task.id}`);
+}
+
+/** Every thread's script of the task's reference solution under a variant. */
+export function referenceScripts(task: BenchTask, variant: Variant): Record<string, Step[]> {
+  return { root: referenceScript(task, variant), ...task.referenceThreads?.[variant.name] };
 }
 
 export interface RunSuiteOptions {

@@ -79,6 +79,8 @@ export interface CheckOutcome {
   /** One line per failed condition. */
   failures: string[];
   commands: CommandOutcome[];
+  /** What the check's `details` read from the tree as the agent left it. */
+  details?: Record<string, unknown>;
 }
 
 /** Run a task's independent check against the fixture as the agent left it. */
@@ -106,6 +108,14 @@ export async function runCheck(check: TaskCheck, root: string, answer: string): 
       failures.push(`assertion threw: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
   }
+  let details: Record<string, unknown> | undefined;
+  if (check.details) {
+    try {
+      details = await check.details(context);
+    } catch (cause) {
+      details = { error: `details threw: ${cause instanceof Error ? cause.message : String(cause)}` };
+    }
+  }
   if (check.files) writeFiles(root, check.files);
   const commands: CommandOutcome[] = [];
   for (const command of check.commands ?? []) {
@@ -116,5 +126,5 @@ export async function runCheck(check: TaskCheck, root: string, answer: string): 
       failures.push(`${command.argv.join(" ")} exited ${outcome.exit}${outcome.timedOut ? " (timed out)" : ""}, expected ${expected}`);
     }
   }
-  return { passed: failures.length === 0, failures, commands };
+  return { passed: failures.length === 0, failures, commands, ...(details ? { details } : {}) };
 }

@@ -5,7 +5,8 @@
 import type { TaskKind } from "./types.js";
 
 export const SCHEMA = "lether-bench/suite";
-export const SCHEMA_VERSION = 1;
+/** Version 2 added `TaskResult.details`; a version 1 file is read as a version 2 one without it. */
+export const SCHEMA_VERSION = 2;
 export const SCRIPTED_LABEL = "scripted (not a model measurement)";
 
 /**
@@ -64,6 +65,8 @@ export interface TaskResult {
   checkpoints: number;
   /** The final reply, cut to 2000 characters. */
   answer: string;
+  /** Facts the task's check recorded beside solved (a decoy taken, which parts were right). Since schema version 2. */
+  details?: Record<string, unknown>;
 }
 
 export type TargetStatus = "pass" | "fail" | "n/a";

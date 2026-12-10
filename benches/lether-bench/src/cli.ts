@@ -10,7 +10,7 @@ import { createAdapter, providers, resolveProviderApiKey, type ModelSource } fro
 import { referenceModel, runSuite } from "./harness.js";
 import { DEFAULT_RESULTS_DIR, compareFiles, toMarkdown, writeReport } from "./report.js";
 import { SCRIPTED_LABEL, type InputConvention } from "./schema.js";
-import { SUITE } from "./tasks/index.js";
+import { ALL_TASKS, SUITE, findTask } from "./tasks/index.js";
 import { VARIANTS } from "./variants.js";
 
 function fail(message: string, code = 2): never {
@@ -61,7 +61,7 @@ async function run(argv: string[]): Promise<void> {
   });
   const variants = values.variants.split(",").map((name) => name.trim()).filter(Boolean).map((name) => VARIANTS[name] ?? fail(`Unknown variant "${name}". Known: ${Object.keys(VARIANTS).join(", ")}.`));
   const wanted = values.tasks?.split(",").map((id) => id.trim()).filter(Boolean);
-  const tasks = wanted ? wanted.map((id) => SUITE.find((task) => task.id === id) ?? fail(`Unknown task "${id}". Known: ${SUITE.map((task) => task.id).join(", ")}.`)) : SUITE;
+  const tasks = wanted ? wanted.map((id) => findTask(id) ?? fail(`Unknown task "${id}". Known: ${ALL_TASKS.map((task) => task.id).join(", ")}.`)) : SUITE;
   const timeoutMs = values.timeout ? Number(values.timeout) * 1000 : undefined;
   if (timeoutMs !== undefined && !(timeoutMs > 0)) fail("--timeout is in seconds and must be positive.");
 
