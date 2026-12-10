@@ -29,6 +29,12 @@ export function schemaFor(json: Record<string, unknown> | undefined): z.ZodType<
   }
 }
 
+/** The server's input schema as a tool schema: always an object at the top, as every provider requires. */
+export function jsonSchemaFor(json: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return { type: "object", properties: {} };
+  return { ...json, type: "object", ...(json.properties && typeof json.properties === "object" ? {} : { properties: {} }) };
+}
+
 function contentText(result: McpCallToolResult): string {
   const parts = result.content.map((part) => {
     if (part.type === "text" && typeof part.text === "string") return part.text;
@@ -83,10 +89,12 @@ export function bridgeTool(context: BridgeContext, tool: McpToolDef, name: strin
   return {
     name,
     description: `${tool.description?.trim() || `The ${tool.name} tool`} (MCP server ${context.entry.name}.${label})`,
-    inputSchema: schemaFor(tool.inputSchema),
+    // Offered as the server wrote it: a round trip through zod would lose what it cannot express.
+    jsonSchema: jsonSchemaFor(tool.inputSchema),
     kind: readOnly ? "read" : "external",
     run: (input) => withConnection(context, async (connection) => {
-      const result = await connection.callTool(tool.name, input ?? {});
+      const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+      const result = await connection.callTool(tool.name, args);
       const text = contentText(result);
       if (result.isError) return { ok: false, text: text || `${name} returned an error with no message.` };
       return { ok: true, text: text || "(no content)" };

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { unifiedDiff } from "./diff.js";
 import { detectCheckProfile, recogniseCheck, summarise } from "./evidence.js";
-import type { LetherTool, ToolOutput } from "./gateway.js";
+import type { ToolOutput, ZodLetherTool } from "./gateway.js";
 import { describeAcceptance, type LedgerOp } from "./ledger.js";
 import { matchPath } from "./permissions.js";
 import type { Session } from "./session.js";
@@ -19,6 +19,34 @@ const fail = (text: string): ToolOutput => ({ ok: false, text });
 function numbered(lines: ReadonlyArray<string>, first: number): string {
   const width = String(first + lines.length - 1).length;
   return lines.map((line, index) => `${String(first + index).padStart(width)}\t${line}`).join("\n");
+}
+
+/** How long one call may spend naming enclosing symbols; past it the rest go unnamed. */
+const SYMBOL_BUDGET_MS = 300;
+/** Grep match lines labelled with their enclosing symbol, at most. */
+const SYMBOL_LABELS = 40;
+
+/**
+ * Names the symbol around a range of a file (`in RefundService.create`)
+ * through the session's symbol source, within a deadline shared by one call.
+ * Never throws: a label is a nicety, and a read must not fail for want of one.
+ */
+function symbolLabeller(session: Session): (path: string, line: number, endLine?: number) => Promise<string | undefined> {
+  const source = session.symbols;
+  const deadline = Date.now() + SYMBOL_BUDGET_MS;
+  return async (path, line, endLine) => {
+    const left = deadline - Date.now();
+    if (!source || left <= 0) return undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const timeout = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), left); });
+      return await Promise.race([source.enclosing(path, line, endLine).catch(() => undefined), timeout]);
+    } catch {
+      return undefined;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 }
 
 const READ_MAX_LINES = 2000;
@@ -38,7 +66,7 @@ function readItems(input: ReadInput): Array<z.infer<typeof rangeSchema>> {
   return [...items, ...(input.files ?? [])];
 }
 
-export function readTool(session: Session, thread: LetherThread): LetherTool<ReadInput> {
+export function readTool(session: Session, thread: LetherThread): ZodLetherTool<ReadInput> {
   const workbench = session.workbenchFor(thread);
   return {
     name: "read",
@@ -60,6 +88,7 @@ export function readTool(session: Session, thread: LetherThread): LetherTool<Rea
       if (!items.length) return fail("Give path, or files with at least one entry.");
       const sections: string[] = [];
       const read: string[] = [];
+      const label = symbolLabeller(session);
       let budget = READ_BUDGET;
       let allOk = true;
       for (const item of items) {
@@ -97,7 +126,9 @@ export function readTool(session: Session, thread: LetherThread): LetherTool<Rea
         }
         budget -= body.length;
         const last = first + slice.length - 1;
-        const range = last < lines.length || first > 1 ? `lines ${first}-${last} of ${lines.length}` : "";
+        const partial = last < lines.length || first > 1;
+        const symbol = partial ? await label(path, first, last) : undefined;
+        const range = partial ? `lines ${first}-${last} of ${lines.length}${symbol ? ` in ${symbol}` : ""}` : "";
         const more = cut ? `; output budget reached, read from offset ${last + 1} to continue` : "";
         read.push(`${path}:${first}-${last}`);
         sections.push(items.length > 1
@@ -119,7 +150,7 @@ async function staleRead(session: Session, workbench: HostWorkbench, path: strin
   return undefined;
 }
 
-export function writeTool(session: Session, thread: LetherThread): LetherTool<{ path: string; content: string }> {
+export function writeTool(session: Session, thread: LetherThread): ZodLetherTool<{ path: string; content: string }> {
   const workbench = session.workbenchFor(thread);
   return {
     name: "write",
@@ -169,7 +200,7 @@ function editItems(input: EditInput): Array<{ path: string; old: string; new: st
 
 const EDIT_DIFF_CHARS = 6000;
 
-export function editTool(session: Session, thread: LetherThread): LetherTool<EditInput> {
+export function editTool(session: Session, thread: LetherThread): ZodLetherTool<EditInput> {
   const workbench = session.workbenchFor(thread);
   return {
     name: "edit",
@@ -244,7 +275,7 @@ export function editTool(session: Session, thread: LetherThread): LetherTool<Edi
   };
 }
 
-export function globTool(session: Session, thread: LetherThread): LetherTool<{ pattern: string }> {
+export function globTool(session: Session, thread: LetherThread): ZodLetherTool<{ pattern: string }> {
   return {
     name: "glob",
     description: "List project files whose path matches a pattern such as `src/**/*.ts` or `*.test.ts`. Ignored files are left out.",
@@ -260,9 +291,24 @@ export function globTool(session: Session, thread: LetherThread): LetherTool<{ p
   };
 }
 
+/** Add ` (in Symbol)` to grep match lines (`path:line:text`), as many as the labeller's budget allows. */
+async function labelMatches(text: string, label: (path: string, line: number) => Promise<string | undefined>): Promise<string> {
+  const lines = text.split("\n");
+  let labelled = 0;
+  for (const [index, line] of lines.entries()) {
+    if (labelled >= SYMBOL_LABELS) break;
+    const match = /^([^:\n]+):(\d+):/.exec(line);
+    if (!match) continue;
+    labelled++;
+    const symbol = await label(match[1]!, Number(match[2]));
+    if (symbol) lines[index] = `${line}  (in ${symbol})`;
+  }
+  return lines.join("\n");
+}
+
 export type GrepInput = { pattern?: string; patterns?: string[]; path?: string; glob?: string; context?: number; ignoreCase?: boolean };
 
-export function grepTool(session: Session, thread: LetherThread): LetherTool<GrepInput> {
+export function grepTool(session: Session, thread: LetherThread): ZodLetherTool<GrepInput> {
   const workbench = session.workbenchFor(thread);
   return {
     name: "grep",
@@ -306,7 +352,7 @@ export function grepTool(session: Session, thread: LetherThread): LetherTool<Gre
           counts.push(`${pattern}: failed`);
         } else {
           // Searching "." prefixes every path with "./"; results name paths from the root.
-          text = result.output.trimEnd().replace(/^\.\//gm, "");
+          text = await labelMatches(result.output.trimEnd().replace(/^\.\//gm, ""), symbolLabeller(session));
           counts.push(`${pattern}: ${text.split("\n").length} lines`);
         }
         sections.push(patterns.length > 1 ? `==> ${pattern} <==\n${text}` : text);
@@ -337,7 +383,7 @@ type ShellInput = {
   service?: string; readyPattern?: string; port?: number;
 };
 
-export function shellTool(session: Session, thread: LetherThread): LetherTool<ShellInput> {
+export function shellTool(session: Session, thread: LetherThread): ZodLetherTool<ShellInput> {
   const workbench = session.workbenchFor(thread);
   /** The command a read or kill acts on: it is governed by the rules for that command. */
   const target = (input: ShellInput): string => {
@@ -374,7 +420,16 @@ export function shellTool(session: Session, thread: LetherThread): LetherTool<Sh
       port: z.number().int().min(1).max(65535).optional().describe("With service: a port on 127.0.0.1 that accepts connections once it is ready."),
     }),
     kind: "shell",
-    describe: (input) => ({ command: target(input) }),
+    describe: (input) => {
+      const command = target(input);
+      if (input.command !== undefined) return { command };
+      // Reading or stopping a running job starts nothing: the command was allowed or approved when it
+      // started, so asking again would ask a person twice about one command. A deny rule that now
+      // covers the command still holds.
+      const verdict = session.policyFor(thread).decide({ tool: "shell", kind: "shell", command });
+      if (verdict.decision === "deny" && verdict.rule) throw new Error(`Not allowed: ${verdict.reason}`);
+      return { kind: "internal" as const };
+    },
     async run(input, signal) {
       try {
         if (input.handle !== undefined) {
@@ -463,7 +518,7 @@ const opSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("reorder"), order: z.array(z.string()) }),
 ]);
 
-export function tasksTool(session: Session, thread: LetherThread): LetherTool<{ revision: number; ops: Array<z.infer<typeof opSchema>> }> {
+export function tasksTool(session: Session, thread: LetherThread): ZodLetherTool<{ revision: number; ops: Array<z.infer<typeof opSchema>> }> {
   const view = () => session.ledger.render(thread.depth === 0 ? undefined : thread.id);
   return {
     name: "tasks",
@@ -497,7 +552,7 @@ export function shellSummary(input: { command: string }, output: ToolOutput): st
   return `ran ${command.length > 120 ? `${command.slice(0, 120)}…` : command}, exit ${exit ?? "?"}, ${lines} line${lines === 1 ? "" : "s"}${evidence ? `, evidence ${evidence}` : ""}`;
 }
 
-export function askTool(session: Session, thread: LetherThread): LetherTool<{ question: string; options?: string[] }> {
+export function askTool(session: Session, thread: LetherThread): ZodLetherTool<{ question: string; options?: string[] }> {
   return {
     name: "ask",
     description: "Ask the user a question and wait for the answer, for a decision only they can make (which approach, what a requirement means). Offer options when the likely answers are known. Do not ask what you can find out from the code.",
@@ -549,7 +604,7 @@ export function describeFinding(finding: Finding): string {
   return `[${finding.severity}] ${finding.title}${where}${finding.detail ? `: ${finding.detail}` : ""}`;
 }
 
-export function submitReviewTool(session: Session, thread: LetherThread, record: (review: Review) => void): LetherTool<{ summary: string; findings: Finding[] }> {
+export function submitReviewTool(session: Session, thread: LetherThread, record: (review: Review) => void): ZodLetherTool<{ summary: string; findings: Finding[] }> {
   return {
     name: "submit_review",
     description: "Record your review of the change. List every finding with its severity; an empty list means you found nothing wrong. A review with no blocking findings is recorded as passing review evidence for the files as they are now; one with blocking findings is recorded as failing, and the findings go to your parent. Submit once, after you have checked what you can, then end your turn.",
@@ -576,7 +631,7 @@ export function submitReviewTool(session: Session, thread: LetherThread, record:
   };
 }
 
-export function verifyTool(session: Session, thread: LetherThread): LetherTool<{ checks?: string[]; scope?: string }> {
+export function verifyTool(session: Session, thread: LetherThread): ZodLetherTool<{ checks?: string[]; scope?: string }> {
   const workbench = session.workbenchFor(thread);
   return {
     name: "verify",
@@ -597,15 +652,27 @@ export function verifyTool(session: Session, thread: LetherThread): LetherTool<{
        * The command for a check in the chosen package: its own script when it
        * has one and the rules allow it, otherwise the project's at the root.
        */
-      const packageProfile = chosen !== "." ? detectCheckProfile(join(workbench.root, chosen), {}, workbench.root) : {};
-      const commandFor = (name: string): { command: string; scope: string } | undefined => {
+      let packageProfile: Record<string, string> = {};
+      // Where the package's own commands run: the package, or the root for a workspace filter.
+      let runIn = chosen;
+      if (chosen !== ".") {
+        let described;
+        try { described = await session.packages.describe?.(chosen); } catch { described = undefined; }
+        if (described) {
+          packageProfile = described.checks;
+          runIn = workbench.relative(described.runIn, ".");
+        } else {
+          packageProfile = detectCheckProfile(join(workbench.root, chosen), {}, workbench.root);
+        }
+      }
+      const commandFor = (name: string): { command: string; scope: string; cwd: string } | undefined => {
         if (chosen !== ".") {
           const own = packageProfile[name];
           // The rules were asked about the project's commands; a package's own must pass them too.
-          if (own && session.policyFor(thread).decide({ tool: "shell", kind: "shell", command: own }).decision === "allow") return { command: own, scope: chosen };
-          if (input.scope) return session.profile[name] ? { command: session.profile[name]!, scope: chosen } : undefined;
+          if (own && session.policyFor(thread).decide({ tool: "shell", kind: "shell", command: own }).decision === "allow") return { command: own, scope: chosen, cwd: runIn };
+          if (input.scope) return session.profile[name] ? { command: session.profile[name]!, scope: chosen, cwd: chosen } : undefined;
         }
-        return session.profile[name] ? { command: session.profile[name]!, scope: "." } : undefined;
+        return session.profile[name] ? { command: session.profile[name]!, scope: ".", cwd: "." } : undefined;
       };
       let names = input.checks ?? [];
       if (!names.length) {
@@ -625,7 +692,7 @@ export function verifyTool(session: Session, thread: LetherThread): LetherTool<{
           lines.push(`${name}: unknown check. Known: ${Object.keys(session.profile).join(", ") || "none"}.`);
           continue;
         }
-        const { command, scope } = resolved;
+        const { command, scope, cwd } = resolved;
         const where = scope === "." ? "" : ` in ${scope}`;
         const tree = await session.tree(true);
         const cached = session.evidence.fresh(name, scope, tree);
@@ -633,7 +700,7 @@ export function verifyTool(session: Session, thread: LetherThread): LetherTool<{
           lines.push(`${name}${where}: passed (${cached.summary}) — ${cached.id}, already run on these files.`);
           continue;
         }
-        const result = await workbench.run("bash", ["-c", command], { cwd: scope, timeoutMs: 600_000, ...(signal ? { signal } : {}) });
+        const result = await workbench.run("bash", ["-c", command], { cwd, timeoutMs: 600_000, ...(signal ? { signal } : {}) });
         session.touched();
         const after = await session.tree(true);
         const evidence = session.evidence.record({
@@ -655,7 +722,7 @@ export function verifyTool(session: Session, thread: LetherThread): LetherTool<{
   };
 }
 
-export function messageTool(session: Session, thread: LetherThread): LetherTool<{ to: string; body: string; re?: string; expects?: "reply" }> {
+export function messageTool(session: Session, thread: LetherThread): ZodLetherTool<{ to: string; body: string; re?: string; expects?: "reply" }> {
   return {
     name: "message",
     description: "Send a message to another thread in this session: a thread id from <threads>, `parent`, or `children`. Set `re` to the id of the message you are answering. Set `expects` to `reply` when you need an answer before you can go on. The host writes the header, so say only what you mean in `body`.",

@@ -173,8 +173,14 @@ export class HostWorkbench {
   readonly root: string;
   /** Where logs, the private index and spilled output live. Outside the repository. */
   readonly stateDir: string;
+  /**
+   * Variables every command gets on top of the host's environment: the
+   * settings' `env`. They count as the starting point, so the shell session
+   * does not record them as its own changes or save them with the session.
+   */
+  baseEnv: Record<string, string> = {};
   /** The exported environment the shell session carries between commands. */
-  readonly shellEnv = new ShellEnvironment();
+  readonly shellEnv = new ShellEnvironment(() => ({ ...process.env, ...this.baseEnv }));
   private cwdRelative = ".";
   private logCounter = 0;
   private jobCounter = 0;
@@ -483,7 +489,8 @@ export class HostWorkbench {
 
   /** The environment of a command: the session's exports when it is a session command, never NODE_TEST_CONTEXT. */
   private commandEnv(extra: Record<string, string> | undefined, session: boolean): NodeJS.ProcessEnv {
-    const base = session ? this.shellEnv.apply(process.env) : process.env;
+    const host = { ...process.env, ...this.baseEnv };
+    const base = session ? this.shellEnv.apply(host) : host;
     const env: NodeJS.ProcessEnv = { ...base, ...extra, LETHER: "1" };
     // Inherited from a parent `node --test`, this makes a child `node --test`
     // exit 0 whatever its tests did. A check must never pass for that reason.
@@ -753,6 +760,7 @@ export class HostWorkbench {
     if (!bench) {
       // Its own state directory: a shared private index would mix the two trees' oids.
       bench = new HostWorkbench({ root: this.worktreePath(name), stateDir: this.worktreeState(name) });
+      bench.baseEnv = this.baseEnv;
       this.worktreeBenches.set(name, bench);
     }
     return bench;

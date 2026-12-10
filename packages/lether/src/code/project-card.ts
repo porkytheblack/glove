@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { detectCheckProfile, type CheckProfile } from "../evidence.js";
+import { detectCheckProfile, detectExtraChecks, type CheckProfile } from "../evidence.js";
 import { matchPath } from "../permissions.js";
 import { HostWorkbench } from "../workbench.js";
 
@@ -227,19 +227,9 @@ function entryPoints(root: string, files: ReadonlyArray<string>, manifest: Recor
   return [...new Set(entries)].slice(0, 6);
 }
 
-function extraChecks(root: string, pm: string | undefined): CheckProfile {
-  const checks: CheckProfile = {};
-  const run = pm === "uv" ? "uv run " : pm === "poetry" ? "poetry run " : "";
-  const pyproject = readText(root, "pyproject.toml");
-  if (pyproject) {
-    if (tomlHas(pyproject, "tool.pytest") || existsSync(join(root, "tests"))) checks.test = `${run}pytest`;
-    if (tomlHas(pyproject, "tool.ruff")) checks.lint = `${run}ruff check .`;
-    if (tomlHas(pyproject, "tool.mypy")) checks.typecheck = `${run}mypy .`;
-    else if (tomlHas(pyproject, "tool.pyright")) checks.typecheck = `${run}pyright`;
-  }
-  if (existsSync(join(root, "Cargo.toml"))) Object.assign(checks, { build: "cargo build", test: "cargo test", lint: "cargo clippy", typecheck: "cargo check" });
-  if (existsSync(join(root, "go.mod"))) Object.assign(checks, { build: "go build ./...", test: "go test ./...", lint: "go vet ./..." });
-  return checks;
+/** The checks other manifests imply; one definition, shared with the session's check profile. */
+function extraChecks(root: string): CheckProfile {
+  return detectExtraChecks(root);
 }
 
 function makeTargets(root: string): string[] {
@@ -312,7 +302,7 @@ export async function buildProjectCard(root: string, options: { files?: Readonly
     const manifest = readJson(root, "package.json");
     const pm = packageManagerOf(root, manifest);
     const workspace = workspaceOf(root, files, manifest, pm);
-    const checks: CheckProfile = { ...extraChecks(root, pm), ...detectCheckProfile(root) };
+    const checks: CheckProfile = { ...extraChecks(root), ...detectCheckProfile(root) };
     const make = makeTargets(root);
     for (const target of make) {
       const check = target === "check" ? "typecheck" : target;
@@ -432,6 +422,6 @@ function describePackage(root: string, dir: string, manifest: string, card?: Pic
     return withName({ dir, manifest, checks: { build: `cargo build -p ${name}`, test: `cargo test -p ${name}`, lint: `cargo clippy -p ${name}`, typecheck: `cargo check -p ${name}` }, runIn: "." });
   }
   // A package of its own (a nested module, a standalone project): its checks run in its directory.
-  const checks = { ...extraChecks(join(root, dir), packageManagerOf(join(root, dir), readJson(root, `${dir}/package.json`))), ...detectCheckProfile(join(root, dir)) };
+  const checks = { ...extraChecks(join(root, dir)), ...detectCheckProfile(join(root, dir)) };
   return withName({ dir, manifest, checks, runIn: dir });
 }

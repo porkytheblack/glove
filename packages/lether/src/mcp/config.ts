@@ -64,8 +64,14 @@ export interface McpCatalogue {
 }
 
 export interface PluginServers {
+  /** The plugin's name, or for other sources the file the servers were read from. */
   plugin: string;
   servers: Record<string, unknown>;
+  /**
+   * Where the servers really come from; `plugin` when omitted. Settings files
+   * hand their `mcpServers` in this way, as `project` or `user`.
+   */
+  source?: McpSource;
 }
 
 export interface CatalogueOptions {
@@ -248,12 +254,19 @@ export function userConfigPath(home: string): string {
 export function loadMcpCatalogue(options: CatalogueOptions): McpCatalogue {
   const problems: string[] = [];
   const layers: McpServerEntry[][] = [];
+  const extras = (source: McpSource) => {
+    for (const extra of options.extraServers ?? []) {
+      if ((extra.source ?? "plugin") === source) layers.push(entriesFrom(extra.servers, source, extra.plugin, options.env, problems));
+    }
+  };
   const project = readFile(join(options.root, ".mcp.json"), problems);
   if (project !== undefined) layers.push(entriesFrom(project, "project", ".mcp.json", options.env, problems));
+  extras("project");
   const userPath = userConfigPath(options.home);
   const user = readFile(userPath, problems);
   if (user !== undefined) layers.push(entriesFrom(user, "user", userPath, options.env, problems));
-  for (const extra of options.extraServers ?? []) layers.push(entriesFrom(extra.servers, "plugin", extra.plugin, options.env, problems));
+  extras("user");
+  extras("plugin");
 
   const entries: McpServerEntry[] = [];
   const shadowed: McpServerEntry[] = [];

@@ -43,6 +43,12 @@ export interface HookResult {
   input?: unknown;
   /** Text added for the model. */
   context?: string;
+  /**
+   * End the thread's turn after this event, with this reason (Claude Code's
+   * `continue: false` and `stopReason`). Unlike `deny`, which refuses one
+   * action and lets the turn go on, this ends the turn.
+   */
+  stop?: string;
 }
 
 export type HookHandler = (payload: HookPayload, signal?: AbortSignal) => HookResult | void | Promise<HookResult | void>;
@@ -54,6 +60,8 @@ export interface HookOutcome {
   context: string[];
   /** Handlers that threw or timed out. They never block on their own. */
   failures: string[];
+  /** Set when a handler asked to end the turn: the first such reason. */
+  stop?: string;
 }
 
 interface Registration {
@@ -69,7 +77,8 @@ function toMatcher(matcher: string | RegExp | undefined): RegExp | undefined {
   // Claude Code matchers name its tools ("Bash", "Edit|Write"); match Lether's names too.
   const alternatives = matcher.split("|").map((part) => part.trim()).filter(Boolean);
   const names = new Set<string>();
-  for (const part of alternatives) { names.add(part); names.add(canonicalTool(part)); }
+  // A whole-server name (`mcp__github`) becomes `github__*`, every tool of the server.
+  for (const part of alternatives) { names.add(part); names.add(canonicalTool(part).replace(/__\*$/, "__.*")); }
   return new RegExp(`^(?:${[...names].join("|")})$`);
 }
 
@@ -87,8 +96,10 @@ export class HookBus {
   }
 
   /** Register a command hook that follows the stdin/exit-code contract. */
-  onCommand(event: HookEvent, command: string, options: { matcher?: string | RegExp; cwd?: string; timeoutMs?: number; name?: string } = {}): () => void {
-    return this.on(event, (payload, signal) => runCommandHook(command, payload, { cwd: options.cwd, timeoutMs: options.timeoutMs ?? 30_000, signal }), {
+  onCommand(event: HookEvent, command: string, options: { matcher?: string | RegExp; cwd?: string; timeoutMs?: number; name?: string; env?: Record<string, string> } = {}): () => void {
+    return this.on(event, (payload, signal) => runCommandHook(command, payload, {
+      cwd: options.cwd, timeoutMs: options.timeoutMs ?? 30_000, signal, ...(options.env ? { env: options.env } : {}),
+    }), {
       ...(options.matcher !== undefined ? { matcher: options.matcher } : {}),
       name: options.name ?? command,
     });
@@ -114,6 +125,7 @@ export class HookBus {
       }
       if (!result) continue;
       if (result.context) outcome.context.push(result.context);
+      if (result.stop !== undefined && outcome.stop === undefined) outcome.stop = result.stop;
       if (result.input !== undefined) outcome.input = result.input;
       if (result.decision) {
         const decision: Decision = result.decision === "block" ? "deny" : result.decision;
@@ -127,14 +139,25 @@ export class HookBus {
   }
 }
 
-/** Run one command hook and translate its exit code and output. */
+/**
+ * The environment of a hook process: the host's, then `extra`. Never
+ * NODE_TEST_CONTEXT: inherited from a parent `node --test`, it makes a
+ * nested `node --test` in the hook exit 0 whatever its tests did.
+ */
+function hookEnv(extra: Record<string, string> | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+}
+
+/** Run one command hook and translate its exit code and output. `env` is merged over the host's environment. */
 export function runCommandHook(
   command: string,
   payload: HookPayload,
-  options: { cwd?: string; timeoutMs: number; signal?: AbortSignal },
+  options: { cwd?: string; timeoutMs: number; signal?: AbortSignal; env?: Record<string, string> },
 ): Promise<HookResult | void> {
   return new Promise((resolve, reject) => {
-    const child = spawn("bash", ["-c", command], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("bash", ["-c", command], { cwd: options.cwd, env: hookEnv(options.env), stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`timed out after ${options.timeoutMs} ms`)); }, options.timeoutMs);
@@ -157,7 +180,12 @@ export function runCommandHook(
         const reason = (specific.permissionDecisionReason ?? parsed.reason) as string | undefined;
         const context = (specific.additionalContext ?? parsed.context) as string | undefined;
         const input = specific.updatedInput ?? parsed.input;
-        resolve({ ...(decision ? { decision } : {}), ...(reason ? { reason } : {}), ...(context ? { context } : {}), ...(input !== undefined ? { input } : {}) });
+        // Claude Code: `continue: false` ends the turn after the hook, with `stopReason` shown.
+        const stop = parsed.continue === false ? (typeof parsed.stopReason === "string" && parsed.stopReason.trim() ? parsed.stopReason.trim() : `${command} asked to stop`) : undefined;
+        resolve({
+          ...(decision ? { decision } : {}), ...(reason ? { reason } : {}), ...(context ? { context } : {}), ...(input !== undefined ? { input } : {}),
+          ...(stop !== undefined ? { stop } : {}),
+        });
       } catch {
         resolve({ context: text });
       }

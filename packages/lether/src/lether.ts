@@ -326,8 +326,8 @@ export class Lether {
       await session.hooks.emit("SessionStart", { thread: this.root.id, root: session.workbench.root }, signal);
     }
     const submitted = await session.hooks.emit("UserPromptSubmit", { thread: this.root.id, prompt: request }, signal);
-    if (submitted.decision === "deny") {
-      return { text: "", report: "", complete: false, rounds: 0, problems: [`A UserPromptSubmit hook blocked the request: ${submitted.reason ?? "no reason given"}`] };
+    if (submitted.decision === "deny" || submitted.stop !== undefined) {
+      return { text: "", report: "", complete: false, rounds: 0, problems: [`A UserPromptSubmit hook blocked the request: ${submitted.stop ?? submitted.reason ?? "no reason given"}`] };
     }
     const text = submitted.context.length ? `${request}\n\n<hook-context>\n${submitted.context.join("\n")}\n</hook-context>` : request;
     session.threads.setStatus(this.root.id, "running");
@@ -342,11 +342,25 @@ export class Lether {
   private async runThread(thread: LetherThread, text: string, signal?: AbortSignal): Promise<RunResult> {
     const { session } = this;
     const { glove } = await this.ensure(thread);
-    const maxRounds = this.options.gate?.maxRounds ?? 3;
-    const strictness = this.options.gate?.strictness ?? "standard";
     session.beginTurn(thread.id);
     const wall = thread.overrides.maxWallMs;
     this.budgets.set(thread.id, wall !== undefined ? { deadline: Date.now() + wall } : {});
+    try {
+      for (const extension of this.extensions) await extension.beforeTurn?.(session, thread);
+      return await this.playTurn(thread, glove, text, signal);
+    } catch (cause) {
+      for (const extension of this.extensions) {
+        try { await extension.turnFailed?.(session, thread, cause); } catch { /* the turn's own error is the one to report */ }
+      }
+      throw cause;
+    }
+  }
+
+  /** The body of a turn: the request, then gate rounds. */
+  private async playTurn(thread: LetherThread, glove: IGloveRunnable, text: string, signal?: AbortSignal): Promise<RunResult> {
+    const { session } = this;
+    const maxRounds = this.options.gate?.maxRounds ?? 3;
+    const strictness = this.options.gate?.strictness ?? "standard";
     let reply = lastText(await glove.processRequest(text, signal));
     let rounds = 0;
     let gate: GateResult;
@@ -356,7 +370,8 @@ export class Lether {
       stopped = this.budgets.get(thread.id)?.stopped;
       if (gate.ok && !stopped) {
         const stop = await session.hooks.emit(thread.depth === 0 ? "Stop" : "SubagentStop", { thread: thread.id, reply }, signal);
-        if (stop.decision === "deny") gate = { ...gate, ok: false, problems: [stop.reason ?? "A Stop hook asked for more work."] };
+        // `continue: false` on a Stop hook means stop now, so it overrules a request for more work.
+        if (stop.decision === "deny" && stop.stop === undefined) gate = { ...gate, ok: false, problems: [stop.reason ?? "A Stop hook asked for more work."] };
       }
       // A child that asked a question and stopped is waiting, not stalling;
       // so is a thread whose turn ended on a question to the user.
@@ -528,7 +543,14 @@ export class Lether {
       enableToolResultSummary: true,
       events: { formatter: createThreadEventFormatter(), deferTimeoutMs: Infinity },
     });
-    const gateway = new Gateway(session.sessionFor(thread), thread, { stopped: () => this.budgetStop(thread) });
+    const gateway = new Gateway(session.sessionFor(thread), thread, {
+      stopped: () => this.budgetStop(thread),
+      // A hook that ends the turn stops the thread as a spent budget does: the next model request ends it.
+      halt: (reason) => {
+        const budget = this.budgets.get(thread.id) ?? {};
+        if (!budget.stopped) this.budgets.set(thread.id, { ...budget, stopped: `a hook ended the turn (${reason})` });
+      },
+    });
     const own = new Map<string, CallKind>();
     for (const tool of await this.toolsFor(thread)) {
       builder.fold(gateway.fold(tool));
@@ -636,7 +658,7 @@ export class Lether {
 
   /** The isolation a kind asks for when the caller names none. */
   private kindIsolation(agent: string): Isolation {
-    return (this.agents[agent] as (AgentKind & { isolation?: Isolation }) | undefined)?.isolation ?? "shared";
+    return this.agents[agent]?.isolation ?? "shared";
   }
 
   /** Which checkout a thread's tools act on: its own worktree, or the one it shares with its parent. */

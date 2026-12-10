@@ -10,6 +10,7 @@ import type { IGloveBuilder, StoreAdapter } from "glove-core";
 import type { LetherTool } from "./gateway.js";
 import type { Session } from "./session.js";
 import type { CallKind } from "./permissions.js";
+import type { BriefContribution } from "./threads/brief.js";
 import type { LetherThread } from "./threads.js";
 
 /** A kind of thread a parent can start. */
@@ -27,6 +28,8 @@ export interface AgentKind {
   prompt: string;
   /** The model it runs on unless the caller names one: a key of the `models` option. */
   model?: string;
+  /** Where threads of this kind work when the caller names nothing: the parent's checkout (shared, the default) or a git worktree of their own. */
+  isolation?: "shared" | "worktree";
 }
 
 /** What a thread's turn came to, as `Lether.run` returns it. */
@@ -71,10 +74,24 @@ export interface LetherExtension {
    * plan mode neither offers nor allows.
    */
   kindOf?: (tool: string) => CallKind | undefined;
+  /**
+   * Text added to a new child thread's brief, after the parent's goal:
+   * bounded, and nothing when it has nothing to add. A hook that fails adds
+   * nothing.
+   */
+  brief?: BriefContribution["brief"];
   /** The conversation store for a thread. The first extension to return one wins. */
   store?: (thread: LetherThread, session: Session) => StoreAdapter | undefined | Promise<StoreAdapter | undefined>;
+  /** Before each turn of a thread, once its agent is built and before the first model call. */
+  beforeTurn?: (session: Session, thread: LetherThread) => void | Promise<void>;
   /** After each turn of a thread, gate rounds included. The place to save session state. */
   afterTurn?: (session: Session, thread: LetherThread, result: TurnResult) => void | Promise<void>;
+  /**
+   * When a turn ends by throwing (a model error, an abort) instead of with a
+   * result. `afterTurn` is not called for it. Errors thrown here are ignored:
+   * the turn's own error is the one the caller sees.
+   */
+  turnFailed?: (session: Session, thread: LetherThread, error: unknown) => void | Promise<void>;
   /** When the Lether is disposed. */
   dispose?: (session: Session) => void | Promise<void>;
 }

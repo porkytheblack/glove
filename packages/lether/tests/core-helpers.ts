@@ -28,5 +28,5 @@ export function bench(files: Record<string, string>, options: Partial<SessionOpt
 
 /** What the model reads from a result. */
 export function text(result: ToolResultData): string {
-  return String(result.status === "success" ? result.data : result.message);
+  return String(result.status === "success" ? result.data : result.data ?? result.message);
 }

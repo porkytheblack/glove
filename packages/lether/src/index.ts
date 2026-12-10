@@ -72,3 +72,4 @@ export {
   REPORT_KEY, checkoutView, composeBrief, hasUnintegratedWork,
   type BriefContribution, type BriefRequest, type CheckoutSnapshot, type CheckoutView, type Isolation, type ThreadWorktree,
 } from "./threads/index.js";
+export { assemble, pluginServerName, type Assembled, type AssembledCommand, type AssembleOptions, type Expansion } from "./assemble/index.js";

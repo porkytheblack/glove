@@ -53,10 +53,25 @@ const ALIASES: Record<string, string> = {
   glob: "glob", grep: "grep", agent: "agent", task: "agent",
 };
 
+/**
+ * A tool name as Lether's rules know it. `mcp__server__tool` is the bridged
+ * `server__tool`; a bare `mcp__server`, which Claude Code reads as every
+ * tool of that server, is `server__*`.
+ */
 export function canonicalTool(name: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) return `${mcp[1]}__${mcp[2]}`;
+  const server = /^mcp__([^_]+(?:_[^_]+)*)$/.exec(name);
+  if (server) return `${server[1]}__*`;
   return ALIASES[name.toLowerCase()] ?? name;
+}
+
+/** Whether a rule's tool part names `tool`: exactly, or as a pattern with `*` (`github__*`). */
+function toolMatches(ruleTool: string, tool: string): boolean {
+  const canonical = canonicalTool(tool);
+  if (!ruleTool.includes("*")) return ruleTool === canonical;
+  const source = ruleTool.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${source}$`).test(canonical);
 }
 
 interface ParsedRule {
@@ -179,7 +194,7 @@ export class PermissionPolicy {
   private readonly deny: ParsedRule[];
   private readonly headless: boolean;
 
-  private readonly options: { rules?: Rules; mode?: Mode; headless?: boolean; defaultDeny?: boolean };
+  private options: { rules?: Rules; mode?: Mode; headless?: boolean; defaultDeny?: boolean };
 
   constructor(options: { rules?: Rules; mode?: Mode; headless?: boolean; defaultDeny?: boolean } = {}) {
     this.options = options;
@@ -188,6 +203,17 @@ export class PermissionPolicy {
     this.allow = (options.rules?.allow ?? []).map(parseRule);
     this.ask = (options.rules?.ask ?? []).map(parseRule);
     this.deny = [...(options.defaultDeny === false ? [] : DEFAULT_DENY), ...(options.rules?.deny ?? [])].map(parseRule);
+  }
+
+  /**
+   * Add an allow rule to this policy for the rest of the session. Copies made
+   * by `withMode` after this call carry it too, so every thread sees it at
+   * once. Deny and ask rules still win over it, as they win over any allow.
+   */
+  addAllow(rule: string): void {
+    this.allow.push(parseRule(rule));
+    const rules = this.options.rules ?? {};
+    this.options = { ...this.options, rules: { ...rules, allow: [...(rules.allow ?? []), rule] } };
   }
 
   /** The same rules under another mode, for a child thread. */
@@ -265,7 +291,7 @@ export class PermissionPolicy {
   }
 
   private ruleMatches(rule: ParsedRule, tool: string, subject: string | undefined, isCommand: boolean): boolean {
-    if (rule.tool !== canonicalTool(tool)) return false;
+    if (!toolMatches(rule.tool, tool)) return false;
     if (rule.specifier === undefined) return true;
     if (subject === undefined) return false;
     return isCommand ? matchCommand(rule.specifier, subject) : matchPath(rule.specifier, subject);

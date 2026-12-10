@@ -19,6 +19,8 @@ export interface ExtraHooks {
   config: HookConfig;
   /** Where its commands run. Default: the project root. */
   cwd?: string;
+  /** Variables its commands see on top of the settings' `env`, such as a plugin's CLAUDE_PLUGIN_ROOT. */
+  env?: Record<string, string>;
   /**
    * True when the repository caused it to be here (a plugin the project's
    * settings enable). It then waits for trust like the project's own hooks,
@@ -110,7 +112,7 @@ export function resolveProject(options: ResolveProjectOptions): ResolvedProject 
         }
         for (const entry of options.extraHooks ?? []) {
           if (entry.level !== level || (entry.fromProject && !trusted)) continue;
-          take(registerHooks(session.hooks, entry.config, { cwd: entry.cwd ?? cwd, source: entry.source, env: s.env }));
+          take(registerHooks(session.hooks, entry.config, { cwd: entry.cwd ?? cwd, source: entry.source, env: { ...s.env, ...entry.env } }));
         }
       }
       nested = new NestedInstructions(session.workbench.root, home);

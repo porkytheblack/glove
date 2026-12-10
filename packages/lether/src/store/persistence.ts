@@ -130,10 +130,6 @@ export function persistenceExtension(options: PersistenceOptions): PersistenceEx
           ...(options.cacheAccounting ? { cacheAccounting: options.cacheAccounting } : {}),
           onAppend: (messages) => {
             if (released) return;
-            if (!turnOpen) {
-              turnOpen = true;
-              db.setTurnOpen(sessionId, true);
-            }
             if (thread.depth === 0) {
               const request = messages.find(isUserRequest);
               if (request?.text.trim()) db.setTitle(sessionId, titleFrom(request.text));
@@ -147,6 +143,20 @@ export function persistenceExtension(options: PersistenceOptions): PersistenceEx
 
     context(_session, thread: LetherThread) {
       return notices.get(thread.id);
+    },
+
+    beforeTurn(_session, thread) {
+      // Marked before the first model call, so a process that dies anywhere in the turn leaves it open.
+      if (thread.depth === 0 && !turnOpen && !released) {
+        turnOpen = true;
+        db.setTurnOpen(sessionId, true);
+      }
+    },
+
+    turnFailed() {
+      // The turn stays marked open: the next process to open the session repairs what it left
+      // (calls without results) and says it was interrupted. What is known now is written.
+      flush();
     },
 
     afterTurn(_session, thread) {

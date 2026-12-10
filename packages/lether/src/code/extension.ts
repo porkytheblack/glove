@@ -6,8 +6,9 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { LetherExtension } from "../extension.js";
 import type { BriefContribution } from "../threads/brief.js";
-import type { Session } from "../session.js";
+import type { Session, SymbolSource } from "../session.js";
 import { registerImpactHooks } from "./impact.js";
+import { isIndexable } from "./parse.js";
 import { renderProjectCard } from "./project-card.js";
 import type { SemanticProvider } from "./semantic.js";
 import { codeService, existingCodeService, releaseCodeService } from "./service.js";
@@ -50,6 +51,7 @@ function areaNamed(goal: string, root: string): string | undefined {
 
 export function codeExtension(options: CodeExtensionOptions = {}): LetherExtension & BriefContribution {
   const unhook = new WeakMap<Session, () => void>();
+  const sources = new WeakMap<Session, SymbolSource>();
   return {
     name: "code",
     async setup(session) {
@@ -58,6 +60,12 @@ export function codeExtension(options: CodeExtensionOptions = {}): LetherExtensi
       if (options.card !== false) await service.projectCard().catch(() => undefined);
       if (options.warm !== false) void service.index.warm();
       if (options.impact !== false) unhook.set(session, registerImpactHooks(session, service));
+      // Breadcrumbs for read and grep: the index knows which symbol holds a range.
+      const source: SymbolSource = {
+        enclosing: (path, line, endLine) => (isIndexable(path) ? service.enclosingSymbol(path, line, endLine) : Promise.resolve(undefined)),
+      };
+      session.symbols = source;
+      sources.set(session, source);
     },
     tools: (session, thread) => [codeTool(session, thread, codeService(session))],
     // A child starts knowing nothing; a map of the area its goal names saves it the first round of searching.
@@ -75,6 +83,8 @@ export function codeExtension(options: CodeExtensionOptions = {}): LetherExtensi
     async dispose(session) {
       unhook.get(session)?.();
       unhook.delete(session);
+      if (session.symbols === sources.get(session)) session.symbols = undefined;
+      sources.delete(session);
       await existingCodeService(session)?.dispose();
       releaseCodeService(session);
       if (options.semantic && options.disposeSemantic !== false) await options.semantic.dispose();

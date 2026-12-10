@@ -91,6 +91,13 @@ export function describeAcceptance(acceptance: Acceptance): string {
   }
 }
 
+const NOTE_CHARS = 200;
+
+function shortNote(note: string): string {
+  const flat = note.replace(/\s+/g, " ").trim();
+  return flat.length > NOTE_CHARS ? `${flat.slice(0, NOTE_CHARS - 1)}…` : flat;
+}
+
 export class Ledger {
   private revisionNumber = 0;
   private nextId = 1;
@@ -260,6 +267,10 @@ export class Ledger {
         if (missing.length) line += ` (needs: ${missing.map(describeAcceptance).join(", ")})`;
       }
       lines.push(line);
+      // The newest note of a task being worked on or waiting: what an interrupted run or a
+      // compaction would otherwise leave only in history. One short line.
+      const note = task.notes[task.notes.length - 1];
+      if (note && (task.status === "in_progress" || task.status === "blocked")) lines.push(`  note: ${shortNote(note)}`);
     }
     lines.push("</tasks>");
     return lines.join("\n");

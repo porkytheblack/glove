@@ -77,23 +77,13 @@ export function claudePayload(payload: HookPayload, cwd: string): Record<string,
   return out;
 }
 
-function shellQuote(text: string): string {
-  return `'${text.replace(/'/g, `'\\''`)}'`;
-}
-
 /**
- * Lines run before a hook command. `runCommandHook` cannot be given an
- * environment, so the variables are exported here: the project directory
- * that Claude Code hook scripts read, the settings' `env`, and the removal
- * of NODE_TEST_CONTEXT, which would make a nested `node --test` pass
- * whatever happened. Every value is single-quoted; names are checked.
+ * The environment a hook command gets on top of the host's: the project
+ * directory that Claude Code hook scripts read, then the settings' `env`.
+ * It is handed to the process, never written into shell text.
  */
-function preamble(cwd: string, env: Record<string, string>): string {
-  const lines = [`export CLAUDE_PROJECT_DIR=${shellQuote(cwd)} LETHER_PROJECT_DIR=${shellQuote(cwd)}`, "unset NODE_TEST_CONTEXT"];
-  for (const [name, value] of Object.entries(env)) {
-    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) lines.push(`export ${name}=${shellQuote(value)}`);
-  }
-  return `${lines.join("\n")}\n`;
+function hookEnvironment(cwd: string, env: Record<string, string>): Record<string, string> {
+  return { CLAUDE_PROJECT_DIR: cwd, LETHER_PROJECT_DIR: cwd, ...env };
 }
 
 /**
@@ -108,7 +98,7 @@ export function registerHooks(bus: HookBus, config: HookConfig | unknown, option
   const result: Registered = { count: 0, skipped, dispose: () => { for (const undo of disposers.splice(0)) undo(); } };
   if (config === undefined || config === null) return result;
   if (!isObject(config)) { skipped.push(`${options.source}: hooks must be an object of event names`); return result; }
-  const prefix = preamble(options.cwd, options.env ?? {});
+  const environment = hookEnvironment(options.cwd, options.env ?? {});
   for (const [event, groups] of Object.entries(config)) {
     if (!EVENTS.has(event)) { skipped.push(`${options.source}: ${event} is not an event Lether raises; its hooks were not registered`); continue; }
     if (!Array.isArray(groups)) { skipped.push(`${options.source}: ${event} must be a list of matcher groups`); continue; }
@@ -128,8 +118,8 @@ export function registerHooks(bus: HookBus, config: HookConfig | unknown, option
         const command = handler.command;
         const seconds = typeof handler.timeout === "number" && handler.timeout > 0 ? handler.timeout : DEFAULT_TIMEOUT_S;
         const run: HookHandler = async (payload, signal) => {
-          const answer = await runCommandHook(prefix + command, claudePayload(payload, options.cwd) as HookPayload, {
-            cwd: options.cwd, timeoutMs: seconds * 1000, ...(signal ? { signal } : {}),
+          const answer = await runCommandHook(command, claudePayload(payload, options.cwd) as HookPayload, {
+            cwd: options.cwd, timeoutMs: seconds * 1000, env: environment, ...(signal ? { signal } : {}),
           });
           if (answer && answer.input !== undefined) return { ...answer, input: renameFields(answer.input, FIELD_FROM_CLAUDE) } as HookResult;
           return answer;

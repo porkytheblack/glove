@@ -79,6 +79,20 @@ export interface SessionSnapshot {
   worked?: Record<string, string[]>;
   /** Thread id to the state of its own checkout (a worktree), for threads that have one. */
   checkouts?: Record<string, CheckoutSnapshot>;
+  /**
+   * The root shell's exported variables that differ from the host's (null:
+   * unset). Variables that look like credentials are not kept.
+   */
+  shellEnv?: Record<string, string | null>;
+}
+
+/**
+ * Where symbols are, for labelling a range of a file with what holds it
+ * (`RefundService.create`). Set by whatever indexes the code.
+ */
+export interface SymbolSource {
+  /** The innermost symbol around lines `line`-`endLine` of `path` (relative to the root), if one holds them. */
+  enclosing(path: string, line: number, endLine?: number): Promise<string | undefined>;
 }
 
 export interface SessionOptions {
@@ -125,6 +139,8 @@ export class Session {
   readonly approve: Approver | undefined;
   readonly ask: Asker | undefined;
   readonly packages: PackageLocator;
+  /** Labels ranges in `read` and `grep` results with their enclosing symbol, when something set it. */
+  symbols: SymbolSource | undefined;
   private readonly redactor: ((text: string) => string) | undefined;
   /** Names this session's checkpoint chain. */
   readonly id: string;
@@ -208,6 +224,7 @@ export class Session {
       for (const [thread, paths] of Object.entries(saved.worked ?? {})) this.workedBy.set(thread, [...paths]);
       for (const [thread, checkout] of Object.entries(saved.checkouts ?? {})) this.savedCheckouts.set(thread, checkout);
       try { this.workbench.setCwd(saved.cwd); } catch { /* the directory is gone; start at the root */ }
+      if (saved.shellEnv) this.workbench.shellEnv.restore(saved.shellEnv);
     }
   }
 
@@ -228,6 +245,7 @@ export class Session {
       flags: this.flagList.map((flag) => ({ ...flag })),
       usage: Object.fromEntries([...this.usageBy].map(([thread, usage]) => [thread, { ...usage }])),
       worked: Object.fromEntries([...this.workedBy].map(([thread, paths]) => [thread, [...paths]])),
+      shellEnv: this.workbench.shellEnv.persistable(),
       ...this.checkoutsJSON(),
     };
   }
@@ -289,6 +307,8 @@ export class Session {
     let bench = this.benches.get(thread.id);
     if (!bench) {
       bench = new HostWorkbench({ root: thread.checkout, stateDir: this.workbench.stateDir });
+      // Settings env applies in every checkout of the session, not only the root's.
+      bench.baseEnv = this.workbench.baseEnv;
       this.benches.set(thread.id, bench);
     }
     return bench;

@@ -22,17 +22,27 @@ export interface ToolOutput {
   summary?: string;
 }
 
-export interface LetherTool<I> {
+/** What `describe` tells the policy about one call. */
+export interface CallShape {
+  paths?: string[];
+  command?: string;
+  /** The tool whose rules apply, when they are not this one's. */
+  tool?: string;
+  /** The kind of this call, when it is not the tool's: reading a background job's output is internal, not a command. */
+  kind?: CallKind;
+}
+
+interface LetherToolBase<I> {
   name: string;
   description: string;
-  inputSchema: z.ZodType<I>;
   kind: CallKind;
   /**
    * The paths or command a call touches, for the policy. May throw for a path
    * outside the root. `tool` names the tool whose rules apply when they are
-   * not this one's: verify runs commands, so shell rules govern it.
+   * not this one's: verify runs commands, so shell rules govern it. `kind`
+   * overrides the tool's kind for this one call.
    */
-  describe?: (input: I) => { paths?: string[]; command?: string; tool?: string };
+  describe?: (input: I) => CallShape;
   run: (input: I, signal?: AbortSignal) => Promise<ToolOutput>;
   /**
    * One line that stands in for the result once it is old ("read src/a.ts:1-200",
@@ -41,6 +51,19 @@ export interface LetherTool<I> {
    */
   summarize?: (input: I, output: ToolOutput) => string;
 }
+
+/**
+ * A tool behind the gateway. Its input is described by a zod schema, which
+ * validates it, or by a raw JSON Schema (an MCP server's), which is offered
+ * to the model as written and leaves validation to the implementation.
+ */
+export type LetherTool<I> = ZodLetherTool<I> | JsonLetherTool<I>;
+
+/** A tool whose input a zod schema describes and validates. */
+export type ZodLetherTool<I> = LetherToolBase<I> & { inputSchema: z.ZodType<I>; jsonSchema?: undefined };
+
+/** A tool whose input a JSON Schema describes; the implementation validates what it is given. */
+export type JsonLetherTool<I> = LetherToolBase<I> & { jsonSchema: Record<string, unknown>; inputSchema?: undefined };
 
 export interface GatewayRecord {
   thread: string;
@@ -57,6 +80,8 @@ export interface GatewayOptions {
    * is out of budget and the call is refused with it.
    */
   stopped?: () => string | undefined;
+  /** Called when a hook asks to end the turn (`continue: false`), with its reason. */
+  halt?: (reason: string) => void;
 }
 
 const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
@@ -75,6 +100,13 @@ function asText(result: ToolResultData): string {
   return result.status === "success" ? body : [result.message, body].filter(Boolean).join("\n");
 }
 
+/** The first line of a failure, bounded: what stays of its message once the result is old. */
+function headline(tool: string, text: string): string {
+  const first = text.split("\n").find((line) => line.trim())?.trim() ?? "";
+  if (!first) return `${tool} failed.`;
+  return first.length > 200 ? `${first.slice(0, 199)}…` : first;
+}
+
 /** The summary of a result whose tool did not write its own. */
 export function defaultSummary(tool: string, output: ToolOutput): string {
   const lines = output.text.split("\n");
@@ -91,6 +123,7 @@ export class Gateway {
   readonly records: GatewayRecord[] = [];
   private readonly maxResultChars: number;
   private readonly stopped: (() => string | undefined) | undefined;
+  private readonly halt: ((reason: string) => void) | undefined;
 
   constructor(
     private readonly session: Session,
@@ -99,6 +132,7 @@ export class Gateway {
   ) {
     this.maxResultChars = options.maxResultChars ?? 24_000;
     this.stopped = options.stopped;
+    this.halt = options.halt;
   }
 
   /** Fold arguments for a Lether tool, with the gateway around its `run`. */
@@ -106,7 +140,7 @@ export class Gateway {
     return {
       name: tool.name,
       description: tool.description,
-      inputSchema: tool.inputSchema,
+      ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : { jsonSchema: tool.jsonSchema! }),
       do: (input, _display, _glove, signal) => this.invoke(
         tool.name,
         tool.kind,
@@ -168,7 +202,7 @@ export class Gateway {
     name: string,
     kind: CallKind,
     rawInput: unknown,
-    describe: (input: unknown) => { paths?: string[]; command?: string; tool?: string },
+    describe: (input: unknown) => CallShape,
     run: (input: unknown, signal?: AbortSignal) => Promise<ToolOutput>,
     summarise: (input: unknown, output: ToolOutput) => string,
     signal?: AbortSignal,
@@ -181,12 +215,16 @@ export class Gateway {
     };
 
     const before = await session.hooks.emit("PreToolUse", { thread: thread.id, tool: name, input: rawInput }, signal);
+    if (before.stop !== undefined) {
+      this.halt?.(before.stop);
+      return refuse("deny", `Not run: a hook ended the turn: ${before.stop} End your turn now with a report of what you did and what is left.`);
+    }
     const input = before.input !== undefined ? before.input : rawInput;
 
     let call: CallDescriptor;
     try {
-      call = { tool: name, kind, ...describe(input) };
-      call.tool ??= name;
+      const shape = describe(input);
+      call = { ...shape, tool: shape.tool ?? name, kind: shape.kind ?? kind };
     } catch (cause) {
       return refuse("deny", cause instanceof Error ? cause.message : String(cause));
     }
@@ -213,7 +251,7 @@ export class Gateway {
     const out = this.stopped?.();
     if (out) return refuse("deny", `Not run: ${out} End your turn now with a report of what you did and what is left.`);
 
-    const mutating = MUTATING.has(kind);
+    const mutating = MUTATING.has(call.kind);
     let treeBefore: string | undefined;
     if (mutating) {
       await session.checkpointBefore(thread.id, name);
@@ -237,6 +275,10 @@ export class Gateway {
     let text = bound(output.text, this.maxResultChars);
     const notes = [...before.context, ...after.context];
     if (after.decision === "deny") notes.push(`A hook flagged this result: ${after.reason ?? "no reason given"}`);
+    if (after.stop !== undefined) {
+      this.halt?.(after.stop);
+      notes.push(`A hook ended the turn: ${after.stop} End your turn now with a report of what you did and what is left.`);
+    }
     if (notes.length) text += `\n\n<hook-context>\n${notes.join("\n")}\n</hook-context>`;
 
     this.records.push({ thread: thread.id, tool: name, decision: "allow", ok: output.ok, durationMs: Date.now() - started });
@@ -247,7 +289,11 @@ export class Gateway {
       summary = defaultSummary(name, output);
     }
     const generateSummaryArgs: SummaryArgs = { summary };
-    return output.ok ? { status: "success", data: text, generateSummaryArgs } : { status: "error", message: text, data: text, generateSummaryArgs };
+    if (output.ok) return { status: "success", data: text, generateSummaryArgs };
+    // Adapters show a failure as its message followed by its data, and an old
+    // result shrinks by having its data replaced with the summary. So the
+    // full text goes in data only, and the message is one short headline.
+    return { status: "error", message: headline(name, text), data: text, generateSummaryArgs };
   }
 
   /** What a mutating call changed: the files the thread worked on, and changes that weaken checks. */

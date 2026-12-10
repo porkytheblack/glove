@@ -8,7 +8,7 @@ export {
   mcpCredentialStore, storedAccessToken, type LoginOptions,
 } from "./credentials.js";
 export { McpConnections, McpUnavailableError, cachePath, readCache, type CachedServer, type ConnectionOptions } from "./connections.js";
-export { bridgedName, schemaFor } from "./tools.js";
+export { bridgedName, jsonSchemaFor, schemaFor } from "./tools.js";
 export { checkMcpServer, listMcpServers, type McpCheck, type McpServerStatus, type StatusOptions } from "./status.js";
 export {
   mcpExtension,

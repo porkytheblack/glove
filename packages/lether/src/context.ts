@@ -5,11 +5,34 @@
 import type { Session } from "./session.js";
 import type { LetherThread } from "./threads.js";
 
+/** Checks named on the package line, in this order, when the package has them. */
+const PACKAGE_LINE_CHECKS = ["test", "typecheck"];
+
+/** One line, bounded: names and commands come from manifests, which are repository content. */
+function oneLine(text: string, max: number): string {
+  const flat = text.replace(/[\u0000-\u001f<>]+/g, " ").replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** `package   @acme/api (packages/api)   test: pnpm --filter @acme/api test`, or the directory alone. */
+async function packageLine(session: Session, dir: string): Promise<string> {
+  let described;
+  try {
+    described = await session.packages.describe?.(dir);
+  } catch {
+    described = undefined;
+  }
+  if (!described) return `package   ${dir}`;
+  const name = described.name ? `${oneLine(described.name, 60)} (${dir})` : dir;
+  const checks = PACKAGE_LINE_CHECKS.filter((check) => described.checks[check]).map((check) => `${check}: ${oneLine(described.checks[check]!, 80)}`);
+  return [`package   ${name}`, ...checks].join("   ");
+}
+
 export async function renderLocation(session: Session, thread: LetherThread): Promise<string> {
   const workbench = session.workbenchFor(thread);
   const lines = [`<location>`, `root      ${workbench.root}`, `cwd       ${workbench.cwd}`];
   const pkg = await session.packages.packageFor(workbench.cwd);
-  if (pkg !== ".") lines.push(`package   ${pkg}`);
+  if (pkg !== ".") lines.push(await packageLine(session, pkg));
   const scope = await session.defaultScope(thread.id);
   if (scope !== "." && scope !== pkg) lines.push(`working   ${scope} (verify runs here unless given a scope)`);
   const git = await workbench.gitStatus();

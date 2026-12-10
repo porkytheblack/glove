@@ -12,6 +12,7 @@
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { definitionHash } from "../mcp/config.js";
 import { listHookModules } from "./hooks.js";
 import { isObject, readJsonObject, sha256, stableJson, writeFileAtomic } from "./json.js";
 import { mapClaudeMode, settingsFiles, validateHookConfig, type HookConfig } from "./settings.js";
@@ -78,6 +79,11 @@ function shown(root: string, path: string): string {
   return rel && !rel.startsWith("..") ? rel.split("\\").join("/") : path;
 }
 
+/**
+ * MCP servers are hashed exactly as the catalogue hashes them
+ * (`definitionHash`), so a trusted item and a catalogue entry can be compared
+ * by hash: a server is approved only when that very definition was trusted.
+ */
 function describeServer(definition: unknown): string {
   if (!isObject(definition)) return JSON.stringify(definition);
   if (typeof definition.command === "string") {
@@ -154,7 +160,7 @@ export function projectSurface(root: string, extras: TrustExtras = {}): { items:
     }
     if (isObject(raw.mcpServers)) {
       for (const [name, server] of Object.entries(raw.mcpServers)) {
-        items.push({ kind: "mcp-server", name, source, detail: `MCP server ${name}: ${describeServer(server)}`, hash: sha256(stableJson(server)) });
+        items.push({ kind: "mcp-server", name, source, detail: `MCP server ${name}: ${describeServer(server)}`, hash: definitionHash(name, server) });
       }
     }
     const plugins = raw.enabledPlugins;
@@ -167,7 +173,7 @@ export function projectSurface(root: string, extras: TrustExtras = {}): { items:
   if (mcp.status === "error") errors.push(mcp.error);
   if (mcp.status === "loaded" && isObject(mcp.value.mcpServers)) {
     for (const [name, server] of Object.entries(mcp.value.mcpServers)) {
-      items.push({ kind: "mcp-server", name, source: ".mcp.json", detail: `MCP server ${name}: ${describeServer(server)}`, hash: sha256(stableJson(server)) });
+      items.push({ kind: "mcp-server", name, source: ".mcp.json", detail: `MCP server ${name}: ${describeServer(server)}`, hash: definitionHash(name, server) });
     }
   }
 
@@ -187,7 +193,7 @@ export function projectSurface(root: string, extras: TrustExtras = {}): { items:
 
   for (const entry of extras.hooks ?? []) hookItems(entry.config, entry.source, items);
   for (const [name, server] of Object.entries(extras.mcpServers ?? {})) {
-    items.push({ kind: "mcp-server", name, source: "extra", detail: `MCP server ${name}: ${describeServer(server)}`, hash: sha256(stableJson(server)) });
+    items.push({ kind: "mcp-server", name, source: "extra", detail: `MCP server ${name}: ${describeServer(server)}`, hash: definitionHash(name, server) });
   }
   for (const name of extras.plugins ?? []) items.push({ kind: "plugin", name, source: "extra", detail: `Enables the plugin ${name}`, hash: sha256(name) });
 

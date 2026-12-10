@@ -222,7 +222,7 @@ test("the shell tool: background, handle reads and kill, services, and failures 
   assert.match(String((await call({ service: "dev", kill: true })).data), /stopped/);
   const failed = await call({ service: "dev2", command: "exit 4", readyPattern: "x" });
   assert.equal(failed.status, "error");
-  assert.match(failed.message!, /did not start: it exited with 4/);
+  assert.match(String(failed.data), /did not start: it exited with 4/);
 });
 
 test("reading or killing a handle is governed by the rules for the command that started it", async (t) => {

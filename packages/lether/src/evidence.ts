@@ -89,7 +89,8 @@ export class EvidenceStore {
 /** The commands that check a package: name to command. */
 export type CheckProfile = Record<string, string>;
 
-const SCRIPT_CHECKS: ReadonlyArray<readonly [check: string, scripts: ReadonlyArray<string>]> = [
+/** Check names and the package.json scripts that provide them, in order of preference. */
+export const SCRIPT_CHECKS: ReadonlyArray<readonly [check: string, scripts: ReadonlyArray<string>]> = [
   ["test", ["test", "test:unit"]],
   ["typecheck", ["typecheck", "type-check", "tsc", "check-types"]],
   ["lint", ["lint"]],
@@ -101,6 +102,60 @@ function packageManager(root: string): string {
   if (existsSync(join(root, "yarn.lock"))) return "yarn";
   if (existsSync(join(root, "bun.lockb")) || existsSync(join(root, "bun.lock"))) return "bun";
   return "npm";
+}
+
+function readText(path: string): string | undefined {
+  try { return readFileSync(path, "utf8"); } catch { return undefined; }
+}
+
+/** Whether TOML text has the table `name` or one under it (`[tool.ruff]`, `[tool.ruff.lint]`). */
+function tomlHasTable(text: string, name: string): boolean {
+  const escaped = name.replace(/\./g, "\\.");
+  return new RegExp(`^\\s*\\[\\s*${escaped}\\s*[\\].]`, "m").test(text);
+}
+
+/** How Python tools are run: through the project's environment manager when it has one and no JavaScript manifest. */
+function pythonRunner(root: string): string {
+  const javascript = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lockb", "bun.lock"].some((file) => existsSync(join(root, file)));
+  if (javascript) return "";
+  if (existsSync(join(root, "uv.lock"))) return "uv run ";
+  if (existsSync(join(root, "poetry.lock"))) return "poetry run ";
+  return "";
+}
+
+/** Makefile targets whose names are check names, as `make <target>` (`check` stands for typecheck). */
+function makeChecks(root: string): CheckProfile {
+  const text = readText(join(root, "Makefile")) ?? readText(join(root, "makefile"));
+  if (!text) return {};
+  const checks: CheckProfile = {};
+  for (const match of text.matchAll(/^([A-Za-z0-9][\w.-]*)\s*:(?!=)/gm)) {
+    const target = match[1]!;
+    const check = target === "check" ? "typecheck" : target;
+    if (["test", "lint", "build", "typecheck"].includes(check) && !checks[check]) checks[check] = `make ${target}`;
+  }
+  return checks;
+}
+
+/**
+ * Checks that manifests other than package.json imply: cargo clippy and
+ * check, go vet, ruff, mypy or pyright (through `uv run` or `poetry run`
+ * where the project uses them), and Makefile targets. Read, never run.
+ */
+export function detectExtraChecks(root: string): CheckProfile {
+  const checks: CheckProfile = {};
+  const pyproject = readText(join(root, "pyproject.toml"));
+  if (pyproject !== undefined) {
+    const run = pythonRunner(root);
+    if (tomlHasTable(pyproject, "tool.pytest") || existsSync(join(root, "tests"))) checks.test = `${run}pytest`;
+    if (tomlHasTable(pyproject, "tool.ruff")) checks.lint = `${run}ruff check .`;
+    if (tomlHasTable(pyproject, "tool.mypy")) checks.typecheck = `${run}mypy .`;
+    else if (tomlHasTable(pyproject, "tool.pyright")) checks.typecheck = `${run}pyright`;
+  }
+  if (existsSync(join(root, "Cargo.toml"))) Object.assign(checks, { build: "cargo build", test: "cargo test", lint: "cargo clippy", typecheck: "cargo check" });
+  if (existsSync(join(root, "go.mod"))) Object.assign(checks, { build: "go build ./...", test: "go test ./...", lint: "go vet ./..." });
+  // A Makefile target fills only what no manifest answered.
+  for (const [check, command] of Object.entries(makeChecks(root))) checks[check] ??= command;
+  return checks;
 }
 
 /**
@@ -135,6 +190,8 @@ export function detectCheckProfile(root: string, overrides: CheckProfile = {}, w
   if (!profile.test && (existsSync(join(root, "pyproject.toml")) || existsSync(join(root, "pytest.ini")))) {
     profile.test = "pytest";
   }
+  // What the other manifests imply fills the gaps; the answers above stand where they have one.
+  for (const [check, command] of Object.entries(detectExtraChecks(root))) profile[check] ??= command;
   return { ...profile, ...overrides };
 }
 

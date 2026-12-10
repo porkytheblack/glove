@@ -155,7 +155,7 @@ test("the tasks tool enforces the ledger's rules against real evidence", async (
 
   const early = await call(tasks, { revision: 1, ops: [{ op: "complete", id: "T1" }] });
   assert.equal(early.status, "error");
-  assert.match(early.message!, /Nothing was changed/);
+  assert.match(String(early.data), /Nothing was changed/);
 
   await call(readTool(session, thread), { path: "src/sum.js" });
   await call(editTool(session, thread), { path: "src/sum.js", old: "a - b", new: "a + b" });

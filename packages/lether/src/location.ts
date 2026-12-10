@@ -11,6 +11,21 @@ export interface PackageLocator {
    * forward slashes), as a path relative to the root: "." for the root.
    */
   packageFor(path: string): string | Promise<string>;
+  /**
+   * What is known about the package at `dir` (as `packageFor` returns it):
+   * its name and the commands that check only it. Optional: without it the
+   * `package` line shows the directory and `verify` reads the package's own
+   * manifest.
+   */
+  describe?(dir: string): PackageDescription | undefined | Promise<PackageDescription | undefined>;
+}
+
+export interface PackageDescription {
+  name?: string;
+  /** Check name to the command that checks only this package. */
+  checks: Record<string, string>;
+  /** Where those commands must run, relative to the root: "." for workspace filters, the package directory otherwise. */
+  runIn: string;
 }
 
 const MANIFESTS = ["package.json", "Cargo.toml", "go.mod", "pyproject.toml"];
