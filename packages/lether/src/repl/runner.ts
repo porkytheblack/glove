@@ -14,7 +14,7 @@ import type { ToolOutput } from "../gateway.js";
 import type { CallDescriptor } from "../permissions.js";
 import type { Session } from "../session.js";
 import type { LetherThread } from "../threads.js";
-import { ReplRefusal, type ReplCallContext, type ReplGroup } from "./registry.js";
+import { ReplRefusal, type ReplCallContext, type ReplFunction, type ReplGroup, type ReplHookCall } from "./registry.js";
 
 export interface ReplLimits {
   /** Wall time for one program. */
@@ -57,6 +57,27 @@ function serialise(value: unknown): string {
 
 function cut(text: string, max: number): { text: string; cut: boolean } {
   return text.length <= max ? { text, cut: false } : { text: text.slice(0, max), cut: true };
+}
+
+/** Most characters of a function's value a PostToolUse hook is given, as the gateway's default bound on a result. */
+const HOOK_RESULT_MAX_CHARS = 24_000;
+
+/** The direct calls a function stands for, for hooks. A throw means the arguments are bad; `run` will say so. */
+function hookCallsFor(group: string, name: string, fn: ReplFunction, args: unknown[]): ReplHookCall[] {
+  if (!fn.hookCalls) return [{ tool: `${group}.${name}`, input: { args } }];
+  try {
+    return fn.hookCalls(...args);
+  } catch {
+    return [];
+  }
+}
+
+/** What a refusal names: the path, pattern or command of the call. */
+function hookSubject(call: ReplHookCall): string {
+  for (const key of ["path", "pattern", "command", "symbol"]) {
+    if (typeof call.input[key] === "string") return call.input[key] as string;
+  }
+  return call.tool;
 }
 
 /** A program that ends with a top-level `return` runs as the body of an async function. */
@@ -144,6 +165,34 @@ export async function runReplProgram(code: string, options: RunProgramOptions): 
     },
   };
 
+  /**
+   * The hooks a direct call of the same tool would meet. Before: a deny or an
+   * ask refuses the function call (a program cannot ask for approval), and
+   * a hook ending the turn stops the program. After: context and a flag on
+   * the result become notes. A changed input from a hook is not applied here.
+   */
+  const hooks = session.hooks;
+  const hookNote = (label: string, lines: string[]) => {
+    for (const line of lines) ctx.note(`hook context for ${label}: ${line}`);
+  };
+  const beforeCall = async (label: string, call: ReplHookCall): Promise<void> => {
+    if (!hooks.has("PreToolUse")) return;
+    const outcome = await hooks.emit("PreToolUse", { thread: thread.id, tool: call.tool, input: call.input }, controller.signal);
+    hookNote(label, outcome.context);
+    if (outcome.stop !== undefined) stop(`Stopped: a hook ended the turn: ${outcome.stop} End your turn now with a report of what you did and what is left.`);
+    if (outcome.decision === "deny") refuse(label, hookSubject(call), outcome.reason ?? "A PreToolUse hook denied it.");
+    if (outcome.decision === "ask") refuse(label, hookSubject(call), `${outcome.reason ?? "A PreToolUse hook asks for approval."} A program cannot ask for approval; call the ${call.tool} tool directly.`);
+  };
+  const afterCall = async (label: string, call: ReplHookCall, ok: boolean, result: unknown): Promise<void> => {
+    const event = ok ? "PostToolUse" : "PostToolUseFailure";
+    if (!hooks.has(event)) return;
+    const text = cut(session.redact(typeof result === "string" ? result : serialise(result)), HOOK_RESULT_MAX_CHARS).text;
+    const outcome = await hooks.emit(event, { thread: thread.id, tool: call.tool, input: call.input, result: text }, controller.signal);
+    hookNote(label, outcome.context);
+    if (outcome.decision === "deny") ctx.note(`A hook flagged the result of ${label}: ${outcome.reason ?? "no reason given"}`);
+    if (outcome.stop !== undefined) stop(`Stopped: a hook ended the turn: ${outcome.stop} End your turn now with a report of what you did and what is left.`);
+  };
+
   const js = JsSession.create({ fuel: limits.fuel, elide: ELIDE });
   const prelude: string[] = [];
   groups.forEach((group, g) => {
@@ -157,7 +206,23 @@ export async function runReplProgram(code: string, options: RunProgramOptions): 
           if (controller.signal.aborted) throw new StopError("The program was stopped.");
           if (++calls > limits.maxCalls) stop(`The program made more than ${limits.maxCalls} function calls, its limit. Do the work in fewer calls: grep once, then read what matched.`);
           counts.set(label, (counts.get(label) ?? 0) + 1);
-          return fn.run(ctx, ...((input as { args?: unknown[] }).args ?? []));
+          const args = (input as { args?: unknown[] }).args ?? [];
+          // The hooks see the tool the function stands for, as a direct call of it; execute_js itself was seen by the gateway.
+          const hooked = hookCallsFor(group.name, name, fn, args);
+          for (const call of hooked) await beforeCall(label, call);
+          let value: unknown;
+          try {
+            value = await fn.run(ctx, ...args);
+          } catch (cause) {
+            // A refusal or a limit ran nothing; only a call that ran and failed is a failure to report.
+            if (hooked.length && !(cause instanceof ReplRefusal) && !(cause instanceof StopError)) {
+              const message = cause instanceof Error ? cause.message : String(cause);
+              for (const call of hooked) await afterCall(label, call, false, message);
+            }
+            throw cause;
+          }
+          for (const call of hooked) await afterCall(label, call, true, value);
+          return value;
         },
       };
       js.register(tool);

@@ -41,11 +41,25 @@ export interface ReplCallContext {
   note(text: string): void;
 }
 
+/** A direct tool call a function stands for, as PreToolUse and PostToolUse hooks see it. */
+export interface ReplHookCall {
+  tool: string;
+  input: Record<string, unknown>;
+}
+
 export interface ReplFunction {
   /** As the model should call it, without the group: `read(path, { offset?, limit? }) → string`. */
   signature: string;
   /** One line, shown after the signature. */
   description?: string;
+  /**
+   * The direct tool calls this call stands for, from the program's own
+   * arguments: the runner emits PreToolUse for each before `run` (a deny or
+   * ask refuses the call) and PostToolUse after it. Absent: one call named
+   * `group.function` with `{ args }`. May return [] when nothing is touched;
+   * a throw counts as [] (`run` then rejects the arguments).
+   */
+  hookCalls?(...args: unknown[]): ReplHookCall[];
   /** Arguments are the program's own, in order. Throw an Error to fail the call with a message. */
   run(ctx: ReplCallContext, ...args: unknown[]): unknown | Promise<unknown>;
 }
@@ -84,6 +98,8 @@ function fromToolFn(group: string, fn: ToolFn): [string, ReplFunction] {
   const signature = fnSignature(fn);
   return [member, {
     signature: `${member}${signature.slice(fn.name.length)}`,
+    // Hooks see the tool under its own name, as a direct call of it would be seen.
+    hookCalls: (arg) => [{ tool: fn.name, input: arg && typeof arg === "object" && !Array.isArray(arg) ? arg as Record<string, unknown> : {} }],
     async run(ctx, arg) {
       const label = `${group}.${member}`;
       if (arg !== undefined && (typeof arg !== "object" || arg === null || Array.isArray(arg))) {

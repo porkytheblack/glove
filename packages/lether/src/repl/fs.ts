@@ -54,11 +54,23 @@ async function readOne(ctx: ReplCallContext, limits: FsLimits, input: unknown, o
   return lines.slice(from, limit === undefined ? undefined : from + limit).join("\n");
 }
 
+/** `{ key: value }` for each defined value: the input a direct call would have sent. */
+function defined(entries: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
+}
+
+/** fs.list and fs.stat are reads of a path: hooks see them as the read tool, whose rules they are checked under. */
+const readOfPath = (path: unknown) => [{ tool: "read", input: { path: path === undefined ? "." : path } }];
+
 export function fsFunctions(limits: FsLimits): Record<string, ReplFunction> {
   return {
     read: {
       signature: "read(path, { offset?, limit? }) → string",
       description: "A file's text, or lines offset..offset+limit-1 (from 1). Pass an array of paths to read several at once → string[].",
+      hookCalls: (path, opts) => {
+        const given = options(opts, "fs.read");
+        return (Array.isArray(path) ? path : [path]).map((one) => ({ tool: "read", input: defined({ path: one, offset: given.offset, limit: given.limit }) }));
+      },
       async run(ctx, path, opts) {
         const given = options(opts, "fs.read");
         const offset = positive(given.offset, "fs.read: offset");
@@ -73,6 +85,7 @@ export function fsFunctions(limits: FsLimits): Record<string, ReplFunction> {
     list: {
       signature: "list(dir = \".\") → { name, kind }[]",
       description: "A directory's entries; kind is file, dir or link.",
+      hookCalls: readOfPath,
       async run(ctx, dir) {
         const path = ctx.checkRead(dir === undefined ? "." : text(dir, "fs.list: dir"), "fs.list");
         let entries;
@@ -92,6 +105,7 @@ export function fsFunctions(limits: FsLimits): Record<string, ReplFunction> {
     glob: {
       signature: "glob(pattern) → string[]",
       description: "Project files matching a pattern such as src/**/*.ts; ignored files are left out.",
+      hookCalls: (pattern) => [{ tool: "glob", input: { pattern } }],
       async run(ctx, pattern) {
         const wanted = text(pattern, "fs.glob: pattern");
         const files = (await ctx.workbench.listFiles()).filter((file) => matchPath(wanted, file));
@@ -102,6 +116,10 @@ export function fsFunctions(limits: FsLimits): Record<string, ReplFunction> {
     grep: {
       signature: "grep(pattern, { path?, glob?, ignoreCase? }) → { path, line, text }[]",
       description: "Lines matching a regular expression (ripgrep syntax), at most 100 per file.",
+      hookCalls: (pattern, opts) => {
+        const given = options(opts, "fs.grep");
+        return [{ tool: "grep", input: defined({ pattern, path: given.path, glob: given.glob, ignoreCase: given.ignoreCase }) }];
+      },
       async run(ctx, pattern, opts) {
         const wanted = text(pattern, "fs.grep: pattern");
         const given = options(opts, "fs.grep");
@@ -142,6 +160,7 @@ export function fsFunctions(limits: FsLimits): Record<string, ReplFunction> {
     stat: {
       signature: "stat(path) → { path, kind, size, mtime } | null",
       description: "Kind (file, dir, link), size in bytes and modified time (ms) without reading; null when absent.",
+      hookCalls: readOfPath,
       async run(ctx, input) {
         const path = ctx.checkRead(text(input, "fs.stat: path"), "fs.stat");
         try {

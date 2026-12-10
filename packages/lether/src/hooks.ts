@@ -38,8 +38,12 @@ export interface HookPayload {
 }
 
 export interface HookResult {
-  /** `deny` and `block` stop the action; `ask` forces a prompt; `allow` skips one. */
-  decision?: Decision | "block";
+  /**
+   * `deny` and `block` stop the action; `ask` forces a prompt; `allow` (and
+   * Claude Code's legacy `approve`) skips one. Any other value counts as the
+   * handler having failed: it is listed in `failures` and nothing it returned applies.
+   */
+  decision?: Decision | "block" | "approve";
   reason?: string;
   /** Replaces the tool input (PreToolUse). */
   input?: unknown;
@@ -86,6 +90,44 @@ function toMatcher(matcher: string | RegExp | undefined): RegExp | undefined {
 
 const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
 
+/**
+ * A handler's decision as one of Lether's three. Claude Code's legacy values
+ * are read as theirs (`approve` is allow, `block` is deny). Anything else is
+ * not a decision: undefined means none was given, null that it is unknown.
+ */
+function normaliseDecision(value: unknown): Decision | undefined | null {
+  if (value === undefined || value === null || value === "") return undefined;
+  switch (value) {
+    case "allow": case "approve": return "allow";
+    case "ask": return "ask";
+    case "deny": case "block": return "deny";
+    default: return null;
+  }
+}
+
+/** Most characters kept of each of a command hook's stdout and stderr; the rest is dropped and the output marked truncated. */
+export const HOOK_OUTPUT_MAX_CHARS = 1_000_000;
+
+/** Command hooks' process groups still running, so an exiting host leaves none behind. */
+const liveGroups = new Set<number>();
+let exitHookInstalled = false;
+
+function killGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // Already gone.
+  }
+}
+
+function installExitHook(): void {
+  if (exitHookInstalled) return;
+  exitHookInstalled = true;
+  process.once("exit", () => {
+    for (const pid of liveGroups) killGroup(pid, "SIGKILL");
+  });
+}
+
 export class HookBus {
   private registrations: Registration[] = [];
 
@@ -126,11 +168,16 @@ export class HookBus {
         continue;
       }
       if (!result) continue;
+      // An unknown decision is a broken hook: it counts as failed, and nothing it returned applies.
+      const decision = normaliseDecision(result.decision);
+      if (decision === null) {
+        outcome.failures.push(`${registration.name}: returned an unknown decision ${JSON.stringify(result.decision)}`);
+        continue;
+      }
       if (result.context) outcome.context.push(result.context);
       if (result.stop !== undefined && outcome.stop === undefined) outcome.stop = result.stop;
       if (result.input !== undefined) outcome.input = result.input;
-      if (result.decision) {
-        const decision: Decision = result.decision === "block" ? "deny" : result.decision;
+      if (decision) {
         if (outcome.decision === undefined || RANK[decision] > RANK[outcome.decision]) {
           outcome.decision = decision;
           outcome.reason = result.reason ?? `${registration.name} returned ${decision}`;
@@ -159,29 +206,46 @@ export function runCommandHook(
   options: { cwd?: string; timeoutMs: number; signal?: AbortSignal; env?: Record<string, string> },
 ): Promise<HookResult | void> {
   return new Promise((resolve, reject) => {
-    const child = spawn("bash", ["-c", command], { cwd: options.cwd, env: hookEnv(options.env), stdio: ["pipe", "pipe", "pipe"] });
+    // Its own process group, so a timeout or an abort kills what the command started, not only bash.
+    const child = spawn("bash", ["-c", command], { cwd: options.cwd, env: hookEnv(options.env), stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const pid = child.pid;
+    if (pid !== undefined) { installExitHook(); liveGroups.add(pid); }
+    const kill = () => { if (pid !== undefined) killGroup(pid, "SIGKILL"); else child.kill("SIGKILL"); };
     let stdout = "";
     let stderr = "";
-    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`timed out after ${options.timeoutMs} ms`)); }, options.timeoutMs);
-    const onAbort = () => child.kill("SIGKILL");
+    let truncated = false;
+    const collect = (kept: string, chunk: Buffer | string): string => {
+      if (kept.length >= HOOK_OUTPUT_MAX_CHARS) { truncated = true; return kept; }
+      const next = kept + String(chunk);
+      if (next.length > HOOK_OUTPUT_MAX_CHARS) { truncated = true; return next.slice(0, HOOK_OUTPUT_MAX_CHARS); }
+      return next;
+    };
+    const timer = setTimeout(() => { kill(); reject(new Error(`timed out after ${options.timeoutMs} ms`)); }, options.timeoutMs);
+    const onAbort = () => kill();
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
-    child.on("error", (cause) => { clearTimeout(timer); reject(cause); });
+    child.stdout.on("data", (chunk) => { stdout = collect(stdout, chunk); });
+    child.stderr.on("data", (chunk) => { stderr = collect(stderr, chunk); });
+    child.on("error", (cause) => { clearTimeout(timer); if (pid !== undefined) liveGroups.delete(pid); reject(cause); });
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (pid !== undefined) liveGroups.delete(pid);
       options.signal?.removeEventListener("abort", onAbort);
-      if (code === 2) return resolve({ decision: "deny", reason: stderr.trim() || `${command} exited 2` });
+      const note = `\n(output truncated: the hook printed more than ${HOOK_OUTPUT_MAX_CHARS} characters)`;
+      if (code === 2) return resolve({ decision: "deny", reason: `${stderr.trim()}${truncated && stderr.length >= HOOK_OUTPUT_MAX_CHARS ? note : ""}` || `${command} exited 2` });
       if (code !== 0) return reject(new Error(`exited ${code}: ${stderr.trim().slice(0, 200)}`));
       const text = stdout.trim();
+      // Cut JSON cannot be read as a decision: the output is context, marked as cut.
+      if (truncated && stdout.length >= HOOK_OUTPUT_MAX_CHARS) return resolve({ context: `${text}${note}` });
       if (!text.startsWith("{")) return resolve(text ? { context: text } : undefined);
       try {
         const parsed = JSON.parse(text) as Record<string, unknown> & { hookSpecificOutput?: Record<string, unknown> };
         const specific = parsed.hookSpecificOutput ?? {};
-        const decision = (specific.permissionDecision ?? parsed.decision) as HookResult["decision"] | undefined;
-        const reason = (specific.permissionDecisionReason ?? parsed.reason) as string | undefined;
+        // PermissionRequest answers with `decision: { behavior, message, updatedInput }`.
+        const request = specific.decision && typeof specific.decision === "object" ? specific.decision as Record<string, unknown> : undefined;
+        const decision = (specific.permissionDecision ?? request?.behavior ?? parsed.decision) as HookResult["decision"] | undefined;
+        const reason = (specific.permissionDecisionReason ?? request?.message ?? parsed.reason) as string | undefined;
         const context = (specific.additionalContext ?? parsed.context) as string | undefined;
-        const input = specific.updatedInput ?? parsed.input;
+        const input = specific.updatedInput ?? request?.updatedInput ?? parsed.input;
         // Claude Code: `continue: false` ends the turn after the hook, with `stopReason` shown.
         const stop = parsed.continue === false ? (typeof parsed.stopReason === "string" && parsed.stopReason.trim() ? parsed.stopReason.trim() : `${command} asked to stop`) : undefined;
         resolve({

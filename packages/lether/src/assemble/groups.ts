@@ -7,12 +7,14 @@
  * `ctx.checkRead`, every MCP call through `ctx.check` under the bridged
  * tool's own name, and the code tool applies the read rules to every
  * location it returns, so a program sees no more than direct calls would.
+ * Each function's `hookCalls` names the direct call it stands for, so
+ * PreToolUse and PostToolUse hooks see it as they would see that call.
  */
 import type { CodeService } from "../code/service.js";
 import { codeTool, type CodeInput } from "../code/tool.js";
 import type { LetherTool } from "../gateway.js";
 import type { McpExtension } from "../mcp/extension.js";
-import type { ReplCallContext, ReplFunction } from "../repl/registry.js";
+import type { ReplCallContext, ReplFunction, ReplHookCall } from "../repl/registry.js";
 import type { ReplExtension } from "../repl/extension.js";
 import type { Session } from "../session.js";
 
@@ -51,6 +53,14 @@ function position(label: string, ctx: ReplCallContext, target: unknown): Partial
   return input;
 }
 
+/** What hooks see of a `code.*` call: the code tool with the input a direct call would send. */
+function codeHook(op: string, input: Record<string, unknown>): ReplHookCall[] {
+  return [{ tool: "code", input: { op, ...Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) } }];
+}
+
+/** A position argument as code tool input: a bare name is `{ symbol }`. */
+const positionHook = (op: string) => (target: unknown) => codeHook(op, typeof target === "string" ? { symbol: target } : object(`code.${op}`, target));
+
 /** `code.*`: the code tool's structural answers, and callers from the index. */
 export function codeFunctions(service: CodeService): Record<string, ReplFunction> {
   const ask = async (ctx: ReplCallContext, input: CodeInput): Promise<string> => {
@@ -64,6 +74,7 @@ export function codeFunctions(service: CodeService): Record<string, ReplFunction
     outline: {
       signature: "outline(path) → string",
       description: "the symbols of a file with their line ranges.",
+      hookCalls: (path) => codeHook("outline", { path }),
       run: (ctx, path) => {
         if (typeof path !== "string") throw new Error("code.outline takes a file path.");
         return ask(ctx, { op: "outline", path: ctx.checkRead(path, "code.outline") });
@@ -72,16 +83,19 @@ export function codeFunctions(service: CodeService): Record<string, ReplFunction
     definition: {
       signature: "definition(symbol | { path, line, column?, symbol? }) → string",
       description: "where a symbol is defined, as path:line lines.",
+      hookCalls: positionHook("definition"),
       run: (ctx, target) => ask(ctx, { op: "definition", ...position("code.definition", ctx, target) } as CodeInput),
     },
     references: {
       signature: "references(symbol | { path, line, column?, symbol? }) → string",
       description: "where a symbol is used, as path:line lines.",
+      hookCalls: positionHook("references"),
       run: (ctx, target) => ask(ctx, { op: "references", ...position("code.references", ctx, target) } as CodeInput),
     },
     map: {
       signature: "map(dir?, { budgetTokens? }) → string",
       description: "a ranked outline of a directory within a token budget.",
+      hookCalls: (dir, options) => codeHook("map", { path: dir ?? ".", budgetTokens: object("code.map", options).budgetTokens }),
       run: (ctx, dir, options) => {
         if (dir !== undefined && typeof dir !== "string") throw new Error("code.map takes a directory path.");
         const budget = positiveInt("code.map", "budgetTokens", object("code.map", options).budgetTokens);
@@ -93,6 +107,8 @@ export function codeFunctions(service: CodeService): Record<string, ReplFunction
     callers: {
       signature: "callers(symbol, { limit? }) → { summary, sites: [{ path, line, enclosing? }], partial }",
       description: "name-based call sites of a symbol, with the symbol each call is in.",
+      // The code tool has no callers op; hooks see this one under the code tool's name with op "callers".
+      hookCalls: (symbol, options) => codeHook("callers", { symbol, limit: object("code.callers", options).limit }),
       run: async (ctx, symbol, options) => {
         if (typeof symbol !== "string" || !symbol.trim()) throw new Error("code.callers takes a symbol name.");
         const limit = Math.min(200, positiveInt("code.callers", "limit", object("code.callers", options).limit) ?? 50);
@@ -125,6 +141,8 @@ export function mcpFunctions(server: string, tools: ReadonlyArray<LetherTool<any
     functions[member] = {
       signature: `${member}(${props.length ? `{ ${props.join(", ")} }` : ""}) → string or JSON`,
       ...(tool.description ? { description: tool.description.split("\n")[0]!.slice(0, 160) } : {}),
+      // Hooks see the bridged tool under its own name, as a direct call of it.
+      hookCalls: (arg) => [{ tool: tool.name, input: object(`${server}.${member}`, arg) }],
       async run(ctx, arg) {
         const label = `${server}.${member}`;
         const input = object(label, arg);

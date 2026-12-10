@@ -3,7 +3,7 @@
  * are checked so none can pass as an option or name a blob by path, and file
  * contents (blame, show, diff) pass the same read rules as `fs.read`.
  */
-import type { ReplCallContext, ReplFunction } from "./registry.js";
+import type { ReplCallContext, ReplFunction, ReplHookCall } from "./registry.js";
 
 /** A branch, tag, commit or relative rev such as HEAD~2. No `:`, which would name a blob, and no leading `-`. */
 const REV = /^[A-Za-z0-9_@][A-Za-z0-9_.\/~^@{}+-]*$/;
@@ -57,11 +57,24 @@ async function prefix(ctx: ReplCallContext): Promise<string> {
   return (await git(ctx, ["rev-parse", "--show-prefix"])).trim();
 }
 
+/**
+ * What hooks see of a git function: the shell command a direct call would
+ * run and, when it shows a file's content or history, a read of that path,
+ * so a hook that keeps a file from `read` keeps it from git.* too.
+ */
+function gitHooks(command: string, path?: unknown): ReplHookCall[] {
+  return [
+    { tool: "shell", input: { command } },
+    ...(typeof path === "string" ? [{ tool: "read", input: { path } }] : []),
+  ];
+}
+
 export function gitFunctions(): Record<string, ReplFunction> {
   return {
     status: {
       signature: "status() → { branch, files: { path, status }[] }",
       description: "The branch and changed files; status is git's two-letter code (\" M\", \"A \", \"??\").",
+      hookCalls: () => gitHooks("git status"),
       async run(ctx) {
         const top = await prefix(ctx);
         const output = await git(ctx, ["status", "--porcelain=v1", "-z", "--branch", "--", "."]);
@@ -83,6 +96,10 @@ export function gitFunctions(): Record<string, ReplFunction> {
     log: {
       signature: "log({ path?, limit? }) → { hash, author, date, subject }[]",
       description: "Recent commits, newest first, for the project or one path. limit defaults to 20, at most 200.",
+      hookCalls: (opts) => {
+        const given = options(opts, "git.log");
+        return gitHooks(`git log -n ${String(given.limit ?? 20)}${given.path === undefined ? "" : ` -- ${String(given.path)}`}`, given.path);
+      },
       async run(ctx, opts) {
         const given = options(opts, "git.log");
         const limit = count(given.limit, "git.log: limit", 20, 200);
@@ -97,6 +114,7 @@ export function gitFunctions(): Record<string, ReplFunction> {
     blame: {
       signature: "blame(path, { from?, to? }) → { line, hash, author, text }[]",
       description: "Who last changed each line of the working-tree file; at most 400 lines a call.",
+      hookCalls: (path) => gitHooks(`git blame -- ${String(path)}`, path),
       async run(ctx, input, opts) {
         const path = ctx.checkRead(pathArg(input, "git.blame: path"), "git.blame");
         const given = options(opts, "git.blame");
@@ -118,6 +136,11 @@ export function gitFunctions(): Record<string, ReplFunction> {
     diff: {
       signature: "diff({ from?, to?, path? }) → string",
       description: "A unified diff: the working tree against from (default HEAD), or from against to. Untracked files are not in it.",
+      hookCalls: (opts) => {
+        const given = options(opts, "git.diff");
+        const revs = [given.from ?? "HEAD", ...(given.to === undefined ? [] : [given.to])].map(String).join(" ");
+        return gitHooks(`git diff ${revs}${given.path === undefined ? "" : ` -- ${String(given.path)}`}`, given.path);
+      },
       async run(ctx, opts) {
         const given = options(opts, "git.diff");
         const revs = [rev(given.from ?? "HEAD", "git.diff: from"), ...(given.to === undefined ? [] : [rev(given.to, "git.diff: to")])];
@@ -136,6 +159,7 @@ export function gitFunctions(): Record<string, ReplFunction> {
     show: {
       signature: "show(rev, path) → string",
       description: "A file's content as it was at a commit.",
+      hookCalls: (revision, path) => gitHooks(`git show ${String(revision)}:${String(path)}`, path),
       async run(ctx, revision, input) {
         const at = rev(revision, "git.show: rev");
         const path = ctx.checkRead(pathArg(input, "git.show: path"), "git.show");
