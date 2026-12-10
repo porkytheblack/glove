@@ -356,7 +356,7 @@ export class TuiController {
     try {
       const result = await this.surface.lether.rewind(confirm.checkpoint);
       this.print(this.note(result.applied
-        ? `Files restored to ${confirm.checkpoint}: ${result.changes.length} path(s) changed. The conversation is unchanged.`
+        ? `Files restored to ${confirm.checkpoint}: ${result.changes.length} path(s) changed. The conversation is unchanged.${result.undo ? ` The files as they were are kept as ${result.undo.id}: /rewind ${result.undo.id} undoes this.` : ""}`
         : `The files already match ${confirm.checkpoint}; nothing changed.`, "info", "Rewind"));
     } catch (cause) {
       this.print(this.note(cause instanceof Error ? cause.message : String(cause), "error", "Rewind failed"));

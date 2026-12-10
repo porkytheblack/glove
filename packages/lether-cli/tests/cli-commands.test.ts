@@ -184,6 +184,11 @@ test("rewind: lists a session's checkpoints and puts the files back; an unknown 
   assert.equal(done.code, 0, done.stderr);
   assert.match(done.stdout, /changed:\n\s+M a\.txt/);
   assert.equal(readFileSync(join(cwd, "a.txt"), "utf8"), "one\n");
+  // The files as they were are kept, and a later command can put them back.
+  assert.match(done.stdout, /kept as C2: lether rewind --to C2 undoes this\./);
+  const undone = await run(["rewind", "--to", "C2", "--session", sessionId!], { cwd, home });
+  assert.equal(undone.code, 0, undone.stderr);
+  assert.equal(readFileSync(join(cwd, "a.txt"), "utf8"), "two\n");
 
   const unknown = await run(["rewind", "--to", "C9"], { cwd, home });
   assert.equal(unknown.code, 1);

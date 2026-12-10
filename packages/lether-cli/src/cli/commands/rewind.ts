@@ -51,6 +51,7 @@ export async function rewindCommand(io: MainIo, values: Values, positionals: str
       `Rewind to ${rewind.checkpoint.id} (before ${rewind.checkpoint.tool}, ${rewind.checkpoint.at}) ${outcome}`,
       ...rewind.changes.map((change) => `  ${change}`),
       ...(values["dry-run"] && rewind.diff ? ["", rewind.diff] : []),
+      ...(rewind.undo ? ["", `The files as they were are kept as ${rewind.undo.id}: lether rewind --to ${rewind.undo.id} undoes this.`] : []),
     ].join("\n"));
     return 0;
   } catch (cause) {
