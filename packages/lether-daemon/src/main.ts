@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+/**
+ * The letherd command. Parses flags, starts the daemon (and the Foundry
+ * bridge with --foundry), and stops cleanly on SIGINT or SIGTERM. It prints
+ * where it listens, never the token: clients read that from daemon.json.
+ */
+import { parseArgs } from "node:util";
+import { startDaemon } from "./daemon.js";
+import { daemonFile } from "./daemon-file.js";
+import { startFoundryBridge } from "./foundry/bridge.js";
+import { modelsFromSpecs, parseModelSpec, type ModelSpec } from "./models.js";
+
+const USAGE = `Usage: letherd --root <dir> [--root <dir> ...] [options]
+
+  --root <dir>                 A project root sessions may open (repeatable). None: every root is refused.
+  --provider <name>            Model provider for createAdapter (or LETHER_PROVIDER).
+  --model <id>                 Model id (or LETHER_MODEL).
+  --model-alias <name=p:m>     A named model a session may ask for (repeatable).
+  --port <n>                   Default 0 (any free port).
+  --host <addr>                Default 127.0.0.1.
+  --allow-non-loopback         Allow --host to be a non-loopback address.
+  --allowed-origin <origin>    A browser origin allowed to call the API (repeatable). Default none.
+  --home <dir>                 Default: your home directory.
+  --max-sessions <n>           Default 16.
+  --idle-minutes <n>           Close sessions idle this long. Default 30; 0 turns it off.
+  --interaction-timeout <s>    Deny approvals nobody answers in this many seconds. Default: wait.
+  --no-persist                 Do not save sessions.
+  --foundry                    Also serve Glove Foundry's API for Lether sessions.
+  --foundry-port <n>           Default 0.
+`;
+
+function positiveInt(value: string | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new Error(`${name} must be a non-negative integer.`);
+  return Number(value);
+}
+
+async function main(argv: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      root: { type: "string", multiple: true },
+      provider: { type: "string" },
+      model: { type: "string" },
+      "model-alias": { type: "string", multiple: true },
+      port: { type: "string" },
+      host: { type: "string" },
+      "allow-non-loopback": { type: "boolean" },
+      "allowed-origin": { type: "string", multiple: true },
+      home: { type: "string" },
+      "max-sessions": { type: "string" },
+      "idle-minutes": { type: "string" },
+      "interaction-timeout": { type: "string" },
+      "no-persist": { type: "boolean" },
+      foundry: { type: "boolean" },
+      "foundry-port": { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+    strict: true,
+  });
+  if (values.help) {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+  const provider = values.provider ?? process.env.LETHER_PROVIDER;
+  if (!provider) {
+    process.stderr.write(`letherd: name a model provider with --provider or LETHER_PROVIDER.\n\n${USAGE}`);
+    return 2;
+  }
+  const model = values.model ?? process.env.LETHER_MODEL;
+  const defaults: ModelSpec = { provider, ...(model ? { model } : {}) };
+  const named: Record<string, ModelSpec> = {};
+  for (const alias of values["model-alias"] ?? []) {
+    const at = alias.indexOf("=");
+    if (at <= 0) throw new Error(`--model-alias expects name=provider:model, got ${JSON.stringify(alias)}.`);
+    named[alias.slice(0, at)] = parseModelSpec(alias.slice(at + 1));
+  }
+  const idleMinutes = positiveInt(values["idle-minutes"], "--idle-minutes");
+  const timeout = positiveInt(values["interaction-timeout"], "--interaction-timeout");
+  const daemon = await startDaemon({
+    ...(values.home ? { home: values.home } : {}),
+    ...(values.host ? { host: values.host } : {}),
+    ...(values.port ? { port: positiveInt(values.port, "--port")! } : {}),
+    ...(values["allow-non-loopback"] ? { allowNonLoopback: true } : {}),
+    roots: values.root ?? [],
+    resolveModel: modelsFromSpecs(defaults, named),
+    ...(values["allowed-origin"] ? { allowedOrigins: values["allowed-origin"] } : {}),
+    ...(values["max-sessions"] ? { maxSessions: positiveInt(values["max-sessions"], "--max-sessions")! } : {}),
+    ...(idleMinutes !== undefined ? { idleMs: idleMinutes * 60_000 } : {}),
+    ...(timeout !== undefined ? { interactionTimeoutMs: timeout * 1000 } : {}),
+    ...(values["no-persist"] ? { persist: false } : {}),
+  });
+  try {
+    if (values.foundry) {
+      const port = positiveInt(values["foundry-port"], "--foundry-port");
+      await startFoundryBridge(daemon, { ...(port !== undefined ? { port } : {}) });
+    }
+  } catch (cause) {
+    await daemon.close().catch(() => undefined);
+    throw cause;
+  }
+  if (!daemon.sessions.allowedRoots().length) process.stderr.write("letherd: no --root given, so every session will be refused.\n");
+  process.stdout.write(`${JSON.stringify({ url: daemon.url, pid: process.pid, file: daemonFile(daemon.home), ...(daemon.info.foundryPort ? { foundry: `http://127.0.0.1:${daemon.info.foundryPort}` } : {}) })}\n`);
+
+  return await new Promise<number>((resolveExit) => {
+    let stopping = false;
+    const stop = (signal: NodeJS.Signals) => {
+      if (stopping) return;
+      stopping = true;
+      process.stderr.write(`letherd: ${signal}, closing sessions.\n`);
+      daemon.close().then(() => resolveExit(0), (error: unknown) => {
+        process.stderr.write(`letherd: ${error instanceof Error ? error.message : String(error)}\n`);
+        resolveExit(1);
+      });
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+}
+
+main(process.argv.slice(2)).then(
+  (code) => { process.exitCode = code; },
+  (error: unknown) => {
+    process.stderr.write(`letherd: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  },
+);
