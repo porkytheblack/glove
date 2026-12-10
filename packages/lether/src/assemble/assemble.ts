@@ -176,8 +176,14 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
   const store = new TrustStore({ home });
   const mode = options.trust ?? "prompt";
   if (mode === "prompt") {
-    const status = store.status(root, extras);
-    if (status.state !== "trusted" && options.onTrust && (await options.onTrust(status, describeTrust(status)))) store.trust(root, extras);
+    // Trust exactly what the person was shown: if the project changed while the question was
+    // open, it is not trusted as it now is; the new state is asked about (a few times at most).
+    let status = store.status(root, extras);
+    for (let asked = 0; status.state !== "trusted" && options.onTrust; asked++) {
+      if (asked === 3) { problems.push("The project kept changing while you were asked to trust it; it was not trusted."); break; }
+      if (!(await options.onTrust(status, describeTrust(status)))) break;
+      status = store.trust(root, extras, { fingerprint: status.fingerprint });
+    }
   }
   const project = resolveProject({
     root, home, env, extraHooks,

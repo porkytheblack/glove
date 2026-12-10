@@ -8,6 +8,8 @@ import type { GloveFoldArgs } from "glove-core";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readCodeTree, refusal } from "../config/code-tree.js";
+import { treeItemName, treeSupport } from "../config/hooks.js";
 import { sha256 } from "../config/json.js";
 import { confined, isTrusted, listDir, shownPath, type Trust } from "./files.js";
 
@@ -70,12 +72,23 @@ export async function loadProjectTools(options: LoadProjectToolsOptions): Promis
     // A link out of the tools directory is not the project's tool.
     const path = await confined(dir, name);
     if (!path) { problems.push(`${shown}: resolves outside .lether/tools; not loaded.`); continue; }
+    // The whole folder is read just before the import: what a tool imports from it is
+    // checked too. (Importing a copy of the hashed bytes would lose the project's
+    // node_modules and tsconfig, which resolve from the file's own location.)
+    const tree = readCodeTree(dir);
     let hash: string;
     try { hash = sha256(await readFile(path)); } catch { problems.push(`${shown}: could not be read; not loaded.`); continue; }
     if (options.expect && options.expect.get(shown) !== hash) {
       problems.push(`${shown}: changed since the project was trusted; not loaded. Trust the project again to load it.`);
       continue;
     }
+    if (options.expect && options.expect.get(treeItemName(".lether/tools")) !== treeSupport(tree, TOOL_FILE)?.hash) {
+      problems.push(`${shown}: files under .lether/tools that it can import changed since the project was trusted; not loaded. Trust the project again to load it.`);
+      continue;
+    }
+    // An import that leaves .lether/tools runs code the trust fingerprint does not cover.
+    const refused = refusal(tree, path, shown, ".lether/tools");
+    if (refused) { problems.push(refused); continue; }
     let module: Record<string, unknown>;
     try {
       // The hash in the URL ties the module to the content that was checked: a file

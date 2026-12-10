@@ -3,9 +3,10 @@
  * registered as handlers on Lether's hook bus.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runCommandHook, type HookBus, type HookEvent, type HookHandler, type HookPayload, type HookResult } from "../hooks.js";
+import { entryNames, readCodeTree, refusal, supportHash, type CodeTree } from "./code-tree.js";
 import { isObject, sha256 } from "./json.js";
 import type { HookConfig } from "./settings.js";
 
@@ -154,6 +155,20 @@ export interface HookModuleFile {
 }
 
 const MODULE_EXTENSIONS = /\.(?:ts|mts|js|mjs)$/;
+/** A file directly in `.lether/hooks` that is loaded as a hook module. */
+export const HOOK_MODULE_FILE = /^(?!.*\.d\.ts$).*\.(?:ts|mts|js|mjs)$/;
+
+/**
+ * The trust item name for everything under a hook or tool folder other than
+ * its entry modules: what those modules can import. `folder` is relative to
+ * the base, such as `.lether/hooks`.
+ */
+export const treeItemName = (folder: string): string => `${folder}/**`;
+
+/** The hash of what entry modules in `tree` can import, as the trust item for `folder` records it. */
+export function treeSupport(tree: CodeTree, entries: RegExp): { hash: string; count: number } | undefined {
+  return supportHash(tree, entryNames(tree, entries));
+}
 
 /** The hook modules in `<base>/.lether/hooks/`, by name. */
 export function listHookModules(base: string): HookModuleFile[] {
@@ -193,9 +208,24 @@ export async function registerHookModules(
   const result: Registered = { count: 0, skipped, dispose: () => { for (const undo of disposers.splice(0)) undo(); } };
   for (const file of files) {
     let hash: string;
-    try { hash = sha256(readFileSync(file.path)); } catch { skipped.push(`${options.source}: ${file.name} could not be read`); continue; }
+    const folder = dirname(file.name);
+    // Pinned: the whole folder is read and checked just before the import, which leaves only
+    // the moment between that read and Node's. Importing a copy of the hashed bytes would close
+    // it, but a copy elsewhere loses the project's node_modules and tsconfig, which resolve from
+    // the file's own location, and a copy inside the repository would litter it.
+    const tree = options.expect ? readCodeTree(dirname(file.path)) : undefined;
+    try { hash = tree?.files.get(basename(file.path))?.hash ?? sha256(readFileSync(file.path)); } catch { skipped.push(`${options.source}: ${file.name} could not be read`); continue; }
     const pinned = options.expect?.get(file.name);
     if (options.expect && pinned !== hash) { skipped.push(`${options.source}: ${file.name} changed since the project was trusted; it was not loaded`); continue; }
+    if (tree && options.expect) {
+      const support = treeSupport(tree, HOOK_MODULE_FILE)?.hash;
+      if (options.expect.get(treeItemName(folder)) !== support) {
+        skipped.push(`${options.source}: ${file.name} not loaded: files under ${folder} that it can import changed since the project was trusted`);
+        continue;
+      }
+      const refused = refusal(tree, file.path, file.name, folder);
+      if (refused) { skipped.push(`${options.source}: ${refused}`); continue; }
+    }
     let loaded: Record<string, unknown>;
     try {
       loaded = await import(`${pathToFileURL(file.path).href}?sha=${hash.slice(0, 16)}`) as Record<string, unknown>;

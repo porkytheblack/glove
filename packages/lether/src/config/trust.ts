@@ -10,10 +10,11 @@
  * trusts that fingerprint. Any change makes the project `changed` and inert
  * again until it is trusted anew.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { definitionHash } from "../mcp/config.js";
-import { listHookModules } from "./hooks.js";
+import { MAX_TREE_BYTES, MAX_TREE_FILES, entryNames, readCodeTree, refusal, type CodeTree } from "./code-tree.js";
+import { HOOK_MODULE_FILE, listHookModules, treeItemName, treeSupport } from "./hooks.js";
 import { isObject, readJsonObject, sha256, stableJson, writeFileAtomic } from "./json.js";
 import { mapClaudeMode, settingsFiles, validateHookConfig, type HookConfig } from "./settings.js";
 
@@ -63,7 +64,8 @@ interface StoredFile {
   projects: Record<string, StoredProject>;
 }
 
-const MAX_TOOL_FILES = 500;
+/** A file directly in `.lether/tools` that is loaded as a project tool. */
+export const TOOL_MODULE_FILE = /\.tool\.(?:ts|mts|js|mjs)$/;
 const WIDE_MODES = new Set(["accept-edits", "auto"]);
 
 function itemKey(item: Pick<TrustItem, "kind" | "name" | "source">): string {
@@ -111,14 +113,15 @@ function hookItems(config: HookConfig, source: string, items: TrustItem[]): void
   }
 }
 
-function listFiles(dir: string, out: string[]): void {
-  if (out.length >= MAX_TOOL_FILES || !existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (out.length >= MAX_TOOL_FILES) return;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) { if (entry.name !== "node_modules") listFiles(path, out); }
-    else if (entry.isFile()) out.push(path);
-  }
+function treeItem(kind: "hook-module" | "tool-file", folder: string, what: string, tree: CodeTree, support: { hash: string; count: number } | undefined, items: TrustItem[], errors: string[]): void {
+  if (tree.truncated) errors.push(`${folder} has more than ${MAX_TREE_FILES} files or ${MAX_TREE_BYTES / 1024 / 1024} MB; nothing in it will be loaded`);
+  if (!support) return;
+  const name = treeItemName(folder);
+  items.push({
+    kind, name, source: folder,
+    detail: `Code under ${folder} that ${what} can import: ${support.count} other file${support.count === 1 ? "" : "s"} (sha256 ${support.hash.slice(0, 12)})`,
+    hash: support.hash,
+  });
 }
 
 /** Everything the project at `root` wants to run or allow, from its own files and from `extras`. */
@@ -184,19 +187,27 @@ export function projectSurface(root: string, extras: TrustExtras = {}): { items:
     }
   }
 
+  // Hook modules and project tools: each entry module is listed, and everything else in its
+  // folder (what the entries can import) is one item, a count and a hash, so a question about
+  // a folder of hundreds of files stays readable. An entry that imports a relative path
+  // outside its folder is refused when loading; the question says so (see code-tree.ts).
+  const hookDir = join(base, ".lether", "hooks");
+  const hookTree = readCodeTree(hookDir);
   for (const file of listHookModules(base)) {
-    items.push({ kind: "hook-module", name: file.name, source: file.name, detail: `Loads hook code from ${file.name}`, hash: file.hash });
+    const refused = refusal(hookTree, file.path, file.name, ".lether/hooks");
+    items.push({ kind: "hook-module", name: file.name, source: file.name, detail: `Loads hook code from ${file.name}${refused ? ` (${refused})` : ""}`, hash: file.hash });
   }
+  treeItem("hook-module", ".lether/hooks", "hook modules", hookTree, treeSupport(hookTree, HOOK_MODULE_FILE), items, errors);
 
-  const tools: string[] = [];
-  listFiles(join(base, ".lether", "tools"), tools);
-  if (tools.length >= MAX_TOOL_FILES) errors.push(`.lether/tools has more than ${MAX_TOOL_FILES} files; only the first ${MAX_TOOL_FILES} were listed`);
-  for (const path of tools) {
-    try {
-      const name = shown(base, path);
-      if (statSync(path).isFile()) items.push({ kind: "tool-file", name, source: name, detail: `Loads tool code from ${name}`, hash: sha256(readFileSync(path)) });
-    } catch { /* removed while listing */ }
+  const toolDir = join(base, ".lether", "tools");
+  const toolTree = readCodeTree(toolDir);
+  for (const rel of entryNames(toolTree, TOOL_MODULE_FILE)) {
+    const file = toolTree.files.get(rel)!;
+    const name = `.lether/tools/${rel}`;
+    const refused = refusal(toolTree, join(toolDir, rel), name, ".lether/tools");
+    items.push({ kind: "tool-file", name, source: name, detail: `Loads tool code from ${name}${refused ? ` (${refused})` : ""}`, hash: file.hash });
   }
+  treeItem("tool-file", ".lether/tools", "project tools", toolTree, treeSupport(toolTree, TOOL_MODULE_FILE), items, errors);
 
   for (const entry of extras.hooks ?? []) hookItems(entry.config, entry.source, items);
   for (const [name, server] of Object.entries(extras.mcpServers ?? {})) {
@@ -254,9 +265,16 @@ export class TrustStore {
     return { state, root: key, fingerprint, items, changes, errors };
   }
 
-  /** Record the project's current configuration as trusted. Only a person's answer should lead here. */
-  trust(root: string, extras?: TrustExtras): TrustStatus {
+  /**
+   * Record the project's current configuration as trusted. Only a person's
+   * answer should lead here. Pass `shown`, the fingerprint of the status the
+   * person answered: if the project no longer matches it (a hook or server
+   * was added while the question was open), nothing is recorded and the
+   * current status is returned, not trusted, so the caller asks again.
+   */
+  trust(root: string, extras?: TrustExtras, shown?: { fingerprint: string }): TrustStatus {
     const now = this.status(root, extras);
+    if (shown && now.fingerprint !== shown.fingerprint) return now;
     const errors: string[] = [];
     const file = this.read(errors);
     file.projects[now.root] = {
