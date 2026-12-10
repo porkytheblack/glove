@@ -8,7 +8,8 @@ import { openSession } from "../src/store/index.js";
 import { ScriptedModel, tempProject, tempState, type View } from "./helpers.js";
 import { tempHome } from "./store-helpers.js";
 
-const TOKEN = "tok-9f8e7d6c5b4a39281706";
+/** A made-up value: it only has to be long enough to be masked. */
+const TOKEN = "not-a-real-token-fixture-0001";
 
 /** Every file under `dir`, as text. */
 function allText(dir: string): string {
