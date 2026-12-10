@@ -74,3 +74,12 @@ test("modes only narrow", () => {
   assert.equal(modeWithin("auto", "default"), false);
   assert.equal(modeWithin("default", "default"), true);
 });
+
+test("external calls ask unless a rule allows them, and are refused in plan mode", () => {
+  const call = { tool: "github__create_issue", kind: "external" as const };
+  assert.equal(new PermissionPolicy().decide(call).decision, "ask");
+  assert.equal(new PermissionPolicy({ rules: { allow: ["mcp__github__create_issue"] } }).decide(call).decision, "allow");
+  assert.equal(new PermissionPolicy({ mode: "auto" }).decide(call).decision, "allow");
+  assert.equal(new PermissionPolicy({ mode: "plan" }).decide(call).decision, "deny");
+  assert.equal(new PermissionPolicy({ mode: "auto", rules: { deny: ["github__create_issue"] } }).decide(call).decision, "deny");
+});

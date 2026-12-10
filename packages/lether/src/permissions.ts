@@ -11,9 +11,11 @@ export type Mode = "plan" | "default" | "accept-edits" | "auto";
 /**
  * `internal` is a call that changes only the session's own records (the task
  * ledger, messages between threads, starting a child): allowed in every mode
- * unless a rule says otherwise. `other` is a tool Lether knows nothing about.
+ * unless a rule says otherwise. `external` acts on something outside the
+ * checkout (an MCP tool that writes, a deploy): it asks unless a rule allows
+ * it. `other` is a tool Lether knows nothing about.
  */
-export type CallKind = "read" | "edit" | "shell" | "internal" | "other";
+export type CallKind = "read" | "edit" | "shell" | "internal" | "external" | "other";
 
 export interface Rules {
   allow?: ReadonlyArray<string>;
@@ -251,6 +253,10 @@ export class PermissionPolicy {
         return this.mode === "auto"
           ? { decision: "allow", reason: "Commands are allowed in auto mode." }
           : { decision: "ask", reason: "Commands ask unless a rule allows them." };
+      case "external":
+        return this.mode === "auto"
+          ? { decision: "allow", reason: "Allowed in auto mode." }
+          : { decision: "ask", reason: "This acts outside the project, so it asks unless a rule allows it." };
       case "other":
         return this.mode === "auto"
           ? { decision: "allow", reason: "Allowed in auto mode." }
