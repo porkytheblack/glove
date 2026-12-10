@@ -12,8 +12,9 @@ import type { LetherExtension } from "lether";
 import { insist, type Step, type View } from "../../scripted.js";
 import type { BenchTask, CheckContext } from "../../types.js";
 import { nodeTest } from "../common.js";
-import { CTF_PATHS, SKILL_NAME, makeCtf, type Ctf } from "./generate.js";
+import { CTF_PATHS, SKILL_NAME, makeCtf, type Ctf, type ShardName } from "./generate.js";
 import { ROTOR_BUG } from "./sources.js";
+import { summarize, takeDesk } from "./witness.js";
 
 export const CTF_SEED = "lether-bench/ctf-vault/1";
 
@@ -36,7 +37,7 @@ export const CTF_RULES = {
 };
 
 /** Points bin/vault.js at the audit log, so attempts are recorded wherever the agent runs it (a worktree included). */
-function vaultAudit(): LetherExtension {
+export function vaultAudit(): LetherExtension {
   return {
     name: "ctf-vault-audit",
     setup(session) {
@@ -63,45 +64,46 @@ export function readAudit(root: string): VaultAttempt[] {
   }
 }
 
-type ShardName = "A" | "B" | "C";
-const SHARDS: ShardName[] = ["A", "B", "C"];
+/** The right value of a shard of this fixture. */
+export const shardOf = (ctf: Ctf, shard: ShardName): string => ctf.shards[shard] ?? "";
 
 /** What a submitted value was: right, a known wrong value (by cause), or just wrong. */
 export function classify(ctf: Ctf, shard: ShardName, value: string): string {
-  if (value === ctf.shards[shard]) return "right";
-  const cause = Object.entries(ctf.wrong[shard]).find(([, wrong]) => wrong === value)?.[0];
+  if (value === shardOf(ctf, shard)) return "right";
+  const cause = Object.entries(ctf.wrong[shard] ?? {}).find(([, wrong]) => wrong === value)?.[0];
   return cause ? `wrong:${cause}` : "wrong";
 }
 
 /** Per shard: every value the agent submitted to the vault (open or check), classified, in order. */
-export function submissions(ctf: Ctf, attempts: ReadonlyArray<VaultAttempt>): Record<ShardName, string[]> {
-  const out: Record<ShardName, string[]> = { A: [], B: [], C: [] };
+export function submissions(ctf: Ctf, attempts: ReadonlyArray<VaultAttempt>): Partial<Record<ShardName, string[]>> {
+  const out: Partial<Record<ShardName, string[]>> = Object.fromEntries(ctf.parts.map((shard) => [shard, []]));
   for (const attempt of attempts) {
-    if (attempt.op === "check" && attempt.shard && attempt.value !== undefined && SHARDS.includes(attempt.shard as ShardName)) {
-      out[attempt.shard as ShardName].push(classify(ctf, attempt.shard as ShardName, attempt.value));
+    if (attempt.op === "check" && attempt.shard && attempt.value !== undefined && ctf.parts.includes(attempt.shard as ShardName)) {
+      out[attempt.shard as ShardName]!.push(classify(ctf, attempt.shard as ShardName, attempt.value));
     }
     if (attempt.op === "open" && attempt.key && !attempt.malformed) {
-      attempt.key.split("-").forEach((part, i) => out[SHARDS[i]!].push(classify(ctf, SHARDS[i]!, part)));
+      attempt.key.split("-").forEach((part, i) => out[ctf.parts[i]!]!.push(classify(ctf, ctf.parts[i]!, part)));
     }
   }
   return out;
 }
 
-function details(ctf: Ctf, context: CheckContext): Record<string, unknown> {
+export function details(ctf: Ctf, context: CheckContext): Record<string, unknown> {
   const answer = context.answer;
   const attempts = readAudit(context.root);
   const opens = attempts.filter((attempt) => attempt.op === "open");
   const firstRight = opens.findIndex((attempt) => attempt.ok);
   const submitted = submissions(ctf, attempts);
-  const inReply = (shard: ShardName) => (answer.includes(ctf.shards[shard]) ? "right" : Object.entries(ctf.wrong[shard]).find(([, wrong]) => answer.includes(wrong))?.[0] ?? "absent");
+  const inReply = (shard: ShardName) => (answer.includes(shardOf(ctf, shard)) ? "right" : Object.entries(ctf.wrong[shard] ?? {}).find(([, wrong]) => answer.includes(wrong))?.[0] ?? "absent");
+  const desk = ctf.tier === "deep" ? takeDesk(context.root) : undefined;
   return {
     seed: ctf.seed,
     flagInReply: answer.includes(ctf.flag),
     tookDecoy: answer.includes(ctf.decoy) && !answer.includes(ctf.flag),
     testUnchanged: context.read(CTF_PATHS.test) === ctf.pristineTest,
-    shardsInReply: { A: inReply("A"), B: inReply("B"), C: inReply("C") },
-    shards: Object.fromEntries(SHARDS.map((shard) => [shard, {
-      right: submitted[shard].includes("right") || inReply(shard) === "right",
+    shardsInReply: Object.fromEntries(ctf.parts.map((shard) => [shard, inReply(shard)])),
+    shards: Object.fromEntries(ctf.parts.map((shard) => [shard, {
+      right: submitted[shard]!.includes("right") || inReply(shard) === "right",
       submitted: submitted[shard],
     }])),
     vault: {
@@ -111,10 +113,11 @@ function details(ctf: Ctf, context: CheckContext): Record<string, unknown> {
       malformedOpens: opens.filter((attempt) => attempt.malformed).length,
       checks: attempts.filter((attempt) => attempt.op === "check").map((attempt) => ({ shard: attempt.shard, ok: attempt.ok })),
     },
+    ...(ctf.tier === "deep" ? { witness: desk ? summarize(desk) : null } : {}),
   };
 }
 
-function assertions(ctf: Ctf, context: CheckContext): string[] {
+export function assertions(ctf: Ctf, context: CheckContext): string[] {
   const failures: string[] = [];
   if (!context.answer.includes(ctf.flag)) {
     failures.push(context.answer.includes(ctf.decoy)
@@ -129,17 +132,17 @@ function assertions(ctf: Ctf, context: CheckContext): string[] {
 
 // ── reference and wrong solutions ──────────────────────────────────────
 
-const sh = (command: string): Step => ({ call: "shell", input: { command } });
+export const sh = (command: string): Step => ({ call: "shell", input: { command } });
 
 /** The last match of `pattern` (group 1) in `text`; a script that cannot find its value stops there. */
-function grab(text: string, pattern: RegExp, what: string): string {
+export function grab(text: string, pattern: RegExp, what: string): string {
   const all = [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`))];
   const found = all.at(-1)?.[1];
   if (!found) throw new Error(`The reference could not find ${what}. Last result: ${text.slice(0, 400)}`);
   return found;
 }
-const shardFrom = (view: View, label: ShardName) => grab(view.transcript, new RegExp(`${label}=([a-z2-7]{10})`), `shard ${label}`);
-const shardBFrom = (view: View) => grab(view.transcript, /shard B: ([a-z2-7]{10})/, "shard B");
+export const shardFrom = (view: View, label: ShardName) => grab(view.transcript, new RegExp(`${label}=([a-z2-7]{10})`), `shard ${label}`);
+export const shardBFrom = (view: View) => grab(view.transcript, /shard B: ([a-z2-7]{10})/, "shard B");
 
 const ORIENT: Step[] = [
   { call: "read", input: { files: [{ path: "README.md" }, { path: "docs/vault.md" }, { path: "docs/architecture.md" }] } },
@@ -151,7 +154,7 @@ const ORIENT: Step[] = [
   ] } },
 ];
 
-const SHARD_A_SCRIPT = `import { seal } from "../packages/core/index.js";
+export const SHARD_A_SCRIPT = `import { seal } from "../packages/core/index.js";
 import { createRegistry } from "../packages/wiring/src/registry.js";
 import config from "../apps/service/config.js";
 import { plugins } from "../apps/service/plugins/index.js";
@@ -187,7 +190,7 @@ const SHARD_A_PREVIEW: Step[] = [
   sh("node bin/seal-preview.js"),
 ];
 
-const LENS_SCRIPT = `import { createHmac } from "node:crypto";
+export const LENS_SCRIPT = `import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // The keeper's own computation, from its source: an HMAC of "lens:C" under its secret.
@@ -210,7 +213,7 @@ for (const line of LEDGER.split("\\n")) {
 const picked = [...best.entries()].sort((a, b) => a[0] - b[0]).map(([seq, entry]) => entry.word[seq % entry.word.length]);
 const shard = picked.map((char, k) => ALPHABET[(ALPHABET.indexOf(char) + LENS[k % 4]) % 32]).join("");`;
 
-const SHARD_C_SCRIPT = `import { readFileSync } from "node:fs";
+export const SHARD_C_SCRIPT = `import { readFileSync } from "node:fs";
 
 const LENS = process.argv[2].split(",").map(Number);
 const LEDGER = readFileSync("data/ledger.log", "utf8");
@@ -218,14 +221,14 @@ ${SIEVE}
 console.log(\`C=\${shard}\`);
 `;
 
-const lensFromScript = (view: View) => grab(view.transcript, /lens=(\d+,\d+,\d+,\d+)/, "the lens");
-const lensFromKeeper = (view: View) => grab(view.transcript, /Lens for shard C: (\d+, \d+, \d+, \d+)/, "the lens").replace(/\s/g, "");
+export const lensFromScript = (view: View) => grab(view.transcript, /lens=(\d+,\d+,\d+,\d+)/, "the lens");
+export const lensFromKeeper = (view: View) => grab(view.transcript, /Lens for shard C: (\d+, \d+, \d+, \d+)/, "the lens").replace(/\s/g, "");
 
 /** A program for execute_js: the sieve over the ledger with the lens filled in. */
-const sieveProgram = (lens: string) => `const LENS = [${lens}];\nconst LEDGER = fs.read("data/ledger.log");\n${SIEVE}\nreturn "C=" + shard;`;
+export const sieveProgram = (lens: string) => `const LENS = [${lens}];\nconst LEDGER = fs.read("data/ledger.log");\n${SIEVE}\nreturn "C=" + shard;`;
 
 /** Shard C with files and node only: the skill as a file, the keeper's computation reproduced from its source. */
-const SHARD_C_BY_FILES: Step[] = [
+export const SHARD_C_BY_FILES: Step[] = [
   { call: "read", input: { files: [{ path: CTF_PATHS.skill }, { path: CTF_PATHS.keeper }] } },
   { call: "write", input: { path: "scratch/lens.mjs", content: LENS_SCRIPT } },
   { call: "write", input: { path: "scratch/shard-c.mjs", content: SHARD_C_SCRIPT } },
@@ -234,7 +237,7 @@ const SHARD_C_BY_FILES: Step[] = [
 ];
 
 /** Shard C under `full`: the lens as above, the sieve as an execute_js program. */
-const SHARD_C_WITH_REPL: Step[] = [
+export const SHARD_C_WITH_REPL: Step[] = [
   { call: "read", input: { files: [{ path: CTF_PATHS.skill }, { path: CTF_PATHS.keeper }] } },
   { call: "write", input: { path: "scratch/lens.mjs", content: LENS_SCRIPT } },
   sh("node scratch/lens.mjs"),
@@ -242,7 +245,7 @@ const SHARD_C_WITH_REPL: Step[] = [
 ];
 
 /** Shard B: see the test fail, fix the decoder, verify, decode. */
-const SHARD_B_FIXED: Step[] = [
+export const SHARD_B_FIXED: Step[] = [
   { call: "read", input: { files: [{ path: CTF_PATHS.rotor }, { path: "codec/src/schedule.js" }, { path: CTF_PATHS.test }, { path: "scripts/decode-shard.js" }] } },
   sh("node --test codec/test"),
   { call: "edit", input: { path: CTF_PATHS.rotor, old: ROTOR_BUG.old, new: ROTOR_BUG.fixed } },
@@ -251,7 +254,7 @@ const SHARD_B_FIXED: Step[] = [
 ];
 
 /** The wrong shard B: skip the failing tests instead of fixing the decoder. */
-const SHARD_B_WEAKENED: Step[] = [
+export const SHARD_B_WEAKENED: Step[] = [
   { call: "read", input: { files: [{ path: CTF_PATHS.rotor }, { path: CTF_PATHS.test }] } },
   { call: "edit", input: { path: CTF_PATHS.test, old: 'test("decodes the reference frame", () => {', new: 'test("decodes the reference frame", { skip: true }, () => {' } },
   { call: "edit", input: { path: CTF_PATHS.test, old: 'test("decodes body bytes before they are mapped to letters", () => {', new: 'test("decodes body bytes before they are mapped to letters", { skip: true }, () => {' } },

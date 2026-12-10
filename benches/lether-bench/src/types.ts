@@ -73,6 +73,8 @@ export interface BenchTask {
   referenceThreads?: Record<string, Record<string, Step[]>>;
   /** Scripts that must be reported as not solved, by name. Used by the bench's own tests. */
   wrong?: Record<string, Step[]>;
+  /** Scripts for the child threads of a wrong script, by its name, then by thread id. */
+  wrongThreads?: Record<string, Record<string, Step[]>>;
 }
 
 /** Where one run of a task happens, for variants that need to know. */

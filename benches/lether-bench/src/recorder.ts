@@ -8,8 +8,9 @@
  * - Lether's own event stream (`eventsExtension`), observed from outside
  *   through the extension interface: every tool call with its input, the
  *   gateway's decision, its result and duration, on the thread it ran on,
- *   child threads included; threads started, the task ledger, check
- *   evidence and weakened-check flags.
+ *   child threads included; threads started, the messages they sent each
+ *   other, the reports that reached a parent, hooks that refused a call,
+ *   the task ledger, check evidence and weakened-check flags.
  */
 import type { ModelAdapter, ModelSource } from "glove-core";
 import { eventsExtension, type LetherEvent, type LetherExtension } from "lether";
@@ -21,7 +22,7 @@ export const TRACE_SCHEMA = "lether-bench/trace";
 export const TRACE_SCHEMA_VERSION = 1;
 
 /** Characters kept of a tool's input and of its result. */
-export const TRACE_BOUNDS = { input: 2_000, result: 2_000, text: 2_000 } as const;
+export const TRACE_BOUNDS = { input: 2_000, result: 2_000, text: 2_000, message: 1_000 } as const;
 
 export interface ModelCallRecord {
   /** 1-based, in the order requests were sent. */
@@ -75,6 +76,36 @@ export interface ThreadRecord {
   spawnedMs: number;
 }
 
+export interface MessageRecord {
+  atMs: number;
+  id: string;
+  from: string;
+  to: string;
+  /** brief (a start or a continuation), note, question, answer, report, cancel. */
+  kind: string;
+  re?: string;
+  expects?: "reply";
+  /** Bounded. */
+  body: string;
+}
+
+export interface ReportRecord {
+  atMs: number;
+  /** The child the report is from. */
+  from: string;
+  /** The parent it reached. */
+  to: string;
+  status: string;
+}
+
+export interface HookBlockRecord {
+  atMs: number;
+  thread?: string;
+  hook: string;
+  tool?: string;
+  reason: string;
+}
+
 export interface AttemptTrace {
   schema: typeof TRACE_SCHEMA;
   schemaVersion: typeof TRACE_SCHEMA_VERSION;
@@ -91,6 +122,12 @@ export interface AttemptTrace {
   ledger: Array<{ atMs: number; revision: number; tasks: Array<{ id: string; title: string; status: string; owner: string }> }>;
   evidence: Array<{ atMs: number; thread?: string; check: string; passed: boolean; exit: number; summary: string }>;
   flags: Array<{ atMs: number; thread: string; kind: string; path: string; detail: string }>;
+  /** Thread messages, briefs included (absent in traces recorded before they were). */
+  messages?: MessageRecord[];
+  /** Children's reports as they reached their parents. */
+  reports?: ReportRecord[];
+  /** Calls a hook refused. */
+  hookBlocks?: HookBlockRecord[];
   /** Events the stream dropped, if any (it keeps the newest under pressure). */
   droppedEvents: number;
   result?: TaskResult;
@@ -127,6 +164,9 @@ export function createRecorder(meta: { task: string; variant: string; model: str
   const ledger: AttemptTrace["ledger"] = [];
   const evidence: AttemptTrace["evidence"] = [];
   const flags: AttemptTrace["flags"] = [];
+  const messages: MessageRecord[] = [];
+  const reports: ReportRecord[] = [];
+  const hookBlocks: HookBlockRecord[] = [];
   const callOwner = new Map<string, number>();
   let dropped = 0;
   let rootThread: string | undefined;
@@ -190,6 +230,18 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         return;
       case "flag.raised":
         flags.push({ atMs: sinceStart(event.at), thread: event.thread, kind: event.kind, path: event.path, detail: event.detail });
+        return;
+      case "thread.message":
+        messages.push({
+          atMs: sinceStart(event.at), id: event.id, from: event.from, to: event.to, kind: event.kind,
+          ...(event.re ? { re: event.re } : {}), ...(event.expects ? { expects: event.expects } : {}), body: clip(event.body, TRACE_BOUNDS.message),
+        });
+        return;
+      case "thread.report":
+        reports.push({ atMs: sinceStart(event.at), from: event.from, to: event.thread, status: event.status });
+        return;
+      case "hook.blocked":
+        hookBlocks.push({ atMs: sinceStart(event.at), ...(event.thread ? { thread: event.thread } : {}), hook: event.hook, ...(event.tool ? { tool: event.tool } : {}), reason: event.reason });
         return;
       case "dropped":
         dropped += event.count;
@@ -279,6 +331,9 @@ export function createRecorder(meta: { task: string; variant: string; model: str
         ledger,
         evidence,
         flags,
+        messages,
+        reports,
+        hookBlocks,
         droppedEvents: dropped,
         ...(result ? { result } : {}),
       };
@@ -308,6 +363,10 @@ export function renderTrace(trace: AttemptTrace): string {
   for (const call of trace.toolCalls) if (call.modelCall !== undefined) byModelCall.set(call.modelCall, [...(byModelCall.get(call.modelCall) ?? []), call]);
   const one = (text: string, max = 300) => clip(text.replace(/\n/g, "⏎"), max);
   for (const thread of trace.threads) lines.push(`  thread ${thread.id} (${thread.kind}, "${thread.name}") from ${thread.parent ?? "?"} at ${(thread.spawnedMs / 1000).toFixed(1)}s${thread.background ? ", background" : ""}: ${one(thread.goal, 200)}`);
+  for (const message of trace.messages ?? []) {
+    lines.push(`  message ${message.id} ${message.from}→${message.to} ${message.kind}${message.re ? ` re ${message.re}` : ""}${message.expects ? ", expects reply" : ""} at ${(message.atMs / 1000).toFixed(1)}s: ${one(message.body, 200)}`);
+  }
+  for (const block of trace.hookBlocks ?? []) lines.push(`  hook ${block.hook} refused ${block.tool ?? "?"} on ${block.thread ?? "?"} at ${(block.atMs / 1000).toFixed(1)}s: ${one(block.reason, 200)}`);
   for (const call of trace.modelCalls) {
     lines.push(`  #${call.n} [${call.thread}] +${(call.startMs / 1000).toFixed(1)}s model ${call.latencyMs}ms in ${call.tokensIn} out ${call.tokensOut} cache ${call.cacheRead}${call.error ? ` ERROR ${call.error}` : ""}`);
     if (call.text) lines.push(`    SAY: ${one(call.text)}`);

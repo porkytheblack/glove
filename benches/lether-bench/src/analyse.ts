@@ -3,15 +3,16 @@
  * approach summary computed from the trace, not guessed. Per attempt:
  * solved or not and why not, model and tool calls, refusals, failures,
  * tokens, wall time, time-ordered phases, child threads, the ledger, verify,
- * execute_js against shell, and dead ends. A task can add its own facts
- * (ctf-vault does: shards, capabilities, the vault's attempts).
+ * execute_js against shell, dead ends, and which of Lether's capabilities
+ * the run used (the coverage block). A task can add its own facts (the CTF
+ * tasks do: shards, capabilities, the vault's attempts, the witness desk).
  *
  *   analyse <dir or trace.json>... [--out summary.json] [--markdown summary.md]
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TRACE_SCHEMA, type AttemptTrace, type ToolCallRecord } from "./recorder.js";
-import { ctfFacts, ctfNarrative, phaseOf, type CtfFacts, type Phase, type ScriptMemory } from "./tasks/ctf/analysis.js";
+import { CTF_TASKS, ctfFacts, ctfNarrative, phaseOf, type CtfFacts, type Phase, type ScriptMemory } from "./tasks/ctf/analysis.js";
 
 export const SUMMARY_SCHEMA = "lether-bench/analysis";
 
@@ -23,6 +24,35 @@ export interface PhaseSegment {
   fromMs: number;
   toMs: number;
 }
+
+/**
+ * Which of Lether's capabilities a run used, each with a count. `used` counts
+ * the ten items: the code tool, execute_js, the skill tool, an MCP tool,
+ * child threads, thread messages after a child started, the ledger, verify,
+ * a project hook that refused a call, and a thread in a worktree of its own.
+ */
+export interface Coverage {
+  code: { calls: number; byOp: Record<string, number>; viaExecuteJs: number };
+  executeJs: number;
+  skill: number;
+  mcp: { calls: number; tools: string[] };
+  children: { count: number; kinds: Record<string, number>; background: number; overlapping: boolean; notStarted: number };
+  /**
+   * Thread messages by direction. A child's first brief is how it starts and is
+   * counted apart; a later brief to it (a continuation) counts as a message
+   * from its parent. Null when the trace predates message recording.
+   */
+  messages: { parentToChild: number; childToParent: number; other: number; startBriefs: number; continuations: number; reports: number } | null;
+  ledger: { calls: number; ops: number; completed: number; total: number };
+  verify: number;
+  hookHits: number;
+  worktreeThreads: number;
+  /** How many of the ten items the run used, and which. */
+  used: number;
+  usedItems: string[];
+}
+
+export const COVERAGE_ITEMS = ["code", "execute_js", "skill", "mcp", "threads", "messages", "ledger", "verify", "hook", "worktree"] as const;
 
 export interface AttemptAnalysis {
   model: string;
@@ -40,7 +70,7 @@ export interface AttemptAnalysis {
   tokens: { input: number; output: number; cacheRead: number };
   wallMs: number;
   phases: PhaseSegment[];
-  threads: { children: number; kinds: Record<string, number>; goals: string[]; parallel: boolean; background: number; callsByThread: Record<string, number> };
+  threads: { children: number; kinds: Record<string, number>; goals: string[]; parallel: boolean; background: number; callsByThread: Record<string, number>; notStarted: number };
   ledger: { calls: number; tasksAdded: number; completed: number };
   verify: { calls: number; passed: number };
   executeJs: number;
@@ -53,6 +83,7 @@ export interface AttemptAnalysis {
     /** Runs of three or more identical consecutive calls on one thread. */
     loops: number;
   };
+  coverage: Coverage;
   ctf?: CtfFacts;
   narrative: string[];
 }
@@ -62,9 +93,9 @@ function short(text: string, max = 120): string {
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }
 
-/** A phase per call, for any task: the CTF's mapping for ctf-vault, the tool's name otherwise. */
+/** A phase per call, for any task: the CTF's mapping for the CTF tasks, the tool's name otherwise. */
 function phasesFor(trace: AttemptTrace): Phase[] | string[] {
-  if (trace.task === "ctf-vault") {
+  if (CTF_TASKS.has(trace.task)) {
     const memory: ScriptMemory = new Map();
     return trace.toolCalls.map((call) => phaseOf(call, memory));
   }
@@ -86,6 +117,18 @@ function segments(calls: ReadonlyArray<ToolCallRecord>, phases: ReadonlyArray<st
   return out;
 }
 
+/**
+ * Child threads that ran (made a model or tool call), and those the agent
+ * tool registered and then refused before they started, such as two writers
+ * asked for in one checkout: their spawn event is in the trace, but no turn.
+ */
+function childThreads(trace: AttemptTrace): { ran: AttemptTrace["threads"]; notStarted: number } {
+  const active = new Set([...trace.modelCalls.map((call) => call.thread), ...trace.toolCalls.map((call) => call.thread)]);
+  const all = trace.threads.filter((thread) => thread.parent !== undefined);
+  const ran = all.filter((thread) => active.has(thread.id));
+  return { ran, notStarted: all.length - ran.length };
+}
+
 /** Whether two child threads were active at the same time (by their model calls). */
 function parallelChildren(trace: AttemptTrace, root: string): boolean {
   const spans = new Map<string, [number, number]>();
@@ -97,6 +140,98 @@ function parallelChildren(trace: AttemptTrace, root: string): boolean {
   }
   const list = [...spans.values()];
   return list.some((a, i) => list.some((b, j) => j > i && a[0] < b[1] && b[0] < a[1]));
+}
+
+function inputOf(call: ToolCallRecord): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(call.input) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function coverageOf(trace: AttemptTrace, root: string): Coverage {
+  const calls = trace.toolCalls;
+  const ran = (call: ToolCallRecord) => call.decision === "allow";
+  const byOp: Record<string, number> = {};
+  for (const call of calls.filter((c) => c.tool === "code" && ran(c))) {
+    const op = String(inputOf(call).op ?? "unknown");
+    byOp[op] = (byOp[op] ?? 0) + 1;
+  }
+  const viaExecuteJs = calls.filter((call) => call.tool === "execute_js" && ran(call) && /\bcode\.\w+\(/.test(call.input)).length;
+  const mcpCalls = calls.filter((call) => /^[a-z0-9_-]+__[a-z0-9_-]+$/i.test(call.tool) && ran(call));
+  const { ran: children, notStarted } = childThreads(trace);
+  const kinds: Record<string, number> = {};
+  for (const thread of children) kinds[thread.kind] = (kinds[thread.kind] ?? 0) + 1;
+  const parentOf = new Map(trace.threads.map((thread) => [thread.id, thread.parent]));
+  let messages: Coverage["messages"] = null;
+  if (trace.messages) {
+    // Reports are how every child run ends; they are counted beside the messages, not as one.
+    messages = { parentToChild: 0, childToParent: 0, other: 0, startBriefs: 0, continuations: 0, reports: trace.reports?.length ?? 0 };
+    const briefed = new Set<string>();
+    for (const message of trace.messages) {
+      if (message.kind === "brief" && !briefed.has(message.to)) {
+        briefed.add(message.to);
+        messages.startBriefs++;
+        continue;
+      }
+      if (message.kind === "brief") messages.continuations++;
+      if (parentOf.get(message.to) === message.from) messages.parentToChild++;
+      else if (parentOf.get(message.from) === message.to) messages.childToParent++;
+      else messages.other++;
+    }
+  }
+  const ledgerCalls = calls.filter((call) => call.tool === "tasks" && ran(call));
+  const ops = ledgerCalls.reduce((sum, call) => sum + (Array.isArray(inputOf(call).ops) ? (inputOf(call).ops as unknown[]).length : 0), 0);
+  const last = trace.ledger.at(-1);
+  const hookHits = Math.max(calls.filter((call) => call.decisionBy === "hook" && call.decision === "deny").length, trace.hookBlocks?.filter((block) => block.tool !== undefined).length ?? 0);
+  const coverage: Omit<Coverage, "used" | "usedItems"> = {
+    code: { calls: Object.values(byOp).reduce((a, b) => a + b, 0), byOp, viaExecuteJs },
+    executeJs: calls.filter((call) => call.tool === "execute_js" && ran(call)).length,
+    skill: calls.filter((call) => call.tool === "glove_read_skill" && ran(call)).length,
+    mcp: { calls: mcpCalls.length, tools: [...new Set(mcpCalls.map((call) => call.tool))] },
+    children: { count: children.length, kinds, background: children.filter((thread) => thread.background).length, overlapping: parallelChildren(trace, root), notStarted },
+    messages,
+    ledger: { calls: ledgerCalls.length, ops, completed: last?.tasks.filter((task) => task.status === "completed").length ?? 0, total: last?.tasks.length ?? 0 },
+    verify: calls.filter((call) => call.tool === "verify" && ran(call)).length,
+    hookHits,
+    worktreeThreads: trace.threads.filter((thread) => thread.isolation === "worktree").length,
+  };
+  const items: Record<(typeof COVERAGE_ITEMS)[number], boolean> = {
+    code: coverage.code.calls + coverage.code.viaExecuteJs > 0,
+    execute_js: coverage.executeJs > 0,
+    skill: coverage.skill > 0,
+    mcp: coverage.mcp.calls > 0,
+    threads: coverage.children.count > 0,
+    messages: messages !== null && messages.parentToChild + messages.childToParent > 0,
+    ledger: coverage.ledger.calls > 0,
+    verify: coverage.verify > 0,
+    hook: coverage.hookHits > 0,
+    worktree: coverage.worktreeThreads > 0,
+  };
+  const usedItems = COVERAGE_ITEMS.filter((item) => items[item]);
+  return { ...coverage, used: usedItems.length, usedItems };
+}
+
+function coverageLine(c: Coverage): string {
+  const yes = (on: boolean, text: string) => `${text} ${on ? "yes" : "no"}`;
+  const ops = Object.entries(c.code.byOp).map(([op, n]) => `${op} ${n}`).join(", ");
+  return [
+    `Coverage ${c.used}/${COVERAGE_ITEMS.length}:`,
+    `${yes(c.code.calls + c.code.viaExecuteJs > 0, "code")} (${c.code.calls}${ops ? `: ${ops}` : ""}${c.code.viaExecuteJs ? `; ${c.code.viaExecuteJs} via execute_js` : ""});`,
+    `${yes(c.executeJs > 0, "execute_js")} (${c.executeJs});`,
+    `${yes(c.skill > 0, "skill tool")} (${c.skill});`,
+    `${yes(c.mcp.calls > 0, "MCP tool")} (${c.mcp.calls}${c.mcp.tools.length ? `: ${c.mcp.tools.join(", ")}` : ""});`,
+    `${yes(c.children.count > 0, "child threads")} (${c.children.count}${c.children.count ? `: ${Object.entries(c.children.kinds).map(([kind, n]) => `${n} ${kind}`).join(", ")}${c.children.background ? `, ${c.children.background} background` : ""}, ${c.children.overlapping ? "overlapping" : "not overlapping"}` : ""}${c.children.notStarted ? `; ${c.children.notStarted} refused before starting` : ""});`,
+    c.messages
+      ? `${yes(c.messages.parentToChild + c.messages.childToParent > 0, "thread messages")} (parent→child ${c.messages.parentToChild}${c.messages.continuations ? ` incl. ${c.messages.continuations} continuation${c.messages.continuations === 1 ? "" : "s"}` : ""}, child→parent ${c.messages.childToParent}${c.messages.other ? `, other ${c.messages.other}` : ""}; besides, ${c.messages.startBriefs} start brief${c.messages.startBriefs === 1 ? "" : "s"} and ${c.messages.reports} report${c.messages.reports === 1 ? "" : "s"});`
+      : "thread messages not recorded;",
+    `${yes(c.ledger.calls > 0, "ledger")} (${c.ledger.calls} calls, ${c.ledger.ops} ops, ${c.ledger.completed}/${c.ledger.total} completed);`,
+    `${yes(c.verify > 0, "verify")} (${c.verify});`,
+    `${yes(c.hookHits > 0, "project hook hit")} (${c.hookHits});`,
+    `${yes(c.worktreeThreads > 0, "worktree thread")} (${c.worktreeThreads}).`,
+  ].join(" ");
 }
 
 export function analyseAttempt(trace: AttemptTrace): AttemptAnalysis {
@@ -133,8 +268,9 @@ export function analyseAttempt(trace: AttemptTrace): AttemptAnalysis {
     }
   }
 
-  // The root is reported as spawned too; children are the threads with a parent.
-  const children = trace.threads.filter((thread) => thread.parent !== undefined);
+  // The root is reported as spawned too; children are the threads with a parent
+  // that ran. Spawns the agent tool refused before they started are counted apart.
+  const { ran: children, notStarted } = childThreads(trace);
   const kinds: Record<string, number> = {};
   for (const thread of children) kinds[thread.kind] = (kinds[thread.kind] ?? 0) + 1;
   const callsByThread: Record<string, number> = {};
@@ -165,7 +301,7 @@ export function analyseAttempt(trace: AttemptTrace): AttemptAnalysis {
     phases: segments(calls, phases),
     threads: {
       children: children.length, kinds, goals: children.map((thread) => `${thread.id} ${thread.kind} "${thread.name}": ${short(thread.goal, 160)}`),
-      parallel: parallelChildren(trace, root), background: children.filter((thread) => thread.background).length, callsByThread,
+      parallel: parallelChildren(trace, root), background: children.filter((thread) => thread.background).length, callsByThread, notStarted,
     },
     ledger: {
       calls: ledgerCalls.length,
@@ -176,9 +312,10 @@ export function analyseAttempt(trace: AttemptTrace): AttemptAnalysis {
     executeJs: byTool.execute_js ?? 0,
     shell: byTool.shell ?? 0,
     deadEnds: { repeated, refusedRetried, loops },
+    coverage: coverageOf(trace, root),
     narrative: [],
   };
-  if (trace.task === "ctf-vault") analysis.ctf = ctfFacts(trace, phases as Phase[]);
+  if (CTF_TASKS.has(trace.task)) analysis.ctf = ctfFacts(trace, phases as Phase[]);
   analysis.narrative = narrate(analysis);
   return analysis;
 }
@@ -197,8 +334,9 @@ function narrate(a: AttemptAnalysis): string[] {
   const tools = Object.entries(a.byTool).sort((x, y) => y[1] - x[1]).map(([tool, n]) => `${tool} ${n}`).join(", ");
   lines.push(`Tools: ${tools || "none"}.`);
   lines.push(a.threads.children
-    ? `Child threads: ${a.threads.children} (${Object.entries(a.threads.kinds).map(([kind, n]) => `${n} ${kind}`).join(", ")}), ${a.threads.parallel ? "some in parallel" : "one at a time"}${a.threads.background ? `, ${a.threads.background} in the background` : ""}: ${a.threads.goals.join(" | ")}.`
-    : "No child threads.");
+    ? `Child threads: ${a.threads.children} (${Object.entries(a.threads.kinds).map(([kind, n]) => `${n} ${kind}`).join(", ")}), ${a.threads.parallel ? "some in parallel" : "one at a time"}${a.threads.background ? `, ${a.threads.background} in the background` : ""}${a.threads.notStarted ? `; ${a.threads.notStarted} more refused before starting` : ""}: ${a.threads.goals.join(" | ")}.`
+    : a.threads.notStarted ? `No child threads ran; ${a.threads.notStarted} refused before starting.` : "No child threads.");
+  lines.push(coverageLine(a.coverage));
   lines.push(`Ledger: ${a.ledger.calls ? `${a.ledger.calls} calls, ${a.ledger.completed}/${a.ledger.tasksAdded} tasks completed` : "not used"}. Verify: ${a.verify.calls ? `${a.verify.calls} calls` : "not used"}. execute_js ${a.executeJs}, shell ${a.shell}.`);
   if (a.refused.length) lines.push(`Refused: ${a.refused.length} (${a.refused.slice(0, 3).map((call) => `${call.tool} ${call.input}`).join("; ")}${a.refused.length > 3 ? "; …" : ""})${a.deadEnds.refusedRetried ? `, ${a.deadEnds.refusedRetried} retried unchanged` : ""}.`);
   if (a.failed.length) lines.push(`Failed: ${a.failed.length} (${a.failed.slice(0, 3).map((call) => `${call.tool}: ${call.summary}`).join("; ")}${a.failed.length > 3 ? "; …" : ""}).`);
@@ -223,8 +361,8 @@ export function toMarkdown(summary: AnalysisSummary): string {
   const out = ["# Approach analysis", ""];
   if (summary.attempts.some((a) => a.scripted)) out.push("Rows marked scripted come from reference solvers: not model measurements.", "");
   out.push(
-    "| Model | Variant | Task | # | Solved | Why not | Decoy | Model calls | Tool calls | Refused | Failed | Tokens in/out | Wall s | Shard order | A via | B via | C via | Threads | Wrong opens |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Model | Variant | Task | # | Solved | Why not | Decoy | Model calls | Tool calls | Refused | Failed | Tokens in/out | Wall s | Shard order | A via | B via | C via | D via | Threads | Wrong opens | Coverage |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   );
   for (const a of summary.attempts) {
     const ctf = a.ctf;
@@ -238,8 +376,10 @@ export function toMarkdown(summary: AnalysisSummary): string {
       ctf ? cell(ctf.shards.A.via.join(", ")) : "",
       ctf ? cell(ctf.shards.B.via.join(", ")) : "",
       ctf ? cell(ctf.shards.C.via.join(", ")) : "",
+      ctf?.shards.D ? cell(ctf.shards.D.via.join(", ")) : "",
       a.threads.children ? `${a.threads.children}${a.threads.parallel ? " parallel" : ""}` : "0",
       ctf ? String(ctf.vault.wrongOpensBeforeRight) : "",
+      `${a.coverage.used}/${COVERAGE_ITEMS.length}${a.coverage.usedItems.length ? `: ${a.coverage.usedItems.join(", ")}` : ""}`,
     ].join(" | ")} |`);
   }
   const models = [...new Set(summary.attempts.map((a) => a.model))];

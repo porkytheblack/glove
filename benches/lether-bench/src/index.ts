@@ -7,9 +7,11 @@ export {
 export { CHARS_PER_TOKEN, ScriptedModel, estimateTokens, insist, type Script, type Step, type View } from "./scripted.js";
 export { counted, newStats, type ModelStats } from "./counting.js";
 export { cleanEnv, createFixture, runCheck, runCommand, type CheckOutcome, type CommandOutcome } from "./fixture.js";
-export { ALL_TASKS, EXTRA_TASKS, SUITE, bugfixTask, ctfVaultTask, falseGreenTask, featureTask, findTask, questionTask, refactorTask } from "./tasks/index.js";
+export { ALL_TASKS, EXTRA_TASKS, SUITE, bugfixTask, ctfDeep, ctfVaultTask, falseGreenTask, featureTask, findTask, questionTask, refactorTask } from "./tasks/index.js";
 export { CTF_PROMPT, CTF_RULES, CTF_SEED, classify, ctfTask, readAudit, submissions, type VaultAttempt } from "./tasks/ctf/task.js";
-export { CTF_PATHS, makeCtf, type Ctf } from "./tasks/ctf/generate.js";
+export { CTF_PATHS, makeCtf, type Ctf, type CtfTier, type ShardName } from "./tasks/ctf/generate.js";
+export { CTF_DEEP_RULES, CTF_DEEP_SEED, ctfDeepTask, wrongScripts } from "./tasks/ctf/deep.js";
+export { WITNESS_TOOLS, summarize as summarizeWitnesses, takeDesk, witnessDesk, type DeskState, type WitnessEvent, type WitnessSummary } from "./tasks/ctf/witness.js";
 export { VARIANTS, baseline, everything, full } from "./variants.js";
 export type { BenchTask, CheckCommand, CheckContext, TaskCheck, TaskKind, TaskSettings, Variant, VariantContext } from "./types.js";
 export {
