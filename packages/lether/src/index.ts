@@ -34,3 +34,4 @@ export {
   ReplRegistry, replExtension, runReplProgram,
   type ReplCallContext, type ReplExtension, type ReplFunction, type ReplLimits, type ReplOptions,
 } from "./repl/index.js";
+export * from "./config/index.js";
