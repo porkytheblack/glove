@@ -176,7 +176,10 @@ test("interactions: cancelAll and dispose answer everything still open, so no ru
   assert.deepEqual(interactions.pending(), []);
   // Once closed, later requests are answered at once.
   assert.equal(await interactions.ask({ thread: "th_1", question: "Still there?" }), undefined);
-  assert.equal(await interactions.approve({ thread: "th_1", call: { tool: "edit", kind: "edit", paths: ["a"] }, input: {}, verdict: { decision: "ask", reason: "r" } }), false);
+  const late = await interactions.approve({ thread: "th_1", call: { tool: "edit", kind: "edit", paths: ["a"] }, input: {}, verdict: { decision: "ask", reason: "r" } });
+  assert.equal(typeof late === "boolean" ? late : late.allow, false);
+  // The model is told why: the request was cancelled, not declined by a person.
+  assert.match(typeof late === "boolean" ? "" : late.reason ?? "", /cancelled before anyone answered/);
 });
 
 test("interactions: a question through the ask tool round-trips", async (t) => {

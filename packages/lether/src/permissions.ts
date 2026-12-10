@@ -6,6 +6,8 @@
  * simple commands, and every part must be allowed.
  */
 
+import { changeDirectory, fsProbe, inspection, isOutputFilter, type PathProbe } from "./shellread.js";
+
 export type Decision = "allow" | "ask" | "deny";
 export type Mode = "plan" | "default" | "accept-edits" | "auto";
 /**
@@ -31,6 +33,10 @@ export interface CallDescriptor {
   paths?: ReadonlyArray<string>;
   /** The shell command, for `kind: "shell"`. */
   command?: string;
+  /** Where a shell command runs, relative to the project root. Default: the root. */
+  cwd?: string;
+  /** The checkout a shell command runs in, when it is not the project root (a thread's worktree). */
+  root?: string;
   /**
    * The tool the model called, when `tool` names another whose rules govern the call (the code
    * tool is decided as a read; verify as a command). Deny and ask rules written for this tool
@@ -44,6 +50,8 @@ export interface Verdict {
   reason: string;
   /** The rule that decided it, when one did. */
   rule?: string;
+  /** For a shell line: the simple command that decided it. */
+  subject?: string;
 }
 
 const MODE_RANK: Record<Mode, number> = { plan: 0, default: 1, "accept-edits": 2, auto: 3 };
@@ -96,9 +104,17 @@ function escapeRegex(text: string): string {
   return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 
+const PATTERNS = new Map<string, RegExp>();
+
 /** `**` crosses directories, `*` stays inside one. A pattern with no `/` matches at any depth. */
 export function matchPath(pattern: string, path: string): boolean {
   const clean = path.replace(/^\.\//, "");
+  const regex = PATTERNS.get(pattern) ?? compilePath(pattern);
+  if (regex.test(clean)) return true;
+  return !pattern.includes("/") && regex.test(clean.split("/").pop() ?? clean);
+}
+
+function compilePath(pattern: string): RegExp {
   let source = "";
   for (let i = 0; i < pattern.length; i++) {
     const char = pattern[i]!;
@@ -110,8 +126,10 @@ export function matchPath(pattern: string, path: string): boolean {
     else source += escapeRegex(char);
   }
   const regex = new RegExp(`^${source}$`);
-  if (regex.test(clean)) return true;
-  return !pattern.includes("/") && regex.test(clean.split("/").pop() ?? clean);
+  // Patterns come from settings: a handful, used for every path a call names.
+  if (PATTERNS.size > 500) PATTERNS.clear();
+  PATTERNS.set(pattern, regex);
+  return regex;
 }
 
 /** A command rule: `*` matches any run of characters; `pnpm test:*` is the older prefix form. */
@@ -154,6 +172,8 @@ export interface SplitCommand {
   parts: CommandPart[];
   /** True when part of the line cannot be read statically (substitution, a here-document, eval). */
   opaque: boolean;
+  /** The operator before each part (`|`, `&&`, `||`, `;`, `&`); "" for the first. */
+  operators: string[];
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
@@ -237,6 +257,8 @@ function parsePart(raw: string): CommandPart {
 export function splitCommand(line: string): SplitCommand {
   const commands: string[] = [];
   const parts: CommandPart[] = [];
+  const operators: string[] = [];
+  let operator = "";
   let opaque = false;
   let current = "";
   /** `$` is ANSI-C quoting (`$'…'`), in which a backslash escapes the closing quote. */
@@ -248,6 +270,7 @@ export function splitCommand(line: string): SplitCommand {
     if (!text) return;
     const part = parsePart(text);
     parts.push(part);
+    operators.push(operator);
     let stripped = text;
     while (/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/.test(stripped)) {
       stripped = stripped.replace(/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/, "");
@@ -276,13 +299,17 @@ export function splitCommand(line: string): SplitCommand {
       continue;
     }
     if (expands(i) || (char === "<" && (line[i + 1] === "<" || line[i + 1] === "(")) || (char === ">" && line[i + 1] === "(")) opaque = true;
-    if (char === ";" || char === "\n") { push(); continue; }
+    if (char === ";" || char === "\n") { push(); operator = ";"; continue; }
     if (char === "&" || char === "|") {
       // "2>&1", ">&2", "&>file" and ">|file" are redirections, not separators.
       if (char === "&" && (/[<>]$/.test(current) || line[i + 1] === ">")) { current += char; continue; }
       if (char === "|" && /(?:^|[^>])>$/.test(current)) { current += char; continue; }
-      if (line[i + 1] === char) i++;
+      let op: string = char;
+      if (line[i + 1] === char) { i++; op += char; }
+      // "|&" pipes standard error too: still a pipe.
+      else if (char === "|" && line[i + 1] === "&") i++;
       push();
+      operator = op;
       continue;
     }
     current += char;
@@ -290,7 +317,7 @@ export function splitCommand(line: string): SplitCommand {
   if (quote) opaque = true;
   push();
   if (parts.some(({ words }) => /^(eval|source|exec|\.|coproc)$/.test(words[0] ?? "") || /^(?:\S*\/)?(?:bash|sh|zsh|dash|ksh)$/.test(words[0] ?? "") && words.slice(1).some((word) => /^-[A-Za-z]*c[A-Za-z]*$/.test(word)))) opaque = true;
-  return { commands, parts, opaque };
+  return { commands, parts, opaque, operators };
 }
 
 /**
@@ -315,11 +342,11 @@ function safeAssignment(assignment: string): boolean {
  * A redirection target as a project path, or undefined when it may lie
  * outside the project or cannot be read statically (a variable, a glob).
  */
-function redirectPath(target: string): string | undefined {
+function redirectPath(target: string, cwd = "."): string | undefined {
   let text = target;
   if (/^'[^']*'$/.test(text) || /^"[^"$`\\]*"$/.test(text)) text = text.slice(1, -1);
   if (!text || /[$`'"\\*?[\]{}~]/.test(text) || text.startsWith("/")) return undefined;
-  const segments: string[] = [];
+  const segments: string[] = cwd === "." ? [] : cwd.split("/").filter(Boolean);
   for (const segment of text.split("/")) {
     if (segment === "" || segment === ".") continue;
     if (segment === "..") { if (!segments.length) return undefined; segments.pop(); continue; }
@@ -344,6 +371,20 @@ function strictest(a: Verdict, b: Verdict): Verdict {
   return RANK_OF[b.decision] > RANK_OF[a.decision] ? b : a;
 }
 
+export interface PolicyOptions {
+  rules?: Rules;
+  mode?: Mode;
+  headless?: boolean;
+  defaultDeny?: boolean;
+  /**
+   * The project root, which lets the policy look at the project's files so
+   * that read-only shell commands (`ls`, `cat`, `grep`, `git diff` …) are
+   * decided as the reads they are. Without it, every command is decided by
+   * the shell rules alone. A call may name another checkout in `root`.
+   */
+  projectRoot?: string;
+}
+
 export class PermissionPolicy {
   readonly mode: Mode;
   private readonly allow: ParsedRule[];
@@ -351,9 +392,10 @@ export class PermissionPolicy {
   private readonly deny: ParsedRule[];
   private readonly headless: boolean;
 
-  private options: { rules?: Rules; mode?: Mode; headless?: boolean; defaultDeny?: boolean };
+  private readonly probes = new Map<string, PathProbe>();
+  private options: PolicyOptions;
 
-  constructor(options: { rules?: Rules; mode?: Mode; headless?: boolean; defaultDeny?: boolean } = {}) {
+  constructor(options: PolicyOptions = {}) {
     this.options = options;
     this.mode = options.mode ?? "default";
     this.headless = options.headless ?? false;
@@ -384,7 +426,7 @@ export class PermissionPolicy {
       : this.decideOne(call, undefined);
     if (call.via !== undefined && call.via !== call.tool && verdict.decision !== "deny") verdict = strictest(verdict, this.decideVia(call, call.via));
     if (verdict.decision === "ask" && this.headless) {
-      return { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it; a rule such as ${this.suggest(call)} would allow it.` };
+      return { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it; a rule such as ${this.suggest(call, verdict)} would allow it.` };
     }
     return verdict;
   }
@@ -400,22 +442,50 @@ export class PermissionPolicy {
     return { decision: "allow", reason: "No rule for the tool itself applies." };
   }
 
-  private suggest(call: CallDescriptor): string {
-    if (call.kind === "shell" && call.command) return `shell(${splitCommand(call.command).commands[0] ?? call.command})`;
+  private suggest(call: CallDescriptor, verdict: Verdict): string {
+    if (call.kind === "shell" && call.command) return `shell(${verdict.subject ?? splitCommand(call.command).commands[0] ?? call.command})`;
     if (call.paths?.length) return `${call.tool}(${call.paths[0]})`;
     return call.tool;
   }
 
   private decideShell(call: CallDescriptor & { command: string }): Verdict {
-    const { commands, parts, opaque } = splitCommand(call.command);
+    const { commands, parts, opaque, operators } = splitCommand(call.command);
     // A deny rule written against the whole line still applies to it.
     const whole = this.match(this.deny, call.tool, [call.command], undefined);
     if (whole) return { decision: "deny", reason: `Denied by rule ${whole.source}.`, rule: whole.source };
     if (!commands.length) return { decision: "deny", reason: "Empty command." };
+    const cwd = call.cwd ?? ".";
     let verdict: Verdict = { decision: "allow", reason: "Every part of the command is allowed." };
-    for (let i = 0; i < parts.length; i++) verdict = strictest(verdict, this.decidePart(call, parts[i]!, commands[i]!));
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      // Plumbing: a filter that reads only the pipe before it opens no file and runs nothing.
+      const filter = operators[i] === "|" && !part.assignments.length && !part.redirects.length && isOutputFilter(part.words);
+      // `cd` changes where the rest of the line runs, so it is harmless only alone.
+      const alone = parts.length === 1;
+      const next = { ...this.decidePart(call, part, commands[i]!, { filter, alone, cwd, root: call.root }), subject: commands[i]! };
+      verdict = strictest(verdict, next);
+    }
     if (opaque && verdict.decision === "allow" && this.mode !== "auto") {
       return { decision: "ask", reason: "The command runs text that cannot be checked against the rules (substitution, eval or a here-document)." };
+    }
+    return verdict;
+  }
+
+  /**
+   * A read-only inspection command, decided as the reads of every file it
+   * would open; undefined when the command is not one (or no probe is set).
+   */
+  private decideInspection(part: CommandPart, how: { alone: boolean; cwd: string; root: string | undefined }): Verdict | undefined {
+    const probe = this.probeFor(how.root);
+    if (!probe || part.assignments.length) return undefined;
+    const reads = inspection(part.words, how.cwd, probe)?.reads ?? (how.alone ? changeDirectory(part.words, how.cwd, probe) : undefined);
+    if (!reads) return undefined;
+    let verdict: Verdict = { decision: "allow", reason: "It only reads inside the project." };
+    // As the read tool decides each path, and with the same reasons.
+    for (const path of new Set(reads.length ? reads : ["."])) {
+      const read = this.decideOne({ tool: "read", kind: "read", paths: [path] }, undefined);
+      if (RANK_OF[read.decision] > RANK_OF[verdict.decision]) verdict = { ...read, reason: `It reads ${path}: ${read.reason}` };
+      if (verdict.decision === "deny") break;
     }
     return verdict;
   }
@@ -425,9 +495,22 @@ export class PermissionPolicy {
    * reading it (as written, without its assignments, without its
    * redirections). An allow rule must show what runs: an assignment that can
    * change what the command executes has to be in the rule, and each
-   * redirection is decided as the write or read of its file.
+   * redirection is decided as the write or read of its file. A read-only
+   * inspection command is decided as its reads, and an output filter after a
+   * pipe adds nothing.
    */
-  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string): Verdict {
+  private probeFor(root: string | undefined): PathProbe | undefined {
+    const top = root ?? this.options.projectRoot;
+    if (top === undefined || this.options.projectRoot === undefined) return undefined;
+    let probe = this.probes.get(top);
+    if (!probe) {
+      try { probe = fsProbe(top); } catch { return undefined; }
+      this.probes.set(top, probe);
+    }
+    return probe;
+  }
+
+  private decidePart(call: CallDescriptor, part: CommandPart, stripped: string, how: { filter: boolean; alone: boolean; cwd: string; root: string | undefined }): Verdict {
     if (!part.words.length) return this.decideOne(call, stripped);
     const bare = part.words.join(" ");
     const assigned = [...part.assignments, ...part.words].join(" ");
@@ -436,10 +519,12 @@ export class PermissionPolicy {
       const hit = this.match(rules, call.tool, readings, "command");
       if (hit) return this.decideOne(call, readings.find((reading) => this.ruleMatches(hit, call.tool, reading, true)) ?? stripped);
     }
+    if (how.filter) return { decision: "allow", reason: "It only filters the output before it." };
     const shown = part.assignments.every(safeAssignment) ? [bare, stripped] : [assigned, part.raw];
-    let verdict = shown.map((reading) => this.decideOne(call, reading)).reduce((best, next) => (RANK_OF[next.decision] < RANK_OF[best.decision] ? next : best));
+    let verdict = this.decideInspection(part, how)
+      ?? shown.map((reading) => this.decideOne(call, reading)).reduce((best, next) => (RANK_OF[next.decision] < RANK_OF[best.decision] ? next : best));
     for (const redirect of part.redirects) {
-      const path = redirectPath(redirect.target);
+      const path = redirectPath(redirect.target, how.cwd);
       const where = redirect.writes ? "writes to" : "reads from";
       if (path === undefined) {
         if (this.mode === "auto") continue;

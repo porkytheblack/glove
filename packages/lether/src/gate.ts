@@ -23,6 +23,12 @@ export interface GateResult {
    * is an honest ending and is not sent back, though `ok` may be false.
    */
   questions: string[];
+  /**
+   * Set when every problem is evidence the host can make by running checks
+   * (stale or missing check results): the checks to run, by scope. A check
+   * that failed on these files is not here; it needs the model.
+   */
+  runnable?: Array<{ checks: string[]; scope?: string }>;
 }
 
 export type GateStrictness = "strict" | "standard" | "off";
@@ -59,10 +65,18 @@ export async function completionGate(
   const verified: string[] = [];
   const unverified: string[] = [];
   const open: string[] = [];
+  /** Checks that would settle a problem, by scope ("" for the default); and whether any problem is not one of those. */
+  const toRun = new Map<string, Set<string>>();
+  let other = false;
+  const runnable = (check: string, scope: string | undefined) => {
+    const key = scope ?? "";
+    toRun.set(key, (toRun.get(key) ?? new Set()).add(check));
+  };
 
   for (const task of session.ledger.tasks) {
     if (owner !== undefined && task.owner !== owner) continue;
     if (task.status === "pending" || task.status === "in_progress") {
+      other = true;
       const missing = await session.ledger.missing(task);
       open.push(`${task.id} ${task.status}: ${task.title}`);
       problems.push(`${task.id} "${task.title}" is ${task.status.replace("_", " ")}. ${missing.length
@@ -73,6 +87,10 @@ export async function completionGate(
     } else if (task.status === "completed") {
       const missing = await session.ledger.missing(task);
       if (missing.length) {
+        for (const acceptance of missing) {
+          if (acceptance.kind === "check") runnable(acceptance.check, acceptance.scope);
+          else other = true;
+        }
         unverified.push(`${task.id} ${task.title}: files changed after ${missing.map(describeAcceptance).join(", ")} passed`);
         problems.push(`${task.id} "${task.title}" was completed, but files changed afterwards and ${missing.map(describeAcceptance).join(", ")} has not passed on the files as they are now. Run verify again.`);
       } else {
@@ -85,6 +103,7 @@ export async function completionGate(
   }
 
   const { toMe } = session.threads.openFor(thread.id);
+  if (toMe.length) other = true;
   for (const message of toMe) problems.push(`Thread ${message.from} is waiting for your reply to ${message.id}. Answer it with the message tool (re: ${message.id}).`);
 
   // Work that changed files must have been checked, whether or not a task said so.
@@ -97,9 +116,11 @@ export async function completionGate(
       if (record?.exit === 0) {
         if (!verified.some((line) => line.includes(`${name} passed`))) verified.push(`${name}: ${record.summary} (${record.id})`);
       } else if (record) {
+        other = true;
         unverified.push(`${name} failed: ${record.summary} (${record.id})`);
         problems.push(`The ${name} check fails on the files as they are now (${record.summary}). Fix it and run verify, or say in a blocked task why it cannot pass.`);
       } else {
+        runnable(name, ".");
         unverified.push(`${name}: not run on the files as they are now`);
         problems.push(`Files changed in this session and the ${name} check has not run on them as they are now. Run verify.`);
       }
@@ -119,6 +140,7 @@ export async function completionGate(
       }
     }
     if (hold.length) {
+      other = true;
       problems.push([
         "This turn weakened or changed checks:",
         ...hold.map((flag) => `  ${flag.detail}`),
@@ -139,7 +161,9 @@ export async function completionGate(
     ...section("Open tasks", open),
     ...section("Waiting on the user", questions),
   ].join("\n") || (changed ? "Files changed; nothing was verified." : "No files changed.");
-  return { ok: problems.length === 0, problems, report, changed, questions };
+  const ok = problems.length === 0;
+  const runs = [...toRun].map(([scope, checks]) => ({ checks: [...checks], ...(scope ? { scope } : {}) }));
+  return { ok, problems, report, changed, questions, ...(!ok && !other && runs.length ? { runnable: runs } : {}) };
 }
 
 /** The text a thread is sent when the gate refuses its ending. */

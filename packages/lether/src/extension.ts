@@ -43,6 +43,11 @@ export interface TurnResult {
   questions?: string[];
   /** Set when a budget (tokens or wall time) ended the turn: what ran out. */
   stopped?: string;
+  /**
+   * Checks the host ran itself in this turn, to complete a task or to pass
+   * the completion gate, instead of sending the model back for them.
+   */
+  hostChecks?: number;
 }
 
 export interface LetherExtension {

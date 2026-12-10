@@ -39,7 +39,7 @@ export interface LedgerTask {
 }
 
 export type LedgerOp =
-  | { op: "add"; title: string; detail?: string; dependsOn?: string[]; accept?: Acceptance[]; owner?: string }
+  | { op: "add"; title: string; detail?: string; dependsOn?: string[]; accept?: Acceptance[]; owner?: string; start?: boolean }
   | { op: "start"; id: string }
   | { op: "complete"; id: string }
   | { op: "block"; id: string; reason: string; question?: string }
@@ -62,6 +62,8 @@ export interface LedgerDeps {
    * Return a reason to refuse it; the whole batch is then refused.
    */
   beforeComplete?: (task: LedgerTask, by: string) => Promise<string | undefined> | string | undefined;
+  /** The call that would produce the missing evidence ("Run verify {…}"), for the refusal. */
+  howToVerify?: (missing: ReadonlyArray<Acceptance>, task: LedgerTask) => string | undefined;
 }
 
 export interface LedgerResult {
@@ -81,6 +83,19 @@ export interface LedgerSnapshot {
 }
 
 const OPEN: ReadonlySet<TaskStatus> = new Set(["pending", "in_progress", "blocked"]);
+
+/** Tasks one call may add. A plan longer than this is steps, not units of change. */
+export const MAX_ADDS_PER_CALL = 8;
+/** Open tasks one owner may have at once. */
+export const MAX_OPEN_TASKS = 20;
+/** Characters a title may have; the rest belongs in `detail`. */
+export const MAX_TITLE_CHARS = 200;
+
+/** How an operation is named in an error: "op 2 (complete T1)". */
+export function describeOp(op: LedgerOp, index: number): string {
+  const what = op.op === "add" ? `add "${op.title.length > 40 ? `${op.title.slice(0, 39)}…` : op.title}"` : op.op === "reorder" ? "reorder" : `${op.op} ${op.id}`;
+  return `op ${index + 1} (${what})`;
+}
 
 export function describeAcceptance(acceptance: Acceptance): string {
   switch (acceptance.kind) {
@@ -111,6 +126,8 @@ export class Ledger {
   get revision(): number { return this.revisionNumber; }
   get tasks(): ReadonlyArray<LedgerTask> { return this.list; }
   get history(): LedgerSnapshot["history"] { return this.log; }
+  /** The id the next added task will get. */
+  get nextTaskId(): string { return `T${this.nextId}`; }
 
   /** Called after every applied change. */
   onChange(listener: () => void): () => void {
@@ -174,62 +191,87 @@ export class Ledger {
     const find = (id: string) => draft.find((task) => task.id === id);
     const may = (task: LedgerTask) => task.owner === by || this.deps.mayActFor?.(by, task.owner) === true;
 
-    for (const op of ops) {
+    const addCount = ops.filter((op) => op.op === "add").length;
+    if (addCount > MAX_ADDS_PER_CALL) {
+      return this.refuse(`${addCount} tasks in one call is too many (at most ${MAX_ADDS_PER_CALL}). A task is a unit of change that one check can show done, not a step; add only those.`);
+    }
+    const start = (task: LedgerTask): string | undefined => {
+      const waiting = task.dependsOn.map(find).filter((dep) => dep && dep.status !== "completed" && dep.status !== "cancelled");
+      if (waiting.length) return `${task.id} depends on ${waiting.map((dep) => dep!.id).join(", ")}, which ${waiting.length === 1 ? "is" : "are"} not done.`;
+      const active = draft.find((other) => other.owner === task.owner && other.status === "in_progress" && other.id !== task.id);
+      if (active) return `${task.owner} already has ${active.id} in progress. Complete, block or cancel it first.`;
+      task.status = "in_progress";
+      delete task.reason;
+      delete task.question;
+      return undefined;
+    };
+
+    for (const [index, op] of ops.entries()) {
+      const fail = (why: string) => this.refuse(`${describeOp(op, index)}: ${why}`);
       if (op.op === "add") {
         const title = op.title.trim();
-        if (!title) return this.refuse("A task needs a title.");
+        if (!title) return fail("A task needs a title.");
+        if (title.length > MAX_TITLE_CHARS) return fail(`The title has ${title.length} characters; keep it under ${MAX_TITLE_CHARS} and put the rest in detail.`);
         const owner = op.owner ?? by;
         if (owner !== by && this.deps.mayActFor?.(by, owner) !== true) {
-          return this.refuse(`${by} cannot add a task for ${owner}.`);
+          return fail(`${by} cannot add a task for ${owner}.`);
+        }
+        const same = draft.find((task) => OPEN.has(task.status) && task.owner === owner && task.title.toLowerCase() === title.toLowerCase());
+        if (same) return fail(`${same.id} already has this title and is ${same.status.replace("_", " ")}. Use ${same.id} instead of adding it again.`);
+        if (draft.filter((task) => OPEN.has(task.status) && task.owner === owner).length >= MAX_OPEN_TASKS) {
+          return fail(`${owner} already has ${MAX_OPEN_TASKS} open tasks. Complete, block or cancel some before adding more.`);
         }
         const dependsOn = op.dependsOn ?? [];
         const unknown = dependsOn.find((id) => !find(id));
-        if (unknown) return this.refuse(`Task ${unknown} does not exist, so nothing can depend on it.`);
+        if (unknown) return fail(`dependsOn names ${unknown}, which does not exist. Name an existing task, or one added earlier in this call.`);
         const base = { title, ...(op.detail ? { detail: op.detail } : {}), owner };
         const accept = op.accept ?? this.deps.defaultAcceptance?.(base) ?? [];
         const id = `T${nextId++}`;
-        draft.push({ id, ...base, status: "pending", dependsOn: [...dependsOn], accept: [...accept], evidence: [], notes: [] });
+        const task: LedgerTask = { id, ...base, status: "pending", dependsOn: [...dependsOn], accept: [...accept], evidence: [], notes: [] };
+        draft.push(task);
         added.push(id);
+        if (op.start) {
+          const problem = start(task);
+          if (problem) return fail(`It cannot start: ${problem}`);
+        }
         continue;
       }
       if (op.op === "reorder") {
+        // The ids listed come first, in that order; the rest keep their order after them.
         const ids = new Set(draft.map((task) => task.id));
-        if (op.order.length !== ids.size || op.order.some((id) => !ids.has(id)) || new Set(op.order).size !== ids.size) {
-          return this.refuse("A reorder must list every task id exactly once.");
-        }
-        draft.sort((a, b) => op.order.indexOf(a.id) - op.order.indexOf(b.id));
+        const missing = op.order.find((id) => !ids.has(id));
+        if (missing) return fail(`${missing} does not exist.`);
+        if (new Set(op.order).size !== op.order.length) return fail("An id is listed twice.");
+        const rank = (id: string) => (op.order.includes(id) ? op.order.indexOf(id) : op.order.length);
+        const before = draft.map((task) => task.id);
+        draft.sort((a, b) => rank(a.id) - rank(b.id) || before.indexOf(a.id) - before.indexOf(b.id));
         continue;
       }
       const task = find(op.id);
-      if (!task) return this.refuse(`Task ${op.id} does not exist.`);
-      if (!may(task)) return this.refuse(`Task ${task.id} is owned by ${task.owner}; ${by} cannot change it.`);
+      if (!task) return fail(`Task ${op.id} does not exist.`);
+      if (!may(task)) return fail(`Task ${task.id} is owned by ${task.owner}; ${by} cannot change it.`);
       if (op.op === "note") {
-        if (!op.note.trim()) return this.refuse("A note needs text.");
+        if (!op.note.trim()) return fail("A note needs text.");
         task.notes.push(op.note.trim());
         continue;
       }
       if (task.status === "completed" || task.status === "cancelled") {
-        return this.refuse(`Task ${task.id} is already ${task.status}. Add a new task instead.`);
+        return fail(`Task ${task.id} is already ${task.status}. Add a new task instead.`);
       }
       if (op.op === "start") {
-        const waiting = task.dependsOn.map(find).filter((dep) => dep && dep.status !== "completed" && dep.status !== "cancelled");
-        if (waiting.length) return this.refuse(`Task ${task.id} depends on ${waiting.map((dep) => dep!.id).join(", ")}, which ${waiting.length === 1 ? "is" : "are"} not done.`);
-        const active = draft.find((other) => other.owner === task.owner && other.status === "in_progress" && other.id !== task.id);
-        if (active) return this.refuse(`${task.owner} already has ${active.id} in progress. Complete, block or cancel it first.`);
-        task.status = "in_progress";
-        delete task.reason;
-        delete task.question;
+        const problem = start(task);
+        if (problem) return fail(problem);
         continue;
       }
       if (op.op === "block") {
-        if (!op.reason.trim()) return this.refuse("Blocking a task needs a reason.");
+        if (!op.reason.trim()) return fail("Blocking a task needs a reason.");
         task.status = "blocked";
         task.reason = op.reason.trim();
         if (op.question?.trim()) task.question = op.question.trim(); else delete task.question;
         continue;
       }
       if (op.op === "cancel") {
-        if (!op.reason.trim()) return this.refuse("Cancelling a task needs a reason.");
+        if (!op.reason.trim()) return fail("Cancelling a task needs a reason.");
         task.status = "cancelled";
         task.reason = op.reason.trim();
         continue;
@@ -243,10 +285,10 @@ export class Ledger {
         if (id) evidence.push(id); else missing.push(acceptance);
       }
       if (missing.length) {
-        return this.refuse(`Task ${task.id} cannot be completed: no passing evidence on the current tree for ${missing.map(describeAcceptance).join(", ")}. Run the check, or block the task with a reason.`);
+        return fail(`Task ${task.id} cannot be completed: no passing evidence on the current tree for ${missing.map(describeAcceptance).join(", ")}. ${this.deps.howToVerify?.(missing, task) ?? "Run the check"}, or block the task with a reason.`);
       }
       const veto = await this.deps.beforeComplete?.(task, by);
-      if (veto) return this.refuse(`Task ${task.id} cannot be completed: ${veto}`);
+      if (veto) return fail(`Task ${task.id} cannot be completed: ${veto}`);
       task.status = "completed";
       task.evidence = evidence;
       delete task.reason;

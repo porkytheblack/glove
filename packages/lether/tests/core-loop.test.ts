@@ -169,7 +169,7 @@ test("core: the system prompt carries the bug-fix plan", async () => {
   const model = new ScriptedModel({ root: [{ say: "ok" }] });
   const { agent } = lether(model);
   await agent.run("Hi.");
-  assert.match(model.seenBy("root")[0]!.system, /first write a test that reproduces it, run it and see it fail/);
+  assert.match(model.seenBy("root")[0]!.system, /first make a test fail on it \(verify records the failure\), then fix the code and see it pass/);
 });
 
 test("core: a verifier gets a host-written brief and its review is evidence for the task", async () => {

@@ -2,13 +2,15 @@
  * The tools a Lether thread works with: read, write, edit, glob, grep, shell,
  * tasks, verify, message, ask and submit_review.
  */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { unifiedDiff } from "./diff.js";
-import { detectCheckProfile, recogniseCheck, summarise } from "./evidence.js";
+import { SCRIPT_CHECKS, detectCheckProfile, recogniseCheck, summarise } from "./evidence.js";
 import type { ToolOutput, ZodLetherTool } from "./gateway.js";
-import { describeAcceptance, type LedgerOp } from "./ledger.js";
-import { matchPath } from "./permissions.js";
+import { describeAcceptance, type Acceptance, type LedgerOp } from "./ledger.js";
+import { matchPath, splitCommand } from "./permissions.js";
+import { isOutputFilter, literalWord } from "./shellread.js";
 import type { Session } from "./session.js";
 import { ThreadError, type LetherThread } from "./threads.js";
 import { hashContent, type HostWorkbench, type JobRead } from "./workbench.js";
@@ -79,9 +81,19 @@ export function readTool(session: Session, thread: LetherThread): ZodLetherTool<
       path: rangeSchema.shape.path.optional(),
       offset: rangeSchema.shape.offset,
       limit: rangeSchema.shape.limit,
-      files: z.array(rangeSchema).max(20).optional().describe("Several files or ranges, read in order."),
+      files: z.array(rangeSchema).max(20).optional().describe("Several files or ranges, read in order (a path string is enough for a whole file)."),
     }),
     kind: "read",
+    normalize: (raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const input = { ...(raw as Record<string, unknown>) };
+      // A bare path or a list of paths means the same as { path } entries.
+      if (typeof input.files === "string") input.files = [input.files];
+      if (Array.isArray(input.files)) input.files = input.files.map((item) => (typeof item === "string" ? { path: item } : item));
+      if (Array.isArray(input.path)) { input.files = [...(Array.isArray(input.files) ? input.files : []), ...input.path.map((item) => (typeof item === "string" ? { path: item } : item))]; delete input.path; }
+      return input;
+    },
+    shape: `{"path":"a.ts"} or {"files":["a.ts",{"path":"b.ts","offset":40,"limit":80}]}`,
     describe: (input) => ({ paths: [...new Set(readItems(input).map((item) => workbench.relative(item.path)))] }),
     async run(input) {
       const items = readItems(input);
@@ -322,6 +334,13 @@ export function grepTool(session: Session, thread: LetherThread): ZodLetherTool<
       ignoreCase: z.boolean().optional(),
     }),
     kind: "read",
+    normalize: (raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const input = { ...(raw as Record<string, unknown>) };
+      if (Array.isArray(input.pattern)) { input.patterns = [...(Array.isArray(input.patterns) ? input.patterns : []), ...input.pattern]; delete input.pattern; }
+      if (typeof input.patterns === "string") input.patterns = [input.patterns];
+      return input;
+    },
     describe: (input) => (input.path ? { paths: [workbench.relative(input.path)] } : {}),
     async run(input, signal) {
       const patterns = [...(input.pattern !== undefined ? [input.pattern] : []), ...(input.patterns ?? [])];
@@ -383,6 +402,59 @@ type ShellInput = {
   service?: string; readyPattern?: string; port?: number;
 };
 
+/** Commands whose job a Lether tool does better: the model is pointed at it when one is refused. */
+const INSPECTION_WORDS = new Set(["ls", "cat", "head", "tail", "find", "grep", "rg", "wc", "tree", "sed", "awk", "git", "cd", "pwd", "stat", "file", "less", "more"]);
+
+/** The check a refused command amounts to, modulo plumbing and the usual script runners, and where. */
+export function checkBehind(session: Session, workbench: HostWorkbench, command: string): { check: string; scope: string } | undefined {
+  const { parts, operators, opaque } = splitCommand(command);
+  if (opaque) return undefined;
+  let scope = workbench.cwd;
+  const rest = parts.filter((part, index) => !(operators[index] === "|" && isOutputFilter(part.words)));
+  // `cd packages/x && npm test`: the check, run in that package.
+  if (rest.length === 2 && rest[0]!.words[0] === "cd" && rest[0]!.words.length === 2) {
+    const dir = literalWord(rest[0]!.words[1]!);
+    if (dir === undefined) return undefined;
+    try { scope = workbench.relative(dir, workbench.cwd); } catch { return undefined; }
+    rest.shift();
+  }
+  if (rest.length !== 1 || rest[0]!.assignments.length) return undefined;
+  const words = rest[0]!.words.map(literalWord);
+  if (words.some((word) => word === undefined)) return undefined;
+  const line = (words as string[]).join(" ");
+  const direct = recogniseCheck(session.profile, line);
+  if (direct) return { check: direct, scope };
+  // npm test, pnpm test, yarn test, npm run test, npm t: the package's own script.
+  const runner = /^(npm|pnpm|yarn|bun)(?: run(?:-script)?)? (\S+)$/.exec(line) ?? /^(npm) (t)$/.exec(line);
+  if (!runner) return undefined;
+  const script = runner[2] === "t" ? "test" : runner[2]!;
+  const entry = SCRIPT_CHECKS.find(([, scripts]) => scripts.includes(script));
+  if (!entry) return undefined;
+  const [check] = entry;
+  const expected = session.profile[check];
+  if (!expected) return undefined;
+  let scripts: Record<string, string> = {};
+  try { scripts = (JSON.parse(readFileSync(join(workbench.root, scope, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {}; } catch { return undefined; }
+  const body = scripts[script];
+  if (body === undefined) return undefined;
+  const same = (a: string, b: string) => a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
+  // The check is this script when the profile runs it, or runs what it says.
+  if (same(expected, body) || new RegExp(`^(npm|pnpm|yarn|bun)(?: run)? ${script.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`).test(expected.trim())) return { check, scope };
+  return undefined;
+}
+
+/** What to tell a model whose shell command was refused, when a tool does the job. */
+function shellRefusalHint(session: Session, workbench: HostWorkbench, command: string): string | undefined {
+  const check = checkBehind(session, workbench, command);
+  if (check) {
+    const input = { checks: [check.check], ...(check.scope !== "." ? { scope: check.scope } : {}) };
+    return `This is the project's ${check.check} check: run verify ${JSON.stringify(input)} instead. It is allowed, and its result is recorded as evidence.`;
+  }
+  const first = splitCommand(command).parts[0]?.words[0];
+  if (first && INSPECTION_WORDS.has(first)) return "Use read, glob and grep to look at files; plain ls, cat, grep, find and git status/diff/log are allowed only on their own or piped into filters such as head.";
+  return undefined;
+}
+
 export function shellTool(session: Session, thread: LetherThread): ZodLetherTool<ShellInput> {
   const workbench = session.workbenchFor(thread);
   /** The command a read or kill acts on: it is governed by the rules for that command. */
@@ -420,13 +492,16 @@ export function shellTool(session: Session, thread: LetherThread): ZodLetherTool
       port: z.number().int().min(1).max(65535).optional().describe("With service: a port on 127.0.0.1 that accepts connections once it is ready."),
     }),
     kind: "shell",
+    refusalHint: (input) => (input.command ? shellRefusalHint(session, workbench, input.command) : undefined),
     describe: (input) => {
       const command = target(input);
-      if (input.command !== undefined) return { command };
+      // Where it runs: read-only commands are decided as reads of paths relative to it.
+      const where = { cwd: workbench.cwd, root: workbench.root };
+      if (input.command !== undefined) return { command, ...where };
       // Reading or stopping a running job starts nothing: the command was allowed or approved when it
       // started, so asking again would ask a person twice about one command. A deny rule that now
       // covers the command still holds.
-      const verdict = session.policyFor(thread).decide({ tool: "shell", kind: "shell", command });
+      const verdict = session.policyFor(thread).decide({ tool: "shell", kind: "shell", command, ...where });
       if (verdict.decision === "deny" && verdict.rule) throw new Error(`Not allowed: ${verdict.reason}`);
       return { kind: "internal" as const };
     },
@@ -502,40 +577,240 @@ export function shellTool(session: Session, thread: LetherThread): ZodLetherTool
 }
 
 const acceptanceSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("check"), check: z.string().describe("A check name such as test or typecheck."), scope: z.string().optional() }),
-  z.object({ kind: z.literal("command"), command: z.string().describe("A command that must exit 0.") }),
+  z.object({ kind: z.literal("check"), check: z.string().describe("A check name from <location>, such as test."), scope: z.string().optional() }),
+  z.object({ kind: z.literal("command"), command: z.string().describe("Must exit 0; the shell rules must allow it.") }),
   z.object({ kind: z.literal("review") }),
-  z.object({ kind: z.literal("stated"), statement: z.string().describe("What done means, when no machine can check it.") }),
+  z.object({ kind: z.literal("stated"), statement: z.string().describe("What done means, when nothing can check it.") }),
 ]);
+
+const taskId = z.string().describe("T1 (or 1)");
 
 const opSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("add"), title: z.string(), detail: z.string().optional(), dependsOn: z.array(z.string()).optional(), accept: z.array(acceptanceSchema).optional() }),
-  z.object({ op: z.literal("start"), id: z.string() }),
-  z.object({ op: z.literal("complete"), id: z.string() }),
-  z.object({ op: z.literal("block"), id: z.string(), reason: z.string(), question: z.string().optional() }),
-  z.object({ op: z.literal("cancel"), id: z.string(), reason: z.string() }),
-  z.object({ op: z.literal("note"), id: z.string(), note: z.string() }),
-  z.object({ op: z.literal("reorder"), order: z.array(z.string()) }),
+  z.object({
+    op: z.literal("add"), title: z.string(), detail: z.string().optional(),
+    dependsOn: z.array(z.string()).optional().describe("Ids, or the id-to-be of a task added earlier in this call."),
+    accept: z.array(acceptanceSchema).optional().describe("Default: the test check."),
+    start: z.boolean().optional(),
+  }),
+  z.object({ op: z.literal("start"), id: taskId }),
+  z.object({ op: z.literal("complete"), id: taskId }),
+  z.object({ op: z.literal("block"), id: taskId, reason: z.string(), question: z.string().optional() }),
+  z.object({ op: z.literal("cancel"), id: taskId, reason: z.string() }),
+  z.object({ op: z.literal("note"), id: taskId, note: z.string() }),
+  z.object({ op: z.literal("reorder"), order: z.array(z.string()).describe("Ids to put first, in order.") }),
 ]);
 
-export function tasksTool(session: Session, thread: LetherThread): ZodLetherTool<{ revision: number; ops: Array<z.infer<typeof opSchema>> }> {
+type TaskOp = z.infer<typeof opSchema>;
+
+/** `1`, `"1"`, `t1` as `T1`; anything else as it was. */
+function asTaskId(value: unknown): unknown {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return String(value);
+  if (typeof value === "string" && /^[tT]\d+$/.test(value.trim())) return `T${value.trim().slice(1)}`;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) return value.trim();
+  return value;
+}
+
+/** An acceptance criterion as models write it, in the schema's form when that is unambiguous. */
+function asAcceptance(value: unknown, checks: ReadonlyArray<string>): unknown {
+  if (typeof value === "string") return checks.includes(value) ? { kind: "check", check: value } : value;
+  if (!value || typeof value !== "object" || "kind" in value) return value;
+  const item = value as Record<string, unknown>;
+  const kinds = ["check", "command", "statement"].filter((key) => typeof item[key] === "string");
+  if (kinds.length !== 1) return value;
+  return { kind: kinds[0] === "statement" ? "stated" : kinds[0], ...item };
+}
+
+/** Task operations as models send them, in the schema's form where only one reading is possible. */
+function normalizeTasks(raw: unknown, checks: ReadonlyArray<string>): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const input = { ...(raw as Record<string, unknown>) };
+  // Operations sent as a JSON string.
+  if (typeof input.ops === "string") {
+    try { input.ops = JSON.parse(input.ops); } catch { return input; }
+  }
+  if (input.ops && !Array.isArray(input.ops) && typeof input.ops === "object") input.ops = [input.ops];
+  if (typeof input.revision === "string" && /^\d+$/.test(input.revision)) input.revision = Number(input.revision);
+  if (!Array.isArray(input.ops)) return input;
+  input.ops = input.ops.map((entry) => {
+    if (!entry || typeof entry !== "object") return entry;
+    const op = { ...(entry as Record<string, unknown>) };
+    // An op named by its only possible kind: a title is an add, an id with just a note is a note.
+    if (op.op === undefined && typeof op.title === "string" && op.id === undefined) op.op = "add";
+    else if (op.op === undefined && op.id !== undefined && typeof op.note === "string" && op.reason === undefined) op.op = "note";
+    if (op.id !== undefined) op.id = asTaskId(op.id);
+    if (Array.isArray(op.dependsOn)) op.dependsOn = op.dependsOn.map(asTaskId);
+    else if (op.dependsOn !== undefined && op.dependsOn !== null && typeof op.dependsOn !== "object") op.dependsOn = [asTaskId(op.dependsOn)];
+    if (Array.isArray(op.order)) op.order = op.order.map(asTaskId);
+    if (op.accept !== undefined && !Array.isArray(op.accept)) op.accept = [op.accept];
+    if (Array.isArray(op.accept)) op.accept = op.accept.map((item) => asAcceptance(item, checks));
+    return op;
+  });
+  return input;
+}
+
+/** The tasks input as offered to the model: one flat operation object. Validation is the zod union's. */
+const TASKS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    revision: { type: "integer" },
+    ops: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          op: { type: "string", enum: ["add", "start", "complete", "block", "cancel", "note", "reorder"] },
+          id: { type: "string", description: "start, complete, block, cancel, note: T1" },
+          title: { type: "string", description: "add" },
+          detail: { type: "string" },
+          dependsOn: { type: "array", items: { type: "string" }, description: "add: ids, or the id-to-be of a task added earlier in this call" },
+          accept: {
+            type: "array",
+            description: "add; default: the test check",
+            items: {
+              type: "object",
+              properties: {
+                kind: { type: "string", enum: ["check", "command", "review", "stated"] },
+                check: { type: "string", description: "a check name from <location>" },
+                scope: { type: "string" },
+                command: { type: "string", description: "must exit 0 and be allowed by the rules" },
+                statement: { type: "string" },
+              },
+              required: ["kind"],
+            },
+          },
+          start: { type: "boolean", description: "add: start it now" },
+          reason: { type: "string", description: "block, cancel" },
+          question: { type: "string", description: "block" },
+          note: { type: "string" },
+          order: { type: "array", items: { type: "string" }, description: "reorder: ids to put first" },
+        },
+        required: ["op"],
+      },
+    },
+  },
+  required: ["revision", "ops"],
+};
+
+export interface TasksToolOptions {
+  /**
+   * Run checks through the gateway on the host's own initiative, as verify
+   * would, so `complete` can produce the evidence it needs. Absent: a
+   * completion without evidence is refused.
+   */
+  runChecks?: (checks: { checks: string[]; scope?: string }) => Promise<ToolOutput | undefined>;
+}
+
+export function tasksTool(session: Session, thread: LetherThread, options: TasksToolOptions = {}): ZodLetherTool<{ revision: number; ops: TaskOp[] }> {
   const view = () => session.ledger.render(thread.depth === 0 ? undefined : thread.id);
+  const workbench = session.workbenchFor(thread);
+
+  /** Bare numbers as task ids: the id, or the position among this call's adds, whichever is unambiguous. */
+  const resolveIds = (ops: TaskOp[]): string | undefined => {
+    const existing = new Set(session.ledger.tasks.map((task) => task.id));
+    const next = Number(session.ledger.nextTaskId.slice(1));
+    let adds = 0;
+    const resolve = (ref: string, where: string, addsBefore: number): string | { error: string } => {
+      if (!/^\d+$/.test(ref)) return ref;
+      const n = Number(ref);
+      const byId = existing.has(`T${n}`) || (n >= next && n < next + addsBefore) ? `T${n}` : undefined;
+      const byPosition = n >= 1 && n <= addsBefore ? `T${next + n - 1}` : undefined;
+      if (byId && byPosition && byId !== byPosition) return { error: `${where}: "${ref}" could mean ${byId} or the ${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"} task added in this call (${byPosition}). Write the id, such as ${byPosition}.` };
+      return byId ?? byPosition ?? `T${n}`;
+    };
+    for (const [index, op] of ops.entries()) {
+      const where = `op ${index + 1} (${op.op})`;
+      if ("id" in op) {
+        const id = resolve(op.id, where, adds);
+        if (typeof id !== "string") return id.error;
+        op.id = id;
+      }
+      if (op.op === "add") {
+        const deps: string[] = [];
+        for (const ref of op.dependsOn ?? []) {
+          const id = resolve(ref, `${where}, dependsOn`, adds);
+          if (typeof id !== "string") return id.error;
+          deps.push(id);
+        }
+        if (op.dependsOn) op.dependsOn = deps;
+        adds++;
+      }
+      if (op.op === "reorder") {
+        const order: string[] = [];
+        for (const ref of op.order) {
+          const id = resolve(ref, `${where}, order`, adds);
+          if (typeof id !== "string") return id.error;
+          order.push(id);
+        }
+        op.order = order;
+      }
+    }
+    return undefined;
+  };
+
+  /** A command acceptance is a check when it runs one; otherwise it must be a command the rules let run. */
+  const settleCommands = (ops: TaskOp[]): string | undefined => {
+    const names = Object.keys(session.profile);
+    for (const [index, op] of ops.entries()) {
+      if (op.op !== "add" || !op.accept) continue;
+      for (const [at, acceptance] of op.accept.entries()) {
+        if (acceptance.kind !== "command") continue;
+        const check = checkBehind(session, workbench, acceptance.command);
+        if (check) {
+          op.accept[at] = { kind: "check", check: check.check, ...(check.scope !== "." ? { scope: check.scope } : {}) };
+          continue;
+        }
+        const verdict = session.policyFor(thread).decide({ tool: "shell", kind: "shell", command: acceptance.command, cwd: ".", root: workbench.root });
+        if (verdict.decision === "allow" || (verdict.decision === "ask" && session.approve)) continue;
+        const instead = names.length ? `a named check from <location> ({"kind":"check","check":"${names[0]}"}${names.length > 1 ? `; checks: ${names.join(", ")}` : ""})` : "a command the rules allow";
+        return `op ${index + 1} (add "${op.title.slice(0, 40)}"), accept[${at}]: the command \`${acceptance.command}\` could never run here (${verdict.reason}). Use ${instead}, or {"kind":"stated","statement":"…"} for what no machine can check.`;
+      }
+    }
+    return undefined;
+  };
+
+  /** Run the checks a completion still needs, before the ledger is asked. A failure is returned for the model. */
+  const verifyForCompletion = async (ops: TaskOp[]): Promise<string | undefined> => {
+    if (!options.runChecks) return undefined;
+    for (const op of ops) {
+      if (op.op !== "complete") continue;
+      const task = session.ledger.get(op.id);
+      if (!task || (task.status !== "pending" && task.status !== "in_progress" && task.status !== "blocked")) continue;
+      const missing = (await session.ledger.missing(task)).filter((acceptance): acceptance is Extract<Acceptance, { kind: "check" }> => acceptance.kind === "check");
+      const scopes = [...new Set(missing.map((acceptance) => acceptance.scope))];
+      for (const scope of scopes) {
+        const checks = [...new Set(missing.filter((acceptance) => acceptance.scope === scope).map((acceptance) => acceptance.check))];
+        const output = await options.runChecks({ checks, ...(scope !== undefined ? { scope } : {}) });
+        if (output && !output.ok) return `${task.id} was not completed: the host ran its check and it did not pass.\n${output.text}`;
+      }
+    }
+    return undefined;
+  };
+
   return {
     name: "tasks",
     description: [
-      "Change the task ledger with operations: add, start, complete, block, cancel, note, reorder.",
-      "Pass the revision shown in <tasks revision=\"N\">; a stale revision is refused so you never overwrite a change you have not seen.",
-      "All operations in one call apply together or not at all. One task may be in progress at a time.",
-      "A task completes only when its acceptance checks have passing evidence on the files as they are now: run verify first.",
+      "Change the task ledger: add, start, complete, block, cancel, note, reorder. Pass the revision from <tasks revision=\"N\">; operations in one call apply together or not at all, and may ride with other tool calls.",
+      "A task is a unit of change whose acceptance passes once it is done, not a step such as investigating or reproducing. One task in progress at a time.",
+      "complete runs the task's checks if they have not passed on the current files.",
     ].join(" "),
     inputSchema: z.object({ revision: z.number().int().min(0), ops: z.array(opSchema).min(1) }),
+    shape: `{"revision":0,"ops":[{"op":"add","title":"…","accept":[{"kind":"check","check":"test"}],"start":true},{"op":"complete","id":"T1"}]}`,
+    normalize: (raw) => normalizeTasks(raw, Object.keys(session.profile)),
+    advertise: TASKS_SCHEMA,
     kind: "internal",
     async run(input) {
+      const ops = input.ops.map((op) => ({ ...op })) as TaskOp[];
+      const problem = resolveIds(ops) ?? settleCommands(ops);
+      if (problem) return fail(`${problem}\nNothing was changed.\n${await view()}`);
+      if (input.revision === session.ledger.revision) {
+        const failed = await verifyForCompletion(ops);
+        if (failed) return fail(`${failed}\nNothing was changed. Fix what fails, then complete it again.\n${await view()}`);
+      }
       // TaskCompleted is raised by the ledger, before a completion is recorded, so a handler can veto it.
-      const result = await session.ledger.apply(input.ops as LedgerOp[], input.revision, thread.id);
+      const result = await session.ledger.apply(ops as LedgerOp[], input.revision, thread.id);
       if (!result.ok) return fail(`${result.error}\nNothing was changed.\n${await view()}`);
       for (const id of result.added ?? []) await session.hooks.emit("TaskCreated", { thread: thread.id, task: session.ledger.get(id) });
-      for (const op of input.ops) if (op.op === "block" && op.question?.trim()) session.noteQuestion(thread.id, op.question.trim());
+      for (const op of ops) if (op.op === "block" && op.question?.trim()) session.noteQuestion(thread.id, op.question.trim());
       return ok(`${result.added?.length ? `Added ${result.added.join(", ")}.\n` : ""}${await view()}`);
     },
     summarize: (input, output) => `tasks ${input.ops.map((op) => (op.op === "add" ? `add "${op.title}"` : op.op === "reorder" ? "reorder" : `${op.op} ${op.id}`)).join(", ")}: ${output.ok ? "applied" : "refused"} (the current ledger is in <tasks>)`,
@@ -641,6 +916,13 @@ export function verifyTool(session: Session, thread: LetherThread): ZodLetherToo
       scope: z.string().optional().describe("Package directory relative to the project root. Default: the package that holds the files you changed, or the root when they span several."),
     }),
     kind: "shell",
+    normalize: (raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const input = { ...(raw as Record<string, unknown>) };
+      if (typeof input.checks === "string") input.checks = [input.checks];
+      if (input.checks === undefined && typeof input.check === "string") { input.checks = [input.check]; delete input.check; }
+      return input;
+    },
     describe: (input) => {
       const names = input.checks?.length ? input.checks : Object.keys(session.profile);
       return { tool: "shell", command: names.map((name) => session.profile[name] ?? name).join(" && ") || "true" };

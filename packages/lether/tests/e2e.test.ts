@@ -22,14 +22,12 @@ const fixSteps: Step[] = [
   { call: "edit", input: { path: "src/sum.js", old: "a - b", new: "a + b" } },
 ];
 
-test("the gate sends back a thread that says it is done without verifying", async () => {
+test("the gate sends back a thread that says it is done with a task left open", async () => {
   const model = new ScriptedModel({
     root: [
       ...fixSteps,
       { say: "Fixed sum. All tests pass." },
-      // Sent back by the gate. Completing without evidence is refused; verifying first works.
-      { call: "tasks", input: { revision: 1, ops: [{ op: "complete", id: "T1" }] } },
-      { call: "verify", input: {} },
+      // Sent back by the gate for the open task. Completing it runs its check on the host.
       { call: "tasks", input: { revision: 1, ops: [{ op: "complete", id: "T1" }] } },
       { say: "Fixed sum in src/sum.js:2; the test passes." },
     ],
@@ -40,6 +38,7 @@ test("the gate sends back a thread that says it is done without verifying", asyn
   assert.equal(readFileSync(join(root, "src/sum.js"), "utf8"), "export function sum(a, b) {\n  return a + b;\n}\n");
   assert.equal(result.complete, true);
   assert.equal(result.rounds, 1);
+  assert.equal(result.hostChecks, 1);
   assert.equal(result.text, "Fixed sum in src/sum.js:2; the test passes.");
   assert.match(result.report, /^Verified:\n- T1 Fix sum: test passed/);
 
@@ -49,12 +48,13 @@ test("the gate sends back a thread that says it is done without verifying", asyn
   assert.match(seen[0]!.transcript, /<tasks revision="0">\n\(none\)\n<\/tasks>/);
   // After the edit the ledger block says what T1 still needs.
   assert.match(seen[3]!.transcript, /T1 in_progress: Fix sum \[th_1\] \(needs: test\)/);
-  // The gate's message named the open task and the unverified change.
+  // The gate's message named the open task.
   assert.match(seen[4]!.transcript, /not finished by the host&apos;s records|not finished by the host's records/);
   assert.match(seen[4]!.transcript, /T1 .*Fix sum.* is in progress/);
-  // The early complete was refused by the ledger, not by the model's good sense.
-  assert.match(seen[5]!.lastResult, /Nothing was changed/);
-  assert.match(seen[6]!.lastResult, /test: passed \(1 passed, 0 failed\) — E1/);
+  // The completion ran the check, recorded it as evidence and completed the task.
+  assert.match(seen[5]!.lastResult, /T1 completed: Fix sum/);
+  assert.equal(agent.session.evidence.all().length, 1);
+  assert.ok(agent.calls().some((call) => call.tool === "verify" && call.host === true));
 });
 
 test("a thread that keeps claiming success is stopped after the round limit and reported as incomplete", async () => {
@@ -69,20 +69,19 @@ test("a thread that keeps claiming success is stopped after the round limit and 
   assert.match(result.report, /Not verified:\n- test: not run on the files as they are now\nOpen tasks:\n- T1 in_progress: Fix sum/);
 });
 
-test("a change made with no task at all still has to be verified", async () => {
+test("a change made with no task at all still has to be verified: the host runs the check", async () => {
   const model = new ScriptedModel({
     root: [
       { call: "read", input: { path: "src/sum.js" } },
       { call: "edit", input: { path: "src/sum.js", old: "a - b", new: "a + b" } },
       { say: "Changed it." },
-      { call: "verify", input: {} },
-      { say: "Changed and verified." },
     ],
   });
   const { agent } = lether(model);
   const result = await agent.run("Fix sum.");
   assert.equal(result.complete, true);
-  assert.equal(result.rounds, 1);
+  assert.equal(result.rounds, 0);
+  assert.equal(result.hostChecks, 1);
   assert.match(result.report, /^Verified:\n- test: 1 passed, 0 failed \(E1\)$/);
 });
 

@@ -8,7 +8,7 @@
  * PostToolUse hooks.
  */
 import { getToolJsonSchema, type GloveFoldArgs, type IGloveRunnable, type Tool, type ToolResultData } from "glove-core";
-import type { z } from "zod";
+import { z } from "zod";
 import { inspectChangeFully } from "./falsegreen.js";
 import type { CallDescriptor, CallKind, Decision } from "./permissions.js";
 import type { Session } from "./session.js";
@@ -26,6 +26,10 @@ export interface ToolOutput {
 export interface CallShape {
   paths?: string[];
   command?: string;
+  /** Where the command runs, relative to the checkout root. */
+  cwd?: string;
+  /** The checkout the command runs in. */
+  root?: string;
   /** The tool whose rules apply, when they are not this one's. */
   tool?: string;
   /** The kind of this call, when it is not the tool's: reading a background job's output is internal, not a command. */
@@ -50,6 +54,22 @@ interface LetherToolBase<I> {
    * the tool name and the result's first line.
    */
   summarize?: (input: I, output: ToolOutput) => string;
+  /**
+   * Turn what a model naturally sends into the schema's form before it is
+   * validated (`files: ["a.ts"]` for `files: [{ path: "a.ts" }]`). Only for
+   * readings that cannot mean anything else. Must not throw.
+   */
+  normalize?: (input: unknown) => unknown;
+  /** The expected shape in one line, added to a validation error. */
+  shape?: string;
+  /**
+   * The JSON Schema offered to the model when it should be simpler than the
+   * zod schema's (one flat object for a union of shapes). The zod schema still
+   * validates every call.
+   */
+  advertise?: Record<string, unknown>;
+  /** More for the model when the policy refuses a call: the tool that does the job instead, say. */
+  refusalHint?: (input: I, reason: string) => string | undefined | Promise<string | undefined>;
 }
 
 /**
@@ -73,6 +93,8 @@ export interface GatewayRecord {
   durationMs: number;
   /** Characters of the result the model received, hook context included. */
   resultChars: number;
+  /** The host made this call itself (a check run to complete a task or pass the gate), not the model. */
+  host?: boolean;
 }
 
 export interface GatewayOptions {
@@ -124,6 +146,50 @@ export function defaultSummary(tool: string, output: ToolOutput): string {
 
 interface SummaryArgs { summary: string }
 
+/**
+ * A JSON Schema as a model needs it: without the `$schema` URL, the
+ * `additionalProperties: false` zod adds to every object and integer bounds
+ * that only restate the language's limits. Validation uses the zod schema.
+ */
+export function compactSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const walk = (value: unknown, top: boolean): unknown => {
+    if (Array.isArray(value)) return value.map((item) => walk(item, false));
+    if (!value || typeof value !== "object") return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (top && key === "$schema") continue;
+      if (key === "additionalProperties" && item === false) continue;
+      if ((key === "maximum" && item === Number.MAX_SAFE_INTEGER) || (key === "minimum" && item === Number.MIN_SAFE_INTEGER)) continue;
+      out[key] = key === "properties" ? Object.fromEntries(Object.entries(item as Record<string, unknown>).map(([name, sub]) => [name, walk(sub, false)])) : walk(item, false);
+    }
+    return out;
+  };
+  return walk(schema, true) as Record<string, unknown>;
+}
+
+/** What was sent at a path of the input, in a few characters. */
+function sentAt(input: unknown, path: ReadonlyArray<PropertyKey>): string {
+  let value: unknown = input;
+  for (const key of path) value = value && typeof value === "object" ? (value as Record<PropertyKey, unknown>)[key as never] : undefined;
+  if (value === undefined) return "nothing";
+  const text = JSON.stringify(value) ?? String(value);
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+
+/** A validation failure as the model should read it: which field, what was expected, what was sent. */
+export function invalidInput(tool: string, issues: ReadonlyArray<z.core.$ZodIssue>, input: unknown, shape?: string): string {
+  const lines = issues.slice(0, 6).map((issue) => {
+    const where = issue.path.length ? issue.path.map((key, index) => (typeof key === "number" ? `[${key}]` : `${index ? "." : ""}${String(key)}`)).join("") : "(the input)";
+    let expected = issue.message;
+    if (issue.code === "invalid_union" && "note" in issue && issue.note === "No matching discriminator") {
+      expected = `${String(issue.discriminator ?? "kind")} must be one of the listed values`;
+    }
+    return `- ${where}: ${expected}; got ${sentAt(input, issue.path)}.`;
+  });
+  if (issues.length > 6) lines.push(`- and ${issues.length - 6} more.`);
+  return [`Invalid input for ${tool}; nothing was run:`, ...lines, ...(shape ? [`Expected: ${shape}`] : [])].join("\n");
+}
+
 const generateToolSummary = async (args?: unknown): Promise<string> => (args as SummaryArgs | undefined)?.summary ?? "";
 
 export class Gateway {
@@ -145,21 +211,58 @@ export class Gateway {
 
   /** Fold arguments for a Lether tool, with the gateway around its `run`. */
   fold<I>(tool: LetherTool<I>): GloveFoldArgs<I> {
+    // A zod tool is offered as JSON Schema and validated here, not by Glove, so a bad input
+    // reaches the model with the field, what was expected and what was sent.
+    const schema = tool.inputSchema;
     return {
       name: tool.name,
       description: tool.description,
-      ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : { jsonSchema: tool.jsonSchema! }),
-      do: (input, _display, _glove, signal) => this.invoke(
-        tool.name,
-        tool.kind,
-        input,
-        (value) => tool.describe?.(value as I) ?? {},
-        (value, innerSignal) => tool.run(value as I, innerSignal),
-        (value, output) => tool.summarize?.(value as I, output) ?? defaultSummary(tool.name, output),
-        signal,
-      ),
+      jsonSchema: tool.advertise ?? (schema ? compactSchema(z.toJSONSchema(schema) as Record<string, unknown>) : tool.jsonSchema!),
+      do: async (raw, _display, _glove, signal) => {
+        let input: unknown = raw;
+        if (schema) {
+          let normalized: unknown = raw;
+          try { normalized = tool.normalize ? tool.normalize(raw) : raw; } catch { normalized = raw; }
+          const parsed = schema.safeParse(normalized);
+          if (!parsed.success) {
+            const text = invalidInput(tool.name, parsed.error.issues, normalized, tool.shape);
+            return { status: "error", message: headline(tool.name, text), data: text };
+          }
+          input = parsed.data;
+        }
+        return this.invoke(
+          tool.name,
+          tool.kind,
+          input,
+          (value) => tool.describe?.(value as I) ?? {},
+          (value, innerSignal) => tool.run(value as I, innerSignal),
+          (value, output) => tool.summarize?.(value as I, output) ?? defaultSummary(tool.name, output),
+          signal,
+          tool.refusalHint ? (value, reason) => tool.refusalHint!(value as I, reason) : undefined,
+        );
+      },
       generateToolSummary,
     };
+  }
+
+  /**
+   * Run one of this thread's tools on the host's own initiative (a check that
+   * completes a task, or that the completion gate needs), through the same
+   * path as a model's call: hooks, policy, approval, bounded output. The
+   * record is marked `host`.
+   */
+  async runHost<I>(tool: LetherTool<I>, input: I, signal?: AbortSignal): Promise<ToolOutput> {
+    const before = this.records.length;
+    const result = await this.invoke(
+      tool.name, tool.kind, input,
+      (value) => tool.describe?.(value as I) ?? {},
+      (value, innerSignal) => tool.run(value as I, innerSignal),
+      (value, output) => tool.summarize?.(value as I, output) ?? defaultSummary(tool.name, output),
+      signal,
+    );
+    for (const record of this.records.slice(before)) record.host = true;
+    const text = typeof result.data === "string" ? result.data : result.message ?? "";
+    return { ok: result.status === "success", text };
   }
 
   /**
@@ -214,6 +317,7 @@ export class Gateway {
     run: (input: unknown, signal?: AbortSignal) => Promise<ToolOutput>,
     summarise: (input: unknown, output: ToolOutput) => string,
     signal?: AbortSignal,
+    hint?: (input: unknown, reason: string) => string | undefined | Promise<string | undefined>,
   ): Promise<ToolResultData> {
     const started = Date.now();
     const { session, thread } = this;
@@ -252,12 +356,21 @@ export class Gateway {
       else if (!session.approve) verdict = { decision: "deny", reason: `${verdict.reason} Nobody is present to approve it.` };
       else {
         await session.hooks.emit("Notification", { thread: thread.id, kind: "approval", tool: name, input, reason: verdict.reason }, signal);
-        verdict = await session.approve({ thread: thread.id, call, input, verdict })
-          ? { decision: "allow", reason: "Approved." }
-          : { decision: "deny", reason: "The user declined this call. Do not retry it unchanged; ask what they want instead." };
+        const answer = await session.approve({ thread: thread.id, call, input, verdict });
+        const allowed = typeof answer === "boolean" ? answer : answer.allow;
+        // A person's or surface's note goes to the model: never a secret, never a wall of text.
+        const raw = typeof answer === "boolean" ? undefined : answer.reason?.trim();
+        const note = raw ? bound(session.redact(raw), 500) : undefined;
+        verdict = allowed
+          ? { decision: "allow", reason: note || "Approved." }
+          : { decision: "deny", reason: note ? `${note}${/[.!?]$/.test(note) ? "" : "."} Do not retry it unchanged; ask what they want instead.` : "The user declined this call. Do not retry it unchanged; ask what they want instead." };
       }
     }
-    if (verdict.decision === "deny") return refuse("deny", `Not run: ${verdict.reason}`);
+    if (verdict.decision === "deny") {
+      let extra: string | undefined;
+      try { extra = await hint?.(input, verdict.reason); } catch { extra = undefined; }
+      return refuse("deny", `Not run: ${verdict.reason}${extra ? `\n${extra}` : ""}`);
+    }
     const out = this.stopped?.();
     if (out) return refuse("deny", `Not run: ${out} End your turn now with a report of what you did and what is left.`);
 

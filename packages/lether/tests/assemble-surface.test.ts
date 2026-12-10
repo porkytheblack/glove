@@ -48,13 +48,13 @@ test("alwaysAllow writes the local file, applies at once, and leaves the project
   const assembled = await assemble(options(root, home, new ScriptedModel({}), { persist: false, semantic: false, approve: async () => false }));
   try {
     const policy = assembled.lether.session.policy;
-    const call = { tool: "shell", kind: "shell" as const, command: "git status" };
+    const call = { tool: "shell", kind: "shell" as const, command: "npm run build" };
     assert.equal(policy.decide(call).decision, "ask");
-    assert.deepEqual(assembled.alwaysAllow("Bash(git status)"), { ok: true });
+    assert.deepEqual(assembled.alwaysAllow("Bash(npm run build)"), { ok: true });
     assert.equal(policy.decide(call).decision, "allow", "the running session sees it");
     assert.equal(policy.withMode("default").decide(call).decision, "allow", "and so does a thread in another mode");
     const local = JSON.parse(readFileSync(join(root, ".lether", "settings.local.json"), "utf8")) as { permissions: { allow: string[] } };
-    assert.deepEqual(local.permissions.allow, ["Bash(git status)"]);
+    assert.deepEqual(local.permissions.allow, ["Bash(npm run build)"]);
     const refused = assembled.alwaysAllow("not a rule (");
     assert.equal(refused.ok, false);
     assert.match(refused.error ?? "", /is not a rule/);

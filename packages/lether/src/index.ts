@@ -1,7 +1,7 @@
 export { Lether, createLether, BUILT_IN_AGENTS, type LetherOptions, type RunResult } from "./lether.js";
 export type { AgentKind, LetherExtension, TurnResult } from "./extension.js";
 export { diagnosticKey, type CodeDiagnostic, type CodeLocation, type CodePosition, type SemanticProvider } from "./code/semantic.js";
-export { Session, type Approver, type SessionOptions, type SessionSnapshot } from "./session.js";
+export { Session, type Approver, type ApproverAnswer, type SessionOptions, type SessionSnapshot } from "./session.js";
 export { Gateway, type GatewayRecord, type LetherTool, type ToolOutput } from "./gateway.js";
 export { completionGate, gateMessage, type GateResult, type GateStrictness } from "./gate.js";
 export { renderContext, renderLocation } from "./context.js";

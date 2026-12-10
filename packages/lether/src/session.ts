@@ -34,7 +34,10 @@ interface TurnState {
 const newTurn = (): TurnState => ({ questions: [], checkpointed: false, sourceChanged: false, assertions: new Map(), flags: [], held: new Set() });
 
 /** Asked when a call needs a person's approval. Resolve true to let it run. */
-export type Approver = (request: { thread: string; call: CallDescriptor; input: unknown; verdict: Verdict }) => boolean | Promise<boolean>;
+export type Approver = (request: { thread: string; call: CallDescriptor; input: unknown; verdict: Verdict }) => ApproverAnswer | Promise<ApproverAnswer>;
+
+/** An approval: a plain yes or no, or one with the reason the model is told (why it was declined, say). */
+export type ApproverAnswer = boolean | { allow: boolean; reason?: string };
 
 /** A question for the user, from the `ask` tool. */
 export interface UserQuestion {
@@ -163,6 +166,22 @@ export interface SessionOptions {
   packages?: PackageLocator;
 }
 
+/** The calls that would produce evidence for acceptance criteria, as a model would write them. */
+export function verifyCalls(missing: ReadonlyArray<Acceptance>, task: Pick<LedgerTask, "id">): string {
+  const calls: string[] = [];
+  const checks = missing.filter((acceptance): acceptance is Extract<Acceptance, { kind: "check" }> => acceptance.kind === "check");
+  const scopes = [...new Set(checks.map((acceptance) => acceptance.scope ?? ""))];
+  for (const scope of scopes) {
+    const names = [...new Set(checks.filter((acceptance) => (acceptance.scope ?? "") === scope).map((acceptance) => acceptance.check))];
+    calls.push(`verify ${JSON.stringify({ checks: names, ...(scope && scope !== "." ? { scope } : {}) })}`);
+  }
+  for (const acceptance of missing) {
+    if (acceptance.kind === "command") calls.push(`shell ${JSON.stringify({ command: acceptance.command })} from the project root`);
+    if (acceptance.kind === "review") calls.push(`agent ${JSON.stringify({ runs: [{ agent: "verifier", task: task.id, goal: "Review the change." }] })}`);
+  }
+  return `Run ${calls.join(", then ")}`;
+}
+
 export class Session {
   readonly workbench: HostWorkbench;
   readonly evidence: EvidenceStore;
@@ -211,7 +230,7 @@ export class Session {
     this.redactor = options.redact;
     this.cacheAccounting = options.cacheAccounting ?? "auto";
     this.packages = options.packages ?? manifestLocator(this.workbench.root);
-    this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve });
+    this.policy = new PermissionPolicy({ ...(options.rules ? { rules: options.rules } : {}), mode: options.mode ?? "default", headless: !options.approve, projectRoot: this.workbench.root });
     const saved = options.restore;
     this.threads = saved ? ThreadRegistry.from(saved.threads, options.threads) : new ThreadRegistry(options.threads);
     const savedRoot = this.threads.rootThread();
@@ -237,6 +256,7 @@ export class Session {
       },
       defaultAcceptance: () => defaults(this.profile),
       mayActFor: (actor: string, owner: string) => actor === owner || this.threads.isAncestor(actor, owner),
+      howToVerify: (missing: ReadonlyArray<Acceptance>, task: LedgerTask) => verifyCalls(missing, task),
       beforeComplete: async (task: LedgerTask, by: string) => {
         const outcome = await this.hooks.emit("TaskCompleted", { thread: by, task: { ...task, status: "completed" } });
         return outcome.decision === "deny" ? outcome.reason ?? "A TaskCompleted hook refused it." : undefined;

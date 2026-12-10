@@ -59,6 +59,8 @@ export interface AssembleOptions {
   persist?: boolean;
   approve?: Approver;
   ask?: Asker;
+  /** The most model calls one turn may make (Lether's default otherwise). */
+  maxTurns?: number;
   /**
    * "prompt" (default): use the stored decision, and ask `onTrust` when the
    * project is untrusted or changed. "trusted" trusts the project for this
@@ -314,6 +316,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembled> {
       ...(options_.instructions ? { instructions: options_.instructions } : {}),
       ...(options.approve ? { approve: options.approve } : {}),
       ...(options.ask ? { ask: options.ask } : {}),
+      ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
       ...(opened?.restore ? { restore: opened.restore } : {}),
       redact: redactSecrets,
       packages,

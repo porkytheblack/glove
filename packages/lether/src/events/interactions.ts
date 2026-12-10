@@ -265,12 +265,19 @@ export function createInteractions(options: InteractionsOptions = {}): Interacti
       ...(request.expiresAt ? { expiresAt: request.expiresAt } : {}),
     });
     let allowed = false;
+    let reason: string | undefined;
     const finish = (response: InteractionResponse, by: AnsweredBy): void => {
       const decision: ApprovalDecision = "decision" in response ? response.decision : "deny";
       allowed = decision !== "deny";
       const note = "note" in response && response.note ? scrub(response.note, BOUNDS.line)
         : by === "timeout" ? "No answer came before the request timed out, so the call was denied."
         : undefined;
+      // What the model is told: the note the person or policy gave, or how the request ended.
+      if (allowed) reason = note;
+      else if (by === "user") reason = `The user declined this call${note ? `: ${note}` : "."}`;
+      else if (by === "timeout") reason = "The call was declined: no answer came before the approval request timed out.";
+      else if (by === "cancelled") reason = `The call was declined: the approval request was cancelled before anyone answered${note ? ` (${note})` : ""}.`;
+      else reason = `The call was declined by the surface's policy${note ? `: ${note}` : "."}`;
       options.events?.emit({
         type: "approval.resolved", thread: scrub(thread, BOUNDS.id), id: request.id, decision, by,
         ...(note ? { note } : {}), ...(decision === "allow-always" ? { alwaysAllow: request.alwaysAllow } : {}),
@@ -290,7 +297,7 @@ export function createInteractions(options: InteractionsOptions = {}): Interacti
       return true;
     }
     await wait(request, { decision: "deny" }, finish);
-    return allowed;
+    return reason ? { allow: allowed, reason } : allowed;
   };
 
   const ask: Asker = async (question: UserQuestion) => {
