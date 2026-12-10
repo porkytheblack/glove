@@ -7,7 +7,7 @@ Usage
   lether "<prompt>"              open the terminal interface and run a first prompt
   lether -p "<prompt>"           run once without a person present, print the result, exit
   echo "<prompt>" | lether -p    the same, with the prompt read from standard input
-  lether <command> [...]         sessions, trust, doctor, plugin, mcp, rewind, help
+  lether <command> [...]         sessions, trust, doctor, plugin, mcp, rewind, acp, help
 
 Run options
   -p, --print                    headless: one run, no prompts; progress goes to stderr
@@ -101,6 +101,13 @@ Exits 1 when it found problems.
   lether rewind [--session <id>] --to <C#> [--dry-run]   put the files back as they were at a checkpoint
 
 The conversation is not changed; only files in the checkout are.
+`,
+  acp: `Usage
+  lether acp        serve the Agent Client Protocol on standard input and output
+
+For editors that speak ACP: configure the editor to start this command. The
+model comes from LETHER_MODEL ("<provider>/<model>") or the first provider
+whose API key is set. Nothing but protocol messages is written to stdout.
 `,
   help: `Usage
   lether help [<command>]

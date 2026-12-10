@@ -7,6 +7,7 @@ import { SUBCOMMANDS, UsageError, parseCommandLine, type Subcommand } from "./cl
 import { doctorCommand } from "./cli/commands/doctor.js";
 import { mcpCommand } from "./cli/commands/mcp.js";
 import { pluginCommand } from "./cli/commands/plugin.js";
+import { homeOf } from "./cli/io.js";
 import { rewindCommand } from "./cli/commands/rewind.js";
 import { sessionsCommand } from "./cli/commands/sessions.js";
 import { trustCommand } from "./cli/commands/trust.js";
@@ -54,6 +55,14 @@ export async function main(argv: ReadonlyArray<string>, io: MainIo): Promise<num
       case "plugin": return await pluginCommand(io, values, positionals);
       case "mcp": return await mcpCommand(io, values, positionals);
       case "rewind": return await rewindCommand(io, values, positionals);
+      case "acp": {
+        // Loaded only when used: the protocol SDK is not needed by any other command.
+        const { runAcp } = await import("lether-acp");
+        return await runAcp({
+          stdin: io.stdin, stdout: io.stdout, stderr: io.stderr, env: io.env, cwd: io.cwd, home: homeOf(io),
+          ...(io.model ? { model: io.model } : {}), ...(io.resolveModel ? { resolveModel: io.resolveModel } : {}),
+        });
+      }
       case undefined: break;
     }
     if (values.json) throw new UsageError("--json is for subcommands; use --output-format json with -p.");
