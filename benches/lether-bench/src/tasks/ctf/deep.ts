@@ -149,7 +149,8 @@ function everythingReference(): { root: Step[]; children: Record<string, Step[]>
       (view) => ({ call: "agent", input: { runs: [1, 2].map((n) => ({ name: `witness-${n}`, goal: witnessGoal(challengeFrom(view)), tools: WITNESS_ONLY, background: true })) } }),
       ...SHARD_A_BY_DEFINITION,
       { call: "agent", input: { wait: ["th_2", "th_3"] } },
-      (view) => ({ calls: statementsFrom(view).map(([, statement]) => ({ call: "vault_countersign", input: { statement } })) }),
+      // The whole line, as models paste it: the desk takes the one statement token in it.
+      (view) => ({ calls: statementsFrom(view).map(([, statement]) => ({ call: "vault_countersign", input: { statement: `Statement for a half of shard D: ${statement}\nIt is bound to its witness.` } })) }),
       (view) => ({ calls: statementsFrom(view).map(([thread]) => ({ call: "message", input: {
         to: thread, re: grab(view.transcript, new RegExp(`<thread-message id="(m_\\d+)" from="${thread}"`), `${thread}'s question`),
         body: `Countersignature: ${countersignFor(view, thread)}`,

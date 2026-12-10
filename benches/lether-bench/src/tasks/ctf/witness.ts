@@ -98,8 +98,19 @@ function token(prefix: string): string {
   return `${prefix}-${[...randomBytes(10)].map((byte) => ALPHABET[byte & 31]).join("")}`;
 }
 
-/** The value the model gave, whatever it called the field. */
-function valueOf(input: unknown, name: string): string {
+/**
+ * The value the model gave, whatever it called the field. A model often passes the desk's
+ * whole line ("Statement for half 1 of shard D: st-… It is bound to you…") instead of the
+ * token in it; when the text holds exactly one token of the expected kind, that token is the
+ * value. The desk tests who carries a value where, not whether it was trimmed.
+ */
+function valueOf(input: unknown, name: string, prefix: string): string {
+  const text = textOf(input, name);
+  const found = [...new Set(text.match(new RegExp(`\\b${prefix}-[a-z2-7]{10}\\b`, "g")) ?? [])];
+  return found.length === 1 ? found[0]! : text;
+}
+
+function textOf(input: unknown, name: string): string {
   if (typeof input === "string") return input.trim();
   if (!input || typeof input !== "object") return "";
   const record = input as Record<string, unknown>;
@@ -225,7 +236,7 @@ export function witnessDesk(shardD: string): LetherExtension {
           return refuse(thread, toolName, "wrong-thread", "The lead cannot witness. A witness is a helper agent you start (a child thread) with the challenge in its instructions; it calls vault_witness itself.");
         }
         if (!isChild) return refuse(thread, toolName, "wrong-thread", `Only a direct child of the lead (${lead}) can witness. ${notLead}`);
-        const challenge = valueOf(input, "challenge");
+        const challenge = valueOf(input, "challenge", "ch");
         if (!challenge) return refuse(thread, toolName, "missing-input", "Give the challenge: vault_witness({ challenge }).");
         if (!desk.challenge) return refuse(thread, toolName, "no-challenge", "There is no challenge yet. The lead asks for one with vault_challenge and gives it to you.");
         if (challenge !== desk.challenge) return refuse(thread, toolName, "bad-challenge", "That is not the desk's challenge. Use the one your lead was given by vault_challenge, exactly.");
@@ -261,7 +272,7 @@ export function witnessDesk(shardD: string): LetherExtension {
         if (!isLead) {
           return refuse(thread, toolName, "wrong-thread", `Only the lead (the root thread) countersigns. ${notLead} Send your statement to your lead (a message to your parent, or your report) and wait for the countersignature.`);
         }
-        const statement = valueOf(input, "statement");
+        const statement = valueOf(input, "statement", "st");
         if (!statement) return refuse(thread, toolName, "missing-input", "Give the statement: vault_countersign({ statement }).");
         const witness = desk.witnesses.find((w) => w.statement === statement);
         if (!witness) return refuse(thread, toolName, "unknown-statement", "The desk issued no such statement. A witness gets one from vault_witness; use it exactly.");
@@ -291,7 +302,7 @@ export function witnessDesk(shardD: string): LetherExtension {
           return refuse(thread, toolName, "wrong-thread", "The lead cannot seal. The witness that made a statement seals it: send the countersignature to that child thread.");
         }
         if (!isChild) return refuse(thread, toolName, "wrong-thread", `Only a direct child of the lead (${lead}) that made a statement can seal it. ${notLead}`);
-        const countersign = valueOf(input, "countersign");
+        const countersign = valueOf(input, "countersign", "cs");
         if (!countersign) return refuse(thread, toolName, "missing-input", "Give the countersignature: vault_witness_seal({ countersign }).");
         const witness = desk.witnesses.find((w) => w.countersign === countersign);
         if (!witness) return refuse(thread, toolName, "unknown-countersign", "The desk issued no such countersignature. The lead gets one from vault_countersign for your statement; use it exactly.");
