@@ -129,15 +129,23 @@ function childThreads(trace: AttemptTrace): { ran: AttemptTrace["threads"]; notS
   return { ran, notStarted: all.length - ran.length };
 }
 
-/** Whether two child threads were active at the same time (by their model calls). */
+/**
+ * Whether two child threads were alive at the same time. A thread's life runs
+ * from its spawn to the end of its last model or tool call. Model calls alone
+ * do not say: a short child can make every one of its calls while a sibling
+ * spawned beside it is still being set up.
+ */
 function parallelChildren(trace: AttemptTrace, root: string): boolean {
   const spans = new Map<string, [number, number]>();
-  for (const call of trace.modelCalls) {
-    if (call.thread === root) continue;
-    const span = spans.get(call.thread);
-    const end = call.startMs + call.latencyMs;
-    spans.set(call.thread, span ? [Math.min(span[0], call.startMs), Math.max(span[1], end)] : [call.startMs, end]);
-  }
+  const widen = (thread: string, from: number, to: number): void => {
+    if (thread === root) return;
+    const span = spans.get(thread);
+    spans.set(thread, span ? [Math.min(span[0], from), Math.max(span[1], to)] : [from, to]);
+  };
+  for (const call of trace.modelCalls) widen(call.thread, call.startMs, call.startMs + call.latencyMs);
+  for (const call of trace.toolCalls) widen(call.thread, call.requestedMs, call.finishedMs ?? call.startedMs ?? call.requestedMs);
+  // Only threads that did something count; a spawn the agent tool refused has no span.
+  for (const thread of trace.threads) if (spans.has(thread.id)) widen(thread.id, thread.spawnedMs, thread.spawnedMs);
   const list = [...spans.values()];
   return list.some((a, i) => list.some((b, j) => j > i && a[0] < b[1] && b[0] < a[1]));
 }

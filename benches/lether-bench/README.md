@@ -69,7 +69,7 @@ The tool calls come from Lether's own event stream (`eventsExtension`, added to 
 | `execute_js` | calls |
 | `skill` | `glove_read_skill` calls |
 | `mcp` | calls of MCP tools (`server__tool`), and which |
-| `threads` | child threads that ran: how many, of which kind, how many in the background, whether any overlapped in time; spawns the `agent` tool refused before they started (two writers in one checkout, say) are counted apart |
+| `threads` | child threads that ran: how many, of which kind, how many in the background, whether any two were alive at once (spawn to last call); spawns the `agent` tool refused before they started (two writers in one checkout, say) are counted apart |
 | `messages` | thread messages parent → child and child → parent. A child's first brief (how it starts) is counted apart; a later brief to it (a continuation with `agent({ runs: [{ thread }] })`) counts as a message from its parent. Reports are counted beside, not as messages |
 | `ledger` | `tasks` calls, operations, tasks completed of all |
 | `verify` | calls |
