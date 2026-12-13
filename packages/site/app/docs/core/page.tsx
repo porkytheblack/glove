@@ -193,6 +193,11 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "boolean",
             "Default false. When true, the PromptMachine swaps each older tool result's data for its summary before sending messages to the model. Pairs with the per-tool generateToolSummary handler. See Tool result summaries below.",
           ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "Where tool call uids come from: { newToolCallUid(call) }. Without it the store is asked, if it implements newToolCallUid; otherwise uids are random. See Tool call identity.",
+          ],
         ]}
       />
 
@@ -1653,6 +1658,8 @@ await notify("model_response_complete", {
   getResolvedInboxItems?(): Promise<InboxItem[]>;
   // Optional — subagent stores:
   createSubAgentStore?(namespace: string, durable?: boolean): Promise<StoreAdapter>;
+  // Optional — issue tool call ids:
+  newToolCallUid?(call: ToolCallSeed): string | Promise<string>;
 }
 
 interface TokenConsumptionCounter {
@@ -1754,6 +1761,11 @@ interface TokenConsumptionCounter {
             "createSubAgentStore?(namespace, durable?)",
             "Promise<StoreAdapter>",
             "Derive a child store for a subagent. With durable: false (default) every invocation returns a fresh store; with durable: true the same child store is returned for the same namespace so the subagent accumulates history across calls. Optional — when absent, subagent factories must construct their own store.",
+          ],
+          [
+            "newToolCallUid?(call)",
+            "string | Promise<string>",
+            "Issue the uid for a tool call, given { tool_name, input_args, id? }. A store that implements it is where tool call ids come from, unless toolCallIds was given to Glove. Optional — when absent, ids are random. See Tool call identity.",
           ],
         ]}
       />
@@ -2057,7 +2069,7 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           [
             "uid?",
             "string",
-            "Glove's own identifier for the call (tc_…). Unique, never sent to a provider, and saved with the call, so it is the same after a restart. Set on every call Glove runs; absent only in history saved by older versions.",
+            "The call's identifier inside Glove, issued by the id source you chose (random tc_… by default). Unique, never sent to a provider, and saved with the call, so it is the same after a restart. Set on every call Glove runs; absent only in history saved by older versions.",
           ],
         ]}
       />
@@ -2095,9 +2107,9 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
       <p>
         A tool call has two identifiers. <code>id</code> is the provider&apos;s: Glove sends
         it back with the result so the model can pair the two, but a provider may repeat an
-        id in a later turn, and some calls have none. <code>uid</code> is Glove&apos;s own.
-        Glove assigns it when the model makes the call, never sends it to a provider, and
-        saves it with the call. The result carries it as <code>call_uid</code>, and the{" "}
+        id in a later turn, and some calls have none. <code>uid</code> is the one Glove
+        works with. It is issued when the model makes the call, by an id source you
+        choose, never sent to a provider, and saved with the call. The result carries it as <code>call_uid</code>, and the{" "}
         <code>tool_use</code>, <code>tool_use_start</code>, <code>tool_use_deferred</code> and{" "}
         <code>tool_use_result</code> events carry it too.
       </p>
@@ -2155,6 +2167,84 @@ glove.fold({
         one and falls back to the provider id, so history saved before uids existed still
         matches. <code>call</code> is absent when something other than Glove invokes a
         tool&apos;s <code>run</code> directly without passing one.
+      </p>
+
+      <h3 id="tool-call-id-source">Where the uid comes from</h3>
+
+      <p>
+        Glove does not decide what a uid is. It asks an id source once per call and does the
+        rest: saving the uid with the call, putting it on the result, the events and the
+        permission request, and handing it to the tool. The source is a{" "}
+        <code>ToolCallIdAdapter</code>:
+      </p>
+
+      <CodeBlock
+        code={`interface ToolCallIdAdapter {
+  // call: { tool_name, input_args, id? }  (id is the provider's, when it gave one)
+  newToolCallUid(call: ToolCallSeed): string | Promise<string>;
+}`}
+        language="typescript"
+      />
+
+      <p>Glove picks the source in this order:</p>
+
+      <ol>
+        <li>
+          <strong><code>toolCallIds</code> given to Glove.</strong> Use it when ids come
+          from somewhere other than the conversation store: a run id, a request id, an id
+          service.
+        </li>
+        <li>
+          <strong>The store</strong>, when it implements <code>newToolCallUid</code>. Use it
+          when the store owns the record of calls, for example a database that issues the
+          key for each row.
+        </li>
+        <li>
+          <strong><code>defaultToolCallIds</code></strong>: a random <code>tc_…</code> value.
+          It needs no storage and works in a browser and in Node.
+        </li>
+      </ol>
+
+      <CodeBlock
+        code={`import { Glove, type StoreAdapter, type ToolCallIdAdapter } from "glove-core";
+
+// 1. An explicit source.
+const toolCallIds: ToolCallIdAdapter = {
+  newToolCallUid: (call) => \`\${runId}:\${call.tool_name}:\${nextSequence()}\`,
+};
+new Glove({ model, store, toolCallIds, systemPrompt, compaction_config });
+
+// 2. A store that issues ids. Nothing else to configure.
+class PostgresStore implements StoreAdapter {
+  async newToolCallUid(call) {
+    const { rows } = await this.db.query(
+      "insert into tool_calls (conversation_id, tool_name) values ($1, $2) returning id",
+      [this.identifier, call.tool_name],
+    );
+    return String(rows[0].id);
+  }
+  // getMessages, appendMessages, ...
+}
+new Glove({ model, store: new PostgresStore(conversationId), systemPrompt, compaction_config });`}
+        language="typescript"
+      />
+
+      <p>
+        A uid must be a non-empty string, unique among the calls that can meet in one store,
+        and safe to save as plain data. The source may be slow: events still reach
+        subscribers in the order the model adapter sent them. If it fails, the request fails
+        and no tool runs.
+      </p>
+
+      <p>
+        The built agent exposes the source it resolved as <code>agent.toolCallIds</code>.{" "}
+        <code>RealtimeSession</code>, <code>RealtimeAgent</code> and Foundry ask it for
+        every call they run, so one choice covers text, voice and realtime. Glove saves the
+        uid through <code>appendMessages</code> as part of the call, so a store that keeps
+        calls and results as they are given needs no change. A store that copies call
+        fields into columns one by one has to copy <code>uid</code> and{" "}
+        <code>call_uid</code> too. To issue a uid yourself, outside Glove&apos;s loop, use{" "}
+        <code>issueToolCallUid(agent.toolCallIds, call)</code>.
       </p>
 
       <h2 id="tool-result-data">ToolResultData</h2>

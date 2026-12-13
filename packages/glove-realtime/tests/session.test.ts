@@ -792,3 +792,39 @@ test("a tool is told its call, and the stored pair, the events and the permissio
   assert.deepEqual(results.map((r) => r.call_uid), [first.uid, second.uid]);
   await session.stop();
 });
+
+test("uids come from the agent's id source: its store when the store issues them", async () => {
+  class IssuingStore extends MemoryStore {
+    issued = 0;
+    async newToolCallUid(call: { tool_name: string }) { return `${this.identifier}:${call.tool_name}:${++this.issued}`; }
+  }
+  const store = new IssuingStore("call-9");
+  const { agent } = buildAgent({ store });
+  const adapter = new FakeAdapter();
+  const { events, subscriber } = recorder();
+  const session = new RealtimeSession({ agent, adapter }).addSubscriber(subscriber);
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "c1", name: "lookup_order", arguments: '{"id":"42"}' });
+  await settle();
+
+  assert.equal(events.find((e) => e.type === "tool_use")!.data.uid, "call-9:lookup_order:1");
+  const messages = await store.getMessages();
+  assert.equal(messages.flatMap((m) => m.tool_calls ?? [])[0]?.uid, "call-9:lookup_order:1");
+  assert.equal(messages.flatMap((m) => m.tool_results ?? [])[0]?.call_uid, "call-9:lookup_order:1");
+  await session.stop();
+});
+
+test("an id source that fails still gets the provider an answer, and the tool does not run", async () => {
+  class FailingStore extends MemoryStore {
+    async newToolCallUid(): Promise<string> { throw new Error("the id service is down"); }
+  }
+  const { agent } = buildAgent({ store: new FailingStore("call-10") });
+  const adapter = new FakeAdapter();
+  const session = new RealtimeSession({ agent, adapter });
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "c1", name: "lookup_order", arguments: '{"id":"42"}' });
+  await settle();
+  assert.equal(adapter.results.length, 1);
+  assert.match((adapter.results[0].output as any).message, /could not be given an id: the id service is down/);
+  await session.stop();
+});

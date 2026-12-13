@@ -597,3 +597,35 @@ test("a tool is told which call it runs for, and a deferred one keeps that call 
   assert.ok(!seen.slice(0, 2).some((call) => call.uid === seen[2].uid));
   await rt.stop();
 });
+
+test("uids come from the agent's id source, and a source that fails still answers the provider", async () => {
+  const seen: any[] = [];
+  const tool = {
+    name: "look_up",
+    description: "Look up.",
+    input_schema: z.object({}),
+    run: async (_input: any, _handOver: any, _signal: any, _selection: any, call: any) => { seen.push(call); return { status: "success", data: "ok" }; },
+  };
+  let issued = 0;
+  const asked: any[] = [];
+  const agent = { ...fakeAgent([tool]), toolCallIds: { newToolCallUid: async (call: any) => { asked.push(call); return `voice-${++issued}`; } } };
+  const adapter = new FakeAdapter();
+  const rt = new RealtimeAgent({ agent, adapter });
+  await rt.start();
+  adapter.emit("tool_call", { callId: "c1", name: "look_up", arguments: "{}" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen.map((call) => call.uid), ["voice-1"]);
+  assert.deepEqual(asked, [{ tool_name: "look_up", input_args: {}, id: "c1" }]);
+  await rt.stop();
+
+  const failing = { ...fakeAgent([tool]), toolCallIds: { newToolCallUid: async () => { throw new Error("the id service is down"); } } };
+  const second = new FakeAdapter();
+  const rt2 = new RealtimeAgent({ agent: failing, adapter: second });
+  await rt2.start();
+  second.emit("tool_call", { callId: "c2", name: "look_up", arguments: "{}" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(seen.length, 1, "the tool did not run");
+  assert.equal(second.results.length, 1);
+  assert.match((second.results[0].output as any).message, /could not be given an id: the id service is down/);
+  await rt2.stop();
+});

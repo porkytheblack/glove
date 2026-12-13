@@ -1,10 +1,10 @@
-import type { Task, InboxItem, ContentPart, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolCallContext, ToolResultData, ToolSelectionContext } from "glove-core/core";
+import type { Task, InboxItem, ContentPart, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolCallContext, ToolCallIdAdapter, ToolCallSeed, ToolResultData, ToolSelectionContext } from "glove-core/core";
 import type { Slot } from "glove-core/display-manager";
 import type { IGloveRunnable, ToolInclude } from "glove-core/glove";
 import type z from "zod";
 import type { ReactNode } from "react";
 
-export type { Task, InboxItem, ContentPart, Slot, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolCallContext, ToolResultData, ToolSelectionContext, IGloveRunnable };
+export type { Task, InboxItem, ContentPart, Slot, SubscriberAdapter, StoreAdapter, ModelAdapter, ToolCallContext, ToolCallIdAdapter, ToolCallSeed, ToolResultData, ToolSelectionContext, IGloveRunnable };
 
 // ─── Timeline ────────────────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@
 // how do you achieve undos? include something in the do, that can be undone
 
 import z from "zod";
-import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
+import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
 import {
   AgentEvent,
   defaultEventFormatter,
@@ -280,6 +280,12 @@ export interface IGloveRunnable {
   processRequest: (request: string | ContentPart[], signal?: AbortSignal) => Promise<ModelPromptResult | Message>
   /** Carry on a turn that stopped at a deferred permission (`TurnSuspended`). Undefined when there is nothing to resume. */
   resumeToolCalls?: (signal?: AbortSignal) => Promise<ModelPromptResult | undefined>
+  /**
+   * Where this agent's tool call uids come from: the `toolCallIds` it was
+   * given, else its store when the store issues ids, else the default.
+   * Runtimes that run the agent's tools themselves ask it for each call.
+   */
+  readonly toolCallIds?: ToolCallIdAdapter
   /** Replace the model with an adapter, or with a sync function called before every model request. */
   setModel: (model: ModelSource) => void
   setSystemPrompt: (prompt: string) => void
@@ -381,7 +387,12 @@ interface GloveConfig {
   /** The compaction config, or a sync function that returns one — called each time a setting is read. */
   compaction_config: CompactionConfigSource,
   enableToolResultSummary?: boolean,
-  events?: GloveEventsConfig
+  events?: GloveEventsConfig,
+  /**
+   * Where tool call uids come from. Without it the store is asked, if it
+   * implements `newToolCallUid`; otherwise uids are random (`tc_…`).
+   */
+  toolCallIds?: ToolCallIdAdapter
 }
 
 export interface GloveEventsConfig {
@@ -516,6 +527,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
   private store_defined = false
   private built = false
+  /** The id source the config named, kept so a new store does not replace it. */
+  private givenToolCallIds: ToolCallIdAdapter | undefined
 
 
   constructor(config: GloveConfig) {
@@ -535,8 +548,9 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     this.deferTimeoutMs = config.events?.deferTimeoutMs ?? 60_000
 
     this.context = new Context(this.store)
-    this.promptMachine = new PromptMachine(config.model, this.context,config.systemPrompt, config.enableToolResultSummary)
-    this.executor = new Executor(config.maxRetries, this.store)
+    this.givenToolCallIds = config.toolCallIds
+    this.promptMachine = new PromptMachine(config.model, this.context,config.systemPrompt, config.enableToolResultSummary, config.toolCallIds)
+    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds)
     this.registerTaskTool()
     this.registerInboxTool()
 
@@ -1129,6 +1143,10 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     return this._store
   }
 
+  get toolCallIds(): ToolCallIdAdapter {
+    return this.executor.toolCallIds
+  }
+
   get tools(): ReadonlyArray<Tool<unknown>> {
     return this.executor.tools
   }
@@ -1180,8 +1198,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
       this._store = store;
       this.context = new Context(this.store)
-      this.promptMachine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary)
-      this.executor = new Executor(maxRetries, this.store)
+      this.promptMachine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary, this.givenToolCallIds)
+      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds)
       this.registerTaskTool()
       this.registerInboxTool()
 

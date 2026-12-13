@@ -77,6 +77,7 @@ export {
   type DefineAgentOptions,
   type FoundryAgent,
   type FoundryAgentDefinition,
+  type FoundryToolCallIds,
   type DefineFoundrySubagentOptions,
   type FoundrySubagentToolContext,
   type FoundryHookDefinition,

@@ -494,7 +494,9 @@ interface ToolCall { tool_name: string; input_args: unknown; id?: string; uid?: 
 interface ToolResult { tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; }
 interface ToolCallContext { uid: string; id?: string; name: string; }   // handed to do / requiresPermission
 // id / call_id: the provider's id (sent back to it; may repeat across turns, may be absent).
-// uid / call_uid: Glove's own (tc_…), unique, never sent to a provider, saved with the call.
+// uid / call_uid: issued by the id source (random tc_… by default), unique, never sent to a provider, saved with the call.
+interface ToolCallIdAdapter { newToolCallUid(call: { tool_name; input_args; id? }): string | Promise<string>; }
+// Source order: GloveConfig.toolCallIds → store.newToolCallUid?() → defaultToolCallIds. Resolved source: agent.toolCallIds.
 // toolResultAnswers(result, call): match by uid when both have one, else by provider id.
 interface Task { id: string; content: string; activeForm: string; status: "pending" | "in_progress" | "completed"; }
 type PermissionStatus = "granted" | "denied" | "unset";

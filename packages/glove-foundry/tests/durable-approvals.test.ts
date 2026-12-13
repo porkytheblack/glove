@@ -101,7 +101,7 @@ test("a decision inside the live wait continues the same run", async () => {
     const approval = await pending(runtime);
     assert.equal(approval.url, `https://app.example/approvals/${approval.id}`);
     assert.ok(approval.toolCallId, "the approval names the waiting tool call");
-    assert.match(approval.toolCallUid ?? "", /^tc_/, "and carries Glove's own id for it");
+    assert.equal(approval.toolCallUid, "ann-chat/send_note/1", "and carries the id the conversation's store issued for it");
     await runtime.resolveApproval(approval.id, "approve");
     const done = await finished(runtime, run.id);
     assert.equal(output(done)?.value, "sent: success");
@@ -154,7 +154,7 @@ test("an approval nobody answers suspends the run, survives a restart, and resum
     const resumed = await finished(second, decided.resumeRunId!);
     assert.equal(output(resumed)?.value, "sent: success");
     assert.equal((await sent()).length, 1, "the note went once");
-    assert.ok(approval.toolCallUid, "the approval carries Glove's id for the waiting call");
+    assert.equal(approval.toolCallUid, "rosa-chat/send_note/1", "the approval carries the id the store issued for the waiting call");
     assert.equal(JSON.parse((await sent())[0]!).callUid, approval.toolCallUid, "resumed in another process, the tool is told the same call the approval was for");
     assert.equal(decided.toolCallUid, approval.toolCallUid);
 

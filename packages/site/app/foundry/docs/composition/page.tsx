@@ -14,6 +14,7 @@ const identityFields: Field[] = [
   { name: "tags", type: "readonly string[]", lazy: "no", purpose: "Labels copied into the manifest (GET /api/agents)." },
   { name: "components", type: "composeAgent(...)", lazy: "no", purpose: "Catalogue of shared tools, apps, MCP servers, memory profiles, layers and subscribers this definition may use. Nothing in it mounts by itself." },
   { name: "store", type: "({ definitionId, agentId, conversationId, workspaceId }) => StoreAdapter | Promise", lazy: "own signature", purpose: "Conversation store for history. Falls back to the application's conversationStore; with neither, history is empty." },
+  { name: "toolCallIds", type: "({ definitionId, agentId, conversationId, workspaceId }) => ToolCallIdAdapter | Promise", lazy: "own signature", purpose: "Where this agent's tool call uids come from. Falls back to the application's toolCallIds, then to a store that implements newToolCallUid, then to random ids." },
   { name: "mcpAdapter", type: "(ctx) => Effect<McpAdapter>", lazy: "per run", purpose: "Auth headers, tokens and stdio env for installed MCP servers. Required once any MCP is installed." },
   { name: "accountSessions", type: "{ identifier, withSession(request, use) }", lazy: "per run", purpose: "Gives installers withAccountSession for installations that selected an account." },
 ];

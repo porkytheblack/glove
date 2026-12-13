@@ -10,6 +10,7 @@ import type {
   ContentPart,
   Message,
   ToolFilter,
+  ToolCallIdAdapter,
 } from "glove-core/core";
 import { isDeferredToolResultsMessage } from "glove-core/core";
 import { Glove } from "glove-core/glove";
@@ -86,6 +87,12 @@ export interface UseGloveConfig {
   compaction?: CompactionConfig;
   /** Extra subscribers beyond the built-in state tracker */
   subscribers?: SubscriberAdapter[];
+  /**
+   * Where tool call uids come from. Falls back to `GloveClient.toolCallIds`,
+   * then to the store if it implements `newToolCallUid`, then to random ids.
+   * Read when the agent is built for a session.
+   */
+  toolCallIds?: ToolCallIdAdapter;
 }
 
 export interface UseGloveReturn extends GloveState {
@@ -606,9 +613,11 @@ export function useGlove(config?: UseGloveConfig): UseGloveReturn {
     const reactSub = new ReactSubscriber(setState);
     subscriberRef.current = reactSub;
 
+    const toolCallIds = config?.toolCallIds ?? client?.toolCallIds;
     const builder = new Glove({
       store,
       model,
+      ...(toolCallIds ? { toolCallIds } : {}),
       displayManager: dm,
       systemPrompt,
       compaction_config: compaction ?? {

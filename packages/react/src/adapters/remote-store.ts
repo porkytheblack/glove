@@ -5,6 +5,7 @@ import type {
   TokenConsumptionCounter,
   InboxItem,
   PermissionStatus,
+  ToolCallSeed,
 } from "glove-core/core";
 import { permissionKey } from "glove-core";
 
@@ -68,6 +69,13 @@ export interface RemoteStoreActions {
     status: PermissionStatus,
     input?: unknown,
   ) => Promise<void>;
+
+  // Tool call ids
+  //
+  // Provide this and your backend issues the uid of every tool call in the
+  // session. Leave it out and uids come from `toolCallIds` on the hook or
+  // client, or are random.
+  newToolCallUid?: (sessionId: string, call: ToolCallSeed) => Promise<string>;
 }
 
 // ─── Factory ─────────────────────────────────────────────────────────────────
@@ -221,5 +229,13 @@ export function createRemoteStore(
         permissions.set(permissionKey(toolName, input), status);
       }
     },
+
+    // ─── Tool call ids ─────────────────────────────────────────────────────
+
+    // Present only when the backend issues them: its presence is what makes
+    // the store the id source.
+    ...(actions.newToolCallUid
+      ? { newToolCallUid: (call: ToolCallSeed) => actions.newToolCallUid!(sessionId, call) }
+      : {}),
   };
 }

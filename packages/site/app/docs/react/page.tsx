@@ -186,6 +186,11 @@ const client = new GloveClient({
             "SubscriberAdapter[]",
             "Array of subscriber adapters that receive streaming events.",
           ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "Where tool call uids come from: { newToolCallUid(call) }. Without it, a store that implements newToolCallUid issues them (createRemoteStore does when you give it a newToolCallUid action); otherwise they are random. See Tool call identity in the core docs.",
+          ],
         ]}
       />
 
@@ -218,6 +223,11 @@ const client = new GloveClient({
             "subscribers?",
             "SubscriberAdapter[]",
             "Subscriber adapters provided at construction.",
+          ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "The tool call id source provided at construction.",
           ],
         ]}
       />
@@ -399,6 +409,11 @@ function Chat() {
             "subscribers?",
             "SubscriberAdapter[]",
             "Override subscribers for this hook instance.",
+          ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "Override the tool call id source for this hook instance. Read when the agent is built for a session.",
           ],
         ]}
       />
@@ -1367,6 +1382,11 @@ const store = createRemoteStore("session-123", {
             "setPermission?",
             "(sessionId: string, toolName: string, status: PermissionStatus, input?: unknown) => Promise<void>",
             "Persist a permission decision for a specific (tool, input) pair. Called after the user resolves a permission_request prompt.",
+          ],
+          [
+            "newToolCallUid?",
+            "(sessionId: string, call: ToolCallSeed) => Promise<string>",
+            "Issue the uid for a tool call on your backend. When provided, the remote store is the session's tool call id source. When omitted, ids come from toolCallIds on the hook or client, or are random.",
           ],
         ]}
       />

@@ -35,6 +35,8 @@ export type {
   Slot,
   ToolResultData,
   ToolCallContext,
+  ToolCallIdAdapter,
+  ToolCallSeed,
   ToolSelectionContext,
   StoreAdapter,
   ModelAdapter,

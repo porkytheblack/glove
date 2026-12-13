@@ -26,7 +26,8 @@ import {
   deferredToolAcknowledgement,
   deferredToolResultsMessage,
   getToolJsonSchema,
-  newToolCallUid,
+  defaultToolCallIds,
+  issueToolCallUid,
   type IGloveRunnable,
   type ModelAdapter,
   type Tool,
@@ -409,8 +410,20 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
     }
 
     // Tools are told which call they run under, as in a text turn. The uid
-    // is made here: this runtime keeps no history to read one from.
-    const context: ToolCallContext = { uid: newToolCallUid(), id: call.callId, name: call.name };
+    // comes from wherever the agent's do: its `toolCallIds`, its store, or
+    // the default.
+    let uid: string;
+    try {
+      uid = await issueToolCallUid(this.agent.toolCallIds ?? defaultToolCallIds, { tool_name: call.name, input_args: input, id: call.callId });
+    } catch (error) {
+      this.adapter.sendToolResult(call.callId, {
+        status: "error",
+        data: null,
+        message: `The call could not be given an id: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      return;
+    }
+    const context: ToolCallContext = { uid, id: call.callId, name: call.name };
 
     if (tool.deferred) {
       // Answered now so the model can finish what it is saying; run once it has.

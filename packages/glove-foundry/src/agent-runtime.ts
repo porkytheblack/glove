@@ -456,6 +456,15 @@ async function executeDefinition(
       })
     : null;
   const runtimeStore = store ? withFoundryPermissions(store) : null;
+  const toolCallIdsFactory = definition.toolCallIds ?? application.toolCallIds;
+  const toolCallIds = toolCallIdsFactory
+    ? await toolCallIdsFactory({
+        definitionId: id,
+        agentId: request.agentId,
+        conversationId: request.conversationId,
+        workspaceId: request.workspaceId,
+      })
+    : undefined;
   const history = Object.freeze(
     (runtimeStore ? await runtimeStore.getMessages() : []).map(freezeGloveMessage),
   );
@@ -582,6 +591,7 @@ async function executeDefinition(
     } : undefined);
     const builder = new Glove({
       ...(runtimeStore ? { store: runtimeStore } : {}),
+      ...(toolCallIds ? { toolCallIds } : {}),
       events: { queue: eventQueue, policy: () => "defer", deferTimeoutMs: Infinity, formatter: formatRunEvents },
       model,
       displayManager,

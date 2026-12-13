@@ -155,7 +155,7 @@ A tool's `do` function receives the running `IGloveRunnable` as a third argument
 
 ### Tool call identity — the sixth argument, `call`
 
-`do(input, display, glove, signal, selection, call)`: `call` is `{ uid, id?, name }`. `uid` is Glove's own id for the call (`tc_…`): unique, never sent to a provider, saved with the call in history. `id` is the provider's id, which some providers repeat across turns and some calls lack. The result carries `call_uid`; the `tool_use`, `tool_use_start`, `tool_use_deferred` and `tool_use_result` events carry the uid; a permission request's input has `toolCallUid`; `requiresPermission(input, call)` gets the same context.
+`do(input, display, glove, signal, selection, call)`: `call` is `{ uid, id?, name }`. `uid` is the call's id inside Glove: issued by an id source you choose (random `tc_…` by default), unique, never sent to a provider, saved with the call in history. `id` is the provider's id, which some providers repeat across turns and some calls lack. The result carries `call_uid`; the `tool_use`, `tool_use_start`, `tool_use_deferred` and `tool_use_result` events carry the uid; a permission request's input has `toolCallUid`; `requiresPermission(input, call)` gets the same context.
 
 The uid is stable for the life of the call: the same across retries of a throwing `do` (use it as an idempotency key), across a deferred permission's suspend and resume (another process included), and for a deferred tool run at the end of the turn. To tie something stored outside the turn (an approval, a confirmation, a payment) to the call it was made for, store the uid with it and compare in `do`. Do not tie by timestamps.
 
@@ -165,6 +165,18 @@ async do(input, _display, _glove, _signal, _selection, call) {
   if (confirmation?.callUid !== call?.uid) return { status: "error", data: null, message: "Not confirmed." };
   return { status: "success", data: await payments.charge(input.amountCents, { idempotencyKey: call?.uid }) };
 }
+```
+
+**Where the uid comes from.** Glove asks a `ToolCallIdAdapter` (`{ newToolCallUid(call): string | Promise<string> }`) once per call and manages everything else. The source is picked in this order: `toolCallIds` on the Glove config (ids from a run id, a request id, an id service); else the store, when it implements `newToolCallUid(call)` (a database that issues the key); else `defaultToolCallIds` (random, no storage, browser and Node). The resolved source is `agent.toolCallIds`; `RealtimeSession`, `RealtimeAgent` and Foundry ask it too. `glove-react`: `toolCallIds` on `useGlove` / `GloveClient`, or a `newToolCallUid` action on `createRemoteStore`. Foundry: `toolCallIds` on `defineAgent` or `defineApplication` (a factory given `{ definitionId, agentId, conversationId, workspaceId }`). A source that fails fails the request before any tool runs. A store that copies call fields into columns must copy `uid` and `call_uid`.
+
+```typescript
+class PostgresStore implements StoreAdapter {
+  async newToolCallUid(call) {            // the store issues the id
+    const { rows } = await db.query("insert into tool_calls (conversation_id, tool_name) values ($1, $2) returning id", [this.identifier, call.tool_name]);
+    return String(rows[0].id);
+  }
+}
+new Glove({ model, store, toolCallIds: { newToolCallUid: (call) => `${runId}:${seq++}` }, ... }); // or name it explicitly
 ```
 
 Match results to calls with `toolResultAnswers(result, call)` (uid when both have one, provider id for history saved before uids). `glove-react` tools get the same arguments; a timeline tool entry has `uid`.

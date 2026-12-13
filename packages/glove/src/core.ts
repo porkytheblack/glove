@@ -470,6 +470,28 @@ export interface Tool<I> {
   generateSummary?: (args: unknown) => Promise<string>
 }
 
+/** What an id source is told about the call it is asked to name. */
+export type ToolCallSeed = Readonly<Pick<ToolCall, "tool_name" | "input_args" | "id">>;
+
+/**
+ * Where tool call uids come from. Glove asks once per call, when the model
+ * makes it, and does the rest itself: it saves the uid with the call, puts
+ * it on the result, the events and the permission request, and hands it to
+ * the tool.
+ *
+ * The value must be a non-empty string, unique among the calls that can
+ * meet in one store, and safe to save as plain data. Glove never sends it
+ * to a model provider. It may be issued by a database, derived from a run
+ * id, or random.
+ *
+ * Give one as `toolCallIds` (`new Glove({ toolCallIds })`), or implement
+ * `newToolCallUid` on the store. Without either, {@link defaultToolCallIds}
+ * is used. {@link resolveToolCallIds} states the order.
+ */
+export interface ToolCallIdAdapter {
+  newToolCallUid(call: ToolCallSeed): string | Promise<string>;
+}
+
 /** What a tool is told about the call it is running under. */
 export interface ToolCallContext {
   /**
@@ -852,6 +874,16 @@ export interface StoreAdapter {
   // subagent store
   // durable means the subagent can continue to get the same store with full message history from past interactions
   createSubAgentStore?(namespace: string, durable?: boolean): Promise<StoreAdapter>
+
+  /**
+   * Issue the uid for a tool call. A store that implements this is where
+   * tool call ids come from, unless a `ToolCallIdAdapter` was given
+   * explicitly (`toolCallIds`). See {@link ToolCallIdAdapter} for what the
+   * value has to be. Glove saves the uid with the call through
+   * `appendMessages`, so the store need not record it here; it can, if it
+   * keeps its own table of calls.
+   */
+  newToolCallUid?(call: ToolCallSeed): string | Promise<string>
 }
 
 export interface TokenConsumptionCounter {
@@ -928,10 +960,13 @@ export class PromptMachine {
   systemPrompt: string;
   subscribers: Array<SubscriberAdapter> = [];
   enableToolResultSummary: boolean = false
+  /** Where the uid of each call the model makes comes from. */
+  toolCallIds: ToolCallIdAdapter;
   private source: ModelSource;
 
-  constructor(model: ModelSource, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean) {
+  constructor(model: ModelSource, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean, toolCallIds?: ToolCallIdAdapter) {
     this.context = ctx;
+    this.toolCallIds = resolveToolCallIds(toolCallIds, ctx.store);
     this.systemPrompt = systemPrompt;
     this.source = model;
     if (typeof model !== "function") model.setSystemPrompt(systemPrompt);
@@ -1027,21 +1062,58 @@ export class PromptMachine {
     // requests run while its parent's tool call waits, on the same subscribers.
     // A call is given its uid when the adapter first reports it, so the
     // `tool_use` event and the stored call carry the same one.
+    const ids = this.toolCallIds;
     const announced = new Map<string, string[]>();
-    const stream: NotifySubscribersFunction = (event_name, event_data) => {
-      if (event_name === "tool_use") {
-        const call = event_data as SubscriberEventDataMap["tool_use"];
-        const uid = call.uid ?? newToolCallUid();
-        const uids = announced.get(call.id);
-        if (uids) uids.push(uid); else announced.set(call.id, [uid]);
-        event_data = { ...call, uid } as typeof event_data;
+    const emit: NotifySubscribersFunction = (event_name, event_data) =>
+      this.notifySubscribers(event_name, STREAMED_EVENTS.has(event_name) ? { ...event_data, request_id } as typeof event_data : event_data);
+    // An id source may take time (a store that issues ids). Adapters do not
+    // all wait for one event before sending the next, so once an id is being
+    // waited for, later events queue behind it and arrive in the order sent.
+    let waiting: Promise<void> | undefined;
+    let failure: { error: unknown } | undefined;
+    const announce = async (call: SubscriberEventDataMap["tool_use"], issued: string | Promise<string>) => {
+      let uid: string;
+      try {
+        uid = toolCallUidFrom(await issued);
+      } catch (error) {
+        // The adapter may not be listening for this. The request fails with it once the adapter returns.
+        failure ??= { error };
+        return;
       }
-      return this.notifySubscribers(event_name, STREAMED_EVENTS.has(event_name) ? { ...event_data, request_id } as typeof event_data : event_data);
+      const uids = announced.get(call.id);
+      if (uids) uids.push(uid); else announced.set(call.id, [uid]);
+      await emit("tool_use", { ...call, uid });
+    };
+    const stream: NotifySubscribersFunction = (event_name, event_data) => {
+      if (event_name !== "tool_use") {
+        if (!waiting) return emit(event_name, event_data);
+        const sent = waiting.then(() => emit(event_name, event_data));
+        waiting = sent.catch(() => undefined);
+        return sent;
+      }
+      const call = event_data as SubscriberEventDataMap["tool_use"];
+      let issued: string | Promise<string>;
+      try {
+        issued = call.uid ?? ids.newToolCallUid({ tool_name: call.name, input_args: call.input, id: call.id });
+      } catch (error) {
+        issued = Promise.reject(error);
+      }
+      // The usual case: the id is ready at once and nothing is queued ahead.
+      if (!waiting && typeof issued === "string" && issued) {
+        const uids = announced.get(call.id);
+        if (uids) uids.push(issued); else announced.set(call.id, [issued]);
+        return emit("tool_use", { ...call, uid: issued });
+      }
+      const sent = (waiting ?? Promise.resolve()).then(() => announce(call, issued));
+      waiting = sent.catch(() => undefined);
+      return sent;
     };
     const adapter = this.model;
     const send = async () => {
       const result = await this.send(adapter, request, stream, signal);
-      identifyToolCalls(result.messages, announced);
+      await waiting;
+      if (failure) throw failure.error;
+      await identifyToolCalls(result.messages, ids, announced);
       return result;
     };
     const observers = this.subscribers.filter((s) => s.modelRequests);
@@ -1110,29 +1182,61 @@ function newRequestId(): string {
   return random ?? `req_${Date.now().toString(36)}_${(requestCount++).toString(36)}`;
 }
 
-/** A new id for a tool call: what `ToolCall.uid` holds. For runtimes that run tools without the Executor. */
-export function newToolCallUid(): string {
-  const random = globalThis.crypto?.randomUUID?.();
-  return `tc_${random ?? `${Date.now().toString(36)}_${(requestCount++).toString(36)}`}`;
+/**
+ * The default source of tool call uids: a random `tc_…` value. It needs no
+ * storage and works in a browser and in Node. Used when neither an explicit
+ * `toolCallIds` nor the store issues ids.
+ */
+export const defaultToolCallIds: ToolCallIdAdapter = {
+  newToolCallUid() {
+    const random = globalThis.crypto?.randomUUID?.();
+    return `tc_${random ?? `${Date.now().toString(36)}_${(requestCount++).toString(36)}_${Math.random().toString(36).slice(2)}`}`;
+  },
+};
+
+/**
+ * Which id source applies, in this order:
+ *
+ * 1. `explicit`, when one was given (`toolCallIds` on Glove, PromptMachine or Executor);
+ * 2. the store, when it implements `newToolCallUid`;
+ * 3. {@link defaultToolCallIds}.
+ */
+export function resolveToolCallIds(explicit?: ToolCallIdAdapter, store?: StoreAdapter): ToolCallIdAdapter {
+  if (explicit) return explicit;
+  if (store?.newToolCallUid) return { newToolCallUid: (call) => store.newToolCallUid!(call) };
+  return defaultToolCallIds;
+}
+
+function toolCallUidFrom(value: unknown): string {
+  if (typeof value !== "string" || !value) {
+    throw new Error("A tool call id source returned no id: newToolCallUid must return a non-empty string.");
+  }
+  return value;
+}
+
+/** Ask `ids` for the uid of `call`, and check that it gave one. For runtimes that run tools without the Executor. */
+export async function issueToolCallUid(ids: ToolCallIdAdapter, call: ToolCallSeed): Promise<string> {
+  return toolCallUidFrom(await ids.newToolCallUid({ tool_name: call.tool_name, input_args: call.input_args, ...(call.id !== undefined ? { id: call.id } : {}) }));
 }
 
 /**
- * Give every tool call in `messages` its `uid`, in place. A call that has
- * one keeps it. `announced` holds the uids already given out for calls a
- * `tool_use` event reported, by provider id and in order, so the stored call
- * gets the uid its event carried.
+ * Give every tool call in `messages` its `uid`, in place, asking `ids` for
+ * each new one. A call that has one keeps it. `announced` holds the uids
+ * already given out for calls a `tool_use` event reported, by provider id
+ * and in order, so the stored call gets the uid its event carried.
  */
-export function identifyToolCalls(messages: ReadonlyArray<Message>, announced?: Map<string, string[]>): void {
+export async function identifyToolCalls(messages: ReadonlyArray<Message>, ids: ToolCallIdAdapter, announced?: Map<string, string[]>): Promise<void> {
   for (const message of messages) {
     for (const call of message.tool_calls ?? []) {
-      call.uid ??= (call.id !== undefined ? announced?.get(call.id)?.shift() : undefined) ?? newToolCallUid();
+      if (call.uid !== undefined) continue;
+      call.uid = (call.id !== undefined ? announced?.get(call.id)?.shift() : undefined) ?? await issueToolCallUid(ids, call);
     }
   }
 }
 
-/** What a tool is told about `call`. Gives the call a `uid` if it has none. */
+/** What a tool is told about `call`. The call must have its `uid` already. */
 export function toolCallContext(call: ToolCall): ToolCallContext {
-  call.uid ??= newToolCallUid();
+  if (call.uid === undefined) throw new Error(`Tool call "${call.tool_name}" has no uid. Give it one with issueToolCallUid or identifyToolCalls first.`);
   return { uid: call.uid, ...(call.id !== undefined ? { id: call.id } : {}), name: call.tool_name };
 }
 
@@ -1228,10 +1332,13 @@ export class Executor {
   MAX_RETRIES: number = 3
 
   private store?: StoreAdapter;
+  /** Where the uid comes from for a call that reaches the executor without one. */
+  toolCallIds: ToolCallIdAdapter;
 
-  constructor(MAX_RETRIES?: number, store?: StoreAdapter) {
+  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
     this.store = store;
+    this.toolCallIds = resolveToolCallIds(toolCallIds, store);
   }
 
   private async checkPermission(tool: Tool<any>, input: unknown, handOver: HandOverFunction | undefined, call: ToolCallContext): Promise<boolean> {
@@ -1341,9 +1448,8 @@ export class Executor {
     });
   }
 
-  /** Queue `call` for `executeToolStack`. A call without a `uid` is given one, on the object passed. */
+  /** Queue `call` for `executeToolStack`, which gives it a `uid` if it has none. */
   addToolCallToStack(call: ToolCall) {
-    call.uid ??= newToolCallUid();
     this.toolCallStack.push(call);
   }
 
@@ -1390,8 +1496,8 @@ export class Executor {
 
     for (const [index, call] of this.toolCallStack.entries()) {
       startedAt = Date.now();
-      // Calls pushed onto the stack directly have not been through `addToolCallToStack`.
-      call.uid ??= newToolCallUid();
+      // The model's calls arrive with a uid. One built by hand may not have one yet.
+      call.uid ??= await issueToolCallUid(this.toolCallIds, call);
       const tool = callable().find(
         (t) => t.name.toLowerCase() == call.tool_name.toLowerCase(),
       );

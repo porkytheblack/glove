@@ -47,7 +47,8 @@ import {
   Context,
   deferredToolResultsMessage,
   Executor,
-  newToolCallUid,
+  defaultToolCallIds,
+  issueToolCallUid,
   toolCallContext,
   type IGloveRunnable,
   type Message,
@@ -865,12 +866,22 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
     }
     // One object for the executor and the store, so the saved call carries
     // the uid its tool ran under.
-    const toolCall: ToolCall = { tool_name: name, input_args: input, id: callId, uid: newToolCallUid() };
-    const uid = toolCall.uid;
-    void this.notify("tool_use", { id: callId, uid, name, input });
+    const toolCall: ToolCall = { tool_name: name, input_args: input, id: callId };
+    // The uid comes from wherever the agent's do: its `toolCallIds`, its
+    // store, or the default. A source that fails must not leave the provider
+    // waiting, so the call is refused below instead.
+    let uid: string | undefined;
+    let noUid: Error | undefined;
+    try {
+      uid = toolCall.uid = await issueToolCallUid(this.agent.toolCallIds ?? defaultToolCallIds, toolCall);
+    } catch (error) {
+      noUid = asError(error);
+    }
+    void this.notify("tool_use", { id: callId, ...(uid ? { uid } : {}), name, input });
     this.emit("tool_started", { callId, uid, name, input });
 
     try {
+      if (noUid) throw new ToolRefusal(`The call could not be given an id: ${noUid.message}`);
       if (badJson) throw new ToolRefusal("Arguments were not valid JSON.");
       const tools = this.tools as Tool<unknown>[];
       const tool = tools.find((t) => t.name.toLowerCase() === name.toLowerCase());
