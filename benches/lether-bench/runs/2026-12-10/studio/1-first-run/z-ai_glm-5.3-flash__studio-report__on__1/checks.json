@@ -1,0 +1,25 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-report",
+  "acceptable": false,
+  "checks": [
+    {
+      "id": "pdf-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "out/state-of-ai-2026.pdf, 5609 bytes"
+    },
+    {
+      "id": "parses",
+      "hard": true,
+      "passed": false,
+      "evidence": "pypdf could not open it: startxref not found"
+    }
+  ],
+  "grounding": {},
+  "facts": {
+    "bytes": 5609
+  },
+  "images": {},
+  "missingTools": []
+}

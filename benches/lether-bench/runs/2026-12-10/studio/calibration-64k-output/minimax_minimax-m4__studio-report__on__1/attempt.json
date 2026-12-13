@@ -1,0 +1,91 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-report",
+  "model": "openrouter/minimax/minimax-m4",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "startedAt": "2026-12-10T15:05:28.067Z",
+  "trace": "../minimax_minimax-m4__everything__studio-report__1.json",
+  "solved": false,
+  "acceptable": false,
+  "checkFailures": [
+    "the run failed: Operation aborted",
+    "pdf-exists: out/state-of-ai-2026.pdf is missing or empty"
+  ],
+  "error": "Operation aborted",
+  "wallMs": 1800010,
+  "modelCalls": 19,
+  "toolCalls": 44,
+  "tokens": {
+    "input": 676202,
+    "output": 166118,
+    "cacheRead": 560884
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-report",
+    "acceptable": false,
+    "checks": [
+      {
+        "id": "pdf-exists",
+        "hard": true,
+        "passed": false,
+        "evidence": "out/state-of-ai-2026.pdf is missing or empty"
+      }
+    ],
+    "grounding": {},
+    "facts": {},
+    "images": {},
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "pdf"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {
+      "python3": 1,
+      "node": 4
+    },
+    "tooling": [
+      "html-to-pdf",
+      "playwright",
+      "svg"
+    ],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 0,
+      "any": false
+    },
+    "builds": 2,
+    "cutOff": 0,
+    "refused": [
+      "shell ls -la sources/2026/ && wc -l sources/openrouter-state-of-ai.txt sources/2026/*.md && pdfinfo sources/openrouter-state-of-ai.pdf",
+      "shell mkdir -p /tmp/pwtest && cd /tmp/pwtest && cat > t.js <<'EOF'\nconst { chromium } = require('playwright');\n(async () => {\n  const b = await chromium.launch();\n  const p = await b.newPage();\n  awai",
+      "shell fc-list : file family | grep -iE \"\\.ttf|\\.otf\" | grep -viE \"inter|jetbrains|unifont|ipafont|wqy|tlwg\" | sed 's/:.*family=/ => /' | sort | head -120"
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 1,
+    "tasksAdded": 4,
+    "completed": 0
+  },
+  "verify": {
+    "calls": 0,
+    "passed": 0
+  },
+  "deliverable": []
+}

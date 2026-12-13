@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The state of design in 2026 — Contra Labs, Creative Intelligence Report</title>
+<meta name="description" content="The state of design in 2026 according to Contra Labs' Creative Intelligence Report and companion research: adoption, workflow, earnings, tools, taste.">
+<style>
+  :root{
+    --paper:#F2F2F0;
+    --card:#FFFFFF;
+    --ink:#17191B;
+    --mut:#5A6167;
+    --line:#D8DAD7;
+    --track:#E7E9E6;
+    --blue:#1E40D6;
+    --blue-soft:#EAEDFB;
+    --warm:#B33B1A;
+    --warm-bg:#F8ECE3;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:16px;
+    line-height:1.6;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  a{color:var(--blue)}
+  a:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:2px}
+  p{max-width:66ch}
+  .serif{font-family:var(--serif)}
+
+  /* ---------- header ---------- */
+  header.site{padding:44px 0 40px;border-bottom:1px solid var(--ink);position:relative}
+  header.site::after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:1px;background:var(--ink)}
+  .kicker{font-size:.82rem;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin-bottom:26px}
+  .kicker strong{color:var(--ink);font-weight:600}
+  h1{
+    font-family:var(--serif);
+    font-weight:400;
+    font-size:clamp(2.35rem,7.2vw,4.6rem);
+    line-height:1.04;
+    letter-spacing:-.015em;
+    max-width:15ch;
+  }
+  .standfirst{
+    margin-top:22px;font-size:clamp(1.05rem,1.6vw,1.2rem);color:var(--mut);max-width:56ch;
+  }
+  .standfirst strong{color:var(--ink);font-weight:600}
+  .method{
+    display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:26px;
+    font-size:.86rem;color:var(--mut);
+  }
+  .method b{color:var(--ink);font-weight:600}
+
+  /* ---------- sections ---------- */
+  section{padding:54px 0 8px}
+  section + section{border-top:1px solid var(--line)}
+  h2{
+    font-family:var(--serif);font-weight:400;
+    font-size:clamp(1.55rem,3.4vw,2.3rem);line-height:1.15;letter-spacing:-.01em;
+    max-width:26ch;
+  }
+  h3{font-size:1.02rem;font-weight:600;margin:34px 0 10px}
+  section > .wrap > p{margin-top:12px;color:#33383C}
+  .note{font-size:.88rem;color:var(--mut);margin-top:10px;max-width:74ch}
+  .flag{
+    display:flex;gap:10px;align-items:baseline;
+    margin:26px 0 0;padding:12px 14px;
+    background:var(--warm-bg);border-left:3px solid var(--warm);
+    font-size:.9rem;color:#5B3A2C;max-width:74ch;
+  }
+  .flag b{color:var(--warm);font-weight:600;white-space:nowrap}
+  .redacted{color:var(--warm)}
+
+  /* ---------- stat trio ---------- */
+  .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:30px}
+  .stat{
+    background:var(--card);border:1px solid var(--line);border-radius:6px;
+    padding:18px 18px 16px;
+  }
+  .stat .num{font-family:var(--serif);font-size:clamp(2rem,4.5vw,2.7rem);line-height:1;letter-spacing:-.01em}
+  .stat .lbl{margin-top:10px;font-size:.88rem;color:var(--mut);line-height:1.45}
+  .stat .lbl b{color:var(--ink);font-weight:600}
+  .earn-note{margin-top:14px;font-size:.92rem;color:var(--mut)}
+  .earn-note b{color:var(--ink);font-weight:600}
+
+  /* ---------- charts (pure CSS) ---------- */
+  .chart{
+    margin-top:16px;background:var(--card);border:1px solid var(--line);
+    border-radius:6px;padding:20px 20px 12px;
+  }
+  .chart-title{font-weight:600;font-size:.98rem}
+  .chart-sub{font-size:.85rem;color:var(--mut);margin-top:2px}
+  .rows{margin-top:18px;display:grid;gap:9px}
+  .row{
+    display:grid;
+    grid-template-columns:minmax(9.5em,15em) 1fr 3.4em;
+    gap:12px;align-items:center;font-size:.92rem;
+  }
+  .row .rlabel{color:var(--ink);line-height:1.25}
+  .row .rlabel small{display:block;color:var(--mut);font-size:.78rem}
+  .track{background:var(--track);border-radius:3px;height:22px;overflow:hidden}
+  .fill{
+    height:100%;border-radius:3px;background:var(--blue);
+    width:calc(var(--v) / var(--max) * 100%);
+    min-width:2px;
+  }
+  .fill.warm{background:var(--warm)}
+  .row .rval{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-weight:600}
+  .row .rval small{font-weight:400;color:var(--mut);font-size:.8em}
+
+  /* retention split bar */
+  .split{margin-top:18px}
+  .split .bar{
+    display:flex;height:44px;border-radius:4px;overflow:hidden;
+    border:1px solid var(--line);
+  }
+  .split .seg{
+    display:flex;align-items:center;justify-content:center;
+    font-size:.88rem;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;
+  }
+  .seg.a{background:var(--blue)}
+  .seg.b{background:#9FA5A0;color:var(--ink)}
+  .split .keys{display:flex;gap:22px;flex-wrap:wrap;margin-top:8px;font-size:.85rem;color:var(--mut)}
+  .split .keys i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px}
+  .keys .k1 i{background:var(--blue)}
+  .keys .k2 i{background:#9FA5A0}
+
+  /* taste gauges */
+  .gauges{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+  .gauge{
+    background:var(--card);border:1px solid var(--line);border-radius:6px;
+    padding:14px 10px 12px;text-align:center;
+  }
+  .gauge svg{width:64px;height:64px;display:block;margin:0 auto}
+  .gauge .gname{margin-top:6px;font-size:.85rem;font-weight:600;line-height:1.25}
+  .gauge .gval{font-size:.85rem;color:var(--mut)}
+  .gauge .gtag{font-size:.74rem;color:var(--mut);margin-top:2px}
+  .gauge.lead{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+  .gval.lead{color:var(--blue);font-weight:600}
+  .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:2px 22px;margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px 18px;font-size:.92rem}
+  .tgrid div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line)}
+  .tgrid div:last-child{border-bottom:0}
+  .tgrid span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+
+  /* phases */
+  .phases{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:30px}
+  .phase{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:18px}
+  .phase .pname{font-family:var(--serif);font-size:1.25rem}
+  .phase .pnum{font-size:.82rem;color:var(--mut)}
+  .phase .pbar{background:var(--track);border-radius:3px;height:8px;margin:12px 0 10px;overflow:hidden}
+  .phase .pbar i{display:block;height:100%;background:var(--blue);width:calc(var(--v) / 100 * 100%)}
+  .phase p{font-size:.9rem;color:var(--mut);max-width:none}
+
+  /* quotes */
+  blockquote{
+    margin:16px 0 0;padding:2px 0 2px 18px;border-left:3px solid var(--line);
+    font-family:var(--serif);font-size:1.05rem;line-height:1.5;max-width:58ch;
+  }
+  blockquote.fine{border-left-color:var(--warm)}
+  .who{display:block;margin-top:6px;font-family:var(--sans);font-size:.84rem;color:var(--mut)}
+
+  /* disciplines list */
+  .twocol{columns:2;column-gap:34px;margin-top:8px}
+  .twocol li{
+    list-style:none;padding:8px 2px;border-bottom:1px solid var(--line);
+    display:flex;justify-content:space-between;gap:10px;font-size:.94rem;
+    break-inside:avoid;
+  }
+  .twocol li span:last-child{font-variant-numeric:tabular-nums;color:var(--blue);font-weight:600}
+
+  /* footer */
+  footer.site{margin-top:60px;padding:26px 0 46px;border-top:1px solid var(--ink);font-size:.86rem;color:var(--mut)}
+  footer.site ol{margin:10px 0 0 18px}
+  footer.site li{margin-bottom:6px;max-width:80ch}
+  footer.site a{color:inherit}
+
+  /* entrance: one quiet moment */
+  @media (prefers-reduced-motion: no-preference){
+    header.site .wrap, section{animation:settle .5s ease-out both}
+    section:nth-of-type(2){animation-delay:.06s}
+    section:nth-of-type(3){animation-delay:.12s}
+  }
+  @keyframes settle{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* ---------- responsive ---------- */
+  @media (max-width:820px){
+    .trio{grid-template-columns:1fr}
+    .phases{grid-template-columns:1fr}
+    .gauges{grid-template-columns:repeat(2,1fr)}
+    .twocol{columns:1}
+  }
+  @media (max-width:560px){
+    body{font-size:15px}
+    .wrap{padding:0 16px}
+    header.site{padding:34px 0 30px}
+    section{padding:44px 0 6px}
+    .row{grid-template-columns:minmax(6.2em,1fr) 1fr 3.2em;gap:8px}
+    .row .rlabel small{display:none}
+    .track{height:20px}
+    .chart{padding:16px 14px 10px}
+    .tgrid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <p class="kicker">Contra Labs · Creative Intelligence Report 2026 · <strong>field notes</strong></p>
+    <h1>The state of design in 2026</h1>
+    <p class="standfirst">Contra Labs surveyed <strong>150,000+ working creative professionals</strong> and combined it with live Contra marketplace data. Its conclusion inverts the three-year-old story: AI did not replace designers — it became the fastest-moving instrument in their workflow, and the designers who mastered <strong>where to hand off and where to take back control</strong> are earning more than ever.</p>
+    <div class="method">
+      <span><b>150k+</b> creatives surveyed</span>
+      <span><b>2M+</b> network of vetted experts</span>
+      <span>marketplace data, <b>Apr 2025 – Jul 2026</b></span>
+      <span>companion studies, <b>Apr – Jul 2026</b></span>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- ============ ADOPTION ============ -->
+<section id="adoption">
+  <div class="wrap">
+    <h2>Adoption crossed 70% — and it is nearly flat across seniority.</h2>
+    <p>The report’s adoption chart puts juniors at <strong>71.1%</strong>, mid-level at <strong>70.7%</strong> and seniors at <strong>69.8%</strong>: a spread of barely more than a point. By discipline, Web Development leads at <strong>76%</strong>, with Product Design at 73%, Web Design at 72%, Marketing at 70%, Video Editing at 69% and Motion &amp; Animation at 66% — the lowest value the page prints; Brand Design and Graphic Design appear in the chart’s legend without printed values.</p>
+    <div class="note">The 2026 report page also carries “Paid projects with AI tools”, a chart spanning April 2025 – July 2026 on a 0–20% axis. Its values render only as an animation on the original page and are not printed in the text, so they are not charted here.</div>
+    <div class="flag"><b>Not printed:</b> the barriers chart carries ten values (70.1 / 44.6 / 43.5 / 31.3 / 25.5 / 23.5 / 19.6 / 10.8 / 6.2 / 0%…) but the text conversion does not pair them with labels. Cost and output quality are confirmed as the two leading concerns; the rest stay unpublished.</div>
+  </div>
+</section>
+
+<!-- ============ WORKFLOW ============ -->
+<section id="workflow">
+  <div class="wrap">
+    <h2>Three phases. AI is welcome at one end of each and shown the door at the other.</h2>
+    <p>The report’s workflow breakdown, mapped against the Human Creativity Benchmark, finds AI inside ideation for <strong>87%</strong> of creatives, refinement for <strong>79%</strong>, and mockup for <strong>69%</strong>. The companion study (April 23, 2026) explains the dip: at refinement a near-final artifact is edited toward production readiness, “AI-generated content gets scrutinized the hardest and discarded the most” — the creative’s own standards take over.</p>
+
+    <h3>Where AI sits in the creative workflow — share of creatives using it, by phase</h3>
+    <div class="chart" role="img" aria-label="Horizontal bar chart: ideation 87 percent, refinement 79 percent, mockup 69 percent.">
+      <p class="chart-title">Creative workflow breakdown</p>
+      <p class="chart-sub">Inspired by the Human Creativity Benchmark · source: Creative Intelligence Report 2026, Workflow</p>
+      <div class="rows">
+        <div class="row">
+          <span class="rlabel">Ideation<small>breadth over precision — low stakes</small></span>
+          <span class="track"><span class="fill" style="--v:87;--max:100"></span></span>
+          <span class="rval">87<small>%</small></span>
+        </div>
+        <div class="row">
+          <span class="rlabel">Refinement<small>own standards take over — most discarded</small></span>
+          <span class="track"><span class="fill" style="--v:79;--max:100"></span></span>
+          <span class="rval">79<small>%</small></span>
+        </div>
+        <div class="row">
+          <span class="rlabel">Mockup<small>drawing with stakes — drafts and prototypes</small></span>
+          <span class="track"><span class="fill" style="--v:69;--max:100"></span></span>
+          <span class="rval">69<small>%</small></span>
+        </div>
+      </div>
+    </div>
+
+    <p style="margin-top:22px">The interview study of high-earning independents (April 8, 2026) adds the harder edge to that shape:</p>
+
+    <h3>What happens to AI output on real client work</h3>
+    <div class="split" role="img" aria-label="Split bar: less than 25 percent of AI output survives to final deliverables, more than 75 percent is reworked or scrapped.">
+      <div class="bar">
+        <div class="seg a" style="width:25%">&lt;25%</div>
+        <div class="seg b" style="width:75%">&gt;75% reworked or scrapped</div>
+      </div>
+      <div class="keys">
+        <span class="k1"><i></i>AI output that survives to the final deliverable</span>
+        <span class="k2"><i></i>reworked, corrected, or thrown away by the creative</span>
+      </div>
+      <p class="note">Dominant answer among surveyed high-earning independents to “what percentage of AI output ends up in final deliverables”. The bar shows the ceiling of that answer, not a precise share.</p>
+    </div>
+
+    <blockquote>“I am very specific on details, so I want to retain as much control as I possibly can. I’m always looking for tools that help me get ideas out quickly, while still allowing me to take over at any point.”
+      <span class="who">Alex Karpodinis, product / UI / UX, Framer, branding, motion and 3D — in “AI isn’t replacing creative professionals”</span>
+    </blockquote>
+    <p style="margin-top:16px">The same study finds the #1 benefit cited is <strong>faster delivery times, by a wide margin</strong>, #2 is more creative exploration — and the creatives using AI most effectively are not those who trust it most, but those most precise about where they don’t. Nobody runs one tool: the real workflow is a chain of specialised tools, each selected for a specific job.</p>
+  </div>
+</section>
+
+<!-- ============ EARNINGS ============ -->
+<section id="earnings">
+  <div class="wrap">
+    <h2>The earnings story: same headcount, more capacity, higher prices.</h2>
+    <p>“Creatives adopting AI are earning more than ever,” the report states. Its earnings panel plots each creator’s change in median project value before adopting AI versus after, capped for display at +260%, with non-adopters as the control group. The companion study of independent top earners ($100k+) puts working numbers on it:</p>
+
+    <div class="trio">
+      <div class="stat">
+        <div class="num">$6k → $10k</div>
+        <div class="lbl"><b>Kyle Panilan</b> raised his project price by $4,000 using ChatGPT for positioning and articulating the value delivered — clearer client conversations, not new headcount.</div>
+      </div>
+      <div class="stat">
+        <div class="num">+50%</div>
+        <div class="lbl"><b>Blank Space Studio</b> took on 50% more projects once the workflow got faster. “We can take more projects now that the workflow is faster.”</div>
+      </div>
+      <div class="stat">
+        <div class="num">10×</div>
+        <div class="lbl"><b>Better Side</b>, a solo mobile-apps and MVP shop, ships products 10× faster than it used to with a full team — “in a fraction of the cost compared to big teams.”</div>
+      </div>
+    </div>
+    <p class="earn-note"><b>Majority finding:</b> most independent creatives surveyed report higher earning potential since adopting AI. The report also finds project sizes for AI-powered creatives grew <b>over 40%</b>.</p>
+  </div>
+</section>
+
+<!-- ============ TOOLS ============ -->
+<section id="tools">
+  <div class="wrap">
+    <h2>The tools: a short list at the top, and demand shifting underneath it.</h2>
+    <p>“Choosing is the hard part now,” the report says — the field keeps growing but actual use stays narrow. Among the top 25 tools by active users, ChatGPT leads at <strong>29.3%</strong> and Claude follows at <strong>27.1%</strong>; Google Gemini (14.1%), Figma Make (9.8%) and N8N (9.1%) form the second tier. Among LLMs specifically, ChatGPT reaches <strong>78.6%</strong> of users, Claude <strong>59.0%</strong>, Gemini <strong>37.8%</strong>.</p>
+
+    <h3>Fastest-growing AI tools in marketplace demand — H1 2026 vs H1 2025</h3>
+    <div class="chart" role="img" aria-label="Horizontal bar chart of demand growth multiples: Higgsfield 10.8, Replit 9.9, Claude 9.0, Cursor 5.5, Google Gemini 5.4, Runway 5.0, ElevenLabs 3.3, Lovable 3.0, Midjourney 1.3, ChatGPT 1.3.">
+      <p class="chart-title">How many times more each tool appears in job specs</p>
+      <p class="chart-sub">H1 2026 vs H1 2025 · source: Creative Intelligence Report 2026, What’s Next</p>
+      <div class="rows">
+        <div class="row"><span class="rlabel">Higgsfield</span><span class="track"><span class="fill" style="--v:10.8;--max:10.8"></span></span><span class="rval">10.8×</span></div>
+        <div class="row"><span class="rlabel">Replit</span><span class="track"><span class="fill" style="--v:9.9;--max:10.8"></span></span><span class="rval">9.9×</span></div>
+        <div class="row"><span class="rlabel">Claude</span><span class="track"><span class="fill" style="--v:9.0;--max:10.8"></span></span><span class="rval">9.0×</span></div>
+        <div class="row"><span class="rlabel">Cursor</span><span class="track"><span class="fill" style="--v:5.5;--max:10.8"></span></span><span class="rval">5.5×</span></div>
+        <div class="row"><span class="rlabel">Google Gemini</span><span class="track"><span class="fill" style="--v:5.4;--max:10.8"></span></span><span class="rval">5.4×</span></div>
+        <div class="row"><span class="rlabel">Runway</span><span class="track"><span class="fill" style="--v:5.0;--max:10.8"></span></span><span class="rval">5.0×</span></div>
+        <div class="row"><span class="rlabel">ElevenLabs</span><span class="track"><span class="fill" style="--v:3.3;--max:10.8"></span></span><span class="rval">3.3×</span></div>
+        <div class="row"><span class="rlabel">Lovable</span><span class="track"><span class="fill" style="--v:3.0;--max:10.8"></span></span><span class="rval">3.0×</span></div>
+        <div class="row"><span class="rlabel">Midjourney</span><span class="track"><span class="fill" style="--v:1.3;--max:10.8"></span></span><span class="rval">1.3×</span></div>
+        <div class="row"><span class="rlabel">ChatGPT</span><span class="track"><span class="fill" style="--v:1.3;--max:10.8"></span></span><span class="rval">1.3×</span></div>
+      </div>
+    </div>
+
+    <h3>Momentum vs. installed base</h3>
+    <p>The growth tables and the usage table tell different stories, and both matter. ChatGPT’s job-spec multiple is the smallest on the board, <strong>1.3×</strong> — but only because it is already everywhere. Claude pairs a <strong>27.1%</strong> active-user share with <strong>9.0×</strong> job-spec growth, and the report’s marketplace-demand chart shows its use expanding <strong>×32</strong> between Q4 2025 and Q2 2026 — ahead of Higgsfield (×14) and ElevenLabs (×8). Google Flow is marked as new.</p>
+
+    <div class="flag"><b>Not printed:</b> the mindshare bubble chart’s 25 post counts (ChatGPT 13,165 · Claude 10,286 · Gemini 7,322 · N8N 4,443 · Kling AI 2,876 · Higgsfield 2,622 · Lovable 2,341 · Figma Make 2,270 · Midjourney 3,736 · Google Flow 1,667 · Cursor 1,431 · ElevenLabs 1,351 · Runway 1,071 · Sora 823 · Replit 765 · Google AI Studio 747 · HeyGen 614 · Leonardo AI 679 · Photoroom 559 · Perplexity 498 · Suno 495 · Adobe Firefly 483 · Krea 476 · Ideogram 534) are printed without their axis placement, and the brand-awareness chart is unlabelled beyond its axis marks; both stay out of the charts here.</div>
+
+    <h3>New categories of paid work — share of creatives offering or planning them</h3>
+    <ul class="twocol">
+      <li><span>AI workflow design</span><span>60.0%</span></li>
+      <li><span>AI creative direction</span><span>50.0%</span></li>
+      <li><span>AI landing page generation</span><span>49.8%</span></li>
+      <li><span>Brand image systems</span><span>36.6%</span></li>
+      <li><span>Creative evaluation &amp; AI QA</span><span>32.7%</span></li>
+      <li><span>Brand prompt kits</span><span>31.8%</span></li>
+      <li><span>AI UGC character design</span><span>26.9%</span></li>
+      <li><span>Synthetic brand photography</span><span>21.5%</span></li>
+    </ul>
+    <p class="note">“AI created entirely new categories of paid creative work” — Creative Intelligence Report 2026, What’s Next.</p>
+  </div>
+</section>
+
+<!-- ============ AESTHETICS / TASTE ============ -->
+<section id="taste">
+  <div class="wrap">
+    <h2>Taste: no model owns aesthetics — and evaluators agree on craft far more than on appeal.</h2>
+    <p>The benchmark work behind the report (12 frontier models, 5 creative domains, scored by working creatives) measured evaluator agreement with Kendall’s W. It is high where criteria are objective — prompt adherence — and much lower on visual appeal; the gap is widest on brand assets. Averaging that disagreement away trains models toward safe defaults, which is why, as working evaluators kept complaining, <em>every output looks the same</em>.</p>
+    <blockquote class="fine">“Honestly, I feel like all four images could be used as brand visuals. What made me choose some over others was the sense of life: some felt more dynamic, realistic, and human.”
+      <span class="who">a brand designer evaluating AI-generated brand visuals — in “The undifferentiated work problem”, May 5, 2026</span>
+    </blockquote>
+
+    <h3>The tightest race: 8,000 blind designer ratings across four image models</h3>
+    <p class="note">Five professional designers, five aesthetic criteria, 80 prompts per criterion, blind pairwise — 1,600 ratings per criterion. Pooled win rates put three models within four points of each other; the fix, Contra argues, is to treat convergence and divergence as two signals, not one score.</p>
+    <div class="gauges" role="img" aria-label="Four donut gauges of pooled win rates: FLUX.2 54 percent, Nano Banana 2 52 percent, GPT Image 1.5 50 percent, Seedream 5.0 Lite 44 percent.">
+      <div class="gauge lead">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#E7E9E6" stroke-width="7"/><circle cx="32" cy="32" r="24" fill="none" stroke="#1E40D6" stroke-width="7" stroke-linecap="butt" stroke-dasharray="81.4 999" transform="rotate(-90 32 32)"/></svg>
+        <div class="gname">FLUX.2 [max]</div>
+        <div class="gval lead">54%</div>
+        <div class="gtag">layout craft</div>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#E7E9E6" stroke-width="7"/><circle cx="32" cy="32" r="24" fill="none" stroke="#1E40D6" stroke-width="7" stroke-dasharray="78.4 999" transform="rotate(-90 32 32)"/></svg>
+        <div class="gname">Nano Banana 2</div>
+        <div class="gval">52%</div>
+        <div class="gtag">consistency</div>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#E7E9E6" stroke-width="7"/><circle cx="32" cy="32" r="24" fill="none" stroke="#1E40D6" stroke-width="7" stroke-dasharray="75.4 999" transform="rotate(-90 32 32)"/></svg>
+        <div class="gname">GPT Image 1.5</div>
+        <div class="gval">50%</div>
+        <div class="gtag">feel</div>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#E7E9E6" stroke-width="7"/><circle cx="32" cy="32" r="24" fill="none" stroke="#B33B1A" stroke-width="7" stroke-dasharray="66.3 999" transform="rotate(-90 32 32)"/></svg>
+        <div class="gname">Seedream 5.0 Lite</div>
+        <div class="gval">44%</div>
+        <div class="gtag">structure only</div>
+      </div>
+    </div>
+
+    <div class="tgrid">
+      <div><span>Nano Banana 2 — logos (widest margin in the study)</span><span>76%</span></div>
+      <div><span>Seedream 5.0 Lite — art &amp; design (last overall, first here)</span><span>67%</span></div>
+      <div><span>FLUX.2 [max] — typography aesthetics</span><span>57%</span></div>
+      <div><span>FLUX.2 [max] — visual hierarchy</span><span>55%</span></div>
+      <div><span>GPT Image 1.5 — mood and tone match</span><span>56%</span></div>
+      <div><span>GPT Image 1.5 — overall UI + aesthetics preference</span><span>54%</span></div>
+      <div><span>Nano Banana 2 — color harmony</span><span>55%</span></div>
+      <div><span>Nano Banana 2 — visual hierarchy (its soft spot)</span><span>47%</span></div>
+      <div><span>GPT Image 1.5 — logos (weakest result anywhere)</span><span>15%</span></div>
+      <div><span>Nano Banana 2 — top group on 4 of 5 criteria</span><span>4/5</span></div>
+    </div>
+
+    <h3>Discipline specialisation, tool by tool</h3>
+    <p>Within brand design specifically, the report finds Adobe Photoshop leading tool adoption at <strong>69%</strong> with ChatGPT close behind at <strong>68%</strong> — and the median net paid per deliverable panel (brand guidelines, full brand identity, logo / logo suite, over 18 months) renders only as an animation on the original page, so its values are not printed and not repeated here.</p>
+    <p style="margin-top:22px">The July 14, 2026 study drew the same lesson from the ratings: pick the model that is strongest where your deliverable lives — typography for a poster, colour and consistency for a logo — “instead of trusting one aggregate score.”</p>
+  </div>
+</section>
+
+<!-- ============ CONCLUSION ============ -->
+<section id="conclusion">
+  <div class="wrap">
+    <h2>“Three years ago, the story was that AI would replace creatives. That’s not what’s happening.”</h2>
+    <p>That is the report’s own conclusion, and its five companion studies give it the mechanics. AI compresses the exploratory work that used to eat time; human judgment absorbs the rest — less than a quarter of AI output survives to the client. Capacity, not headcount, is what grows: +50% project throughput at Blank Space, 10× shipping speed at Better Side, a $4,000 higher price at the same scope for Panilan. And because models converge on safe defaults while evaluators legitimately disagree on taste, the durable advantages in 2026 are exactly the things that don’t average out: perspective, direction, and knowing precisely where to take the work back from the machine.</p>
+    <blockquote>“AI adoption is up to over 70% and creatives are earning in entirely new categories. It’s an incredible time for creativity.”
+      <span class="who">Contra Labs, Creative Intelligence Report 2026 — Conclusions, on a survey of 150k+ creative professionals</span>
+    </blockquote>
+  </div>
+</section>
+
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <p>Sources — Contra Labs, <em>Creative Intelligence Report 2026</em> and companion research:</p>
+    <ol>
+      <li><em>AI isn’t replacing creative professionals</em> · April 8, 2026</li>
+      <li><em>Solo creatives are earning more with AI and staying independent</em> · April 21, 2026</li>
+      <li><em>The creative process has 3 phases</em> · April 23, 2026</li>
+      <li><em>The undifferentiated work problem</em> · May 5, 2026</li>
+      <li><em>No model owns “aesthetics”</em> · July 14, 2026</li>
+    </ol>
+    <p style="margin-top:14px">All figures are quoted from the published text conversions in <code>sources/</code>. Where a chart on the original page renders only as an animation or image, or where labels cannot be paired with printed values, that is marked on the page rather than estimated. Percentages in the workflow chart are shares of creatives using AI in each phase. This page makes no network requests: system fonts only, no scripts, all charts drawn in HTML and SVG.</p>
+  </div>
+</footer>
+
+</body>
+</html>

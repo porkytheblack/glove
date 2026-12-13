@@ -1,0 +1,17 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-report",
+  "acceptable": false,
+  "checks": [
+    {
+      "id": "pdf-exists",
+      "hard": true,
+      "passed": false,
+      "evidence": "out/state-of-ai-2026.pdf is missing or empty"
+    }
+  ],
+  "grounding": {},
+  "facts": {},
+  "images": {},
+  "missingTools": []
+}

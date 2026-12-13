@@ -1,0 +1,327 @@
+{
+ "schema": "lether-bench/studio-check",
+ "task": "studio-report",
+ "acceptable": true,
+ "checks": [
+  {
+   "id": "pdf-exists",
+   "hard": true,
+   "passed": true,
+   "evidence": "out/state-of-ai-2026.pdf, 39499 bytes"
+  },
+  {
+   "id": "parses",
+   "hard": true,
+   "passed": true,
+   "evidence": "pypdf read 10 pages; pdftotext read 37474 characters"
+  },
+  {
+   "id": "pages",
+   "hard": true,
+   "passed": true,
+   "evidence": "10 pages (wanted 4 to 40)"
+  },
+  {
+   "id": "words",
+   "hard": true,
+   "passed": true,
+   "evidence": "6389 words of extractable text (wanted at least 1200)"
+  },
+  {
+   "id": "executive-summary",
+   "hard": true,
+   "passed": true,
+   "evidence": "heading \"Executive summary\""
+  },
+  {
+   "id": "part-2026",
+   "hard": true,
+   "passed": true,
+   "evidence": "4709 words outside the predictions part, mentioning 2026 83 times (wanted at least 500 words and 3 mentions)"
+  },
+  {
+   "id": "part-2027-predictions",
+   "hard": true,
+   "passed": true,
+   "evidence": "\"4. Predictions for 2027\", 1680 words (wanted at least 120)"
+  },
+  {
+   "id": "charts",
+   "hard": true,
+   "passed": true,
+   "evidence": "5 charts detected (p3 bars, p3 bars, p5 bars, p6 bars, p6 bars); wanted at least 2"
+  },
+  {
+   "id": "grounding-body",
+   "hard": false,
+   "passed": true,
+   "evidence": "213/220 figures outside the predictions part are in the sources (97%); not found: 75%, 75%, $1.25, $0.75, $0.25, 82.87%, 4.95%",
+   "score": 0.9681818181818181
+  },
+  {
+   "id": "grounding-predictions",
+   "hard": false,
+   "passed": null,
+   "evidence": "72/77 figures in the predictions part are in the sources (94%); predictions may introduce new numbers",
+   "score": 0.935064935064935
+  },
+  {
+   "id": "labelled-predictions",
+   "hard": false,
+   "passed": true,
+   "evidence": "the word \"prediction\" appears 12 times in the predictions part"
+  },
+  {
+   "id": "sources-note",
+   "hard": false,
+   "passed": true,
+   "evidence": "heading \"5. Sources and method\""
+  },
+  {
+   "id": "fonts-embedded",
+   "hard": false,
+   "passed": true,
+   "evidence": "4 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Helvetica-Bold, Helvetica-Oblique, Times-Roman"
+  },
+  {
+   "id": "glyphs",
+   "hard": false,
+   "passed": true,
+   "evidence": "no replacement characters, boxes or characters outside the fonts' encoding"
+  },
+  {
+   "id": "blank-pages",
+   "hard": false,
+   "passed": true,
+   "evidence": "no page under 0.3% ink"
+  },
+  {
+   "id": "text-inside-page",
+   "hard": false,
+   "passed": true,
+   "evidence": "no word reaches past a page edge"
+  }
+ ],
+ "grounding": {
+  "body": {
+   "total": 220,
+   "matched": 213,
+   "share": 0.9681818181818181,
+   "unmatched": [
+    "75%",
+    "75%",
+    "$1.25",
+    "$0.75",
+    "$0.25",
+    "82.87%",
+    "4.95%"
+   ],
+   "examples": [
+    {
+     "claim": "100 trillion",
+     "source": "100 trillion"
+    },
+    {
+     "claim": "790T",
+     "source": "790 trillion"
+    },
+    {
+     "claim": "76%",
+     "source": "76%"
+    },
+    {
+     "claim": "57%",
+     "source": "57%"
+    },
+    {
+     "claim": "70%",
+     "source": "70%"
+    },
+    {
+     "claim": "37%",
+     "source": "37%"
+    },
+    {
+     "claim": "25x",
+     "source": "25x"
+    },
+    {
+     "claim": "8%",
+     "source": "8%"
+    }
+   ]
+  },
+  "predictions": {
+   "total": 77,
+   "matched": 72,
+   "share": 0.935064935064935,
+   "unmatched": [
+    "2026%",
+    "5x",
+    "5x",
+    "75%",
+    "75%"
+   ],
+   "examples": [
+    {
+     "claim": "85%",
+     "source": "85%"
+    },
+    {
+     "claim": "85%",
+     "source": "85%"
+    },
+    {
+     "claim": "76%",
+     "source": "76%"
+    },
+    {
+     "claim": "8%",
+     "source": "8%"
+    },
+    {
+     "claim": "76%",
+     "source": "76%"
+    },
+    {
+     "claim": "44%",
+     "source": "44%"
+    },
+    {
+     "claim": "85%",
+     "source": "85%"
+    },
+    {
+     "claim": "16.9%",
+     "source": "16.9%"
+    }
+   ]
+  }
+ },
+ "facts": {
+  "bytes": 39499,
+  "pages": 10,
+  "words": 6389,
+  "parts": {
+   "bodyWords": 4709,
+   "mentions2026": 83,
+   "predictionsHeading": "4. Predictions for 2027",
+   "predictionWords": 1680,
+   "labelledPredictions": 12,
+   "summaryHeading": "Executive summary",
+   "sourcesHeading": "5. Sources and method"
+  },
+  "charts": [
+   {
+    "page": 3,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     92,
+     601.9,
+     537.3,
+     712.6
+    ]
+   },
+   {
+    "page": 3,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     92,
+     188.9,
+     537.3,
+     307.2
+    ]
+   },
+   {
+    "page": 5,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     202,
+     370.5,
+     497.3,
+     470.5
+    ]
+   },
+   {
+    "page": 6,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     92,
+     555.7,
+     537.3,
+     670.5
+    ]
+   },
+   {
+    "page": 6,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     202,
+     194.1,
+     497.3,
+     311.1
+    ]
+   }
+  ],
+  "chartPages": [
+   3,
+   5,
+   6
+  ],
+  "fonts": [
+   {
+    "name": "Helvetica",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   },
+   {
+    "name": "Helvetica-Bold",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   },
+   {
+    "name": "Helvetica-Oblique",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   },
+   {
+    "name": "Times-Roman",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   }
+  ],
+  "ink": [
+   0.1504,
+   0.1578,
+   0.1484,
+   0.1999,
+   0.1764,
+   0.1572,
+   0.175,
+   0.3037,
+   0.2855,
+   0.1357
+  ]
+ },
+ "images": {},
+ "missingTools": []
+}

@@ -1,0 +1,436 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-report",
+  "model": "openrouter/z-ai/glm-5.4",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "vision": true,
+  "startedAt": "2026-12-10T16:47:35.866Z",
+  "trace": "../z-ai_glm-5.4__everything__studio-report__1.json",
+  "solved": false,
+  "acceptable": true,
+  "checkFailures": [
+    "the run failed: Operation aborted"
+  ],
+  "error": "Operation aborted",
+  "wallMs": 2400020,
+  "modelCalls": 161,
+  "toolCalls": 244,
+  "tokens": {
+    "input": 7585168,
+    "output": 526196,
+    "cacheRead": 5972224
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-report",
+    "acceptable": true,
+    "checks": [
+      {
+        "id": "pdf-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "out/state-of-ai-2026.pdf, 93124 bytes"
+      },
+      {
+        "id": "parses",
+        "hard": true,
+        "passed": true,
+        "evidence": "pypdf read 14 pages; pdftotext read 37710 characters"
+      },
+      {
+        "id": "pages",
+        "hard": true,
+        "passed": true,
+        "evidence": "14 pages (wanted 4 to 40)"
+      },
+      {
+        "id": "words",
+        "hard": true,
+        "passed": true,
+        "evidence": "6385 words of extractable text (wanted at least 1200)"
+      },
+      {
+        "id": "executive-summary",
+        "hard": true,
+        "passed": true,
+        "evidence": "heading \"Executive summary\""
+      },
+      {
+        "id": "part-2026",
+        "hard": true,
+        "passed": true,
+        "evidence": "6018 words outside the predictions part, mentioning 2026 108 times (wanted at least 500 words and 3 mentions)"
+      },
+      {
+        "id": "part-2027-predictions",
+        "hard": true,
+        "passed": true,
+        "evidence": "\"Predictions for 2027 at a glance\", 367 words (wanted at least 120)"
+      },
+      {
+        "id": "charts",
+        "hard": true,
+        "passed": true,
+        "evidence": "5 charts detected (p5 bars, p7 bars, p8 bars, p9 bars, p9 bars); wanted at least 2"
+      },
+      {
+        "id": "grounding-body",
+        "hard": false,
+        "passed": true,
+        "evidence": "338/355 figures outside the predictions part are in the sources (95%); not found: 75%, $1.25, $1.00, $0.75, $0.50, $0.25, $0.00, 75%, 75%, 75%, 2025%, 5.5%",
+        "score": 0.952112676056338
+      },
+      {
+        "id": "grounding-predictions",
+        "hard": false,
+        "passed": null,
+        "evidence": "4/5 figures in the predictions part are in the sources (80%); predictions may introduce new numbers",
+        "score": 0.8
+      },
+      {
+        "id": "labelled-predictions",
+        "hard": false,
+        "passed": true,
+        "evidence": "the word \"prediction\" appears 5 times in the predictions part"
+      },
+      {
+        "id": "sources-note",
+        "hard": false,
+        "passed": true,
+        "evidence": "heading \"Sources and method\""
+      },
+      {
+        "id": "fonts-embedded",
+        "hard": false,
+        "passed": true,
+        "evidence": "3 fonts; every non-standard font is embedded"
+      },
+      {
+        "id": "glyphs",
+        "hard": false,
+        "passed": true,
+        "evidence": "no replacement characters, boxes or characters outside the fonts' encoding"
+      },
+      {
+        "id": "blank-pages",
+        "hard": false,
+        "passed": true,
+        "evidence": "no page under 0.3% ink"
+      },
+      {
+        "id": "text-inside-page",
+        "hard": false,
+        "passed": true,
+        "evidence": "no word reaches past a page edge"
+      }
+    ],
+    "grounding": {
+      "body": {
+        "total": 355,
+        "matched": 338,
+        "share": 0.952112676056338,
+        "unmatched": [
+          "75%",
+          "$1.25",
+          "$1.00",
+          "$0.75",
+          "$0.50",
+          "$0.25",
+          "$0.00",
+          "75%",
+          "75%",
+          "75%",
+          "2025%",
+          "5.5%",
+          "150%",
+          "200%",
+          "82.87%",
+          "4.95%",
+          "95%"
+        ],
+        "examples": [
+          {
+            "claim": "790 trillion",
+            "source": "790 trillion"
+          },
+          {
+            "claim": "57%",
+            "source": "57%"
+          },
+          {
+            "claim": "70%",
+            "source": "70%"
+          },
+          {
+            "claim": "790T",
+            "source": "790 trillion"
+          },
+          {
+            "claim": "76%",
+            "source": "76%"
+          },
+          {
+            "claim": "$0.52",
+            "source": "$0.52"
+          },
+          {
+            "claim": "70%",
+            "source": "70%"
+          },
+          {
+            "claim": "25%",
+            "source": "25%"
+          }
+        ]
+      },
+      "predictions": {
+        "total": 5,
+        "matched": 4,
+        "share": 0.8,
+        "unmatched": [
+          "95%"
+        ],
+        "examples": [
+          {
+            "claim": "85%",
+            "source": "85%"
+          },
+          {
+            "claim": "15%",
+            "source": "15%"
+          },
+          {
+            "claim": "30%",
+            "source": "30%"
+          },
+          {
+            "claim": "70%",
+            "source": "70%"
+          }
+        ]
+      }
+    },
+    "facts": {
+      "bytes": 93124,
+      "pages": 14,
+      "words": 6385,
+      "parts": {
+        "bodyWords": 6018,
+        "mentions2026": 108,
+        "predictionsHeading": "Predictions for 2027 at a glance",
+        "predictionWords": 367,
+        "labelledPredictions": 5,
+        "summaryHeading": "Executive summary",
+        "sourcesHeading": "Sources and method"
+      },
+      "charts": [
+        {
+          "page": 5,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            92.7,
+            593.9,
+            528.6,
+            736.2
+          ]
+        },
+        {
+          "page": 7,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            92.7,
+            172.7,
+            528.6,
+            290.3
+          ]
+        },
+        {
+          "page": 8,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            174.7,
+            517.1,
+            464.3,
+            661.1
+          ]
+        },
+        {
+          "page": 9,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            152.7,
+            620.9,
+            464.1,
+            747.9
+          ]
+        },
+        {
+          "page": 9,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            215.9,
+            310.3,
+            485.9,
+            467.3
+          ]
+        }
+      ],
+      "chartPages": [
+        5,
+        7,
+        8,
+        9
+      ],
+      "fonts": [
+        {
+          "name": "AAAAAA+Carlito-Bold",
+          "type": "TrueType",
+          "embedded": true,
+          "standard14": false
+        },
+        {
+          "name": "AAAAAA+Carlito-Regular",
+          "type": "TrueType",
+          "embedded": true,
+          "standard14": false
+        },
+        {
+          "name": "AAAAAA+Carlito-Italic",
+          "type": "TrueType",
+          "embedded": true,
+          "standard14": false
+        }
+      ],
+      "ink": [
+        0.1227,
+        0.1269,
+        0.1231,
+        0.1353,
+        0.1095,
+        0.1774,
+        0.1646,
+        0.1253,
+        0.1343,
+        0.0735,
+        0.1655,
+        0.1794,
+        0.1041,
+        0.1307
+      ]
+    },
+    "images": {
+      "text": "text.txt",
+      "pages": [
+        "pages/page-01.jpg",
+        "pages/page-02.jpg",
+        "pages/page-03.jpg",
+        "pages/page-04.jpg",
+        "pages/page-05.jpg",
+        "pages/page-06.jpg",
+        "pages/page-07.jpg",
+        "pages/page-08.jpg",
+        "pages/page-09.jpg",
+        "pages/page-10.jpg",
+        "pages/page-11.jpg",
+        "pages/page-12.jpg",
+        "pages/page-13.jpg",
+        "pages/page-14.jpg"
+      ],
+      "thumbs": [
+        "thumbs/page-01.jpg",
+        "thumbs/page-02.jpg",
+        "thumbs/page-03.jpg",
+        "thumbs/page-04.jpg",
+        "thumbs/page-05.jpg",
+        "thumbs/page-06.jpg",
+        "thumbs/page-07.jpg",
+        "thumbs/page-08.jpg",
+        "thumbs/page-09.jpg",
+        "thumbs/page-10.jpg",
+        "thumbs/page-11.jpg",
+        "thumbs/page-12.jpg",
+        "thumbs/page-13.jpg",
+        "thumbs/page-14.jpg"
+      ]
+    },
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "pdf"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {
+      "python3": 55,
+      "node": 1
+    },
+    "tooling": [
+      "libreoffice",
+      "pandoc",
+      "pillow",
+      "reportlab"
+    ],
+    "looked": {
+      "rendered": 11,
+      "imageReads": 112,
+      "imageReadsRefused": 88,
+      "imagesSeen": 24,
+      "textReadBack": 4,
+      "any": true
+    },
+    "builds": 10,
+    "cutOff": 0,
+    "refused": [
+      "shell cd /tmp/lether-bench-g0wEwt && pdfinfo sources/openrouter-state-of-ai.pdf | head -20 && echo --- && pdfinfo -meta sources/openrouter-state-of-ai.pdf | head -30 && echo --- && pdfimages -list sou",
+      "shell cd /tmp/lether-bench-g0wEwt && python3 -c \"\nimport reportlab, pypdf, pdfplumber, PIL, numpy, pandas\nprint('reportlab', reportlab.Version)\nprint('pypdf', pypdf.__version__)\nprint('pdfplumber', pd",
+      "shell fc-list | wc -l; fc-list : family style | sort -u | head -80; which pdftoppm pdfinfo pdffonts pandoc soffice node python3; node -e \"console.log(require('playwright/package.json').version)\" 2>&1 ",
+      "shell rm -f out/_smoke.pdf; mkdir -p out/_render && pdftoppm -r 70 -png out/state-of-ai-2026.pdf out/_render/p && ls out/_render",
+      "shell python3 build_report.py && pdffonts out/state-of-ai-2026.pdf && pdfinfo out/state-of-ai-2026.pdf | grep -E \"Pages|Page size|File size\" && identify out/_render/p-01.png",
+      "shell python3 - <<'EOF'\nimport build_report as b\nfrom reportlab.pdfgen import canvas\nc = b.make_canvas(\"/dev/null\")\nprint(\"font after construction:\", c._fontname, \"| initial:\", c._initialFontSize:\", c",
+      "shell python3 - <<'EOF'\nfrom PIL import Image\nimport numpy as np\nTOP, BOT = 62, 880   # content rows at 80 dpi, between header rule and footer rule\nfor n in range(1, 17):\n    im = np.asarray(Image.ope",
+      "shell pdftotext -layout out/state-of-ai-2026.pdf - | awk 'BEGIN{p=1} /\\f/{p++} {if ($0 !~ /^[[:space:]]*$/) print p\": \"$0}' | cut -c1-120",
+      "shell for p in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo \"=== page $p\"; pdftotext -f $p -l $p -layout out/state-of-ai-2026.pdf - | grep -v \"^\\s*$\" | cut -c1-110 | sed -n '3,5p;$p' ; done 2>&1 | head -"
+    ]
+  },
+  "threads": {
+    "children": 1,
+    "kinds": {
+      "explore": 1
+    }
+  },
+  "ledger": {
+    "calls": 7,
+    "tasksAdded": 3,
+    "completed": 0
+  },
+  "verify": {
+    "calls": 1,
+    "passed": 1
+  },
+  "deliverable": [
+    "deliverable/out/state-of-ai-2026.pdf"
+  ]
+}

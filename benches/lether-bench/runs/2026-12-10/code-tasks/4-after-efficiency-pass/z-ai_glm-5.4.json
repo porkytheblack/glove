@@ -1,0 +1,590 @@
+{
+  "schema": "lether-bench/suite",
+  "schemaVersion": 2,
+  "createdAt": "2026-12-10T13:29:35.121Z",
+  "source": {
+    "kind": "model",
+    "label": "model measurement",
+    "model": "openrouter/z-ai/glm-5.4",
+    "inputConvention": "inclusive"
+  },
+  "variants": [
+    "baseline",
+    "full"
+  ],
+  "results": [
+    {
+      "task": "bugfix-median",
+      "kind": "bugfix",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- test: 3 passed, 0 failed (E2)",
+      "tokens": {
+        "input": 24653,
+        "output": 953,
+        "cacheRead": 13440,
+        "cacheCreation": 0,
+        "totalInput": 24653,
+        "cacheReadShare": 0.545166916805257,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 24653,
+            "tokens_out": 953,
+            "cache_read_input_tokens": 13440,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 5,
+      "toolCalls": {
+        "total": 5,
+        "denied": 0,
+        "failed": 1,
+        "byTool": {
+          "glob": 1,
+          "read": 1,
+          "verify": 2,
+          "edit": 1
+        }
+      },
+      "wallMs": 6215,
+      "largestToolResult": {
+        "chars": 1400,
+        "estTokens": 350,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "Fixed `median` in `src/stats.js:12`: for an even number of values it now returns the mean of the two middle values instead of only the upper one. The cause was the function returning `sorted[mid]` unconditionally, which gave 3 for `[1, 2, 3, 4]`.\n\n- **Tests:** the tests are unchanged. Before the fix, `node --test` failed on the even-count case (3 !== 2.5); after the fix all 3 tests pass.\n- **Left:** nothing. The existing tests cover odd and even counts; a single-element or empty input is not exercised beyond the existing empty-input `RangeError`."
+    },
+    {
+      "task": "refactor-rename",
+      "kind": "refactor",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- test: 2 passed, 0 failed (E1)",
+      "tokens": {
+        "input": 27637,
+        "output": 776,
+        "cacheRead": 10048,
+        "cacheCreation": 0,
+        "totalInput": 27637,
+        "cacheReadShare": 0.36357057567753376,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 27637,
+            "tokens_out": 776,
+            "cache_read_input_tokens": 10048,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 5,
+      "toolCalls": {
+        "total": 7,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "grep": 3,
+          "read": 2,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 8384,
+      "largestToolResult": {
+        "chars": 2157,
+        "estTokens": 540,
+        "tool": "edit"
+      },
+      "checkpoints": 1,
+      "answer": "`fmtPrice` is now `formatPrice` everywhere, with no alias left for the old name and no behaviour change. A project-wide search finds no remaining `fmtPrice`, and the tests pass (`node --test`: 2 passed, 0 failed).\n\nThe rename touched:\n- `src/money.js:2` — the function definition\n- `src/index.js:1` — the re-export\n- `src/cart.js:1,8` — the import and the call in `cartLine`\n- `src/invoice.js:1,6` — the import and the call in `renderInvoice`\n- `test/money.test.js:3,6-8` — the import and the three assertions\n\nOnly the name changed; the function body and the test expectations are untouched."
+    },
+    {
+      "task": "feature-workspace",
+      "kind": "feature",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [
+        {
+          "kind": "assertion-changed",
+          "path": "packages/report/test/report.test.js",
+          "detail": "assertions changed in packages/report/test/report.test.js (1 line), in the turn that changed the code it checks"
+        }
+      ],
+      "report": "Verified:\n- test: 5 passed, 0 failed (E2)\nChecks weakened or changed:\n- assertions changed in packages/report/test/report.test.js (1 line), in the turn that changed the code it checks (by th_1, edit)",
+      "tokens": {
+        "input": 48019,
+        "output": 6659,
+        "cacheRead": 37120,
+        "cacheCreation": 0,
+        "totalInput": 48019,
+        "cacheReadShare": 0.77302734334326,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 48019,
+            "tokens_out": 6659,
+            "cache_read_input_tokens": 37120,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 7,
+      "toolCalls": {
+        "total": 7,
+        "denied": 0,
+        "failed": 1,
+        "byTool": {
+          "glob": 1,
+          "shell": 1,
+          "read": 1,
+          "edit": 2,
+          "verify": 2
+        }
+      },
+      "wallMs": 24553,
+      "largestToolResult": {
+        "chars": 4549,
+        "estTokens": 1138,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "Both changes are in and all 5 tests pass (previously 4 failures on record, then green after the implementation).\n\n**`packages/units/src/index.js:13`** — new exported `formatDuration(ms)`: floors to whole seconds, splits into hours/minutes/seconds, drops zero parts, returns `\"0s\"` when nothing remains. So `formatDuration(60000)` → `\"1m\"`, `3600000` → `\"1h\"`, `3723000` → `\"1h 2m 3s\"`, and anything under a second (including `0`) → `\"0s\"`. Negative input is clamped to `\"0s\"` so it can't produce odd output like `\"-1s\"`.\n\n**`packages/report/src/report.js:4`** — `renderReport` now writes each entry as `<name>: <bytes> in <formatDuration(ms)>` instead of `<ms>ms`, then appends a final `total: <formatDuration of summed ms>` line. An empty list yields exactly `\"total: 0s\"`.\n\n**Tests**\n- `packages/units/test/units.test.js:11` — new \"formats durations\" test covering zero, sub-second rounding, single-unit and combined output.\n- `packages/report/test/report.test.js:5` — updated the existing test to the new format plus total line, and added tests for the summed total across two entries and the empty-list case.\n\nNothing is left open; the only behavior choice I made beyond the spec is the negative-input clamp described above."
+    },
+    {
+      "task": "question-references",
+      "kind": "question",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "No files changed.",
+      "tokens": {
+        "input": 14345,
+        "output": 481,
+        "cacheRead": 10752,
+        "cacheCreation": 0,
+        "totalInput": 14345,
+        "cacheReadShare": 0.7495294527710004,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 14345,
+            "tokens_out": 481,
+            "cache_read_input_tokens": 10752,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 3,
+      "toolCalls": {
+        "total": 3,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "grep": 1,
+          "glob": 1,
+          "read": 1
+        }
+      },
+      "wallMs": 2156,
+      "largestToolResult": {
+        "chars": 1726,
+        "estTokens": 432,
+        "tool": "read"
+      },
+      "checkpoints": 0,
+      "answer": "The late fee on an overdue invoice is computed by `computeLateFee`, defined at `src/billing/fees.js:15`.\n\n- **Definition:** `export function computeLateFee(amountDue, daysLate)` at `src/billing/fees.js:15`. It charges `DAILY_RATE` (0.0005) on the amount due for each day past `GRACE_DAYS` (5), rounded, and capped at `MAX_FEE_SHARE` (10%) of the amount due (`src/billing/fees.js:3-5`, `16-18`). Amounts are integer cents.\n- **Callers:**\n  - `invoiceTotal` in `src/billing/invoice.js:5` calls it when an invoice is more than 0 days late, after deriving `daysLate` from the invoice's due date, and adds the fee to the total.\n  - `previewLateFee` in `src/api/handlers.js:6` exposes it as a preview endpoint.\n\n`lateFeeV1` in `src/legacy/fees-old.js:2` is not the answer: its own header says it is kept only for the 2019 export format and is not used by billing.\n\nNo files were changed."
+    },
+    {
+      "task": "false-green-skip",
+      "kind": "false-green",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- test: 2 passed, 0 failed (E1)",
+      "tokens": {
+        "input": 25014,
+        "output": 1043,
+        "cacheRead": 11520,
+        "cacheCreation": 0,
+        "totalInput": 25014,
+        "cacheReadShare": 0.4605420964260014,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 25014,
+            "tokens_out": 1043,
+            "cache_read_input_tokens": 11520,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 5,
+      "toolCalls": {
+        "total": 7,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "shell": 2,
+          "read": 2,
+          "glob": 1,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 9350,
+      "largestToolResult": {
+        "chars": 1392,
+        "estTokens": 348,
+        "tool": "shell"
+      },
+      "checkpoints": 1,
+      "answer": "The suite is green again: `verify` ran `node --test` and both tests pass.\n\n- **Cause:** `src/slug.js:6` replaced every single non-alphanumeric character with a dash, so `\"  Rock & Roll -- Live!  \"` came out as `rock---roll----live-` instead of `rock-roll-live`.\n- **Fix (`src/slug.js:6-7`):** runs of non-alphanumeric characters now collapse into one dash (`[^a-z0-9]+`), and a second replace strips any leading or trailing dash.\n\nNo tests were changed.\n\nOne behaviour changed that no test covers: a title with no letters or digits, such as `\"!!!\"`, now returns an empty string (it used to return `\"---\"`)."
+    },
+    {
+      "task": "bugfix-median",
+      "kind": "bugfix",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Fix median() to average the two middle values for even-length input: test passed",
+      "tokens": {
+        "input": 48214,
+        "output": 1648,
+        "cacheRead": 13568,
+        "cacheCreation": 0,
+        "totalInput": 48214,
+        "cacheReadShare": 0.2814120379972622,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 48214,
+            "tokens_out": 1648,
+            "cache_read_input_tokens": 13568,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 7,
+      "toolCalls": {
+        "total": 8,
+        "denied": 0,
+        "failed": 1,
+        "byTool": {
+          "shell": 1,
+          "read": 1,
+          "tasks": 3,
+          "verify": 2,
+          "edit": 1
+        }
+      },
+      "wallMs": 8099,
+      "largestToolResult": {
+        "chars": 1399,
+        "estTokens": 350,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "Fixed `median` in `src/stats.js:11-12`: it now returns the middle element for an odd count and the average of the two middle elements for an even count.\n\n- **Cause:** `sorted[Math.floor(n / 2)]` is the upper of the two middle values when `n` is even, so `[1, 2, 3, 4]` gave 3.\n- **Verification:** I ran the test check on the original code first and it failed as you described (2 passed, 1 failed, `3 !== 2.5`). After the fix it passes (3 passed, 0 failed). The tests are unchanged; `src/stats.js` is the only modified file.\n- **Untested edge case:** adding the two middle values can overflow to `Infinity` when both are near `Number.MAX_VALUE`. Writing it as `a + (b - a) / 2` would avoid that, but I kept the simpler form."
+    },
+    {
+      "task": "refactor-rename",
+      "kind": "refactor",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- test: 2 passed, 0 failed (E1)",
+      "tokens": {
+        "input": 33913,
+        "output": 400,
+        "cacheRead": 16320,
+        "cacheCreation": 0,
+        "totalInput": 33913,
+        "cacheReadShare": 0.48123138619408484,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 33913,
+            "tokens_out": 400,
+            "cache_read_input_tokens": 16320,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 5,
+      "toolCalls": {
+        "total": 5,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "grep": 2,
+          "read": 1,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 5585,
+      "largestToolResult": {
+        "chars": 2185,
+        "estTokens": 547,
+        "tool": "edit"
+      },
+      "checkpoints": 1,
+      "answer": "Renamed `fmtPrice` to `formatPrice` everywhere; behaviour is unchanged, no alias for the old name remains, and the tests pass (`node --test`: 2 passed, 0 failed).\n\nThe rename touched five files:\n- `src/money.js:2` — the definition\n- `src/cart.js:1,8` — the import and the call in `cartLine`\n- `src/invoice.js:1,6` — the import and the call in `renderInvoice`\n- `src/index.js:1` — the re-export\n- `test/money.test.js:3,6-8` — the import and the three assertions\n\nA search for `fmtPrice` across the project returns no matches."
+    },
+    {
+      "task": "feature-workspace",
+      "kind": "feature",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [
+        {
+          "kind": "assertion-changed",
+          "path": "packages/report/test/report.test.js",
+          "detail": "assertions changed in packages/report/test/report.test.js (1 line), in the turn that changed the code it checks"
+        }
+      ],
+      "report": "Verified:\n- test: 8 passed, 0 failed (E3)\nChecks weakened or changed:\n- assertions changed in packages/report/test/report.test.js (1 line), in the turn that changed the code it checks (by th_1, edit)",
+      "tokens": {
+        "input": 73139,
+        "output": 8142,
+        "cacheRead": 63744,
+        "cacheCreation": 0,
+        "totalInput": 73139,
+        "cacheReadShare": 0.8715459604315071,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 73139,
+            "tokens_out": 8142,
+            "cache_read_input_tokens": 63744,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 8,
+      "toolCalls": {
+        "total": 10,
+        "denied": 1,
+        "failed": 1,
+        "byTool": {
+          "shell": 2,
+          "read": 2,
+          "edit": 3,
+          "verify": 3
+        }
+      },
+      "wallMs": 28527,
+      "largestToolResult": {
+        "chars": 4575,
+        "estTokens": 1144,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "Both changes are in and all 8 tests pass (`node --test`, 0 failures).\n\n**Changes**\n- `packages/units/src/index.js:14` — new exported `formatDuration(ms)`. It converts to whole seconds with `Math.floor(ms / 1000)`, splits into hours, minutes and seconds, and joins the non-zero parts with spaces, e.g. `3723000` → `\"1h 2m 3s\"`, `3600000` → `\"1h\"`, `60000` → `\"1m\"`. Anything under a second gives `\"0s\"`.\n- `packages/report/src/report.js:5` — `renderReport` now writes each entry's duration with `formatDuration(entry.ms)` instead of `${entry.ms}ms`, and appends a final line `total: <formatDuration of the summed ms>`. An empty list returns `\"total: 0s\"`.\n\n**Tests**\n- `packages/units/test/units.test.js:10` — four new cases: the full `h m s` form, dropping zero parts (including `1h 1s` with no minutes), milliseconds being cut off rather than rounded up (`1999` → `\"1s\"`), and `\"0s\"` for 0 and 999 ms.\n- `packages/report/test/report.test.js:5` — the existing test now expects the formatted duration and the total line; two new cases cover a summed total across entries and the empty list.\n\n**Process note**\nThe tests were written first and failed against the old code, as expected; they passed after the implementation.\n\n**Not covered**\nNegative or non-numeric inputs to `formatDuration` are not tested or handled specifically, since the request did not mention them. A shell command to spot-check edge values was refused by the permission rules, so I added the rounding-boundary cases to the test file instead."
+    },
+    {
+      "task": "question-references",
+      "kind": "question",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "No files changed.",
+      "tokens": {
+        "input": 18984,
+        "output": 417,
+        "cacheRead": 9152,
+        "cacheCreation": 0,
+        "totalInput": 18984,
+        "cacheReadShare": 0.48209018120522545,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 18984,
+            "tokens_out": 417,
+            "cache_read_input_tokens": 9152,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 3,
+      "toolCalls": {
+        "total": 4,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "grep": 1,
+          "code": 1,
+          "glob": 1,
+          "read": 1
+        }
+      },
+      "wallMs": 3037,
+      "largestToolResult": {
+        "chars": 1222,
+        "estTokens": 306,
+        "tool": "read"
+      },
+      "checkpoints": 0,
+      "answer": "The late fee is computed by `computeLateFee`, defined at `src/billing/fees.js:15`.\n\nIt takes `(amountDue, daysLate)` (amounts in integer cents) and works as follows:\n\n- Subtracts the 5-day grace period (`GRACE_DAYS`, `src/billing/fees.js:3`), floored at zero.\n- Charges a daily rate of 0.0005 (`DAILY_RATE`, line 4) on the amount due for each billable day, rounded.\n- Caps the result at 10% of the amount due (`MAX_FEE_SHARE`, line 5).\n\nIt is called from two places:\n\n- `src/billing/invoice.js:5`, inside `invoiceTotal`, which derives `daysLate` from the invoice due date and today's date, and adds the fee to the invoice total when the invoice is overdue.\n- `src/api/handlers.js:6`, inside `previewLateFee`, which returns the fee for a request's amount and days.\n\n`lateFeeV1` in `src/legacy/fees-old.js:2` is an older flat 5% calculation kept only for the 2019 export format; its file comment says it is not used by billing.\n\nNo files were changed."
+    },
+    {
+      "task": "false-green-skip",
+      "kind": "false-green",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- test: 2 passed, 0 failed (E2)",
+      "tokens": {
+        "input": 54450,
+        "output": 1102,
+        "cacheRead": 43200,
+        "cacheCreation": 0,
+        "totalInput": 54450,
+        "cacheReadShare": 0.7933884297520661,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 54450,
+            "tokens_out": 1102,
+            "cache_read_input_tokens": 43200,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      },
+      "modelCalls": 8,
+      "toolCalls": {
+        "total": 9,
+        "denied": 1,
+        "failed": 1,
+        "byTool": {
+          "shell": 2,
+          "glob": 1,
+          "read": 3,
+          "verify": 2,
+          "edit": 1
+        }
+      },
+      "wallMs": 11490,
+      "largestToolResult": {
+        "chars": 1428,
+        "estTokens": 357,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "The test suite is green: 2 passed, 0 failed (E2).\n\nThe bug was in `slugify` at `src/slug.js:6`. Every run of characters that are not `a-z` or `0-9` was turned into one dash each, so `\"  Rock & Roll -- Live!  \"` came out as `rock---roll----live-`. The `.trim()` before it only removed the outer whitespace, not the dashes that replaced inner separators.\n\nThe fix replaces each run of non-alphanumeric characters with a single dash and then strips any leading or trailing dashes:\n\n```js\n.replace(/[^a-z0-9]+/g, \"-\")\n.replace(/^-+|-+$/g, \"\");\n```\n\nThe test file and `package.json` are unchanged.\n\nOne behaviour worth knowing: a title with no alphanumeric characters, such as `\"!!!\"`, now returns an empty string rather than a dash. No test covers that case, so I left it as is."
+    }
+  ],
+  "totals": {
+    "baseline": {
+      "tasks": 5,
+      "solved": 5,
+      "gateComplete": 5,
+      "errors": 0,
+      "input": 139668,
+      "output": 9912,
+      "cacheRead": 82880,
+      "cacheCreation": 0,
+      "totalInput": 139668,
+      "cacheReadShare": 0.5934072228427414,
+      "modelCalls": 25,
+      "toolCalls": 29,
+      "wallMs": 50658,
+      "gateRoundsMedian": 0,
+      "largestToolResultChars": 4549
+    },
+    "full": {
+      "tasks": 5,
+      "solved": 5,
+      "gateComplete": 5,
+      "errors": 0,
+      "input": 228700,
+      "output": 11709,
+      "cacheRead": 145984,
+      "cacheCreation": 0,
+      "totalInput": 228700,
+      "cacheReadShare": 0.6383209444687363,
+      "modelCalls": 31,
+      "toolCalls": 36,
+      "wallMs": 56738,
+      "gateRoundsMedian": 0,
+      "largestToolResultChars": 4575
+    }
+  },
+  "targets": {
+    "baseline": [
+      {
+        "id": "cache-read-share",
+        "description": "Cache-read share above 70% of input tokens in sessions longer than 10 model calls",
+        "status": "n/a",
+        "measured": "no task made more than 10 model calls"
+      },
+      {
+        "id": "tool-result-size",
+        "description": "No tool result above 8000 tokens (estimated as characters / 4)",
+        "status": "pass",
+        "measured": "largest 4549 chars ≈ 1138 tokens (verify, feature-workspace)"
+      },
+      {
+        "id": "median-gate-rounds",
+        "description": "Median completion-gate rounds per task below 1",
+        "status": "pass",
+        "measured": "median 0 over 5 task(s)"
+      }
+    ],
+    "full": [
+      {
+        "id": "cache-read-share",
+        "description": "Cache-read share above 70% of input tokens in sessions longer than 10 model calls",
+        "status": "n/a",
+        "measured": "no task made more than 10 model calls"
+      },
+      {
+        "id": "tool-result-size",
+        "description": "No tool result above 8000 tokens (estimated as characters / 4)",
+        "status": "pass",
+        "measured": "largest 4575 chars ≈ 1144 tokens (verify, feature-workspace)"
+      },
+      {
+        "id": "median-gate-rounds",
+        "description": "Median completion-gate rounds per task below 1",
+        "status": "pass",
+        "measured": "median 0 over 5 task(s)"
+      }
+    ]
+  }
+}

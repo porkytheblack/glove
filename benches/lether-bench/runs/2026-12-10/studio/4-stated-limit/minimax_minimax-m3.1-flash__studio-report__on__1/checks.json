@@ -1,0 +1,676 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-report",
+  "acceptable": true,
+  "checks": [
+    {
+      "id": "pdf-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "out/state-of-ai-2026.pdf, 433416 bytes"
+    },
+    {
+      "id": "parses",
+      "hard": true,
+      "passed": true,
+      "evidence": "pypdf read 14 pages; pdftotext read 46480 characters"
+    },
+    {
+      "id": "pages",
+      "hard": true,
+      "passed": true,
+      "evidence": "14 pages (wanted 4 to 40)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "7742 words of extractable text (wanted at least 1200)"
+    },
+    {
+      "id": "executive-summary",
+      "hard": true,
+      "passed": true,
+      "evidence": "heading \"Executive summary\""
+    },
+    {
+      "id": "part-2026",
+      "hard": true,
+      "passed": true,
+      "evidence": "5180 words outside the predictions part, mentioning 2026 131 times (wanted at least 500 words and 3 mentions)"
+    },
+    {
+      "id": "part-2027-predictions",
+      "hard": true,
+      "passed": true,
+      "evidence": "\"8. Predictions for 2027\", 2562 words (wanted at least 120)"
+    },
+    {
+      "id": "charts",
+      "hard": true,
+      "passed": true,
+      "evidence": "8 charts detected (p2 bars, p3 bars+pie, p4 bars, p5 bars, p6 bars, p7 bars, p8 bars, p10 pie); wanted at least 2"
+    },
+    {
+      "id": "grounding-body",
+      "hard": false,
+      "passed": true,
+      "evidence": "278/298 figures outside the predictions part are in the sources (93%); not found: 2026%, 2025%, 2.2T, 32T, 556T, 10T, 1000T, 75%, 2025%, $1.00, $0.50, $0.00",
+      "score": 0.9328859060402684
+    },
+    {
+      "id": "grounding-predictions",
+      "hard": false,
+      "passed": null,
+      "evidence": "93/99 figures in the predictions part are in the sources (94%); predictions may introduce new numbers",
+      "score": 0.9393939393939394
+    },
+    {
+      "id": "labelled-predictions",
+      "hard": false,
+      "passed": true,
+      "evidence": "the word \"prediction\" appears 13 times in the predictions part"
+    },
+    {
+      "id": "sources-note",
+      "hard": false,
+      "passed": true,
+      "evidence": "heading \"Sources\""
+    },
+    {
+      "id": "fonts-embedded",
+      "hard": false,
+      "passed": true,
+      "evidence": "46 fonts; every non-standard font is embedded"
+    },
+    {
+      "id": "glyphs",
+      "hard": false,
+      "passed": true,
+      "evidence": "no replacement characters, boxes or characters outside the fonts' encoding"
+    },
+    {
+      "id": "blank-pages",
+      "hard": false,
+      "passed": true,
+      "evidence": "no page under 0.3% ink"
+    },
+    {
+      "id": "text-inside-page",
+      "hard": false,
+      "passed": true,
+      "evidence": "no word reaches past a page edge"
+    }
+  ],
+  "grounding": {
+    "body": {
+      "total": 298,
+      "matched": 278,
+      "share": 0.9328859060402684,
+      "unmatched": [
+        "2026%",
+        "2025%",
+        "2.2T",
+        "32T",
+        "556T",
+        "10T",
+        "1000T",
+        "75%",
+        "2025%",
+        "$1.00",
+        "$0.50",
+        "$0.00",
+        "75%",
+        "150%",
+        "200%",
+        "82.87%",
+        "4.95%",
+        "2.47%",
+        "1.43%",
+        "1.03%"
+      ],
+      "examples": [
+        {
+          "claim": "250x",
+          "source": "250x"
+        },
+        {
+          "claim": "790 trillion",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        },
+        {
+          "claim": "25x",
+          "source": "25x"
+        },
+        {
+          "claim": "0.5T",
+          "source": "0.5 trillion"
+        },
+        {
+          "claim": "128.4T",
+          "source": "128.4 trillion"
+        },
+        {
+          "claim": "250x",
+          "source": "250x"
+        },
+        {
+          "claim": "76%",
+          "source": "76%"
+        }
+      ]
+    },
+    "predictions": {
+      "total": 99,
+      "matched": 93,
+      "share": 0.9393939393939394,
+      "unmatched": [
+        "2,500 trillion",
+        "3x",
+        "2025%",
+        "2026%",
+        "35%",
+        "35%"
+      ],
+      "examples": [
+        {
+          "claim": "790T",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "0.5T",
+          "source": "0.5 trillion"
+        },
+        {
+          "claim": "128.4T",
+          "source": "128.4 trillion"
+        },
+        {
+          "claim": "250x",
+          "source": "250x"
+        },
+        {
+          "claim": "790T",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        },
+        {
+          "claim": "25x",
+          "source": "25x"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "bytes": 433416,
+    "pages": 14,
+    "words": 7742,
+    "parts": {
+      "bodyWords": 5180,
+      "mentions2026": 131,
+      "predictionsHeading": "8. Predictions for 2027",
+      "predictionWords": 2562,
+      "labelledPredictions": 13,
+      "summaryHeading": "Executive summary",
+      "sourcesHeading": "Sources"
+    },
+    "charts": [
+      {
+        "page": 2,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          166,
+          553.1,
+          511.8
+        ]
+      },
+      {
+        "page": 3,
+        "kinds": [
+          "bars",
+          "pie"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          323.5,
+          553.1,
+          546.3
+        ]
+      },
+      {
+        "page": 4,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          429.3,
+          553.1,
+          748.8
+        ]
+      },
+      {
+        "page": 5,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          425.5,
+          553.1,
+          799.8
+        ]
+      },
+      {
+        "page": 6,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          462.3,
+          553.1,
+          720.3
+        ]
+      },
+      {
+        "page": 7,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          504.3,
+          553.1,
+          799.8
+        ]
+      },
+      {
+        "page": 8,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          460,
+          553.1,
+          799.8
+        ]
+      },
+      {
+        "page": 10,
+        "kinds": [
+          "pie"
+        ],
+        "source": "vector",
+        "bbox": [
+          42,
+          44.9,
+          553.5,
+          470.9
+        ]
+      }
+    ],
+    "chartPages": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10
+    ],
+    "fonts": [
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+Inter-Italic",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+Inter-Italic",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+Inter-Italic",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+Inter-Italic",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+Inter-Italic",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "EAAAAA+LiberationMono",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "FAAAAA+LiberationSans",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "GAAAAA+Inter-SemiBold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "GAAAAA+Inter-SemiBold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "GAAAAA+Inter-SemiBold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "GAAAAA+Inter-SemiBold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "GAAAAA+Inter-SemiBold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+Inter-Italic",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "HAAAAA+Inter-Medium",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "GAAAAA+Inter-SemiBold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+Inter-Regular",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+Inter-Bold",
+        "type": "Type 3",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "IAAAAA+LiberationMono-Bold",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      }
+    ],
+    "ink": [
+      0.1807,
+      0.1735,
+      0.1939,
+      0.1895,
+      0.1595,
+      0.2021,
+      0.141,
+      0.1553,
+      0.184,
+      0.2265,
+      0.2265,
+      0.171,
+      0.1497,
+      0.1329
+    ]
+  },
+  "images": {
+    "text": "text.txt",
+    "pages": [
+      "pages/page-01.jpg",
+      "pages/page-02.jpg",
+      "pages/page-03.jpg",
+      "pages/page-04.jpg",
+      "pages/page-05.jpg",
+      "pages/page-06.jpg",
+      "pages/page-07.jpg",
+      "pages/page-08.jpg",
+      "pages/page-09.jpg",
+      "pages/page-10.jpg",
+      "pages/page-11.jpg",
+      "pages/page-12.jpg",
+      "pages/page-13.jpg",
+      "pages/page-14.jpg"
+    ],
+    "thumbs": [
+      "thumbs/page-01.jpg",
+      "thumbs/page-02.jpg",
+      "thumbs/page-03.jpg",
+      "thumbs/page-04.jpg",
+      "thumbs/page-05.jpg",
+      "thumbs/page-06.jpg",
+      "thumbs/page-07.jpg",
+      "thumbs/page-08.jpg",
+      "thumbs/page-09.jpg",
+      "thumbs/page-10.jpg",
+      "thumbs/page-11.jpg",
+      "thumbs/page-12.jpg",
+      "thumbs/page-13.jpg",
+      "thumbs/page-14.jpg"
+    ]
+  },
+  "missingTools": []
+}

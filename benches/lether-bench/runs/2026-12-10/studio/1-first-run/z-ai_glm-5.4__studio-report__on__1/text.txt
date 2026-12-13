@@ -1,0 +1,837 @@
+The State of AI in 2026
+How models were actually used, and seven predictions for 2027
+Built only from the OpenRouter State of AI paper (December 2025), the October 2026 data recap
+and the 2026 editions of the Inferred data newsletter.
+
+790T
+
+76%
+
+57 to 70% 21%
+
+tokens served in
+
+of them from
+
+fall in the effective
+
+of all requests went
+
+October 2026
+
+agentic API keys
+
+price of a token
+
+to decision models
+
+Every figure is traceable to a file in sources/; the audit script checks the built PDF against them.
+December 2026
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+Contents
+How to read this report
+
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .2
+
+Executive summary . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+1. The volume line: 790 trillion tokens in a month . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2. Agents, and why caching became the price . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3. The price of a token fell by more than half
+
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . .6
+
+4. Open weights, Chinese labs and the spend gap . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+5. What the traffic does, and how often it moves . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+6. The 2025 baseline, for contrast . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+7. Seven predictions for 2027 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13
+8. Sources and method . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+Method . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+
+How to read this report
+This report describes how language models were used in 2026, and what that implies for 2027. Its only inputs are
+the files in sources/: the OpenRouter/​a16z State of AI paper of December 2025, which covers 2024 and 2025, and
+OpenRouter’s 2026 publications — the October 2026 data recap and six editions of the Inferred newsletter. Nothing
+else was used: no web access, no other data.
+Two kinds of statement appear, and they are marked differently.
+• Figures are numbers printed in a source. Each is tagged with the file it came from, in square brackets: [S] for
+
+the 2025 paper, [R] for the October 2026 recap, and [T], [C], [H], [P], [V] and [E] for the six newsletter
+editions. “Sources and method” lists the files behind each tag.
+• Predictions are labelled as such (P1 to P7), set in tinted boxes, and argued from the figures that precede them.
+
+They are the report’s own forecasts, not OpenRouter’s, and each states what would confirm it by the end of
+2027.
+Where two sources describe the same quantity differently — for example the open-weight share of tokens — the
+report quotes both rather than picking one. Quoted figures keep the precision of their source: an “about” or a range
+is reproduced as printed, and a figure derived by arithmetic from two published ones is flagged in the text.
+
+Built from sources/ — see “Sources and method”
+
+Page 2
+
+ber 2026 [R]
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+Executive summary
+OpenRouter, a routing layer over hundreds of model providers, served 790 trillion tokens
+in October 2026 — 37% more than in September and about 25 times its January volume
+[R]. That is the headline of the year: usage that grew roughly 250-fold in the twenty months
+to September 2026 [T] did not slow in the autumn.
+
+76%
+
+of tokens from agentic keys [R]
+
+57 to 70%
+
+fall in effective price [R]
+
+Four things changed in 2026, and each is measured, not asserted.
+• Agents took over the token stream. API keys classified as agentic consumed 76% of October tokens, about
+
+600 trillion of them, against 8% a year earlier [R]. Agents first used more tokens than humans on February 6 [C],
+and by the last week of September they were using about 7× as many [C]. Because an agent resends its context
+on every step, caching became the main cost lever: just under 90% of agentic tokens in September were cached
+reads [C], and the median cache hit rate rose from 76.1% in June to over 90% in October [R].
+• The effective price of a token halved again. The blended price fell from $1.21 to $0.52 per million tokens for
+
+closed-weight models and from $0.28 to $0.084 for open weights, so the gap between them widened from 4.3×
+to 6.2× [R]. Over the year the price fell 57 to 70% [R].
+• Open weights won the tokens, not the money. Open-weight models took a majority of paid tokens from April
+
+2026, peaked at 79% in early July and have held above 62% since [T]; after three closed launches knocked them
+to 52% in the week of September 28, they were back above 70% two weeks later, mostly on DeepSeek V4.1
+Flash [R]. But open weights still take only about a quarter of paid spend, up from 11% in January [R], and closed
+labs kept 73% of spend in September against 89% in the week of January 5 [T].
+• Workloads became portfolios. The average organisation used 12 models in September, up from 9 a year
+
+earlier, yet still sent 66% to 68% of its requests to its top model [P]. Roughly half of organisations changed their
+top model every month, and about three-quarters of those moves crossed labs [P]. A quarter of requests ran on
+superseded versions of their own model family [V].
+The 2025 paper supplies the baseline: open-weight models reached about a third of usage by late 2025 [S], roleplay
+took about 52% of open-weight usage [S], and programming grew from about 11% of tokens in early 2025 to over
+50% by the end of the year [S]. A year later the open-weight share of tokens is roughly double that, and the
+workload that dominates it is coding and agent work rather than roleplay [R].
+The seven predictions that follow are argued in full at the end of the report. In brief: monthly volume keeps growing
+(P1); agents pass 90% of tokens (P2); open weights reach about a third of spend (P3); decision models reach 30% of
+requests (P4); the effective price of a token falls below $0.40 for closed weights (P5); model churn stays high and
+portfolios keep growing (P6); and cache reads approach 95% of agentic tokens (P7).
+Every number above is printed in a source file and is checked against it by audit_report.py. The predictions are labelled as
+predictions wherever they appear.
+
+Built from sources/ — see “Sources and method”
+
+Page 3
+
+21
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+1. The volume line: 790 trillion tokens in a month
+October 2026 was the largest month in OpenRouter’s history: 790T tokens, up 37% from September and a startling
+25× from January [R]. The recap attributes the month to broad growth plus three releases — the refresh of
+DeepSeek V4.1 Flash and the introduction of Haiku 5.5 and the rest of the Claude 5.5 family [R] — but the more
+important fact is the base: this is a platform whose weekly volume went from 0.5 trillion tokens in the week of
+January 13, 2025 to 128.4 trillion in the week of September 14, 2026, roughly a 250× increase in 20 months [T].
+Two cautions belong with that number. First, tokens are prompt plus completion counts [R], so part of the growth is
+richer requests rather than more users: the 2025 paper measured average prompts growing roughly fourfold, from
+around 1.5K to over 6K tokens, completions from about 150 to 400, and mean sequence length from under 2,000
+tokens in late 2023 to over 5,400 by late 2025 [S]. Second, the weekly series is not smooth: the newsletter that
+published it notes discounts, stealth launches and capability jumps along the curve [T].
+
+Agents went from a sliver to three quarters of all tokens
+100%
+human + mixed keys
+
+human + mixed keys
+
+about 600T tokens
+
+76%
+0
+
+8%
+October 2025
+
+October 2026
+
+Source: October 2026 data recap, 'Agents consume 76% of all tokens' (OpenRouter). Bars show the agentic share of monthly tokens; the remainder is human and mixed
+
+Figure 1. Agentic share of monthly tokens, October 2025 and October 2026. Source: October 2026 data recap [R].
+
+The composition of that volume changed faster than its size. In October 2025 agentic keys took 8% of tokens; a
+year later they took 76%, about 600T tokens [R]. Section 2 takes that shift as its subject, because it explains most of
+the other numbers in this report — the cache rates, the price falls and the shape of model competition.
+
+Built from sources/ — see “Sources and method”
+
+Page 4
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+2. Agents, and why caching became the price
+OpenRouter classifies every API key as agentic, human or mixed each month, using a weighted classifier over
+seven signals: tool-call rate, input-to-output ratio, turns per request, cache hit rate, tools offered per request, time
+between requests and cancel rate. A score of 0.50 or more counts as agentic, 0.25 to 0.49 as mixed, below 0.25 as
+human [R]. On that measure, agents first used more tokens than humans on February 6 [C], and by the last week of
+September 2026 they used about 7× as many [C]. In October they took 76% of all tokens, about 600T [R].
+The economics follow from the shape of the traffic. An agent resends its whole context on every step — system
+prompt, tool definitions, files already read, the history of every tool call — and adds only a little new information,
+asking for a short reply. In September, cached prompt tokens were just under 90% of all agentic tokens; novel
+prompt tokens made up most of the rest and output plus reasoning was about 1% [C]. In January the cached share
+was closer to 60% [C]. Human traffic is the opposite: output and reasoning take around 12% of human tokens,
+because people want to read answers [C].
+
+Caching improved at every layer of the stack
+
+Median inference provider, agentic traffic
+
+44%
+January
+
+85%
+September
+
+Agentic tokens that were cache reads
+
+60%
+January
+
+90%
+September
+
+Average cache rate by model launch cohort
+
+54.8%
+Q2 2025
+
+88.2%
+Q3 2026
+cache hit rate, % of prompt tokens
+
+Source: 'Cache is Crucial' (Inferred 03) and the October 2026 data recap (OpenRouter). Cache hit rate is cached prompt tokens over prompt tokens.
+
+Figure 2. Cache hit rates before and after 2026’s optimisation, by provider, traffic type and model cohort. Sources: Cache is Crucial
+[C] and the October 2026 recap [R].
+
+The improvement happened at every layer. The median inference provider cached 44% of agentic prompt tokens in
+January and 85% by September, when 11 of 54 providers cleared 90%; in January only 2 of 35 had, and both on
+tiny volume [C]. Model cohorts improved too: models launched in Q3 2026 averaged an 88.2% cache rate on
+agentic workloads, against 54.8% for models launched in Q2 2025 [C]. By October most providers served cached
+prefixes for 85 to 97% of agentic prompt tokens, and the median cache hit rate had risen from 76.1% in June to over
+90% [R].
+What a cached token costs
+
+Cached tokens are cheap. On current frontier models from Anthropic, OpenAI and Google, a cache read costs a
+tenth of a fresh input token and a fiftieth of an output token [C]. Claude Sonnet 5, for example, charges $2 per
+million input tokens, $10 per million output tokens and $0.20 per million cached tokens, at list prices as of October
+7, 2026 [C]. On that price sheet, a million agentic tokens — roughly 87% cached, 12% novel prompt, 1% output —
+cost about $0.51, while the same million tokens with no caching would cost about $2.08, four times as much [C].
+Cached tokens are nearly nine in ten agentic tokens but only about a third of the bill [C].
+That is why the effective price of a token, which is billed usage divided by tokens, can fall without any list-price
+cut: the cache hit rate is part of the price. The next section shows the size of the fall.
+
+Built from sources/ — see “Sources and method”
+
+Page 5
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+3. The price of a token fell by more than half
+The blended price per million tokens fell from $1.21 to $0.52 for closed-weight models and from $0.28 to $0.084
+for open weights between January and October 2026, so the gap between them widened from 4.3× to 6.2× [R].
+Measured across the year, the effective price fell 57 to 70% [R]: 57% for closed weights and 70% for open weights
+[M].
+
+The effective price of a token fell by more than half in 2026
+price gap 4.3× in January, 6.2× in October
+
+$ per 1M tokens
+1.25
+
+$1.21
+
+1.00
+0.75
+
+$0.52
+0.50
+
+$0.28
+0.25
+
+$0.084
+
+0.00
+
+January
+
+Closed weights
+
+October
+
+January
+
+October
+
+Open weights
+
+Source: October 2026 data recap, 'Effective price per token fell 57 to 70% since January' (OpenRouter). Billed usage over prompt plus completion tokens.
+
+Figure 3. Effective price per million tokens, January and October 2026, closed and open weights. Source: October 2026 data recap
+[R].
+
+OpenRouter is careful about what moves this number. The effective price can change because list prices change,
+because the model mix changes, or because the cache hit rate per session changes [R]. The August drop in
+closed-weight prices, for example, was mostly a mix shift: GPT-5.6 Luna, at about $0.07 per million tokens,
+became the most used paid closed model in the days after its launch [R]. A single cheap model moving a
+platform-wide average is a warning against reading the series as a pure price index.
+The 2025 benchmark: inelastic demand
+
+The 2025 paper put a median cost of $0.73 per 1M tokens across categories [S] and found demand strikingly
+inelastic: a 10% decrease in price corresponded to only about a 0.5–0.7% increase in usage [S]. Its model-level map
+showed the same segmentation from the other side — efficient giants such as gemini-2.0-flash at $0.147 and
+deepseek-v3-0324 at $0.394 against premium leaders such as claude-3.7-sonnet at $1.963 and claude-sonnet-4 at
+$1.937, with long-tail models such as qwen-2-7b-instruct at $0.052 and granite-4.0-micro at $0.036, and premium
+specialists such as gpt-4 at $34.068 and gpt-5-pro at $34.965 [S].
+The 2026 figures extend that pattern rather than break it. Cheap models absorb volume — open weights hold most
+tokens while taking about a quarter of spend [R] — and expensive models keep the work where output quality
+matters more than the marginal token. What changed is the size of the gap: 6.2× in October against 4.3× in January
+[R].
+
+Built from sources/ — see “Sources and method”
+
+Page 6
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+4. Open weights, Chinese labs and the spend gap
+The open-weight share of paid tokens fell to 52% in the week of September 28, when Claude Opus 5.5, Sonnet 5.5
+and GPT-6.1 Sol all launched. Two weeks later it was back above 70%, primarily because of DeepSeek V4.1 Flash
+[R]. That dip and rebound is the clearest single illustration of the year: open weights now hold most token volume,
+and a major closed launch can interrupt that for about a fortnight but not reverse it.
+
+Open weights hold most tokens, but the lead was interrupted in late September
+share of paid tokens (%)
+100
+
+79%
+70%
+
+75
+
+50%
+
+52%
+
+50
+
+above 62% since July
+
+25
+
+0
+
+Jan
+
+Apr
+
+Jul
+
+Oct
+
+Dec
+
+February crossing, July peak and the late-September dip are the four published anchor points.
+Source: The Token State of Play (Inferred 01) and October 2026 data recap (OpenRouter). Paid traffic only; excludes free variants. Markers sit at the timings the sources
+
+Figure 4. Open-weight share of paid tokens, 2026. Lines connect the published anchor points; intermediate weekly values were not
+published. Sources: The Token State of Play [T] and the October 2026 recap [R].
+
+The longer series supports the same reading. Open-weight token share crossed 50% briefly in February and more
+permanently in April 2026, reached 79% in early July, its high point, and has held above 62% since [T]. On spend
+the picture is reversed: closed-weight models took 73% of spend in the second week of September against 89% in
+the week of January 5 [T], and open weights take about a quarter of paid spend, up from 11% in January [R].
+Who serves the tokens
+
+Chinese labs lead the open-weight wave: 69% of tokens on OpenRouter in the week to September 20 were from
+Chinese labs, against 72% being open-weight overall [T]. Labs outside the US and China have seen their share
+shrink from nearly 12% of weekly tokens at the start of 2025 to 2% [T]. Adoption is not only experimental: over
+40% of US startups on OpenRouter used DeepSeek in production, against a comparable figure of around 13% in
+January [T].
+Growth since May has been concentrated in a few labs. Z.ai’s monthly tokens grew about twentyfold and
+DeepSeek’s about twelvefold; on the spend side Z.ai’s grew about sixfold, Anthropic’s rose 76%, and MiniMax’s
+fell 20% even as its tokens grew [R]. Three open-weight labs — Moonshot AI, Z.ai and DeepSeek — saw monthly
+spend increase tenfold or more from January to August 2026, though together they are still only a high-single-digit
+share of all spend [T].
+Concentration inside the labs
+
+Each lab’s traffic concentrates in a few models, and the newest release usually takes over within a month [R]. By
+tokens, DeepSeek V4.1 Flash leads most coding and agent tasks; by spend, Claude Opus 5.5 leads most of the board
+[R]. In the two weeks to September 14, OpenAI models took 78% of combined OpenAI and Anthropic token usage
+[T], and just over 50% of combined spend in the week of September 7 [T].
+
+Built from sources/ — see “Sources and method”
+
+Page 7
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+Among open-weight inference providers, Together moved from 18th in June to first in October by tokens served;
+DeepSeek fell to ninth in September and returned to second with V4.1 Flash, and InferenceNet entered the top ten at
+fourth [R]. Serving open weights has become a market of its own, and it re-ranks monthly.
+
+Built from sources/ — see “Sources and method”
+
+Page 8
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+5. What the traffic does, and how often it moves
+Programming became the dominant workload of 2025: programming queries were roughly 11% of total token
+volume in early 2025 and exceeded 50% in recent weeks [S]. Anthropic’s Claude series held more than 60% of
+programming-related spend for most of that period, OpenAI expanded from roughly 2% to about 8%, and Google
+held approximately 15% [S]. A year later the leadership of specific coding tasks belongs to an open-weight model.
+By tokens in October 2026, DeepSeek V4.1 Flash led code generation with 23% of task tokens, shell execution with
+24%, debugging with 19%, multi-step planning with 18%, tool dispatch with 17% and web search with 15% [R].
+Switch to spend and Claude Opus 5.5 leads most of the board [R]. Other leaders in the recap include TypeSafe Jev
+1.13, the decision model, with 14% of classification tokens, and Step 5 Preview with 67% of summarization tokens
+[R].
+
+Coding and agent work change models most often
+General coding
+
+53%
+
+Multi-step planning
+
+50%
+
+Frontend work
+
+49%
+
+Agent workflow execution
+
+45%
+
+Customer support
+Summarization
+Translation
+
+29 to 30%
+27%
+24%
+
+Source: Inferred 04, 'Model portfolios' (OpenRouter). Accounts switching their top model for a task, on average each month, June to September 2026.
+
+Figure 5. Share of accounts changing their top model for a task, average per month, June to September 2026. Source: Model
+portfolios [P].
+
+Decision models: a new category at scale
+
+Decision models — System One models in TypeSafe’s nomenclature — judge a narrow question such as routing,
+moderation or a yes-or-no check. They were born as a category in mid-September 2026 and rose to 21% of all
+requests by the week of October 26 [R]. On tokens or spend they would take a much smaller slice of weekly traffic
+[R]: this is a category with many requests and short ones.
+Launches, portfolios and version lag
+
+The supply side explains part of the churn. 1.3 new models hit OpenRouter every day, and 40 models a month have
+launched so far this year [H]. Retention is falling: user cohorts from 2026 are less likely to be users of a given lab at
+9–12 weeks than those in 2025, and the decline is broad-based [H]. On the demand side, the average organisation
+used 12 models in September 2026, up from 9 a year earlier, with a median of about 6 and a 90th percentile of 28
+for AI-native startups, up from 18 [P].
+More models did not spread traffic evenly. The average AI-native startup sent 68% of requests to its top model and
+the average large org 66% [P] — a hub-and-spoke pattern in which one model carries two-thirds of the load and the
+rest split evaluations, specialised tasks, fallbacks and new launches [P]. Switching the hub is routine: in every
+month of the past year between 48% and 57% of these organisations had a different top model than the month
+before, and about three-quarters of those switches crossed labs by September, against about two-thirds a year earlier
+[P].
+
+Built from sources/ — see “Sources and method”
+
+Page 9
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+Tasks differ in how often they move. General coding changed top model for 53% of accounts each month,
+multi-step planning 50%, frontend work 49% and agent workflow execution 45% [P]. Language and support tasks
+are stickier — translation 24%, summarization 27%, conversation and customer support 29 to 30% — and only 11
+to 15% of those moves crossed labs [P]. Sticky tasks are also more concentrated: for translation and summarization
+the top model handles 81 to 83% of an account’s requests for that task, against 64% for general coding [P].
+A separate lag sits inside model families. In the week to October 21, 24% of requests went to a model with a newer
+version in its own family, and those requests were 23% of spend; 30% of active accounts sent at least one request to
+a superseded model [V]. Only 17% of Claude Fable requests, 20% of Opus and 21% of Haiku went to an older
+version, against 54% of GPT Sol, 60% of Gemini Flash and 70% of Grok [V]. Adoption within a family is fast
+when the new version is cheaper — Haiku 5.5 had 73% of Haiku traffic within a week, Fable 5.1 reached 86% after
+four weeks and Opus 5.5 reached 80% [V] — and Haiku 5.5 is about 90% cheaper than Haiku 4.5 [V].
+Upgrading is usually cheaper in the frontier families: at list prices, Haiku 4.5 traffic would cost 90% less on Haiku
+5.5, GPT-5.6 Sol 55% less, Sonnet 4.6 36% less and Opus 5 33% less [V]. It is not cheaper everywhere: Kimi K3
+would cost 202% more than K2.6, DeepSeek V4.1 Flash 151% more than 0910, and Grok 4.7 138% more than 4.3
+[V]. OpenRouter estimates that users could save $229,000 a day by sending traffic through the latest in-family
+models [V].
+Latency is now a routed quantity
+
+In late October OpenRouter switched its routing engine from mostly price-first to a weighing of speed and
+reliability alongside price. Across the experiment, median time to first token fell 16.9%, the share of requests hitting
+a 429 roughly halved from about 6% to 2.5%, and cost per request rose 6.0% [E]. First tokens arrived sooner on 15
+of the 20 models tested, by as much as 42% on DeepSeek V3.1, and output tokens per second rose on 14 of the 20,
+by as much as 88% on Qwen3.8 27B [E]. A quarter of open-weight requests still name their providers and another
+11% set an explicit sort [E], so part of the market opts out of the improvement — a sign that reliability, not price, is
+what buyers now purchase.
+
+Built from sources/ — see “Sources and method”
+
+Page 10
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+6. The 2025 baseline, for contrast
+The December 2025 paper analysed over 100 trillion tokens of real-world interactions [S]. Its picture of the market
+is recognisably the same one, a year younger: open-weight models reached approximately one-third of usage by late
+2025 [S], and Chinese open-source models went from a weekly share as low as 1.2% in late 2024 to nearly 30% of
+total usage among all models in some weeks, averaging 13.0% of weekly token volume over the year [S].
+Rest-of-world open models averaged 13.7% and proprietary models built outside China retained the largest share,
+70% on average [S].
+The author table from that study is the cleanest baseline for the open-weight wave. DeepSeek alone served more
+tokens than any other author — more than the next four combined — and eight of the ten largest authors by tokens
+were open-weight labs [S].
+
+2025 baseline: one open-weight lab served more tokens than any other author
+
+DeepSeek
+
+14.37
+
+Qwen
+
+5.59
+
+Meta LLaMA
+
+3.96
+
+Mistral AI
+
+2.92
+
+OpenAI
+
+1.65
+
+Minimax
+
+1.26
+
+Z-AI
+
+1.18
+
+TNGTech
+
+1.13
+
+MoonshotAI
+
+0.92
+
+Google
+
+0.82
+
+Source: State of AI (December 2025), Table 1, total token volume by model author, November 2024 to November 2025 (trillions of tokens).
+
+Figure 6. Total token volume by model author, November 2024 to November 2025, in trillions of tokens. Source: State of AI, Table 1
+[S].
+
+What open weights were used for has changed most. In 2025, roleplay took about 52% of open-source usage and
+programming roughly 15–20% [S]; by late 2025 roleplay traffic was almost evenly served by rest-of-world open
+models (43% in recent weeks) and closed models (42% most recently), against May 2025, when closed models held
+approximately 70%, western open models 22% and Chinese open models 8% [S]. A year later the open-weight
+leader board is led by coding and agent tasks [R].
+Usage was already becoming agentic
+
+Reasoning models went from a negligible slice of usage in early 2025 to more than 50% of tokens [S]. Average
+prompts grew roughly fourfold, from around 1.5K to over 6K tokens, completions nearly tripled from about 150 to
+400, and programming requests routinely exceeded 20K input tokens [S]. Mean sequence length rose from under
+2,000 tokens in late 2023 to over 5,400 by late 2025 [S]. The 2026 agentic share is the continuation of that curve,
+not a break with it.
+
+Built from sources/ — see “Sources and method”
+
+Page 11
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+Geography and language
+
+Asia’s share of global spend rose from roughly 13% in the earliest weeks of the dataset to approximately 31% in the
+most recent period [S]. English accounted for 82.87% of tokens, Simplified Chinese 4.95%, Russian 2.47%,
+Spanish 1.43% and Thai 1.03%, with other languages together 7.25% [S]. The 2026 sources do not republish a
+language table, so those shares are the most recent measurement available in this collection.
+Retention: the “glass slipper”
+
+The paper’s retention analysis found that a small set of early cohorts keeps users long after later cohorts churn: the
+May 2025 Claude 4 Sonnet cohort and the June 2025 Gemini 2.5 Pro cohort retain approximately 40% of users at
+month 5, substantially higher than later cohorts [S]. The paper calls a durable workload–model fit a “glass slipper”
+and notes a “boomerang” pattern for DeepSeek, where churned users return after trying alternatives [S]. The 2026
+retention data shows the same mechanism at lab level: from September to October, Google kept 78% of accounts
+that had sent it at least 100 paid requests, Anthropic 74% and OpenAI 74%, while the leading open-weight labs tend
+to retain less month over month [R].
+
+Built from sources/ — see “Sources and method”
+
+Page 12
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+7. Seven predictions for 2027
+Everything below is a prediction, not a figure from a source. Each one is argued from the 2025 and 2026
+measurements in the sections above, and each states the observation that would confirm it by the end of 2027. They
+are deliberately falsifiable: a reader can check them against the monthly recaps that OpenRouter publishes.
+Two conventions. Growth rates are compounded from published anchor points rather than extrapolated by eye. And where a
+prediction depends on a quantity that OpenRouter measures monthly, the confirming observation is the December 2027 recap,
+which will report the same series.
+
+PREDICTION P1 · Growth
+
+Monthly token volume will keep growing, and will at least triple during 2027.
+October 2026 volume was 790T tokens, up 37% from September and about 25× January [R]; weekly volume grew
+roughly 250× in the 20 months to September 2026 [T]. Compounding is the only assumption here: a tripling over
+twelve months is about 9.6% a month, well below the 37% single-month jump just observed and far below the average
+of the last twenty months. The 2025 paper shows part of this growth is richer requests — prompts roughly fourfold,
+sequences from under 2,000 to over 5,400 tokens [S] — and that mechanism has not run out, since context lengths and
+tool use keep rising. A fall to single-digit monthly growth would still leave 2027 volume above 2026’s.
+What would confirm it by the end of 2027: a December 2027 monthly total of at least 2,400T tokens, three times
+October 2026’s 790T [R].
+
+PREDICTION P2 · Agents
+
+Agentic API keys will pass 90% of tokens by the end of 2027.
+Agentic keys took 8% of tokens in October 2025 and 76% in October 2026, about 600T [R]. The crossover came on
+February 6 [C], and by the last week of September agents used about 7× the tokens of human keys [C]. OpenRouter
+itself expects the gap to keep widening [C]. Two mechanisms push the same way: agents resend long contexts, so each
+unit of work costs more tokens than a human conversation [C], and the cheapest models are being wired into exactly
+these loops — DeepSeek V4.1 Flash leads most coding and agent tasks by tokens [R]. The 90% level is one the cache
+already reaches: providers served cached prefixes for 85 to 97% of agentic prompt tokens in October [R].
+What would confirm it by the end of 2027: an agentic share of 90% or more of monthly tokens in a 2027 recap, on the
+same classifier thresholds of 0.50 for agentic [R].
+
+PREDICTION P3 · Open weights
+
+Open weights will take about a third of paid spend by the end of 2027, while keeping a
+majority of tokens.
+Open weights hold most tokens — above 62% since July, with a 79% peak in early July [T] — but only about a
+quarter of paid spend, up from 11% in January [R], and closed models kept 73% of spend in September against 89% in
+the week of January 5 [T]. The spend share has therefore been rising by roughly two points a month this year while the
+token share has been flat to up. Three open-weight labs grew monthly spend tenfold or more from January to August
+[T], Z.ai’s spend grew about sixfold since May and Anthropic’s rose 76% [R], so the absolute gap is closing from a
+small base. One third is the level at which the token and spend shares would still differ by about two to one, which is
+the pattern the data already shows.
+What would confirm it by the end of 2027: an open-weight share of paid spend of about 33% in a late-2027 monthly
+recap, with the token share still above 62% [T].
+
+Built from sources/ — see “Sources and method”
+
+Page 13
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+PREDICTION P4 · Decision models
+
+Decision models will reach at least 30% of all requests by the end of 2027.
+The category was born in mid-September 2026 and reached 21% of all requests by the week of October 26 [R] —
+about 21 points in six weeks. Even a sharp deceleration leaves room to reach 30% within a year, and the mechanism is
+structural: a decision model answers a narrow routing, moderation or yes-or-no question, which is exactly the call an
+agent makes between steps. On tokens and spend decision models would take a much smaller slice of weekly traffic
+[R], so their growth does not depend on token volume at all.
+What would confirm it by the end of 2027: a weekly request share of 30% or more for decision models in a 2027 recap
+[R].
+
+PREDICTION P5 · Price
+
+The effective price of a closed-weight token will fall below $0.40, and open weights below
+$0.06, by the end of 2027.
+Closed weights fell from $1.21 to $0.52 per million tokens between January and October 2026 and open weights from
+$0.28 to $0.084, a fall of 57 to 70% in ten months [R]. The gap between them widened from 4.3× to 6.2× [R]. Two of
+the three drivers identified by the recap are still running: the model mix keeps moving towards cheaper models such as
+GPT-5.6 Luna at about $0.07 per million tokens [R], and cache hit rates keep rising — the median went from 76.1% in
+June to over 90% in October [R], and a million agentic tokens cost about $0.51 against $2.08 uncached on the Sonnet
+5 price sheet [C]. Reaching $0.40 requires only that the closed price keeps falling at about half its 2026 rate.
+What would confirm it by the end of 2027: a monthly effective price below $0.40 for closed weights and below $0.06
+for open weights in a 2027 recap [R].
+
+PREDICTION P6 · Churn
+
+At least half of organisations will still change their top model every month, and the average
+portfolio will pass 14 models.
+Between 48% and 57% of organisations changed their top model each month of the past year, and about three-quarters
+of those switches crossed labs by September [P]. Portfolios grew from 9 to 12 models [P] while the top model kept
+66% to 68% of requests [P], so growth is at the edges, not the hub. Supply feeds this: 1.3 models a day, 40 a month
+[H], and cohorts from 2026 retain worse at 9–12 weeks than 2025 cohorts [H]. Sticky tasks exist — translation
+changes top model for only 24% of accounts and summarization 27% [P] — but they are a minority of spend, and
+coding, the largest workload, switches at 53% [P]. Fourteen models is 9 → 12 → 15 extended by one more year of the
+same growth.
+What would confirm it by the end of 2027: a portfolio average of 14 or more models per organisation and a monthly
+top-model switch rate of 50% or more in a 2027 edition of the portfolios analysis [P].
+
+Built from sources/ — see “Sources and method”
+
+Page 14
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+PREDICTION P7 · Caching
+
+Cache reads will approach 95% of agentic tokens, and the cost of a million agentic tokens
+will fall below $0.40 on frontier price sheets.
+Cached prompt tokens were just under 90% of agentic tokens in September 2026, from about 60% in January [C].
+Every layer improved at once: the median provider cache rate went from 44% in January to 85% in September [C],
+models launched in Q3 2026 averaged 88.2% against 54.8% for Q2 2025 cohorts [C], and the median cache hit rate
+rose from 76.1% in June to over 90% in October [R]. The economics push the same way, because a cache read costs a
+tenth of a fresh input token [C] and a million agentic tokens already cost about $0.51 against $2.08 uncached [C]. The
+remaining headroom is the 10% or so of agentic tokens that are still novel prompts and outputs.
+What would confirm it by the end of 2027: a cache share of 95% or more of agentic tokens and a Sonnet-class price
+sheet on which a million agentic tokens cost under $0.40 [C].
+
+Built from sources/ — see “Sources and method”
+
+Page 15
+
+The State of AI in 2026
+
+OpenRouter usage data
+
+8. Sources and method
+The report uses nine files, all supplied in sources/. Tags in the text refer to this table.
+Tag
+
+File
+
+What it is
+
+S
+
+sources/openrouter-state-of-ai.txt
+
+State of AI: An Empirical 100 Trillion Token Study with
+OpenRouter (OpenRouter / a16z, December 2025)
+
+R
+
+sources/2026/october-2026.md
+
+October 2026 data recap, 'Tokens rose 37% in October'
+(OpenRouter)
+
+M
+
+sources/2026/newsletter-october-monthly-reca
+p.md
+
+Inferred 07, 'October monthly recap' (OpenRouter, 12 November
+2026)
+
+T
+
+sources/2026/newsletter-the-token-state-of-pla
+y.md
+
+Inferred 01, 'The Token State of Play' (OpenRouter, 22 September
+2026)
+
+C
+
+sources/2026/newsletter-cache-is-crucial.md
+
+Inferred 03, 'Cache is Crucial' (OpenRouter, 8 October 2026)
+
+H
+
+sources/2026/newsletter-model-half-life.md
+
+Inferred 02, 'Model Half-Life' (OpenRouter, 1 October 2026)
+
+P
+
+sources/2026/newsletter-model-portfolios.md
+
+Inferred 04, 'Model portfolios' (OpenRouter, 15 October 2026)
+
+V
+
+sources/2026/newsletter-version-lag.md
+
+Inferred 05, 'Version lag' (OpenRouter, 23 October 2026)
+
+E
+
+sources/2026/newsletter-a-new-routing-engine.
+md
+
+Inferred 06, 'A new routing engine' (OpenRouter, 30 October
+2026)
+
+Method
+• No other inputs. Nothing outside these files was used: no network, no installed packages beyond the Python
+
+already on the machine, no external data. The PDF is generated by build_report.py with reportlab, and the
+charts are drawn as vector graphics from the same cited figures that appear in the prose.
+• Traceability. Every figure in the report is registered in report_data.py with a quotation from the file it came
+
+from. audit_report.py re-extracts the text of the built PDF and checks three things: that each quoted passage
+really occurs in its source file, that each registered value occurs in the PDF, and that no other number appears in
+the report that is not a registered figure, an axis tick, a date, a year or a labelled prediction.
+• Precision. Figures are reproduced as their source prints them, including rounding: “about 600T”, “57 to 70%”,
+
+“roughly 250×”. Where the report divides one published figure by another — the monthly growth rates implied
+by the 25× January-to-October increase, for instance — the arithmetic is shown in the prediction that uses it, and
+the result is labelled as derived.
+• Conflicting sources. The 2025 paper and the 2026 recaps measure open-weight share on different bases (all
+
+tokens in the paper, paid tokens in the recaps) over different windows, and their numbers differ accordingly. The
+report quotes each with its own basis rather than choosing between them.
+• What the sources cannot support. OpenRouter is one platform, and its own paper says its patterns are
+
+“indicative” rather than definitive: it cannot see enterprise usage, locally hosted models or closed internal
+systems [S]. The 2025 categories come from a 0.25% prompt sample classified with a confidence threshold of
+0.5 [S]. The 2026 agentic classification is a seven-signal heuristic applied per API key each month [R].
+Predictions extrapolate these measurements, so they inherit their limits.
+Rebuild the report with python3 build_report.py and check it with python3 audit_report.py.
+
+Built from sources/ — see “Sources and method”
+
+Page 16
+
+

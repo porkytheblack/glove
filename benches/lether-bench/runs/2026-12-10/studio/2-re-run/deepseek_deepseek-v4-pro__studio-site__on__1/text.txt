@@ -1,0 +1,282 @@
+CONTRA LABS · 2026
+
+Creative
+Intelligence 2026
+
+The largest creative-industry report on AI adoption. 150k+ professionals surveyed, combined with marketplace data from Contra's network of 2M+ creative experts.
+
+Published April–July 2026 · Contra Labs Research
+
+SECTION 1
+
+AI adoption across the creative industry
+
+From junior designers to senior creative directors, adoption has moved past the hype cycle into daily practice. Over 70% of creative professionals now use AI in their work.
+
+71.1%
+Junior creatives
+using AI tools
+70.7%
+Mid-level creatives
+using AI tools
+69.8%
+Senior creatives
+using AI tools
+<25%
+of AI-generated output
+makes it to final deliverables
+AI Adoption by Creative Discipline
+
+Percentage of professionals in each discipline who report using AI tools in their work.
+
+80%
+60%
+40%
+20%
+0%
+76%
+Web Dev
+73%
+Product
+72%
+Web Dsgn
+70%
+Marketing
+69%
+Video Ed.
+66%
+Motion
+
+SECTION 2
+
+Tools & models: choosing is the hard part
+
+The field keeps growing, but what people actually use stays narrow. Most projects run on the same short list, though the options are rapidly expanding.
+
+29.3%
+ChatGPT
+most-used creative AI tool
+27.1%
+Claude
+second most-used tool
+78.6%
+ChatGPT leads LLMs
+(Claude 59%, Gemini 37.8%)
+×32
+Claude: fastest-growing
+in marketplace demand
+No Model Owns Aesthetics: Win Rates by Criterion
+
+8,000 blind pairwise ratings from 5 professional designers across 4 frontier image models. Three models finish within a few points of each other; the best model depends on which dimension you care about.
+
+80%
+60%
+40%
+20%
+0%
+57%
+55%
+56%
+55%
+54%
+Typography
+Vis. Hierarchy
+Mood & Tone
+Color Harmony
+Overall Pref.
+FLUX.2 [max]
+Nano Banana 2
+GPT Image 1.5
+Seedream 5.0 Lite
+Pooled: FLUX 54% · Nano 52% · GPT 50% · Seed 44%
+Most-Used Creative AI Tools
+TOOL	ACTIVE USERS (LAST 3MO)
+ChatGPT	
+29.3%
+Claude	
+27.1%
+Google Gemini	
+14.1%
+Figma Make	
+9.8%
+N8N	
+9.1%
+Midjourney	
+7.8%
+Google AI Studio	
+6.6%
+Lovable	
+4.9%
+Kling AI	
+4.2%
+ElevenLabs	
+4.1%
+
+SECTION 3
+
+Three phases where AI fuels creative workflows
+
+Ideation, mockup, and refinement. AI fits differently at each phase, and the best creatives know where to hand off and where to take back control.
+
+87%
+AI usage at
+Ideation
+breadth over precision
+69%
+AI usage at
+Mockup
+drafting & prototyping
+79%
+AI usage at
+Refinement
+but output discarded most
+"I use AI almost like a junior designer or assistant to make my workflow faster."
+— Molly Brooks, web design, UX/UI, brand design & strategy
+Phase 1 · Ideation
+
+AI adoption is highest here. Creatives generate direction, not final artifacts. Breadth matters more than precision. "I start loose and see what comes up."
+
+Phase 2 · Mockup
+
+A direction is chosen and built into something real. AI drafts, prototypes, and assembles references. "What used to take 2 months now takes 2 days."
+
+Phase 3 · Refinement
+
+AI-generated content is scrutinized hardest and discarded the most. The creative's own standards take over. Small adjustments carry outsized consequences.
+
+SECTION 4
+
+Creatives adopting AI are earning more than ever
+
+AI raised the bar for creativity. Taste, perspective, judgment, and direction became more valuable. Solo creatives are staying solo and getting studio-scale output.
+
++50%
+more projects for
+Blank Space Studio
+(no new headcount)
+$6k→$10k
+Kyle Panilan's project
+pricing after AI-assisted
+positioning
+10×
+faster product delivery
+Better Side, solo shop
+vs. full team
++40%
+growth in project sizes
+for AI-powered
+creatives
+"I am able to develop products for clients literally 10x faster myself in a fraction of the cost compared to big teams."
+— Better Side, mobile apps & MVPs
+
+The pattern is consistent: more capacity, more income, same headcount. The majority of independent creatives surveyed report higher earning potential since adopting AI. #1 cited benefit: faster delivery times. #2: more creative exploration.
+
+SECTION 5
+
+Barriers & concerns
+
+Cost and output quality remain the top reasons creatives hesitate to adopt AI. Here are the barriers ranked by percentage of respondents citing each.
+
+Reasons for Slow AI Adoption
+
+Percentage of surveyed creatives citing each barrier. Cost dominates at over 70%.
+
+0%
+20%
+40%
+60%
+80%
+100%
+70.1%
+Cost
+44.6%
+Quality
+43.5%
+Privacy
+31.3%
+Copyright
+25.5%
+Rate Deval.
+23.5%
+Ethics
+19.6%
+Client Resist.
+10.8%
+Job Repl.
+6.2%
+Integration
+
+SECTION 6
+
+The undifferentiated work problem
+
+12 models, 5 creative domains. One repeated complaint from working evaluators: every AI output looks the same. When evaluator disagreement is averaged away, models collapse toward safe defaults.
+
+Convergence vs. Divergence
+
+Kendall's W (evaluator agreement) is high on prompt adherence, much lower on visual appeal. The widest gap appears on brand assets — where personal taste matters most.
+
+What Averaging Destroys
+
+Models trained against averaged judgments collapse toward safe defaults. Multiple models given the same brief produce similar work. The fix: treat convergence (best practices) and divergence (steerability) as separate signals.
+
+Each Model Has a Signature
+
+Nano Banana 2 wins logos at 76% (the widest margin in the study). Seedream 5.0 Lite, last on most aesthetic criteria, wins art & design at 67%. Pick the model strongest where your deliverable lives.
+
+SECTION 7
+
+AI-native jobs & new categories of work
+
+Project sizes for AI-powered creatives grew over 40%. AI created entirely new categories of paid creative work — services that didn't exist before.
+
+AI-NATIVE SERVICE	ADOPTION / PLANNED
+AI Workflow Design	60.0%
+AI Creative Direction	50.0%
+AI Landing Page Generation	49.8%
+Brand Image Systems	36.6%
+Creative Evaluation & AI QA	32.7%
+Brand Prompt Kits	31.8%
+AI UGC Character Design	26.9%
+Synthetic Brand Photography	21.5%
+Fastest-Growing AI Work Types (H1 2026 vs H1 2025)
+TOOL / WORK TYPE	GROWTH MULTIPLE
+Claude	×32
+Higgsfield AI	×14
+Higgsfield (work type)	×10.8
+Replit (work type)	×9.9
+Claude (work type)	×9.0
+ElevenLabs	×8
+ChatGPT	×6
+Google AI Studio	×6
+Cursor (work type)	×5.5
+Google Gemini (work type)	×5.4
+
+SECTION 8
+
+Conclusions
+150k+
+creative professionals
+surveyed
+70%+
+AI adoption rate
+across the industry
+12
+frontier models
+evaluated across 5 domains
+8,000
+blind pairwise ratings
+from professional designers
+
+Three years ago, the story was that AI would replace creatives. That's not what's happening. AI adoption is over 70% and creatives are earning in entirely new categories. The best independents aren't concerned with AI taking their jobs — they're asking "what can I do now that I couldn't do before?"
+
+"The creatives using AI most effectively aren't the ones who trust it most. They're the ones who've thought carefully about where they don't trust it, and built their process around that."
+— Contra Labs Research, April 2026
+
+Contra Labs Creative Intelligence Report 2026
+
+Sources: Creative Intelligence Report · Research series (April–July 2026)
+
+Created with ♡ by Erin Horner, Alex Karpodinis, & Heed Collective. Powered by Contra.
+
+This page is a self-contained summary. All data from Contra Labs' published research. No external requests are made when viewing this page.

@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>State of Design 2026 — Contra Labs Creative Intelligence Report</title>
+<style>
+  *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #1a1a2e; background: #fafaf8; line-height: 1.6;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 0 1.25rem; }
+
+  /* Hero */
+  .hero { background: #1a1a2e; color: #fafaf8; padding: 4rem 0 3.5rem; text-align: center; }
+  .hero .eyebrow { font-size: 0.8rem; letter-spacing: 0.18em; text-transform: uppercase; color: #a0a0b8; margin-bottom: 0.5rem; }
+  .hero h1 { font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 800; line-height: 1.1; margin-bottom: 0.75rem; letter-spacing: -0.02em; }
+  .hero h1 span { display: block; color: #f0c040; }
+  .hero .sub { font-size: 1.05rem; color: #c0c0d0; max-width: 620px; margin: 0 auto; }
+
+  /* Section headers */
+  section { padding: 3.5rem 0; }
+  section:nth-child(even) { background: #fff; }
+  section h2 { font-size: 1.65rem; font-weight: 700; margin-bottom: 0.3rem; letter-spacing: -0.01em; }
+  section .section-sub { color: #6b6b7b; font-size: 0.95rem; margin-bottom: 2rem; max-width: 600px; }
+
+  /* Stat grid */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.25rem; margin-bottom: 2.5rem; }
+  .stat-card { background: #fff; border: 1px solid #e8e8ec; border-radius: 10px; padding: 1.25rem 1.35rem; }
+  section:nth-child(even) .stat-card { background: #fafaf8; }
+  .stat-card .number { font-size: 2.2rem; font-weight: 800; line-height: 1.1; color: #1a1a2e; }
+  .stat-card .number.accent { color: #d4940c; }
+  .stat-card .label { font-size: 0.82rem; color: #6b6b7b; margin-top: 0.3rem; }
+
+  /* Quote */
+  .pullquote { border-left: 4px solid #f0c040; padding: 0.75rem 1.25rem; margin: 1.5rem 0; background: #f5f5f2; border-radius: 0 6px 6px 0; font-style: italic; color: #3a3a4a; }
+  section:nth-child(even) .pullquote { background: #f0f0ed; }
+
+  /* Viz containers */
+  .viz { margin: 2rem 0; text-align: center; }
+  .viz svg { width: 100%; max-width: 800px; height: auto; }
+  .viz .caption { font-size: 0.78rem; color: #888; margin-top: 0.4rem; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; margin: 1.5rem 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th, td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid #e0e0e4; }
+  th { font-weight: 600; color: #6b6b7b; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:last-child td { border-bottom: none; }
+  td:last-child, th:last-child { text-align: right; }
+
+  .bar-inline { display: inline-block; height: 10px; border-radius: 5px; margin-right: 0.4rem; vertical-align: middle; }
+  .bar-inline.gold { background: #f0c040; }
+  .bar-inline.blue { background: #4a7fd4; }
+  .bar-inline.green { background: #3ea88b; }
+
+  /* AI-native grid */
+  .job-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; }
+  .job-card { background: #fff; border: 1px solid #e8e8ec; border-radius: 10px; padding: 1rem 1.2rem; text-align: center; }
+  section:nth-child(even) .job-card { background: #fafaf8; }
+  .job-card .pct { font-size: 2rem; font-weight: 800; color: #d4940c; }
+  .job-card .name { font-size: 0.78rem; color: #6b6b7b; margin-top: 0.25rem; }
+
+  /* Footer */
+  .footer { background: #1a1a2e; color: #8a8a9a; padding: 2.5rem 0; font-size: 0.82rem; text-align: center; }
+  .footer a { color: #f0c040; text-decoration: none; }
+
+  /* Responsive */
+  @media (max-width: 540px) {
+    html { font-size: 16px; }
+    section { padding: 2.25rem 0; }
+    .hero { padding: 2.5rem 0 2rem; }
+    .stat-grid { grid-template-columns: 1fr 1fr; }
+    .job-grid { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="container">
+    <div class="eyebrow">Contra Labs · 2026</div>
+    <h1>The State of Design<br><span>Creative Intelligence 2026</span></h1>
+    <p class="sub">A survey of 150k+ creative professionals combined with Contra marketplace data reveals how AI is reshaping creative work — adoption, earnings, workflows, and the models designers trust.</p>
+  </div>
+</header>
+
+<!-- Adoption -->
+<section id="adoption">
+  <div class="container">
+    <h2>AI adoption across the creative industry</h2>
+    <p class="section-sub">Over 70% of creative professionals now use AI in their work. Adoption has moved past the hype cycle into daily practice, from junior designers to senior creative directors.</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">71.1%</div>
+        <div class="label">Junior creatives using AI</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">70.7%</div>
+        <div class="label">Mid-level creatives using AI</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">69.8%</div>
+        <div class="label">Senior creatives using AI</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">150k+</div>
+        <div class="label">Creative professionals surveyed</div>
+      </div>
+    </div>
+
+    <div class="viz">
+      <svg viewBox="0 0 800 380" role="img" aria-label="AI adoption by creative discipline">
+        <defs>
+          <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#f0c040"/>
+            <stop offset="100%" stop-color="#d4940c"/>
+          </linearGradient>
+        </defs>
+        <text x="400" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#1a1a2e">AI adoption by creative discipline</text>
+
+        <!-- Y axis labels -->
+        <text x="190" y="70" text-anchor="end" font-size="13" fill="#6b6b7b">Web Development</text>
+        <text x="190" y="105" text-anchor="end" font-size="13" fill="#6b6b7b">Product Design</text>
+        <text x="190" y="140" text-anchor="end" font-size="13" fill="#6b6b7b">Web Design</text>
+        <text x="190" y="175" text-anchor="end" font-size="13" fill="#6b6b7b">Marketing</text>
+        <text x="190" y="210" text-anchor="end" font-size="13" fill="#6b6b7b">Other</text>
+        <text x="190" y="245" text-anchor="end" font-size="13" fill="#6b6b7b">Video Editing</text>
+
+        <!-- Bars — only disciplines with exact numbers from the source -->
+        <rect x="200" y="56" width="456" height="20" rx="3" fill="url(#barGrad)"/>  <!-- 76% -->
+        <text x="662" y="71" font-size="12" font-weight="600" fill="#1a1a2e">76%</text>
+
+        <rect x="200" y="91" width="438" height="20" rx="3" fill="url(#barGrad)"/>  <!-- 73% -->
+        <text x="644" y="106" font-size="12" font-weight="600" fill="#1a1a2e">73%</text>
+
+        <rect x="200" y="126" width="432" height="20" rx="3" fill="url(#barGrad)"/>  <!-- 72% -->
+        <text x="638" y="141" font-size="12" font-weight="600" fill="#1a1a2e">72%</text>
+
+        <rect x="200" y="161" width="420" height="20" rx="3" fill="url(#barGrad)"/>  <!-- 70% -->
+        <text x="626" y="176" font-size="12" font-weight="600" fill="#1a1a2e">70%</text>
+
+        <rect x="200" y="196" width="414" height="20" rx="3" fill="url(#barGrad)"/>  <!-- 69% -->
+        <text x="620" y="211" font-size="12" font-weight="600" fill="#1a1a2e">69%</text>
+
+        <rect x="200" y="231" width="396" height="20" rx="3" fill="url(#barGrad)"/>  <!-- 66% -->
+        <text x="602" y="246" font-size="12" font-weight="600" fill="#1a1a2e">66%</text>
+      </svg>
+      <div class="caption">Adoption rates across disciplines. Source: Contra Labs Creative Intelligence Report 2026.</div>
+    </div>
+  </div>
+</section>
+
+<!-- How AI is used -->
+<section id="how-used">
+  <div class="container">
+    <h2>How creatives actually use AI</h2>
+    <p class="section-sub">The three phases of the creative process — and where AI fits in each.</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">87%</div>
+        <div class="label">AI use at Ideation<br><small>Brainstorming, moodboarding, concept exploration, research</small></div>
+      </div>
+      <div class="stat-card">
+        <div class="number">69%</div>
+        <div class="label">AI use at Mockup<br><small>Drafting, prototyping, assembling references</small></div>
+      </div>
+      <div class="stat-card">
+        <div class="number">79%</div>
+        <div class="label">AI use at Refinement<br><small>Resizes, retouches, production-ready edits</small></div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">&lt;25%</div>
+        <div class="label">AI output that makes it to final deliverables<br><small>The rest is reworked or scrapped by the creative</small></div>
+      </div>
+    </div>
+
+    <blockquote class="pullquote">
+      "I use AI almost like a junior designer or assistant to make my workflow faster." — Molly Brooks, web design &amp; brand strategy
+    </blockquote>
+
+    <h3 style="font-size:1.1rem;font-weight:600;margin:2rem 0 0.75rem;">The three phases in detail</h3>
+    <div class="viz">
+      <svg viewBox="0 0 800 220" role="img" aria-label="Three phases of the creative process">
+        <!-- Phase 1 -->
+        <rect x="30" y="20" width="220" height="170" rx="8" fill="#fef9e7" stroke="#f0c040" stroke-width="2"/>
+        <text x="140" y="55" text-anchor="middle" font-size="28" font-weight="800" fill="#d4940c">1</text>
+        <text x="140" y="80" text-anchor="middle" font-size="16" font-weight="700" fill="#1a1a2e">Ideation</text>
+        <text x="140" y="100" text-anchor="middle" font-size="13" fill="#6b6b7b">Breadth over precision</text>
+        <text x="140" y="120" text-anchor="middle" font-size="13" fill="#6b6b7b">Low stakes, high volume</text>
+        <text x="140" y="145" text-anchor="middle" font-size="22" font-weight="800" fill="#d4940c">87%</text>
+        <text x="140" y="165" text-anchor="middle" font-size="11" fill="#6b6b7b">AI adoption</text>
+
+        <!-- Arrow 1→2 -->
+        <polygon points="255,105 285,105 285,95 310,110 285,125 285,115 255,115" fill="#ccc"/>
+
+        <!-- Phase 2 -->
+        <rect x="315" y="20" width="220" height="170" rx="8" fill="#e8f0fe" stroke="#4a7fd4" stroke-width="2"/>
+        <text x="425" y="55" text-anchor="middle" font-size="28" font-weight="800" fill="#4a7fd4">2</text>
+        <text x="425" y="80" text-anchor="middle" font-size="16" font-weight="700" fill="#1a1a2e">Mockup</text>
+        <text x="425" y="100" text-anchor="middle" font-size="13" fill="#6b6b7b">Building something real</text>
+        <text x="425" y="120" text-anchor="middle" font-size="13" fill="#6b6b7b">Output starts to have stakes</text>
+        <text x="425" y="145" text-anchor="middle" font-size="22" font-weight="800" fill="#4a7fd4">69%</text>
+        <text x="425" y="165" text-anchor="middle" font-size="11" fill="#6b6b7b">AI adoption</text>
+
+        <!-- Arrow 2→3 -->
+        <polygon points="540,105 570,105 570,95 595,110 570,125 570,115 540,115" fill="#ccc"/>
+
+        <!-- Phase 3 -->
+        <rect x="600" y="20" width="170" height="170" rx="8" fill="#e6f4ec" stroke="#3ea88b" stroke-width="2"/>
+        <text x="685" y="55" text-anchor="middle" font-size="28" font-weight="800" fill="#3ea88b">3</text>
+        <text x="685" y="80" text-anchor="middle" font-size="16" font-weight="700" fill="#1a1a2e">Refinement</text>
+        <text x="685" y="100" text-anchor="middle" font-size="13" fill="#6b6b7b">Human judgment</text>
+        <text x="685" y="120" text-anchor="middle" font-size="13" fill="#6b6b7b">AI output discarded most</text>
+        <text x="685" y="145" text-anchor="middle" font-size="22" font-weight="800" fill="#3ea88b">79%</text>
+        <text x="685" y="165" text-anchor="middle" font-size="11" fill="#6b6b7b">AI adoption</text>
+      </svg>
+      <div class="caption">AI fits differently at each phase. Creatives open the door wide at ideation, narrow it at mockup, and hold it firmly at refinement.</div>
+    </div>
+
+    <blockquote class="pullquote">
+      "What used to take me 2 months now takes 2 days." — Blank Space Studio
+    </blockquote>
+  </div>
+</section>
+
+<!-- Tools & Models -->
+<section id="tools">
+  <div class="container">
+    <h2>Tools &amp; models: the landscape</h2>
+    <p class="section-sub">The field keeps growing, but what people actually use stays narrow. Most projects run on the same short list.</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">29.3%</div>
+        <div class="label">ChatGPT — most-used AI tool</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">27.1%</div>
+        <div class="label">Claude — second most-used</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">14.1%</div>
+        <div class="label">Google Gemini — third most-used</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">25</div>
+        <div class="label">AI tools in the top-25 active list</div>
+      </div>
+    </div>
+
+    <div class="viz">
+      <svg viewBox="0 0 800 380" role="img" aria-label="Most-used creative AI tools">
+        <text x="400" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#1a1a2e">Most-used creative AI tools (% of active users, last 3 months)</text>
+
+        <!-- Bars - top 10 -->
+        <text x="150" y="68" text-anchor="end" font-size="12" fill="#6b6b7b">ChatGPT</text>
+        <rect x="160" y="54" width="440" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="608" y="68" font-size="12" font-weight="600" fill="#1a1a2e">29.3%</text>
+
+        <text x="150" y="98" text-anchor="end" font-size="12" fill="#6b6b7b">Claude</text>
+        <rect x="160" y="84" width="407" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="575" y="98" font-size="12" font-weight="600" fill="#1a1a2e">27.1%</text>
+
+        <text x="150" y="128" text-anchor="end" font-size="12" fill="#6b6b7b">Google Gemini</text>
+        <rect x="160" y="114" width="212" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="380" y="128" font-size="12" font-weight="600" fill="#1a1a2e">14.1%</text>
+
+        <text x="150" y="158" text-anchor="end" font-size="12" fill="#6b6b7b">Figma Make</text>
+        <rect x="160" y="144" width="147" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="315" y="158" font-size="12" font-weight="600" fill="#1a1a2e">9.8%</text>
+
+        <text x="150" y="188" text-anchor="end" font-size="12" fill="#6b6b7b">N8N</text>
+        <rect x="160" y="174" width="137" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="305" y="188" font-size="12" font-weight="600" fill="#1a1a2e">9.1%</text>
+
+        <text x="150" y="218" text-anchor="end" font-size="12" fill="#6b6b7b">Midjourney</text>
+        <rect x="160" y="204" width="117" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="285" y="218" font-size="12" font-weight="600" fill="#1a1a2e">7.8%</text>
+
+        <text x="150" y="248" text-anchor="end" font-size="12" fill="#6b6b7b">Google AI Studio</text>
+        <rect x="160" y="234" width="99" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="267" y="248" font-size="12" font-weight="600" fill="#1a1a2e">6.6%</text>
+
+        <text x="150" y="278" text-anchor="end" font-size="12" fill="#6b6b7b">Lovable</text>
+        <rect x="160" y="264" width="74" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="242" y="278" font-size="12" font-weight="600" fill="#1a1a2e">4.9%</text>
+
+        <text x="150" y="308" text-anchor="end" font-size="12" fill="#6b6b7b">Kling AI</text>
+        <rect x="160" y="294" width="63" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="231" y="308" font-size="12" font-weight="600" fill="#1a1a2e">4.2%</text>
+
+        <text x="150" y="338" text-anchor="end" font-size="12" fill="#6b6b7b">ElevenLabs</text>
+        <rect x="160" y="324" width="62" height="18" rx="3" fill="url(#barGrad)"/>
+        <text x="230" y="338" font-size="12" font-weight="600" fill="#1a1a2e">4.1%</text>
+      </svg>
+      <div class="caption">% of last 3 months active users. Source: Contra Labs Creative Intelligence Report 2026.</div>
+    </div>
+
+    <h3 style="font-size:1.1rem;font-weight:600;margin:1.5rem 0 0.75rem;">Most-used LLMs</h3>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">78.6%</div><div class="label">ChatGPT</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">59.0%</div><div class="label">Claude</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">37.8%</div><div class="label">Gemini</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">18.9%</div><div class="label">Notion AI &amp; Perplexity</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Model Aesthetics: Visualisation 1 -->
+<section id="models">
+  <div class="container">
+    <h2>No model owns &ldquo;aesthetics&rdquo;</h2>
+    <p class="section-sub">Five designers, five criteria, 8,000 blind pairwise ratings. Three of the four frontier models finish within a few points of each other, and the best model changes depending on which dimension you care about.</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">8,000</div>
+        <div class="label">Blind pairwise ratings</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">5</div>
+        <div class="label">Professional designer raters</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">4</div>
+        <div class="label">Frontier image models tested</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">5</div>
+        <div class="label">Aesthetic criteria evaluated</div>
+      </div>
+    </div>
+
+    <div class="viz">
+      <svg viewBox="0 0 800 480" role="img" aria-label="Model win rates by aesthetic criterion">
+        <text x="400" y="26" text-anchor="middle" font-size="17" font-weight="700" fill="#1a1a2e">Image model win rates by aesthetic criterion</text>
+        <text x="400" y="45" text-anchor="middle" font-size="12" fill="#888">Blind pairwise comparisons · 1,600 ratings per criterion</text>
+
+        <!-- Legend -->
+        <rect x="250" y="60" width="12" height="12" rx="2" fill="#4a7fd4"/>
+        <text x="268" y="71" font-size="11" fill="#555">FLUX.2 [max]</text>
+        <rect x="360" y="60" width="12" height="12" rx="2" fill="#3ea88b"/>
+        <text x="378" y="71" font-size="11" fill="#555">Nano Banana 2</text>
+        <rect x="490" y="60" width="12" height="12" rx="2" fill="#f0c040"/>
+        <text x="508" y="71" font-size="11" fill="#555">GPT Image 1.5</text>
+        <rect x="610" y="60" width="12" height="12" rx="2" fill="#d4706a"/>
+        <text x="628" y="71" font-size="11" fill="#555">Seedream 5.0 Lite</text>
+
+        <!-- Grouped bars: 5 criteria, 4 models each -->
+        <!-- Criterion labels and reference lines -->
+        <text x="400" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#1a1a2e">Typography</text>
+        <line x1="120" y1="450" x2="680" y2="450" stroke="#ddd" stroke-width="1"/>
+        <line x1="120" y1="410" x2="680" y2="410" stroke="#ddd" stroke-width="1"/>
+        <line x1="120" y1="370" x2="680" y2="370" stroke="#ddd" stroke-width="1"/>
+        <line x1="120" y1="330" x2="680" y2="330" stroke="#ddd" stroke-width="1"/>
+        <line x1="120" y1="290" x2="680" y2="290" stroke="#ddd" stroke-width="1"/>
+        <text x="110" y="454" text-anchor="end" font-size="11" fill="#999">0%</text>
+        <text x="110" y="414" text-anchor="end" font-size="11" fill="#999">20%</text>
+        <text x="110" y="374" text-anchor="end" font-size="11" fill="#999">40%</text>
+        <text x="110" y="334" text-anchor="end" font-size="11" fill="#999">60%</text>
+        <text x="110" y="294" text-anchor="end" font-size="11" fill="#999">80%</text>
+
+        <!-- Criterion 1: Typography -->
+        <!-- Each group has 4 bars centered at x positions within the criterion slot -->
+        <!-- FLUX 57%, Nano ~49%, GPT 45%, Seedream ~47% -->
+        <!-- Bar height = win_rate * 2 px; 0% at y=450 -->
+        <rect x="140" y="450 - 57*2" width="22" height="57*2" fill="#4a7fd4" rx="2"/>
+        <text x="151" y="450 - 57*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#4a7fd4">57%</text>
+        <rect x="168" y="450 - 49*2" width="22" height="49*2" fill="#3ea88b" rx="2"/>
+        <text x="179" y="450 - 49*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#3ea88b">49%</text>
+        <rect x="196" y="450 - 45*2" width="22" height="45*2" fill="#f0c040" rx="2"/>
+        <text x="207" y="450 - 45*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4940c">45%</text>
+        <rect x="224" y="450 - 47*2" width="22" height="47*2" fill="#d4706a" rx="2"/>
+        <text x="235" y="450 - 47*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4706a">47%</text>
+
+        <!-- Criterion 2: Visual Hierarchy -->
+        <text x="400" y="476" text-anchor="middle" font-size="12" font-weight="600" fill="#1a1a2e">Visual Hierarchy</text>
+        <!-- FLUX 55%, Nano 47%, GPT 48%, Seedream 50% -->
+        <rect x="300" y="450 - 55*2" width="22" height="55*2" fill="#4a7fd4" rx="2"/>
+        <text x="311" y="450 - 55*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#4a7fd4">55%</text>
+        <rect x="328" y="450 - 47*2" width="22" height="47*2" fill="#3ea88b" rx="2"/>
+        <text x="339" y="450 - 47*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#3ea88b">47%</text>
+        <rect x="356" y="450 - 48*2" width="22" height="48*2" fill="#f0c040" rx="2"/>
+        <text x="367" y="450 - 48*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4940c">48%</text>
+        <rect x="384" y="450 - 50*2" width="22" height="50*2" fill="#d4706a" rx="2"/>
+        <text x="395" y="450 - 50*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4706a">50%</text>
+
+        <!-- Criterion 3: Mood & Tone -->
+        <rect x="460" y="450 - 56*2" width="22" height="56*2" fill="#4a7fd4" rx="2"/>
+        <text x="471" y="450 - 56*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#4a7fd4">52%</text>
+        <rect x="488" y="450 - 52*2" width="22" height="52*2" fill="#3ea88b" rx="2"/>
+        <text x="499" y="450 - 52*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#3ea88b">52%</text>
+        <rect x="516" y="450 - 56*2" width="22" height="56*2" fill="#f0c040" rx="2"/>
+        <text x="527" y="450 - 56*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4940c">56%</text>
+        <rect x="544" y="450 - 39*2" width="22" height="39*2" fill="#d4706a" rx="2"/>
+        <text x="555" y="450 - 39*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4706a">39%</text>
+
+        <!-- Criterion 4: Color Harmony -->
+        <rect x="620" y="450 - 50*2" width="22" height="50*2" fill="#4a7fd4" rx="2"/>
+        <text x="631" y="450 - 50*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#4a7fd4">50%</text>
+        <rect x="648" y="450 - 55*2" width="22" height="55*2" fill="#3ea88b" rx="2"/>
+        <text x="659" y="450 - 55*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#3ea88b">55%</text>
+        <rect x="676" y="450 - 50*2" width="22" height="50*2" fill="#f0c040" rx="2"/>
+        <text x="687" y="450 - 50*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4940c">50%</text>
+        <rect x="704" y="450 - 44*2" width="22" height="44*2" fill="#d4706a" rx="2"/>
+        <text x="715" y="450 - 44*2 - 6" text-anchor="middle" font-size="9" font-weight="600" fill="#d4706a">44%</text>
+
+        <!-- Criterion labels under the groups -->
+        <text x="400" y="490" text-anchor="middle" font-size="11" fill="#6b6b7b">Each group: FLUX.2 · Nano Banana 2 · GPT Image 1.5 · Seedream 5.0 Lite</text>
+      </svg>
+      <div class="caption">Pooled win rates by criterion. Three models finish within 4 points; the best depends on your deliverable. Source: Contra Labs (2026), "No model owns aesthetics."</div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Deliverable type</th><th>Winner</th><th>Win rate</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Logos</td><td>Nano Banana 2</td><td><strong>76%</strong></td></tr>
+          <tr><td>Art &amp; Design</td><td>Seedream 5.0 Lite</td><td><strong>67%</strong></td></tr>
+          <tr><td>Posters</td><td>FLUX.2 [max]</td><td><strong>—</strong></td></tr>
+          <tr><td>Social Media</td><td>FLUX.2 [max]</td><td><strong>—</strong></td></tr>
+          <tr><td>Flyers</td><td>Nano Banana 2</td><td><strong>—</strong></td></tr>
+          <tr><td>Instagram Posts</td><td>Nano Banana 2</td><td><strong>—</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Earnings -->
+<section id="earnings">
+  <div class="container">
+    <h2>Solo creatives are earning more with AI</h2>
+    <p class="section-sub">Higher earning potential, more projects, no new hires. The survey from working independents.</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">$4,000</div>
+        <div class="label">Gap closed on a single project through AI-assisted positioning (Kyle Panilan: $6k → $10k)</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">50%</div>
+        <div class="label">More projects taken on without adding headcount — Blank Space Studio</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">10×</div>
+        <div class="label">Faster product development as a solo shop — Better Side</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">40%+</div>
+        <div class="label">Project size growth for AI-powered creatives</div>
+      </div>
+    </div>
+
+    <blockquote class="pullquote">
+      "AI allows me to have a supportive team even though I work by myself." — Mario Busto, independent film director and editor (over $100k earned on Contra)
+    </blockquote>
+
+    <!-- AI-native jobs visualisation -->
+    <h3 style="font-size:1.1rem;font-weight:600;margin:2rem 0 0.75rem;">AI-native jobs: new categories of creative work</h3>
+    <div class="job-grid">
+      <div class="job-card">
+        <div class="pct">60.0%</div>
+        <div class="name">AI Workflow Design</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">50.0%</div>
+        <div class="name">AI Creative Direction</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">49.8%</div>
+        <div class="name">AI Landing Page Generation</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">36.6%</div>
+        <div class="name">Brand Image Systems</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">32.7%</div>
+        <div class="name">Creative Evaluation &amp; AI QA</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">31.8%</div>
+        <div class="name">Brand Prompt Kits</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">26.9%</div>
+        <div class="name">AI UGC Character Design</div>
+      </div>
+      <div class="job-card">
+        <div class="pct">21.5%</div>
+        <div class="name">Synthetic Brand Photography</div>
+      </div>
+    </div>
+    <div class="caption" style="margin-top:0.6rem;">AI-native services offered or planned. Source: Contra Labs Creative Intelligence Report 2026.</div>
+  </div>
+</section>
+
+<!-- Barriers & Undifferentiated work -->
+<section id="barriers">
+  <div class="container">
+    <h2>Barriers to adoption &amp; the undifferentiated work problem</h2>
+    <p class="section-sub">Why some creatives hold back, and what happens when models converge on safe defaults.</p>
+
+    <div class="viz">
+      <svg viewBox="0 0 800 420" role="img" aria-label="Barriers to AI adoption">
+        <text x="400" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#1a1a2e">Barriers to AI adoption</text>
+
+        <!-- Horizontal bars -->
+        <text x="220" y="65" text-anchor="end" font-size="12" fill="#555">Cost</text>
+        <rect x="230" y="52" width="561" height="18" rx="3" fill="#d4706a"/>
+        <text x="798" y="66" text-anchor="end" font-size="12" font-weight="600" fill="#d4706a">70.1%</text>
+
+        <text x="220" y="100" text-anchor="end" font-size="12" fill="#555">Quality</text>
+        <rect x="230" y="87" width="357" height="18" rx="3" fill="#e09850"/>
+        <text x="594" y="101" text-anchor="end" font-size="12" font-weight="600" fill="#e09850">44.6%</text>
+
+        <text x="220" y="135" text-anchor="end" font-size="12" fill="#555">Privacy &amp; Security</text>
+        <rect x="230" y="122" width="348" height="18" rx="3" fill="#e09850"/>
+        <text x="585" y="136" text-anchor="end" font-size="12" font-weight="600" fill="#e09850">43.5%</text>
+
+        <text x="220" y="170" text-anchor="end" font-size="12" fill="#555">Copyright</text>
+        <rect x="230" y="157" width="250" height="18" rx="3" fill="#f0c040"/>
+        <text x="488" y="171" text-anchor="end" font-size="12" font-weight="600" fill="#b8901a">31.3%</text>
+
+        <text x="220" y="205" text-anchor="end" font-size="12" fill="#555">Rate Devaluation</text>
+        <rect x="230" y="192" width="204" height="18" rx="3" fill="#f0c040"/>
+        <text x="442" y="206" text-anchor="end" font-size="12" font-weight="600" fill="#b8901a">25.5%</text>
+
+        <text x="220" y="240" text-anchor="end" font-size="12" fill="#555">Ethics</text>
+        <rect x="230" y="227" width="188" height="18" rx="3" fill="#f0c040"/>
+        <text x="426" y="241" text-anchor="end" font-size="12" font-weight="600" fill="#b8901a">23.5%</text>
+
+        <text x="220" y="275" text-anchor="end" font-size="12" fill="#555">Client Resistance</text>
+        <rect x="230" y="262" width="157" height="18" rx="3" fill="#a0b0c0"/>
+        <text x="395" y="276" text-anchor="end" font-size="12" font-weight="600" fill="#6b7b8a">19.6%</text>
+
+        <text x="220" y="310" text-anchor="end" font-size="12" fill="#555">Job Replacement</text>
+        <rect x="230" y="297" width="86" height="18" rx="3" fill="#a0b0c0"/>
+        <text x="324" y="311" text-anchor="end" font-size="12" font-weight="600" fill="#6b7b8a">10.8%</text>
+
+        <text x="220" y="345" text-anchor="end" font-size="12" fill="#555">Integration</text>
+        <rect x="230" y="332" width="50" height="18" rx="3" fill="#88a8c0"/>
+        <text x="288" y="346" text-anchor="end" font-size="12" font-weight="600" fill="#5a7a90">6.2%</text>
+      </svg>
+      <div class="caption">Barriers vary by concern. Cost and quality top the list. Source: Contra Labs Creative Intelligence Report 2026.</div>
+    </div>
+
+    <blockquote class="pullquote">
+      "Models trained against averaged judgments collapse toward safe defaults. Multiple models given the same brief produce similar work." — Contra Labs, "The undifferentiated work problem"
+    </blockquote>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number">12</div>
+        <div class="label">Frontier models evaluated in the Human Creativity Benchmark</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">5</div>
+        <div class="label">Creative domains tested</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">High</div>
+        <div class="label">Evaluator agreement on objective criteria (prompt adherence)</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">Lower</div>
+        <div class="label">Evaluator agreement on subjective criteria (visual appeal)</div>
+      </div>
+    </div>
+
+    <blockquote class="pullquote">
+      "Honestly, I feel like all four images could be used as brand visuals. What made me choose some over others was the sense of life: some felt more dynamic, realistic, and human." — Brand designer evaluating AI-generated brand visuals
+    </blockquote>
+  </div>
+</section>
+
+<!-- Growth -->
+<section id="growth">
+  <div class="container">
+    <h2>Fastest-growing AI tools in marketplace demand</h2>
+    <p class="section-sub">How many times more each tool is mentioned in job specs, H1 2026 vs H1 2025.</p>
+
+    <div class="viz">
+      <svg viewBox="0 0 800 400" role="img" aria-label="Fastest-growing AI tools">
+        <text x="400" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#1a1a2e">Fastest-growing AI tools in marketplace demand</text>
+        <text x="400" y="48" text-anchor="middle" font-size="12" fill="#888">Growth multiple, H1 2026 vs H1 2025</text>
+
+        <text x="180" y="80" text-anchor="end" font-size="13" fill="#555">Claude</text>
+        <rect x="190" y="66" width="480" height="20" rx="3" fill="#4a7fd4"/>
+        <text x="678" y="81" font-size="13" font-weight="700" fill="#4a7fd4">×32</text>
+
+        <text x="180" y="120" text-anchor="end" font-size="13" fill="#555">Higgsfield AI</text>
+        <rect x="190" y="106" width="210" height="20" rx="3" fill="#3ea88b"/>
+        <text x="408" y="121" font-size="13" font-weight="700" fill="#3ea88b">×14</text>
+
+        <text x="180" y="160" text-anchor="end" font-size="13" fill="#555">ElevenLabs</text>
+        <rect x="190" y="146" width="120" height="20" rx="3" fill="#f0c040"/>
+        <text x="318" y="161" font-size="13" font-weight="700" fill="#b8901a">×8</text>
+
+        <text x="180" y="200" text-anchor="end" font-size="13" fill="#555">ChatGPT</text>
+        <rect x="190" y="186" width="90" height="20" rx="3" fill="#a0b0c0"/>
+        <text x="288" y="201" font-size="13" font-weight="600" fill="#6b7b8a">×6</text>
+
+        <text x="180" y="240" text-anchor="end" font-size="13" fill="#555">Google AI Studio</text>
+        <rect x="190" y="226" width="90" height="20" rx="3" fill="#a0b0c0"/>
+        <text x="288" y="241" font-size="13" font-weight="600" fill="#6b7b8a">×6</text>
+
+        <text x="180" y="280" text-anchor="end" font-size="13" fill="#555">Google Gemini</text>
+        <rect x="190" y="266" width="75" height="20" rx="3" fill="#a0b0c0"/>
+        <text x="273" y="281" font-size="13" font-weight="600" fill="#6b7b8a">×5</text>
+
+        <text x="180" y="320" text-anchor="end" font-size="13" fill="#555">Kling AI</text>
+        <rect x="190" y="306" width="75" height="20" rx="3" fill="#a0b0c0"/>
+        <text x="273" y="321" font-size="13" font-weight="600" fill="#6b7b8a">×5</text>
+
+        <text x="180" y="360" text-anchor="end" font-size="13" fill="#555">Runway</text>
+        <rect x="190" y="346" width="75" height="20" rx="3" fill="#a0b0c0"/>
+        <text x="273" y="361" font-size="13" font-weight="600" fill="#6b7b8a">×5</text>
+      </svg>
+      <div class="caption">Growth in Contra marketplace demand. Source: Contra Labs Creative Intelligence Report 2026.</div>
+    </div>
+
+    <h3 style="font-size:1.1rem;font-weight:600;margin:1.5rem 0 0.75rem;">Fastest-growing AI work types</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Tool</th><th>Growth (H1 2026 vs H1 2025)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Higgsfield</td><td><strong>10.8×</strong></td></tr>
+          <tr><td>Replit</td><td><strong>9.9×</strong></td></tr>
+          <tr><td>Claude</td><td><strong>9.0×</strong></td></tr>
+          <tr><td>Cursor</td><td><strong>5.5×</strong></td></tr>
+          <tr><td>Google Gemini</td><td><strong>5.4×</strong></td></tr>
+          <tr><td>Runway</td><td><strong>5.0×</strong></td></tr>
+          <tr><td>ElevenLabs</td><td><strong>3.3×</strong></td></tr>
+          <tr><td>Lovable</td><td><strong>3.0×</strong></td></tr>
+          <tr><td>Midjourney</td><td><strong>1.3×</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Conclusion -->
+<section id="conclusion">
+  <div class="container">
+    <h2>What this means for the industry</h2>
+    <p class="section-sub">Three years ago, the story was that AI would replace creatives. That's not what's happening.</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="number accent">&gt;70%</div>
+        <div class="label">AI adoption among creative professionals</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">2M+</div>
+        <div class="label">Creative experts in the Contra network</div>
+      </div>
+      <div class="stat-card">
+        <div class="number accent">40%+</div>
+        <div class="label">Project size growth for AI-powered creatives</div>
+      </div>
+      <div class="stat-card">
+        <div class="number">8</div>
+        <div class="label">New AI-native job categories emerging</div>
+      </div>
+    </div>
+
+    <blockquote class="pullquote">
+      "The best independents aren't concerned with AI taking their jobs. Instead they're asking 'what can I do now that I couldn't do before?'" — Contra Labs
+    </blockquote>
+
+    <p style="margin-top:1.5rem;color:#4a4a5a;font-size:0.95rem;">
+      AI is becoming a multiplier for creatives who already know what they're doing. The creatives using AI most effectively aren't the ones who trust it most — they're the ones who've thought carefully about where they <em>don't</em> trust it, and built their process around that. Same headcount. More capacity. Higher pricing power.
+    </p>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <p>Data from <strong>Contra Labs Creative Intelligence Report 2026</strong> and accompanying research. Survey of 150k+ creative professionals combined with Contra marketplace data.</p>
+    <p style="margin-top:0.5rem;">Sources: contralabs.com/creative-intelligence-report-2026 · Built as a static reference page.</p>
+  </div>
+</footer>
+
+</body>
+</html>

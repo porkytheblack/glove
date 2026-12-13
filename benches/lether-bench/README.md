@@ -2,7 +2,9 @@
 
 A fixed suite of small, real coding tasks run through Lether (`packages/lether`), each followed by an independent check the harness runs itself. It is the measurement spec section 16.4 asks for: per task and in total, whether the task was solved, input and output tokens, cache-read share, model calls, tool calls by tool, wall time, completion-gate rounds, and the largest tool result.
 
-**No model measurement has been taken yet.** Every number produced so far comes from scripted reference solvers, and every output of a scripted run says so: "scripted (not a model measurement)". The token columns of a scripted run are estimates the script reports, not measurements of anything.
+**Recorded runs.** The suite, both capture-the-flag tiers and the studio tasks were run against eight models on 10 December 2026. Every report, transcript and deliverable from those runs, with the tables drawn from them and what was spent, is in [`runs/2026-12-10/`](runs/2026-12-10/README.md). `runs/` is committed; `results/`, the default `--out`, is git-ignored.
+
+Offline runs use scripted reference solvers, and every output of a scripted run says so: "scripted (not a model measurement)". The token columns of a scripted run are estimates the script reports, not measurements of anything.
 
 ## Running it
 
@@ -309,7 +311,7 @@ The tests (`tests/studio.test.ts`, no network, no model) use a made-up source se
 
 ## Limits
 
-- No model measurement has been taken. Whether the tasks discriminate between models, and what the targets look like on a real model, is unknown.
+- The recorded runs are one attempt per model per configuration. On the five code tasks the eight models solved 79 of 80 and then 80 of 80, so those tasks do not discriminate between these models; the capture-the-flag tiers and the studio tasks do.
 - The tasks are small (five to eight files). They test that the harness and the gate behave, and give a first baseline; they are not a broad coding benchmark.
 - Token figures for tool results are estimates (characters / 4).
 - Tasks run one at a time, so wall time includes nothing from other tasks, but it does include the machine's load.

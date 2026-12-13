@@ -1,0 +1,82 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-site",
+  "model": "openrouter/minimax/minimax-m4",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "startedAt": "2026-12-10T16:27:51.034Z",
+  "trace": "../minimax_minimax-m4__everything__studio-site__1.json",
+  "solved": false,
+  "acceptable": false,
+  "checkFailures": [
+    "the run failed: terminated",
+    "index-exists: site/index.html is missing"
+  ],
+  "error": "terminated",
+  "wallMs": 720286,
+  "modelCalls": 5,
+  "toolCalls": 13,
+  "tokens": {
+    "input": 56395,
+    "output": 25865,
+    "cacheRead": 32248
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-site",
+    "acceptable": false,
+    "checks": [
+      {
+        "id": "index-exists",
+        "hard": true,
+        "passed": false,
+        "evidence": "site/index.html is missing"
+      }
+    ],
+    "grounding": {},
+    "facts": {},
+    "images": {},
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "frontend-design"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {},
+    "tooling": [],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 0,
+      "any": false
+    },
+    "builds": 0,
+    "cutOff": 0,
+    "refused": [
+      "shell ls -la sources/research && wc -l sources/research/*.md sources/*.md"
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 0,
+    "tasksAdded": 0,
+    "completed": 0
+  },
+  "verify": {
+    "calls": 0,
+    "passed": 0
+  },
+  "deliverable": []
+}

@@ -1,0 +1,95 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-report",
+  "model": "openrouter/minimax/minimax-m4",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "vision": true,
+  "startedAt": "2026-12-10T16:47:35.853Z",
+  "trace": "../minimax_minimax-m4__everything__studio-report__1.json",
+  "solved": false,
+  "acceptable": false,
+  "checkFailures": [
+    "the run failed: Operation aborted",
+    "pdf-exists: out/state-of-ai-2026.pdf is missing or empty"
+  ],
+  "error": "Operation aborted",
+  "wallMs": 2400021,
+  "modelCalls": 25,
+  "toolCalls": 52,
+  "tokens": {
+    "input": 800634,
+    "output": 160897,
+    "cacheRead": 653876
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-report",
+    "acceptable": false,
+    "checks": [
+      {
+        "id": "pdf-exists",
+        "hard": true,
+        "passed": false,
+        "evidence": "out/state-of-ai-2026.pdf is missing or empty"
+      }
+    ],
+    "grounding": {},
+    "facts": {},
+    "images": {},
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "pdf",
+        "pdf"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {
+      "node": 4,
+      "python3": 4
+    },
+    "tooling": [
+      "html-to-pdf",
+      "libreoffice",
+      "pandoc",
+      "playwright"
+    ],
+    "looked": {
+      "rendered": 3,
+      "imageReads": 3,
+      "imageReadsRefused": 0,
+      "imagesSeen": 3,
+      "textReadBack": 0,
+      "any": false
+    },
+    "builds": 0,
+    "cutOff": 0,
+    "refused": [
+      "shell fc-list | grep -iE \"charter|inter|jetbrains|caladea|carlito\" | sed 's/:.*style=/ => /' | sort | head -60; echo; fc-match \"Bitstream Charter\"; fc-match \"Inter\"; fc-match \"Inter Display\"; fc-match",
+      "shell mkdir -p report/build && cd report/build && cat > t.html <<'EOF'\\n<!doctype html><html><head><meta charset=\\\"utf-8\\\"><style>\\n@page { size: Letter; margin: 20mm 18mm 18mm 18mm; }\\n@page :first {",
+      "shell node report/build/t.js && pdfinfo report/build/t.pdf | grep -E \"Pages|Page size\" && pdffonts report/build/t.pdf && pdftotext -layout report/build/t.pdf - | head -40 && pdftoppm -r 80 -png report"
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 1,
+    "tasksAdded": 4,
+    "completed": 0
+  },
+  "verify": {
+    "calls": 0,
+    "passed": 0
+  },
+  "deliverable": []
+}
