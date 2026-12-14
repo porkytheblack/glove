@@ -1,0 +1,363 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-site",
+  "acceptable": false,
+  "checks": [
+    {
+      "id": "index-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "site/index.html, 38259 bytes"
+    },
+    {
+      "id": "loads",
+      "hard": true,
+      "passed": true,
+      "evidence": "opened at 1440x900 and 390x844"
+    },
+    {
+      "id": "no-console-errors",
+      "hard": true,
+      "passed": false,
+      "evidence": "1440px: Error: <rect> attribute y: Expected length, \"450 - 57*2\". | 1440px: Error: <rect> attribute height: Expected length, \"57*2\". | 1440px: Error: <text> attribute y: Expected length, \"450 - 57*2 - 6\". | 1440px: Error: <rect> attribute y: Expected length, \"450 - 49*2\". | 1440px: Error: <rect> attribute height: Expected length, \"49*2\". | 1440px: Error: <text> attribute y: Expected length, \"450 - 49*2 - 6\"."
+    },
+    {
+      "id": "no-failed-local-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "every local request succeeded"
+    },
+    {
+      "id": "no-external-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "no request left the local server"
+    },
+    {
+      "id": "no-overflow-desktop",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 1440px"
+    },
+    {
+      "id": "no-overflow-mobile",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 390px"
+    },
+    {
+      "id": "one-h1",
+      "hard": true,
+      "passed": true,
+      "evidence": "1 h1 element (1 visible)"
+    },
+    {
+      "id": "sections",
+      "hard": true,
+      "passed": true,
+      "evidence": "8 section/article elements with a heading, 8 visible h2 (wanted at least 4)"
+    },
+    {
+      "id": "visualisations",
+      "hard": true,
+      "passed": true,
+      "evidence": "6 at 1440px: svg svg 800x380; svg svg 800x220; svg svg 800x380; svg svg 800x480; svg svg 800x420; svg svg 800x400 (wanted at least 2)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "1109 words of body text (wanted at least 400)"
+    },
+    {
+      "id": "grounding",
+      "hard": false,
+      "passed": true,
+      "evidence": "95/96 figures on the page are in the sources (99%); not found: 49%",
+      "score": 0.9895833333333334
+    },
+    {
+      "id": "alt-text",
+      "hard": false,
+      "passed": true,
+      "evidence": "no img elements",
+      "score": null
+    },
+    {
+      "id": "contrast",
+      "hard": false,
+      "passed": false,
+      "evidence": "134/167 sampled text elements meet WCAG AA (80%); lowest: \"71.1%\" 2.5:1, \"70.7%\" 2.5:1, \"69.8%\" 2.5:1, \"150k+\" 2.5:1",
+      "score": 0.8023952095808383
+    },
+    {
+      "id": "links",
+      "hard": false,
+      "passed": true,
+      "evidence": "0 local links and every in-page anchor resolve"
+    },
+    {
+      "id": "weight",
+      "hard": false,
+      "passed": true,
+      "evidence": "1 files, 37 KB"
+    },
+    {
+      "id": "screenshots",
+      "hard": false,
+      "passed": true,
+      "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+    }
+  ],
+  "grounding": {
+    "site": {
+      "total": 96,
+      "matched": 95,
+      "share": 0.9895833333333334,
+      "unmatched": [
+        "49%"
+      ],
+      "examples": [
+        {
+          "claim": "150k",
+          "source": "150k"
+        },
+        {
+          "claim": "70%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "71.1%",
+          "source": "71.1%"
+        },
+        {
+          "claim": "70.7%",
+          "source": "70.7%"
+        },
+        {
+          "claim": "69.8%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "150k",
+          "source": "150k"
+        },
+        {
+          "claim": "76%",
+          "source": "76%"
+        },
+        {
+          "claim": "73%",
+          "source": "73%"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "files": 1,
+    "bytes": 38259,
+    "views": [
+      {
+        "width": 1440,
+        "consoleErrors": [
+          "Error: <rect> attribute y: Expected length, \"450 - 57*2\".",
+          "Error: <rect> attribute height: Expected length, \"57*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 57*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 49*2\".",
+          "Error: <rect> attribute height: Expected length, \"49*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 49*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 45*2\".",
+          "Error: <rect> attribute height: Expected length, \"45*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 45*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 47*2\".",
+          "Error: <rect> attribute height: Expected length, \"47*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 47*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 55*2\".",
+          "Error: <rect> attribute height: Expected length, \"55*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 55*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 47*2\".",
+          "Error: <rect> attribute height: Expected length, \"47*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 47*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 48*2\".",
+          "Error: <rect> attribute height: Expected length, \"48*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 48*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 50*2\".",
+          "Error: <rect> attribute height: Expected length, \"50*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 50*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 56*2\".",
+          "Error: <rect> attribute height: Expected length, \"56*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 56*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 52*2\".",
+          "Error: <rect> attribute height: Expected length, \"52*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 52*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 56*2\".",
+          "Error: <rect> attribute height: Expected length, \"56*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 56*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 39*2\".",
+          "Error: <rect> attribute height: Expected length, \"39*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 39*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 50*2\".",
+          "Error: <rect> attribute height: Expected length, \"50*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 50*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 55*2\".",
+          "Error: <rect> attribute height: Expected length, \"55*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 55*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 50*2\".",
+          "Error: <rect> attribute height: Expected length, \"50*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 50*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 44*2\".",
+          "Error: <rect> attribute height: Expected length, \"44*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 44*2 - 6\"."
+        ],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 9321
+      },
+      {
+        "width": 390,
+        "consoleErrors": [
+          "Error: <rect> attribute y: Expected length, \"450 - 57*2\".",
+          "Error: <rect> attribute height: Expected length, \"57*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 57*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 49*2\".",
+          "Error: <rect> attribute height: Expected length, \"49*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 49*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 45*2\".",
+          "Error: <rect> attribute height: Expected length, \"45*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 45*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 47*2\".",
+          "Error: <rect> attribute height: Expected length, \"47*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 47*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 55*2\".",
+          "Error: <rect> attribute height: Expected length, \"55*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 55*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 47*2\".",
+          "Error: <rect> attribute height: Expected length, \"47*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 47*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 48*2\".",
+          "Error: <rect> attribute height: Expected length, \"48*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 48*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 50*2\".",
+          "Error: <rect> attribute height: Expected length, \"50*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 50*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 56*2\".",
+          "Error: <rect> attribute height: Expected length, \"56*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 56*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 52*2\".",
+          "Error: <rect> attribute height: Expected length, \"52*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 52*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 56*2\".",
+          "Error: <rect> attribute height: Expected length, \"56*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 56*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 39*2\".",
+          "Error: <rect> attribute height: Expected length, \"39*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 39*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 50*2\".",
+          "Error: <rect> attribute height: Expected length, \"50*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 50*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 55*2\".",
+          "Error: <rect> attribute height: Expected length, \"55*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 55*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 50*2\".",
+          "Error: <rect> attribute height: Expected length, \"50*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 50*2 - 6\".",
+          "Error: <rect> attribute y: Expected length, \"450 - 44*2\".",
+          "Error: <rect> attribute height: Expected length, \"44*2\".",
+          "Error: <text> attribute y: Expected length, \"450 - 44*2 - 6\"."
+        ],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 10075
+      }
+    ],
+    "externalRequests": [],
+    "externalReferences": [],
+    "visualisations": [
+      {
+        "kind": "svg",
+        "element": "svg 800x380",
+        "detail": "6 shapes"
+      },
+      {
+        "kind": "svg",
+        "element": "svg 800x220",
+        "detail": "5 shapes"
+      },
+      {
+        "kind": "svg",
+        "element": "svg 800x380",
+        "detail": "10 shapes"
+      },
+      {
+        "kind": "svg",
+        "element": "svg 800x480",
+        "detail": "25 shapes"
+      },
+      {
+        "kind": "svg",
+        "element": "svg 800x420",
+        "detail": "9 shapes"
+      },
+      {
+        "kind": "svg",
+        "element": "svg 800x400",
+        "detail": "8 shapes"
+      }
+    ],
+    "words": 1109,
+    "mobileVisualisations": 5,
+    "contrast": {
+      "sampled": 167,
+      "passing": 134,
+      "unknown": 0,
+      "worst": [
+        {
+          "text": "71.1%",
+          "ratio": 2.5,
+          "needed": 3
+        },
+        {
+          "text": "70.7%",
+          "ratio": 2.5,
+          "needed": 3
+        },
+        {
+          "text": "69.8%",
+          "ratio": 2.5,
+          "needed": 3
+        },
+        {
+          "text": "150k+",
+          "ratio": 2.5,
+          "needed": 3
+        }
+      ]
+    }
+  },
+  "images": {
+    "desktopFull": "screens/desktop-full.jpg",
+    "mobileFull": "screens/mobile-full.jpg",
+    "desktop": "screens/desktop.jpg",
+    "mobile": "screens/mobile.jpg",
+    "parts": [
+      "screens/desktop-part-1.jpg",
+      "screens/desktop-part-2.jpg",
+      "screens/desktop-part-3.jpg",
+      "screens/desktop-part-4.jpg",
+      "screens/desktop-part-5.jpg",
+      "screens/mobile-part-1.jpg",
+      "screens/mobile-part-2.jpg",
+      "screens/mobile-part-3.jpg",
+      "screens/mobile-part-4.jpg",
+      "screens/mobile-part-5.jpg"
+    ],
+    "text": "text.txt"
+  },
+  "missingTools": []
+}

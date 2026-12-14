@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The state of design, 2026 — a reading of Contra Labs' Creative Intelligence Report</title>
+<meta name="description" content="What Contra Labs' Creative Intelligence Report 2026 found about AI adoption, tools, workflow and earnings in creative work, with its figures and charts.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2316201C'/%3E%3Crect x='6' y='20' width='20' height='4' fill='%23B9362A'/%3E%3Crect x='6' y='13' width='14' height='4' fill='%23B9362A'/%3E%3Crect x='6' y='6' width='9' height='4' fill='%23B9362A'/%3E%3C/svg%3E">
+<style>
+/* ---------- tokens ---------- */
+:root {
+  --paper: #EDEFEA;
+  --paper-2: #DFE3DC;
+  --paper-3: #CDD3CB;
+  --ink: #16201C;
+  --ink-2: #4A554F;
+  --rule: #C7CDC5;
+  --red: #B9362A;
+  --teal: #1E4B4A;
+  --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
+  --sans: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
+  --measure: 66ch;
+  --wide: 74rem;
+}
+
+/* ---------- base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: light; scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 1.0625rem;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; margin: 0; }
+h1 { font-size: clamp(2rem, 8.6vw, 6.25rem); line-height: .95; letter-spacing: -.035em; }
+h2 { font-size: clamp(1.85rem, 3.6vw, 2.9rem); line-height: 1.08; letter-spacing: -.02em; }
+h3 { font-family: var(--sans); font-size: 1.02rem; font-weight: 600; letter-spacing: .01em; }
+p { margin: 0 0 1.1em; }
+a { color: var(--red); text-decoration-thickness: 1px; text-underline-offset: .18em; }
+a:hover { color: var(--ink); }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+.skip { position: absolute; left: -9999px; top: 0; background: var(--ink); color: var(--paper); padding: .6rem 1rem; font-family: var(--sans); font-size: .85rem; z-index: 100; }
+.skip:focus { left: 0; }
+
+.container { width: min(100% - 2.75rem, var(--wide)); margin-inline: auto; }
+.prose { max-width: var(--measure); }
+
+/* ---------- masthead ---------- */
+.masthead { background: var(--ink); color: var(--paper); position: sticky; top: 0; z-index: 10; }
+.masthead .container { display: flex; align-items: baseline; justify-content: space-between; gap: 1.5rem; padding: .7rem 0; }
+.masthead-title { font-family: var(--sans); font-size: .875rem; font-weight: 600; letter-spacing: .01em; color: var(--paper); text-decoration: none; white-space: nowrap; }
+.masthead-title:hover { color: var(--paper); text-decoration: underline; }
+.masthead nav { display: flex; gap: 1.1rem; overflow-x: auto; scrollbar-width: none; }
+.masthead nav::-webkit-scrollbar { display: none; }
+.masthead nav a { color: #C9D2CB; font-family: var(--sans); font-size: .875rem; text-decoration: none; white-space: nowrap; padding: .15rem 0; }
+.masthead nav a:hover { color: var(--paper); text-decoration: underline; }
+
+/* ---------- hero ---------- */
+.hero { padding: clamp(3rem, 7vw, 6.5rem) 0 clamp(2.5rem, 5vw, 4rem); }
+.hero h1 { max-width: 18ch; }
+.hero-dek { max-width: 52ch; font-size: clamp(1.05rem, 1.6vw, 1.28rem); line-height: 1.5; margin-top: 1.4rem; color: var(--ink-2); }
+
+.ruler { margin: clamp(2.5rem, 5vw, 4rem) 0 0; display: grid; gap: .55rem; }
+.ruler-row { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: .9rem; }
+.ruler-label { font-family: var(--sans); font-size: .95rem; }
+.ruler-track { position: relative; height: 2.35rem; background: var(--paper-2); }
+.ruler-fill {
+  position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--red);
+  display: flex; align-items: center; justify-content: flex-end; padding-right: .7rem;
+  color: var(--paper); font-family: var(--sans); font-weight: 600;
+  font-size: clamp(1rem, 1.6vw, 1.25rem); font-variant-numeric: tabular-nums;
+}
+.ruler-caption { font-family: var(--sans); font-size: .875rem; line-height: 1.45; color: var(--ink-2); margin-top: 1rem; max-width: 62ch; }
+
+/* ---------- short version ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5rem; margin-top: 2rem; }
+.stat { border-top: 2px solid var(--ink); padding-top: .8rem; }
+.stat-num { font-family: var(--sans); font-weight: 700; font-size: clamp(2rem, 4.2vw, 3rem); line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--red); }
+.stat p { font-family: var(--sans); font-size: .92rem; line-height: 1.45; color: var(--ink-2); margin: .5rem 0 0; }
+
+/* ---------- sections ---------- */
+.section { padding: clamp(2.8rem, 6vw, 5.5rem) 0; border-top: 1px solid var(--rule); }
+.section h2 { max-width: 22ch; }
+.lede { font-size: clamp(1.05rem, 1.5vw, 1.22rem); line-height: 1.5; color: var(--ink-2); margin-top: .9rem; }
+.section .prose + .prose { margin-top: 1.2rem; }
+
+/* ---------- charts ---------- */
+.chart { margin: 2.2rem 0 0; }
+.chart-caption { font-family: var(--sans); font-size: .875rem; line-height: 1.45; color: var(--ink-2); margin-top: .8rem; max-width: 62ch; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; font-family: var(--sans); font-size: .875rem; color: var(--ink-2); margin-bottom: .6rem; }
+.legend-item { display: inline-flex; align-items: center; gap: .45rem; }
+.swatch { width: 1rem; height: .7rem; background: var(--red); }
+.swatch--teal { background: var(--teal); }
+
+.row { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr 4.5rem; gap: 0 .9rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--rule); }
+.row:last-child { border-bottom: 1px solid var(--rule); }
+.row-name { font-family: var(--sans); font-size: .95rem; line-height: 1.3; }
+.row-val { font-family: var(--sans); font-weight: 600; font-size: .95rem; text-align: right; font-variant-numeric: tabular-nums; }
+.track { display: block; position: relative; height: 1.25rem; background: var(--paper-2); }
+.fill { position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--red); }
+.fill--teal { background: var(--teal); }
+.track--parity::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px dashed var(--ink-2); opacity: .55; }
+
+/* paired bars: portfolio posts vs active users */
+.tool { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; gap: .35rem 1rem; padding: .55rem 0; border-top: 1px solid var(--rule); align-items: center; }
+.tool:last-child { border-bottom: 1px solid var(--rule); }
+.tool-name { font-family: var(--sans); font-size: .95rem; line-height: 1.3; }
+.tool-line { display: grid; grid-template-columns: 1fr 4.6rem; gap: .6rem; align-items: center; }
+.tool-line + .tool-line { margin-top: .22rem; }
+
+/* ---------- phases ---------- */
+.phases { list-style: none; margin: 2.2rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+.phase { border-top: 2px solid var(--ink); padding-top: .9rem; }
+.phase-name { font-family: var(--sans); font-size: .875rem; font-weight: 600; color: var(--ink-2); }
+.phase-num { display: block; font-family: var(--sans); font-weight: 700; font-size: clamp(2.6rem, 5vw, 3.8rem); line-height: 1; letter-spacing: -.04em; color: var(--red); font-variant-numeric: tabular-nums; margin-top: .25rem; }
+.phase p { font-size: .98rem; line-height: 1.5; margin-top: .6rem; }
+.phase .track { margin-top: .9rem; height: .7rem; }
+
+/* ---------- quarter panel ---------- */
+.quarter-panel { margin-top: 2.5rem; padding: 1.5rem; background: var(--paper-2); display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: 1.5rem; align-items: center; }
+.quarter-num { font-family: var(--sans); font-weight: 700; font-size: clamp(2.6rem, 5vw, 4rem); line-height: 1; letter-spacing: -.04em; color: var(--red); font-variant-numeric: tabular-nums; }
+.quarter-panel p { font-family: var(--sans); font-size: .95rem; line-height: 1.45; margin: .5rem 0 0; color: var(--ink); }
+.quarter-bar { height: 1.4rem; background: var(--paper); position: relative; }
+.quarter-fill { position: absolute; inset: 0 auto 0 0; width: 25%; background: var(--red); }
+
+/* ---------- cases ---------- */
+.cases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; margin-top: 2rem; }
+.case { border-top: 1px solid var(--rule); padding-top: .8rem; }
+.case-num { font-family: var(--sans); font-weight: 700; font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.case p { font-family: var(--sans); font-size: .92rem; line-height: 1.45; color: var(--ink-2); margin-top: .4rem; }
+
+/* ---------- growth ladder ---------- */
+.ladder { margin-top: 2rem; }
+.ladder-row { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr 4.5rem; gap: .8rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--rule); }
+.ladder-row:last-child { border-bottom: 1px solid var(--rule); }
+.ladder-bar { height: .5rem; background: var(--paper-2); position: relative; }
+.ladder-fill { position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--red); }
+.ladder-val { font-family: var(--sans); font-weight: 600; font-size: .95rem; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- quotes ---------- */
+blockquote { margin: 1.6rem 0; padding: 0 0 0 1.1rem; border-left: 3px solid var(--red); font-size: 1.08rem; line-height: 1.5; font-style: italic; }
+blockquote p { margin: 0; }
+cite { display: block; margin-top: .5rem; font-family: var(--sans); font-style: normal; font-size: .875rem; color: var(--ink-2); }
+
+/* ---------- sources & notes ---------- */
+.sources { list-style: none; padding: 0; margin: 1.5rem 0 0; }
+.sources li { padding: .7rem 0; border-top: 1px solid var(--rule); font-family: var(--sans); font-size: .92rem; line-height: 1.5; }
+.sources .url { color: var(--ink-2); word-break: break-word; }
+.notes ul { margin: 1rem 0 0; padding-left: 1.1rem; }
+.notes li { margin-bottom: .5rem; }
+
+.footer { border-top: 1px solid var(--rule); padding: 2rem 0 3rem; font-family: var(--sans); font-size: .875rem; line-height: 1.5; color: var(--ink-2); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 900px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .cases { grid-template-columns: repeat(2, 1fr); }
+  .phases { grid-template-columns: 1fr; gap: 2rem; }
+  .phase p, .phase blockquote { max-width: 52ch; }
+}
+@media (max-width: 720px) {
+  .masthead { position: static; }
+  .masthead .container { flex-wrap: wrap; gap: .4rem 1rem; padding: .55rem 0; }
+  .masthead nav { flex-basis: 100%; order: 2; }
+  .row { grid-template-columns: 1fr auto; grid-template-areas: "name val" "track track"; row-gap: .35rem; }
+  .row-name { grid-area: name; }
+  .row-val { grid-area: val; }
+  .row .track { grid-area: track; }
+  .tool { grid-template-columns: 1fr; gap: .3rem; }
+  .quarter-panel { grid-template-columns: 1fr; gap: 1rem; }
+  .ladder-row { grid-template-columns: 1fr auto; grid-template-areas: "name val" "bar bar"; row-gap: .3rem; }
+  .ladder-row > .ladder-name { grid-area: name; }
+  .ladder-val { grid-area: val; }
+  .ladder-bar { grid-area: bar; }
+}
+@media (max-width: 560px) {
+  .stats { grid-template-columns: 1fr; }
+  .cases { grid-template-columns: 1fr; }
+  .ruler-row { grid-template-columns: 1fr; gap: .3rem; }
+  .container { width: min(100% - 2rem, var(--wide)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+@media print {
+  .masthead nav, .skip { display: none; }
+  body { background: #fff; color: #000; font-size: 10.5pt; }
+  .section { break-inside: avoid-page; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="masthead">
+  <div class="container">
+    <a class="masthead-title" href="#top">Creative Intelligence Report 2026</a>
+    <nav aria-label="Sections">
+      <a href="#adoption">Adoption</a>
+      <a href="#barriers">Barriers</a>
+      <a href="#tools">Tools</a>
+      <a href="#workflow">Workflow</a>
+      <a href="#earnings">Earnings</a>
+      <a href="#ai-native">AI-native work</a>
+      <a href="#taste">Taste</a>
+      <a href="#sources">Sources</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="container" id="top">
+
+    <!-- ============ hero ============ -->
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title">Widely adopted,<br>selectively trusted.</h1>
+      <p class="hero-dek">Contra Labs surveyed more than 150,000 working creative professionals and paired the answers with its marketplace data. Its Creative Intelligence Report 2026 describes a profession that has absorbed AI without handing over the work: adoption sits around 70% at every experience level, most AI output never reaches a client, and the judgment stays with the creative.</p>
+
+      <figure class="ruler">
+        <div class="ruler-row">
+          <span class="ruler-label">Junior</span>
+          <span class="ruler-track" aria-hidden="true"><span class="ruler-fill" style="--w:71.1%">71.1%</span></span>
+        </div>
+        <div class="ruler-row">
+          <span class="ruler-label">Mid-level</span>
+          <span class="ruler-track" aria-hidden="true"><span class="ruler-fill" style="--w:70.7%">70.7%</span></span>
+        </div>
+        <div class="ruler-row">
+          <span class="ruler-label">Senior</span>
+          <span class="ruler-track" aria-hidden="true"><span class="ruler-fill" style="--w:69.8%">69.8%</span></span>
+        </div>
+        <figcaption class="ruler-caption">AI adoption by experience level: junior 71.1%, mid-level 70.7%, senior 69.8%, the figures printed with the report's chart. The chart itself tracks adoption over three years for paid and portfolio projects, but the source text holds no other values. The three bars sit within 1.3 points of each other: adoption is broad, not a junior-versus-senior split.</figcaption>
+      </figure>
+
+      <div class="stats" aria-label="The short version">
+        <div class="stat">
+          <span class="stat-num">Over 40%</span>
+          <p>growth in project sizes for AI-powered creatives, by the report's own account of its marketplace data.</p>
+        </div>
+        <div class="stat">
+          <span class="stat-num">&lt;25%</span>
+          <p>of AI-generated output makes it into final deliverables. The rest is reworked or scrapped.</p>
+        </div>
+        <div class="stat">
+          <span class="stat-num">60%</span>
+          <p>of creatives offer or plan AI workflow design, the most common AI-native service in the report.</p>
+        </div>
+        <div class="stat">
+          <span class="stat-num">&times;32</span>
+          <p>growth in Contra marketplace demand for Claude between Q4 2025 and Q2 2026.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ adoption ============ -->
+    <section class="section" id="adoption" aria-labelledby="adoption-title">
+      <div class="prose">
+        <h2 id="adoption-title">Adoption has moved into daily practice</h2>
+        <p class="lede">The report's own summary: adoption has moved past the hype cycle into daily practice, from junior designers experimenting with style references to senior creative directors rebuilding entire workflows.</p>
+        <p>AI use sits between 69.8% and 71.1% at every experience level, and the differences between disciplines are modest. Web development leads at 76%; video editing trails at 66%, a spread of ten points.</p>
+      </div>
+
+      <figure class="chart">
+        <div class="row">
+          <span class="row-name">Web development</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:76%"></span></span>
+          <span class="row-val">76%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Product design</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:73%"></span></span>
+          <span class="row-val">73%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Web design</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:72%"></span></span>
+          <span class="row-val">72%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Marketing</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:70%"></span></span>
+          <span class="row-val">70%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Other</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:69%"></span></span>
+          <span class="row-val">69%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Video editing</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:66%"></span></span>
+          <span class="row-val">66%</span>
+        </div>
+        <figcaption class="chart-caption">AI adoption by creative discipline. The source lists six values followed by nine discipline names; the first six names are read here as matching those values in order. Motion &amp; animation, brand design and graphic design are listed without a value that can be matched to them.</figcaption>
+      </figure>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <p>Among brand designers, Adobe Photoshop leads (69%), with ChatGPT close behind (68%). The report maps that work across five stages — ideate, moodboard, draft, refine, deliver — and tracks rough median net paid per deliverable over 18 months for brand guidelines, full brand identities and logo suites, but those dollar values are not printed in the source text.</p>
+      </div>
+    </section>
+
+    <!-- ============ barriers ============ -->
+    <section class="section" id="barriers" aria-labelledby="barriers-title">
+      <div class="prose">
+        <h2 id="barriers-title">Cost is the barrier; quality is the doubt</h2>
+        <p class="lede">Among creatives hesitant to use AI, cost is named by 70.1% and output quality and reliability by 44.6%: the two reasons the report singles out. The next two bars, privacy and security at 43.5% and copyright at 31.3%, follow the order of the chart's labels.</p>
+        <p>The written answers explain the numbers. Subscriptions accumulate; outputs drift between models; clients want the work to not look AI-made. The same creatives who describe AI as a junior designer or a sounding board also describe the effort of checking what it produces.</p>
+      </div>
+
+      <figure class="chart">
+        <div class="row">
+          <span class="row-name">Cost</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:70.1%"></span></span>
+          <span class="row-val">70.1%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Quality</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:44.6%"></span></span>
+          <span class="row-val">44.6%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Privacy &amp; security</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:43.5%"></span></span>
+          <span class="row-val">43.5%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Copyright</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:31.3%"></span></span>
+          <span class="row-val">31.3%</span>
+        </div>
+        <figcaption class="chart-caption">Barriers to AI adoption: share of hesitant creatives naming each reason. The source lists nine values followed by eleven reason labels; this chart follows the first four pairs in that order. The remaining values cannot be matched to their labels with confidence, so they are not shown.</figcaption>
+      </figure>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <blockquote>
+          <p>&ldquo;Subscriptions are a big thing. One subscription costs like $20 for basic tiers and if you don't have at least one it feels like you fall behind.&rdquo;</p>
+          <cite>A creative surveyed by Contra Labs</cite>
+        </blockquote>
+        <blockquote>
+          <p>&ldquo;Trust: knowing when AI output is reliable enough to use and how to keep the final work from becoming generic. The tools are powerful, but the workflow still requires a lot of human review, taste, and context.&rdquo;</p>
+          <cite>A creative surveyed by Contra Labs</cite>
+        </blockquote>
+        <blockquote>
+          <p>&ldquo;I worry about reducing my own skills and knowledge by relying too much on AI.&rdquo;</p>
+          <cite>A creative surveyed by Contra Labs</cite>
+        </blockquote>
+        <p>The report goes on to list rate devaluation, ethics, client resistance, job replacement, integration, learning curve and loss of craft or judgment as further reasons for slow adoption. Their values are not printed in the source text, so they are not charted here.</p>
+      </div>
+    </section>
+
+    <!-- ============ tools ============ -->
+    <section class="section" id="tools" aria-labelledby="tools-title">
+      <div class="prose">
+        <h2 id="tools-title">A growing field, a narrow shortlist</h2>
+        <p class="lede">&ldquo;Choosing is the hard part now,&rdquo; the report says. The field keeps growing, but what people actually use stays narrow: most projects run on the same short list even as the options expand.</p>
+        <p>ChatGPT and Claude lead on both measures the report publishes: how often a tool is tagged in portfolio posts, and the share of active users in the last three months. Google Gemini is third on both. Below it, the two measures diverge. Figma Make is used by 9.8% of active users but is tagged in 2,270 portfolio posts; N8N, with a slightly smaller user share at 9.1%, appears in 4,443.</p>
+      </div>
+
+      <figure class="chart">
+        <div class="chart-legend">
+          <span class="legend-item"><span class="swatch" aria-hidden="true"></span>Portfolio posts tagging the tool</span>
+          <span class="legend-item"><span class="swatch swatch--teal" aria-hidden="true"></span>Share of active users, last 3 months</span>
+        </div>
+        <div class="tool">
+          <span class="tool-name">ChatGPT</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:100%"></span></span><span class="row-val">13,165</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:100%"></span></span><span class="row-val">29.3%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Claude</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:78.1%"></span></span><span class="row-val">10,286</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:92.5%"></span></span><span class="row-val">27.1%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Google Gemini</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:55.6%"></span></span><span class="row-val">7,322</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:48.1%"></span></span><span class="row-val">14.1%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Figma Make</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:17.2%"></span></span><span class="row-val">2,270</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:33.4%"></span></span><span class="row-val">9.8%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">N8N</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:33.7%"></span></span><span class="row-val">4,443</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:31.1%"></span></span><span class="row-val">9.1%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Midjourney</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:28.4%"></span></span><span class="row-val">3,736</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:26.6%"></span></span><span class="row-val">7.8%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Google AI Studio</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:5.7%"></span></span><span class="row-val">747</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:22.5%"></span></span><span class="row-val">6.6%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Lovable</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:17.8%"></span></span><span class="row-val">2,341</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:16.7%"></span></span><span class="row-val">4.9%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Kling AI</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:21.8%"></span></span><span class="row-val">2,876</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:14.3%"></span></span><span class="row-val">4.2%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">ElevenLabs</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:10.3%"></span></span><span class="row-val">1,351</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:14.0%"></span></span><span class="row-val">4.1%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Cursor</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:10.9%"></span></span><span class="row-val">1,431</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:11.9%"></span></span><span class="row-val">3.5%</span></div>
+          </div>
+        </div>
+        <div class="tool">
+          <span class="tool-name">Higgsfield AI</span>
+          <div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill" style="--w:19.9%"></span></span><span class="row-val">2,622</span></div>
+            <div class="tool-line"><span class="track" aria-hidden="true"><span class="fill fill--teal" style="--w:10.9%"></span></span><span class="row-val">3.2%</span></div>
+          </div>
+        </div>
+        <figcaption class="chart-caption">The 12 tools with the largest active-user shares in the report's most-used list, in that order. All 12 also appear in its list of 25 tools by portfolio-post mindshare, which supplies the post counts. Each measure is scaled to its own maximum (ChatGPT: 13,165 posts; 29.3% of active users), and the raw figure is printed beside each bar. Post counts are distinct portfolio posts tagging the tool; user shares are the share of Contra's active users in the last three months.</figcaption>
+      </figure>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <h3>Most-used LLMs</h3>
+        <p>The report's LLM ranking is steeper still: ChatGPT 78.6%, Claude 59.0%, Gemini 37.8%, Notion AI 18.9%, Perplexity 18.9%, DeepSeek 6.8%, Kimi 3.1%.</p>
+      </div>
+    </section>
+
+    <!-- ============ workflow ============ -->
+    <section class="section" id="workflow" aria-labelledby="workflow-title">
+      <div class="prose">
+        <h2 id="workflow-title">Three phases, one handover point</h2>
+        <p class="lede">The report breaks creative work into three phases, ideation, mockup and refinement, and gives 87%, 69% and 79% for them in that order. Its research on the same phases describes AI as most used at ideation, where breadth matters more than precision, and most heavily scrutinised at refinement, where the creative's own standards take over.</p>
+      </div>
+
+      <ol class="phases">
+        <li class="phase">
+          <span class="phase-name">Phase 1</span>
+          <span class="phase-num">87%</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:87%"></span></span>
+          <p><strong>Ideation.</strong> AI helps move faster and explore more ideas. The creative keeps the decisions.</p>
+          <blockquote>
+            <p>&ldquo;AI helps me experiment without limits. It's become a kind of creative partner, helping me get from concept to something visually exciting much quicker.&rdquo;</p>
+            <cite>Sana Studio, brand designer</cite>
+          </blockquote>
+        </li>
+        <li class="phase">
+          <span class="phase-name">Phase 2</span>
+          <span class="phase-num">69%</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:69%"></span></span>
+          <p><strong>Mockup.</strong> A direction is chosen and built into something real. The stakes start to rise.</p>
+          <blockquote>
+            <p>&ldquo;What used to take me 2 months now takes 2 days.&rdquo;</p>
+            <cite>Blank Space Studio</cite>
+          </blockquote>
+        </li>
+        <li class="phase">
+          <span class="phase-name">Phase 3</span>
+          <span class="phase-num">79%</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:79%"></span></span>
+          <p><strong>Refinement.</strong> Output is scrutinised hardest and discarded most. The creative's standards take over.</p>
+          <blockquote>
+            <p>&ldquo;In post-production, I use AI to handle visual refinements such as resizes, retouches, and overall enhancements.&rdquo;</p>
+            <cite>Pablo Lopez, motion designer</cite>
+          </blockquote>
+        </li>
+      </ol>
+      <p class="chart-caption" style="margin-top:.8rem">Figures are from the report's creative workflow breakdown; its source text gives the percentages without stating what they measure. The phase descriptions and quotations are from Contra Labs' research note on the three phases, April 23, 2026.</p>
+
+      <div class="quarter-panel">
+        <span class="quarter-num">&lt;25%</span>
+        <div>
+          <div class="quarter-bar" aria-hidden="true"><span class="quarter-fill"></span></div>
+          <p>of AI-generated output makes it into final deliverables. The rest is reworked or scrapped by the creative, according to Contra Labs' survey of high-earning independent creatives.</p>
+        </div>
+      </div>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <p>The same study found that the heaviest AI use clusters at the earliest stages — brainstorming, moodboarding, concept exploration, research — and that no creative relies on a single tool. The real workflow is a chain: one model for strategy, another for visual ideation, a third for video, each chosen for a specific job.</p>
+        <p>The most-cited benefit was faster delivery times, followed by more creative exploration. The thread running through the answers is control: the creatives using AI most effectively are not the ones who trust it most, but the ones most precise about where they don't.</p>
+      </div>
+    </section>
+
+    <!-- ============ earnings ============ -->
+    <section class="section" id="earnings" aria-labelledby="earnings-title">
+      <div class="prose">
+        <h2 id="earnings-title">More capacity, same headcount</h2>
+        <p class="lede">&ldquo;Creatives adopting AI are earning more than ever,&rdquo; the report says, and project sizes for AI-powered creatives grew over 40%. Its before-and-after chart plots each creator's change in median project value, before and after, on an axis from &minus;100% to +250%, with the display capped at +260% and outliers hidden, comparing AI adopters with a non-adopter control group. The source text prints no individual values from it.</p>
+        <p>The clearer numbers come from a companion survey of independents on Contra. The majority reported higher earning potential since adopting AI. Three cases from that study:</p>
+      </div>
+
+      <div class="cases">
+        <div class="case">
+          <span class="case-num">$6,000 &rarr; $10,000</span>
+          <p>per project for Kyle Panilan, who used ChatGPT to sharpen positioning and articulate the value he had provided.</p>
+        </div>
+        <div class="case">
+          <span class="case-num">50%</span>
+          <p>more projects at Blank Space Studio, without adding headcount, because the workflow got faster.</p>
+        </div>
+        <div class="case">
+          <span class="case-num">10&times;</span>
+          <p>faster product development at Better Side as a solo shop than the studio used to manage with a full team.</p>
+        </div>
+      </div>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <p>The pattern the study describes is consistent: more capacity, more income, same headcount. The solo creative is staying solo and getting studio-scale output with AI. That study drew on independents on Contra in its top-earner tier of $100k and above; it is not a sample of all creatives, and the report does not publish a comparable earnings figure for the wider 150,000+ sample.</p>
+      </div>
+    </section>
+
+    <!-- ============ ai-native work ============ -->
+    <section class="section" id="ai-native" aria-labelledby="ai-native-title">
+      <div class="prose">
+        <h2 id="ai-native-title">New categories of paid work</h2>
+        <p class="lede">AI did not only change existing work; it created new deliverables. The share of creatives offering or planning each AI-native service:</p>
+      </div>
+
+      <figure class="chart">
+        <div class="row">
+          <span class="row-name">AI workflow design</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:60.0%"></span></span>
+          <span class="row-val">60.0%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">AI creative direction</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:50.0%"></span></span>
+          <span class="row-val">50.0%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">AI landing page generation</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:49.8%"></span></span>
+          <span class="row-val">49.8%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Brand image systems</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:36.6%"></span></span>
+          <span class="row-val">36.6%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Creative evaluation &amp; AI QA</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:32.7%"></span></span>
+          <span class="row-val">32.7%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Brand prompt kits</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:31.8%"></span></span>
+          <span class="row-val">31.8%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">AI UGC character design</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:26.9%"></span></span>
+          <span class="row-val">26.9%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Synthetic brand photography</span>
+          <span class="track" aria-hidden="true"><span class="fill" style="--w:21.5%"></span></span>
+          <span class="row-val">21.5%</span>
+        </div>
+        <figcaption class="chart-caption">AI-native services offered or planned, share of creatives. All eight figures are printed in the report.</figcaption>
+      </figure>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <h3>Marketplace demand grew fastest for Claude</h3>
+        <p>Demand for AI tools on the Contra marketplace grew between the fourth quarter of 2025 and the second quarter of 2026. Claude is the outlier at 32&times;. The rest of the list climbs more gradually, and Google Flow is marked as new.</p>
+      </div>
+
+      <figure class="chart ladder">
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Claude</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:100%"></span></span>
+          <span class="ladder-val">&times;32</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Higgsfield AI</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:43.75%"></span></span>
+          <span class="ladder-val">&times;14</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">ElevenLabs</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:25%"></span></span>
+          <span class="ladder-val">&times;8</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">ChatGPT</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:18.75%"></span></span>
+          <span class="ladder-val">&times;6</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Google AI Studio</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:18.75%"></span></span>
+          <span class="ladder-val">&times;6</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Google Gemini</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:15.63%"></span></span>
+          <span class="ladder-val">&times;5</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Kling AI</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:15.63%"></span></span>
+          <span class="ladder-val">&times;5</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Runway</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:15.63%"></span></span>
+          <span class="ladder-val">&times;5</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Lovable</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:9.38%"></span></span>
+          <span class="ladder-val">&times;3</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Figma Make</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:9.38%"></span></span>
+          <span class="ladder-val">&times;3</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Cursor</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:9.38%"></span></span>
+          <span class="ladder-val">&times;3</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Leonardo AI</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:9.38%"></span></span>
+          <span class="ladder-val">&times;3</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Midjourney</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:6.25%"></span></span>
+          <span class="ladder-val">&times;2</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Replit</span>
+          <span class="ladder-bar" aria-hidden="true"><span class="ladder-fill" style="--w:6.25%"></span></span>
+          <span class="ladder-val">&times;2</span>
+        </div>
+        <div class="ladder-row">
+          <span class="row-name ladder-name">Google Flow</span>
+          <span class="ladder-bar" aria-hidden="true"></span>
+          <span class="ladder-val">New</span>
+        </div>
+        <figcaption class="chart-caption">The report's fastest-growing AI tools chart: growth in Contra marketplace demand between Q4 2025 (October to December) and Q2 2026 (April to June), the periods named on the chart. Each bar is scaled to Claude's 32&times;. The report lists 15 tools.</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============ taste ============ -->
+    <section class="section" id="taste" aria-labelledby="taste-title">
+      <div class="prose">
+        <h2 id="taste-title">No model owns aesthetics</h2>
+        <p class="lede">Adoption is broad; taste is not settled. In a separate study, five designers gave 8,000 blind pairwise ratings of four image models across five aesthetic criteria. Pooled, three of the four finish within four points of each other.</p>
+      </div>
+
+      <figure class="chart">
+        <div class="row">
+          <span class="row-name">FLUX.2 [max]</span>
+          <span class="track track--parity" aria-hidden="true"><span class="fill" style="--w:54%"></span></span>
+          <span class="row-val">54%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Nano Banana 2</span>
+          <span class="track track--parity" aria-hidden="true"><span class="fill" style="--w:52%"></span></span>
+          <span class="row-val">52%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">GPT Image 1.5</span>
+          <span class="track track--parity" aria-hidden="true"><span class="fill" style="--w:50%"></span></span>
+          <span class="row-val">50%</span>
+        </div>
+        <div class="row">
+          <span class="row-name">Seedream 5.0 Lite</span>
+          <span class="track track--parity" aria-hidden="true"><span class="fill" style="--w:44%"></span></span>
+          <span class="row-val">44%</span>
+        </div>
+        <figcaption class="chart-caption">Pooled win rate across the five aesthetic criteria. The dashed line marks 50%, the parity point for a blind pairwise comparison. Each criterion had 80 prompts drawn from real client deliverable categories, with 1,600 ratings per criterion and 8,000 in total.</figcaption>
+      </figure>
+
+      <div class="prose" style="margin-top:2.2rem">
+        <p>Split by criterion, each model has a signature. FLUX.2 [max] leads the structural criteria, typography aesthetics at 57% and visual hierarchy at 55%. GPT Image 1.5 leads on feel, topping mood and tone match at 56% and the overall UI + aesthetics preference at 54%, but slips on structure with typography at 45% and hierarchy at 48%. Nano Banana 2 is the most even performer, leads color harmony at 55% and takes logos at 76% — the widest margin in the study — while sitting at the bottom of a tight cluster on hierarchy at 47%. Seedream 5.0 Lite trails on four of five criteria, bottoming out at 39% on mood and tone, but wins art &amp; design outright at 67%.</p>
+        <p>The practical lesson the study draws is to pick the model that is strongest where the deliverable lives, rather than trusting one aggregate score. A related study of 12 frontier models across five creative domains found the same pattern from the evaluator's side: agreement on prompt adherence is high, agreement on visual appeal is much lower, and the gap between the two is wider still on brand assets. Its argument is that averaging evaluator disagreement collapses the signal creative work depends on, and that models trained on averaged judgments converge on safe defaults.</p>
+      </div>
+    </section>
+
+    <!-- ============ sources ============ -->
+    <section class="section" id="sources" aria-labelledby="sources-title">
+      <div class="prose">
+        <h2 id="sources-title">Sources and notes</h2>
+        <p class="lede">This page is an independent reading of Contra Labs' published material. Every figure is reproduced as printed in the sources; nothing has been estimated or interpolated. Where the source text lists values apart from their labels, the caption to the chart says how they were matched.</p>
+        <ul class="sources">
+          <li>Creative Intelligence Report by Contra Labs. <span class="url">contralabs.com/creative-intelligence-report-2026</span></li>
+          <li>&ldquo;AI isn't replacing creative professionals. It's making the best ones better.&rdquo; Contra Labs Research, April 8, 2026. <span class="url">contralabs.com/research/ai-is-not-replacing-creative-professionals</span></li>
+          <li>&ldquo;Solo creatives are earning more with AI and staying independent.&rdquo; Contra Labs Research, April 21, 2026. <span class="url">contralabs.com/research/ai-impact-on-solo-creative-earnings</span></li>
+          <li>&ldquo;The creative process has 3 phases. AI performs very differently in each.&rdquo; Contra Labs Research, April 23, 2026. <span class="url">contralabs.com/research/three-phases-of-the-creative-process</span></li>
+          <li>&ldquo;Creatives keep telling us the same thing about AI: every output looks the same.&rdquo; Contra Labs Research, May 5, 2026. <span class="url">contralabs.com/research/undifferentiated-work-problem</span></li>
+          <li>&ldquo;No model owns aesthetics: What 8,000 designer ratings tell us about taste in image models.&rdquo; Contra Labs Research, July 14, 2026. <span class="url">contralabs.com/research/no-model-owns-aesthetics</span></li>
+        </ul>
+
+        <div class="notes">
+          <h3>What this page leaves out</h3>
+          <ul>
+            <li>Charts whose values are not printed in the source text: the monthly paid-projects trend from April 2025 to July 2026, the brand-design tool shares for Figma, Claude and Canva, the brand-awareness bubbles, the deliverable medians, and the earnings before-and-after distribution.</li>
+            <li>Barrier values beyond the first four. The source prints nine barrier values in descending order and eleven reason labels; the remaining values cannot be matched to their labels with confidence.</li>
+            <li>Discipline values beyond the first six, for the same reason: nine disciplines are listed and six values are printed.</li>
+            <li>A second demand chart, which compares mentions in job specs in H1 2026 with H1 2025. Its nine printed values (from 10.8&times; down to 1.3&times;) do not pair cleanly with its ten tool labels.</li>
+            <li>The report's fastest-growing AI work types (H1 2026 versus H1 2025), which are listed without values.</li>
+          </ul>
+          <h3>How this page is built</h3>
+          <p>One HTML file, with system fonts and charts drawn in CSS. No web fonts, scripts, images, stylesheets or other files are requested from another host when it is viewed.</p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <p>A reading of Contra Labs' Creative Intelligence Report 2026 and five accompanying research notes. Figures are the publishers' own; the selection and wording are this page's.</p>
+  </div>
+</footer>
+</body>
+</html>

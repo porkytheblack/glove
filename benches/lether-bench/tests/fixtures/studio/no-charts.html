@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>No charts (fictional)</title>
+<style>
+  body { font-family: sans-serif; margin: 40px; color: #222; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { border-radius: 12px; background: #f3f0ea; padding: 16px; border: 1px solid #ddd; }
+  table { border-collapse: collapse; width: 100%; margin-top: 24px; }
+  th { background: #223355; color: #fff; }
+  td, th { border: 1px solid #bbb; padding: 6px 10px; }
+  tr:nth-child(even) td { background: #eef2f8; }
+  hr { border: 0; border-top: 2px solid #999; }
+</style>
+</head>
+<body>
+<h1>Cards, a table and rules</h1>
+<div class="grid">
+  <div class="card"><h3>One</h3><p>Some text about one thing.</p></div>
+  <div class="card"><h3>Two</h3><p>Some longer text about another thing entirely.</p></div>
+  <div class="card"><h3>Three</h3><p>Short.</p></div>
+</div>
+<hr>
+<table>
+  <tr><th>Region</th><th>Share</th><th>Notes on the region</th></tr>
+  <tr><td>North</td><td>12%</td><td>words</td></tr>
+  <tr><td>South</td><td>14%</td><td>words words</td></tr>
+  <tr><td>East</td><td>9%</td><td>words words words</td></tr>
+  <tr><td>West</td><td>21%</td><td>words</td></tr>
+  <tr><td>Centre</td><td>5%</td><td>words words</td></tr>
+  <tr><td>Islands</td><td>3%</td><td>words</td></tr>
+</table>
+<hr>
+<p>The end.</p>
+</body>
+</html>

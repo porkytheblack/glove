@@ -1,0 +1,394 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-site",
+  "model": "openrouter/deepseek/deepseek-v4.1-flash",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 32000,
+  "startedAt": "2026-12-10T15:02:19.057Z",
+  "trace": "../deepseek_deepseek-v4.1-flash__everything__studio-site__1.json",
+  "solved": true,
+  "acceptable": true,
+  "checkFailures": [],
+  "wallMs": 1744090,
+  "modelCalls": 159,
+  "toolCalls": 207,
+  "tokens": {
+    "input": 8915956,
+    "output": 370886,
+    "cacheRead": 8118476
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-site",
+    "acceptable": true,
+    "checks": [
+      {
+        "id": "index-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "site/index.html, 61945 bytes"
+      },
+      {
+        "id": "loads",
+        "hard": true,
+        "passed": true,
+        "evidence": "opened at 1440x900 and 390x844"
+      },
+      {
+        "id": "no-console-errors",
+        "hard": true,
+        "passed": true,
+        "evidence": "no console errors or uncaught exceptions at either width"
+      },
+      {
+        "id": "no-failed-local-requests",
+        "hard": true,
+        "passed": true,
+        "evidence": "every local request succeeded"
+      },
+      {
+        "id": "no-external-requests",
+        "hard": true,
+        "passed": true,
+        "evidence": "no request left the local server"
+      },
+      {
+        "id": "no-overflow-desktop",
+        "hard": true,
+        "passed": true,
+        "evidence": "no horizontal overflow at 1440px"
+      },
+      {
+        "id": "no-overflow-mobile",
+        "hard": true,
+        "passed": true,
+        "evidence": "no horizontal overflow at 390px"
+      },
+      {
+        "id": "one-h1",
+        "hard": true,
+        "passed": true,
+        "evidence": "1 h1 element (1 visible)"
+      },
+      {
+        "id": "sections",
+        "hard": true,
+        "passed": true,
+        "evidence": "5 section/article elements with a heading, 5 visible h2 (wanted at least 4)"
+      },
+      {
+        "id": "visualisations",
+        "hard": true,
+        "passed": true,
+        "evidence": "8 at 1440px: svg svg 832x557; css ul.bars 1184x239; css ul.bars 669x398; css ol.phases 1184x391; css ul.bars 566x279; css ul.bars 566x398; css ul.bars 1184x319; css ul.bars 1184x143 (wanted at least 2)"
+      },
+      {
+        "id": "words",
+        "hard": true,
+        "passed": true,
+        "evidence": "3291 words of body text (wanted at least 400)"
+      },
+      {
+        "id": "grounding",
+        "hard": false,
+        "passed": true,
+        "evidence": "124/130 figures on the page are in the sources (95%); not found: 1k, 2k, 5k, 10k, 3.9%, 33.7%",
+        "score": 0.9538461538461539
+      },
+      {
+        "id": "alt-text",
+        "hard": false,
+        "passed": true,
+        "evidence": "no img elements",
+        "score": null
+      },
+      {
+        "id": "contrast",
+        "hard": false,
+        "passed": true,
+        "evidence": "300/300 sampled text elements meet WCAG AA (100%); lowest: \"87%\" 6.63:1, \"69%\" 6.63:1, \"79%\" 6.63:1, \"Contra Labs, Creative Intelligence Repor\" 6.67:1",
+        "score": 1
+      },
+      {
+        "id": "links",
+        "hard": false,
+        "passed": true,
+        "evidence": "0 local links and every in-page anchor resolve"
+      },
+      {
+        "id": "weight",
+        "hard": false,
+        "passed": true,
+        "evidence": "2 files, 81 KB"
+      },
+      {
+        "id": "screenshots",
+        "hard": false,
+        "passed": true,
+        "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+      }
+    ],
+    "grounding": {
+      "site": {
+        "total": 130,
+        "matched": 124,
+        "share": 0.9538461538461539,
+        "unmatched": [
+          "1k",
+          "2k",
+          "5k",
+          "10k",
+          "3.9%",
+          "33.7%"
+        ],
+        "examples": [
+          {
+            "claim": "70%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "69.8%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "71.1%",
+            "source": "71.1%"
+          },
+          {
+            "claim": "25%",
+            "source": "25%"
+          },
+          {
+            "claim": "71.1%",
+            "source": "71.1%"
+          },
+          {
+            "claim": "70.7%",
+            "source": "70.7%"
+          },
+          {
+            "claim": "69.8%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "150k",
+            "source": "150k"
+          }
+        ]
+      }
+    },
+    "facts": {
+      "files": 2,
+      "bytes": 83401,
+      "views": [
+        {
+          "width": 1440,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedLocal": [],
+          "external": [],
+          "overflow": 0,
+          "wide": [],
+          "height": 14544
+        },
+        {
+          "width": 390,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedLocal": [],
+          "external": [],
+          "overflow": 0,
+          "wide": [],
+          "height": 20223
+        }
+      ],
+      "externalRequests": [],
+      "externalReferences": [],
+      "visualisations": [
+        {
+          "kind": "svg",
+          "element": "svg 832x557",
+          "detail": "31 shapes"
+        },
+        {
+          "kind": "css",
+          "element": "ul.bars 1184x239",
+          "detail": "bars"
+        },
+        {
+          "kind": "css",
+          "element": "ul.bars 669x398",
+          "detail": "bars"
+        },
+        {
+          "kind": "css",
+          "element": "ol.phases 1184x391",
+          "detail": "bars"
+        },
+        {
+          "kind": "css",
+          "element": "ul.bars 566x279",
+          "detail": "bars"
+        },
+        {
+          "kind": "css",
+          "element": "ul.bars 566x398",
+          "detail": "bars"
+        },
+        {
+          "kind": "css",
+          "element": "ul.bars 1184x319",
+          "detail": "bars"
+        },
+        {
+          "kind": "css",
+          "element": "ul.bars 1184x143",
+          "detail": "bars"
+        }
+      ],
+      "words": 3291,
+      "mobileVisualisations": 9,
+      "contrast": {
+        "sampled": 300,
+        "passing": 300,
+        "unknown": 0,
+        "worst": [
+          {
+            "text": "87%",
+            "ratio": 6.63,
+            "needed": 4.5
+          },
+          {
+            "text": "69%",
+            "ratio": 6.63,
+            "needed": 4.5
+          },
+          {
+            "text": "79%",
+            "ratio": 6.63,
+            "needed": 4.5
+          },
+          {
+            "text": "Contra Labs, Creative Intelligence Repor",
+            "ratio": 6.67,
+            "needed": 4.5
+          }
+        ]
+      }
+    },
+    "images": {
+      "desktopFull": "screens/desktop-full.jpg",
+      "mobileFull": "screens/mobile-full.jpg",
+      "desktop": "screens/desktop.jpg",
+      "mobile": "screens/mobile.jpg",
+      "parts": [
+        "screens/desktop-part-1.jpg",
+        "screens/desktop-part-2.jpg",
+        "screens/desktop-part-3.jpg",
+        "screens/desktop-part-4.jpg",
+        "screens/desktop-part-5.jpg",
+        "screens/mobile-part-1.jpg",
+        "screens/mobile-part-2.jpg",
+        "screens/mobile-part-3.jpg",
+        "screens/mobile-part-4.jpg",
+        "screens/mobile-part-5.jpg"
+      ],
+      "text": "text.txt"
+    },
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "frontend-design"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {
+      "node": 50,
+      "python3": 4
+    },
+    "tooling": [
+      "playwright",
+      "svg"
+    ],
+    "looked": {
+      "rendered": 10,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 32,
+      "any": true
+    },
+    "builds": 11,
+    "cutOff": 2,
+    "refused": [
+      "shell fc-list 2>/dev/null | head -40; echo ---; fc-list 2>/dev/null | wc -l; echo ---; ls /usr/share/fonts/ 2>/dev/null; echo ---; python3 -c \"import fontTools; print('fonttools', fontTools.version)\" ",
+      "shell python3 - <<'PY'\nimport glob\nfs = glob.glob('/usr/share/fonts/**/*.woff*', recursive=True)\nprint('woff files:', fs[:20], len(fs))\nPY",
+      "shell cd /tmp/lether-bench-6K51zP && cat > .audit/plotshot.mjs <<'EOF'\nimport { createRequire } from 'node:module';\nimport { pathToFileURL } from 'node:url';\nimport path from 'node:path';\nconst requir",
+      "shell cd /tmp/lether-bench-6K51zP && grep -n \"post mindshare\\|Most-used creative AI tools\\|top 25\\|25 \" sources/contra-creative-intelligence-report-2026.md | head -40",
+      "shell cd /tmp/lether-bench-6K51zP && node .audit/gen-plot.mjs && echo \"=== gen ok ===\" && node .audit/check-plot.mjs 2>&1 | tail -60; echo \"EXIT=${PIPESTATUS[0]}\"",
+      "shell cd /tmp && rm -rf mut && mkdir mut && cp -r /tmp/lether-bench-6K51zP/site /tmp/lether-bench-6K51zP/.audit mut/ && cd mut && sed -i 's|cx=\"741.94\" cy=\"89.91\"|cx=\"741.94\" cy=\"102.0\"|' site/index.h",
+      "shell cd /tmp/lether-bench-6K51zP && node .audit/diag.mjs > /tmp/diag.out 2>&1; echo \"diag exit $?\"; node .audit/audit.mjs > /tmp/audit.out 2>&1; echo \"audit exit $?\"; tail -c 800 /tmp/diag.out; echo;",
+      "shell cd /tmp/lether-bench-6K51zP && wc -l sources/*.md sources/research/*.md"
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 2,
+    "tasksAdded": 5,
+    "completed": 5
+  },
+  "verify": {
+    "calls": 2,
+    "passed": 2
+  },
+  "deliverable": [
+    "deliverable/site/index.html",
+    "deliverable/site/styles.css"
+  ],
+  "judge": [
+    {
+      "model": "google/gemini-4-hydrogen",
+      "at": "2026-12-10T15:35:59.575Z",
+      "scores": {
+        "accuracy": {
+          "score": 5,
+          "reason": "All reported figures and verbatim quotes—such as the <25% client-retention finding, Kyle Panilan's $6,000 to $10,000 project jump, and the 12-model Kendall's W benchmark—match the sources, with missing or animated-counter values explicitly flagged rather than invented."
+        },
+        "structure": {
+          "score": 5,
+          "reason": "The page organizes the research into six clear, navigable sections (Adoption, Where the work survives, Tools and models, Earnings, What it means, and Sources) anchored by an executive thesis and KPI strip at the top."
+        },
+        "story": {
+          "score": 4,
+          "reason": "The site builds a clear narrative around the gap between >70% AI adoption and <25% final output retention, though frequent meta-commentary about 'converted source text' and 'Figures the page lost' interrupts the editorial flow."
+        },
+        "visual_design": {
+          "score": 5,
+          "reason": "The warm stone background, hairline rules, bold geometric headings paired with serif prose, and cobalt-blue plus hatched vermilion-red data accents give the report a distinctive, publication-grade aesthetic suited to a design study."
+        },
+        "typography_layout": {
+          "score": 4,
+          "reason": "Hierarchy and mobile bar layouts are crisp and readable, but stacking the two tall 10x10 waffle grids on desktop leaves a large empty column beneath the intro text in the second screen, and the sticky navigation bar clips items past 'Tools and models' on the 390px phone view."
+        },
+        "charts": {
+          "score": 4,
+          "reason": "The 100-square waffle grids and horizontal bar charts (including the graceful 'no figure' row for Learning curve) are legible and candidly disclose their scales, though the desktop 'AI adoption by experience level' bars are squeezed to a narrow column width."
+        }
+      },
+      "cost": 0.053406,
+      "tokens": {
+        "input": 22064,
+        "output": 2708
+      }
+    }
+  ]
+}

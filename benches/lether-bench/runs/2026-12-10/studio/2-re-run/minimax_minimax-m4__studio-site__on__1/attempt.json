@@ -1,0 +1,88 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-site",
+  "model": "openrouter/minimax/minimax-m4",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "vision": true,
+  "startedAt": "2026-12-10T17:27:36.914Z",
+  "trace": "../minimax_minimax-m4__everything__studio-site__1.json",
+  "solved": false,
+  "acceptable": false,
+  "checkFailures": [
+    "the run failed: Operation aborted",
+    "index-exists: site/index.html is missing"
+  ],
+  "error": "Operation aborted",
+  "wallMs": 2406878,
+  "modelCalls": 11,
+  "toolCalls": 16,
+  "tokens": {
+    "input": 252269,
+    "output": 207382,
+    "cacheRead": 197032
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-site",
+    "acceptable": false,
+    "checks": [
+      {
+        "id": "index-exists",
+        "hard": true,
+        "passed": false,
+        "evidence": "site/index.html is missing"
+      }
+    ],
+    "grounding": {},
+    "facts": {},
+    "images": {},
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "frontend-design"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {
+      "node": 1,
+      "python3": 5
+    },
+    "tooling": [],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "imagesSeen": 0,
+      "textReadBack": 0,
+      "any": false
+    },
+    "builds": 0,
+    "cutOff": 1,
+    "refused": [
+      "shell ls -la /usr/share/fonts/opentype/inter/ /usr/share/fonts/truetype/crosextra/ /usr/share/fonts/truetype/jetbrains-mono/ /usr/share/fonts/truetype/liberation* /usr/share/fonts/truetype/freefont 2>",
+      "shell ls -la /usr/share/fonts/opentype/inter/ /usr/share/fonts/truetype/crosextra/ /usr/share/fonts/truetype/jetbrains-mono/; echo \"--- subset tools\"; which hb-subset pyftsubset fontforge ttx otfinfo "
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 0,
+    "tasksAdded": 0,
+    "completed": 0
+  },
+  "verify": {
+    "calls": 0,
+    "passed": 0
+  },
+  "deliverable": []
+}

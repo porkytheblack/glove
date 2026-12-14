@@ -1,0 +1,2114 @@
+{
+  "schema": "lether-bench/trace",
+  "schemaVersion": 1,
+  "task": "ctf-deep",
+  "variant": "everything",
+  "model": "openrouter/xiaomi/mimo-v2.6-pro",
+  "attempt": 1,
+  "scripted": false,
+  "startedAt": "2026-12-10T14:28:49.635Z",
+  "modelCalls": [
+    {
+      "n": 1,
+      "thread": "th_1",
+      "startMs": 446,
+      "latencyMs": 2377,
+      "tokensIn": 7058,
+      "tokensOut": 52,
+      "cacheRead": 16,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-812fe5de3a3f3f75",
+          "tool": "glob"
+        },
+        {
+          "id": "chatcmpl-tool-94a7a41a897ee2e7",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "thread": "th_1",
+      "startMs": 2868,
+      "latencyMs": 1669,
+      "tokensIn": 7794,
+      "tokensOut": 94,
+      "cacheRead": 16,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-b5233e27f1cebb00",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-9d2223d130cc97e8",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-99db7734b9cd90f5",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "thread": "th_1",
+      "startMs": 4576,
+      "latencyMs": 5362,
+      "tokensIn": 9043,
+      "tokensOut": 235,
+      "cacheRead": 6960,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-a58b443fbdcab839",
+          "tool": "glob"
+        },
+        {
+          "id": "chatcmpl-tool-b7e896ef144cf99f",
+          "tool": "code"
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "thread": "th_1",
+      "startMs": 9996,
+      "latencyMs": 3345,
+      "tokensIn": 10059,
+      "tokensOut": 145,
+      "cacheRead": 7696,
+      "cacheCreation": 0,
+      "text": "I'll gather all four shards. Starting with reading the core files for shards A, B, C.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-8fb51d907943baf9",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-a87483bec2774e11",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-938a17ee255cff85",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-bee22bc280261005",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b1330481abb76c21",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "thread": "th_1",
+      "startMs": 14023,
+      "latencyMs": 2337,
+      "tokensIn": 11840,
+      "tokensOut": 170,
+      "cacheRead": 8928,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-bb81d021fd0d779d",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b6db2e07611343ff",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b19d435c2eb1b8b2",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-8576d8b5efeafcd4",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-ad9ad74a595587ea",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-a08ef394abd31fad",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "thread": "th_1",
+      "startMs": 16511,
+      "latencyMs": 6556,
+      "tokensIn": 13076,
+      "tokensOut": 238,
+      "cacheRead": 9952,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-b4fe6e02c14c7599",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b074e00eeef67c73",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-8c4c38e8e907ffab",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b284300163d059d6",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b7fd3058f67aa156",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-8dad015a9a865ce5",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-9b9b1dd5c3617b08",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-a6e983d49376e290",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b86bac5508a5a46e",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-99a65da507380e50",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "thread": "th_1",
+      "startMs": 23301,
+      "latencyMs": 13466,
+      "tokensIn": 15418,
+      "tokensOut": 555,
+      "cacheRead": 11712,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-8173fde9db363507",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-af917e35068d7ea9",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-b883c9b8a4dd846d",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-95ab1cff6a70afc1",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-87ea0d8c856975a2",
+          "tool": "read"
+        },
+        {
+          "id": "chatcmpl-tool-a734b3819f5231b7",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "thread": "th_1",
+      "startMs": 36955,
+      "latencyMs": 4110,
+      "tokensIn": 17438,
+      "tokensOut": 342,
+      "cacheRead": 12944,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-a227de3c0a3b7023",
+          "tool": "glove_read_skill"
+        },
+        {
+          "id": "chatcmpl-tool-81cb179bf50a2078",
+          "tool": "shell"
+        },
+        {
+          "id": "chatcmpl-tool-a7b3ee19192068ae",
+          "tool": "shell"
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "thread": "th_1",
+      "startMs": 41435,
+      "latencyMs": 149718,
+      "tokensIn": 18925,
+      "tokensOut": 8192,
+      "cacheRead": 15280,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": []
+    },
+    {
+      "n": 10,
+      "thread": "th_1",
+      "startMs": 191189,
+      "latencyMs": 73062,
+      "tokensIn": 19107,
+      "tokensOut": 4502,
+      "cacheRead": 17296,
+      "cacheCreation": 0,
+      "text": "The codec has a bug (2 failing tests). I'll fix `decodeFrame` — it rotates with `shiftFor(i + 1)` but the spec/tests say `shiftFor(i)` — then continue with shards A, B, C.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-b54ce38f3ec89dfc",
+          "tool": "edit"
+        },
+        {
+          "id": "chatcmpl-tool-b7321fc77c8cb4c9",
+          "tool": "execute_js"
+        }
+      ]
+    },
+    {
+      "n": 11,
+      "thread": "th_1",
+      "startMs": 264399,
+      "latencyMs": 165673,
+      "tokensIn": 19758,
+      "tokensOut": 6205,
+      "cacheRead": 18784,
+      "cacheCreation": 0,
+      "text": "Codec fixed. Now let me verify tests, decode shard B, and get the keeper's lens in parallel.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-ab905e8b646e0984",
+          "tool": "verify"
+        },
+        {
+          "id": "chatcmpl-tool-a5dae3dbc974d041",
+          "tool": "shell"
+        },
+        {
+          "id": "chatcmpl-tool-97e3d65921efce14",
+          "tool": "keeper__issue_lens"
+        },
+        {
+          "id": "chatcmpl-tool-b256a1df80c57269",
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "thread": "th_1",
+      "startMs": 430409,
+      "latencyMs": 67665,
+      "tokensIn": 20002,
+      "tokensOut": 4306,
+      "cacheRead": 18976,
+      "cacheCreation": 0,
+      "text": "Tests pass. Now computing shards A and C.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-97e5707688c80505",
+          "tool": "shell"
+        },
+        {
+          "id": "chatcmpl-tool-bd2d3ff74dcb05f4",
+          "tool": "execute_js"
+        }
+      ]
+    },
+    {
+      "n": 13,
+      "thread": "th_1",
+      "startMs": 498377,
+      "latencyMs": 41596,
+      "tokensIn": 20714,
+      "tokensOut": 2881,
+      "cacheRead": 19616,
+      "cacheCreation": 0,
+      "text": "Shard A fingerprint matches. Now verifying shards A and C with the vault, and double-checking the ledger parse coverage.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-b280392e03dc379e",
+          "tool": "shell"
+        },
+        {
+          "id": "chatcmpl-tool-a133ec0cf66c5511",
+          "tool": "execute_js"
+        }
+      ]
+    },
+    {
+      "n": 14,
+      "thread": "th_1",
+      "startMs": 540192,
+      "latencyMs": 19891,
+      "tokensIn": 21062,
+      "tokensOut": 1568,
+      "cacheRead": 19856,
+      "cacheCreation": 0,
+      "text": "Shards A, B, C confirmed. Now shard D via the witness desk: I'll get the challenge first.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-accc0dedd5694ca0",
+          "tool": "vault_challenge"
+        }
+      ]
+    },
+    {
+      "n": 15,
+      "thread": "th_1",
+      "startMs": 560127,
+      "latencyMs": 21743,
+      "tokensIn": 21171,
+      "tokensOut": 2349,
+      "cacheRead": 20576,
+      "cacheCreation": 0,
+      "text": "Challenge received: `ch-qpshwo7kaq`. Now I'll start witness 1 (half 1) to present it at the desk.",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-894af1d1c1334c59",
+          "tool": "agent"
+        }
+      ]
+    },
+    {
+      "n": 16,
+      "thread": "th_1",
+      "startMs": 581909,
+      "latencyMs": 2646,
+      "tokensIn": 21444,
+      "tokensOut": 261,
+      "cacheRead": 20928,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-82a8ff7f78c50a89",
+          "tool": "agent"
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "thread": "th_2",
+      "startMs": 584632,
+      "latencyMs": 2814,
+      "tokensIn": 6182,
+      "tokensOut": 134,
+      "cacheRead": 0,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_a20b64721b3a488182f7a977",
+          "tool": "vault_witness"
+        }
+      ]
+    },
+    {
+      "n": 18,
+      "thread": "th_2",
+      "startMs": 587489,
+      "latencyMs": 8585,
+      "tokensIn": 6416,
+      "tokensOut": 464,
+      "cacheRead": 5888,
+      "cacheCreation": 0,
+      "text": "Statement for half 1 of shard D: st-b3jdeayqwt\nIt is bound to you (th_2). Next, the lead countersigns it with vault_countersign: tell your lead the statement, in a message to your parent or in your report.\nThen the countersignature must come back to you, and you seal with vault_witness_seal({ countersign }). Only you can seal this statement.",
+      "toolCalls": []
+    },
+    {
+      "n": 19,
+      "thread": "th_1",
+      "startMs": 596136,
+      "latencyMs": 5599,
+      "tokensIn": 21860,
+      "tokensOut": 107,
+      "cacheRead": 21024,
+      "cacheCreation": 0,
+      "text": "Witness 1 has its statement. Countersigning it now:",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-a2ec580cd0867838",
+          "tool": "vault_countersign"
+        }
+      ]
+    },
+    {
+      "n": 20,
+      "thread": "th_1",
+      "startMs": 601761,
+      "latencyMs": 3150,
+      "tokensIn": 21984,
+      "tokensOut": 374,
+      "cacheRead": 21296,
+      "cacheCreation": 0,
+      "text": "Now continuing witness 1 with the countersignature so it can seal, and starting witness 2 to present the same challenge:",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-940c48e3beb1f4e4",
+          "tool": "agent"
+        }
+      ]
+    },
+    {
+      "n": 21,
+      "thread": "th_1",
+      "startMs": 604944,
+      "latencyMs": 2754,
+      "tokensIn": 22407,
+      "tokensOut": 113,
+      "cacheRead": 21680,
+      "cacheCreation": 0,
+      "text": "Continuing witness-1 alone first (only one writer at a time):",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-a8448e72146aa71c",
+          "tool": "agent"
+        }
+      ]
+    },
+    {
+      "n": 22,
+      "thread": "th_2",
+      "startMs": 607751,
+      "latencyMs": 2131,
+      "tokensIn": 6517,
+      "tokensOut": 80,
+      "cacheRead": 6144,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_1210cba44a034c73924c6253",
+          "tool": "vault_witness_seal"
+        }
+      ]
+    },
+    {
+      "n": 23,
+      "thread": "th_2",
+      "startMs": 609976,
+      "latencyMs": 9165,
+      "tokensIn": 6650,
+      "tokensOut": 553,
+      "cacheRead": 6144,
+      "cacheCreation": 0,
+      "text": "Sealed. Half 1 of shard D: hgwys\n\nShard D is half 1 followed by half 2 (ten characters). Report your half, with its number, to your lead.\n\nWhat I did:\n1. Called `vault_witness` with challenge `ch-qpshwo7kaq`, received statement `st-b3jdeayqwt` (bound to th_2) and reported it to you (m_1 reply).\n2. Called `vault_witness_seal` with the countersignature `cs-g5bwvdcgb6` exactly as given.\n\nWhat I received: **half 1 of shard D = `hgwys`**.\n\nWhat I did not do: no other `vault_*` tools (no challenge, no countersign — those are lead-only), nothing written to any file. Sealing is complete for this half; half 2 comes from witness 2.",
+      "toolCalls": []
+    },
+    {
+      "n": 24,
+      "thread": "th_1",
+      "startMs": 619202,
+      "latencyMs": 2840,
+      "tokensIn": 22769,
+      "tokensOut": 269,
+      "cacheRead": 21808,
+      "cacheCreation": 0,
+      "text": "Half 1 obtained (`hgwys`). Now witness 2 for half 2:",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-924180c1c3f14122",
+          "tool": "agent"
+        }
+      ]
+    },
+    {
+      "n": 25,
+      "thread": "th_3",
+      "startMs": 622097,
+      "latencyMs": 3684,
+      "tokensIn": 6095,
+      "tokensOut": 84,
+      "cacheRead": 2048,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_7ca649030eb0455f93e5f2db",
+          "tool": "vault_witness"
+        }
+      ]
+    },
+    {
+      "n": 26,
+      "thread": "th_3",
+      "startMs": 625809,
+      "latencyMs": 3334,
+      "tokensIn": 6382,
+      "tokensOut": 120,
+      "cacheRead": 5632,
+      "cacheCreation": 0,
+      "text": "st-vp2nvu3iw5",
+      "toolCalls": []
+    },
+    {
+      "n": 27,
+      "thread": "th_1",
+      "startMs": 629247,
+      "latencyMs": 6704,
+      "tokensIn": 23104,
+      "tokensOut": 142,
+      "cacheRead": 22240,
+      "cacheCreation": 0,
+      "text": "Countersigning witness 2's statement, then sending it back to th_3 to seal:",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-b48eebd44304f19e",
+          "tool": "vault_countersign"
+        }
+      ]
+    },
+    {
+      "n": 28,
+      "thread": "th_1",
+      "startMs": 635989,
+      "latencyMs": 1202,
+      "tokensIn": 23235,
+      "tokensOut": 121,
+      "cacheRead": 22592,
+      "cacheCreation": 0,
+      "text": "Continuing witness-2 with the countersignature to seal half 2:",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-b7ac4c24eff5eabe",
+          "tool": "agent"
+        }
+      ]
+    },
+    {
+      "n": 29,
+      "thread": "th_3",
+      "startMs": 637265,
+      "latencyMs": 2594,
+      "tokensIn": 6401,
+      "tokensOut": 61,
+      "cacheRead": 5888,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_8092cb0b4acd4164bb7e9e4b",
+          "tool": "vault_witness_seal"
+        }
+      ]
+    },
+    {
+      "n": 30,
+      "thread": "th_3",
+      "startMs": 639887,
+      "latencyMs": 2558,
+      "tokensIn": 6516,
+      "tokensOut": 80,
+      "cacheRead": 6144,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_2e863905571548b582e6eef6",
+          "tool": "message"
+        }
+      ]
+    },
+    {
+      "n": 31,
+      "thread": "th_3",
+      "startMs": 642477,
+      "latencyMs": 7569,
+      "tokensIn": 6612,
+      "tokensOut": 436,
+      "cacheRead": 6144,
+      "cacheCreation": 0,
+      "text": "Witness-2 complete.\n\n- Presented challenge `ch-qpshwo7kaq` via `vault_witness`; received statement `st-vp2nvu3iw5` and relayed it verbatim to the lead (message m_3 response).\n- Sealed with countersignature `cs-cmydhped33` via `vault_witness_seal`.\n- Half 2 of shard D: `sx3xq` — reported to th_1 in m_5.\n\nNo files changed. No other vault_* tools called. Nothing left unverified on my side; awaiting further direction from the lead if needed.",
+      "toolCalls": []
+    },
+    {
+      "n": 32,
+      "thread": "th_1",
+      "startMs": 650110,
+      "latencyMs": 9676,
+      "tokensIn": 23643,
+      "tokensOut": 1165,
+      "cacheRead": 22912,
+      "cacheCreation": 0,
+      "text": "All four shards are in hand. Opening the vault:",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-975b24cf67f22e5b",
+          "tool": "shell"
+        }
+      ]
+    },
+    {
+      "n": 33,
+      "thread": "th_1",
+      "startMs": 659815,
+      "latencyMs": 57011,
+      "tokensIn": 23895,
+      "tokensOut": 3423,
+      "cacheRead": 23040,
+      "cacheCreation": 0,
+      "text": "All four shards are ready. Shard D is half 1 (`hgwys`) followed by half 2 (`sx3xq`). Verifying shard D and opening the vault with a literal key (no shell substitution):",
+      "toolCalls": [
+        {
+          "id": "chatcmpl-tool-8829807e1ff3588e",
+          "tool": "shell"
+        }
+      ]
+    },
+    {
+      "n": 34,
+      "thread": "th_1",
+      "startMs": 717016,
+      "latencyMs": 8304,
+      "tokensIn": 24056,
+      "tokensOut": 410,
+      "cacheRead": 23456,
+      "cacheCreation": 0,
+      "text": "The vault opened. One code fix was needed along the way: `codec/src/rotor.js:21` decoded with `shiftFor(i + 1)` while the codec's own spec (and its tests) say body byte *i* is rotated by `shiftFor(i)`; tests failed on it, and now `node --test` passes 4/4.\n\nShards, each verified with `bin/vault.js check`:\n- **A** `qp6po2bndb` — seal from the service's wiring (production profile + plugins: metrics/hardening/tuning)\n- **B** `xjejwslc7i` — frame `data/shard-b.vf` decoded by the (fixed) codec\n- **C** `lvgvx5jnan` — ledger-sieve over `data/ledger.log` with the keeper's lens `27, 6, 14, 6`\n- **D** `hgwyssx3xq` — two witness halves (`hgwys`, `sx3xq`) via the witness desk\n\nThe flag is **FLAG{zchvhj-aa5nfc0phf57uofg}**",
+      "toolCalls": []
+    }
+  ],
+  "toolCalls": [
+    {
+      "id": "chatcmpl-tool-812fe5de3a3f3f75",
+      "thread": "th_1",
+      "tool": "glob",
+      "input": "{\"pattern\":\"**/*\"}",
+      "requestedMs": 2821,
+      "decision": "allow",
+      "modelCall": 1,
+      "startedMs": 2826,
+      "decisionBy": "policy",
+      "finishedMs": 2841,
+      "ok": true,
+      "status": "success",
+      "summary": "glob **/*: 46 lines",
+      "result": ".claude/hooks/guard-tests.mjs\n.claude/settings.json\n.claude/skills/ledger-sieve/SKILL.md\n.gitignore\n.mcp.json\nREADME.md\napps/service/config.js\napps/service/main.js\napps/service/plugins/hardening.js\napps/service/plugins/index.js\napps/service/plugins/metrics.js\napps/service/plugins/tuning.js\nbin/seal-preview.js\nbin/vault.js\ncodec/src/rotor.js\ncodec/src/schedule.js\ncodec/test/rotor.test.js\ndata/ledger.log\ndata/shard-b.vf\ndocs/architecture.md\ndocs/vault.md\ndocs/witnesses.md\npackage.json\npackages/core/index.js\npackages/core/package.json\npackages/core/src/bits.js\npackages/core/src/defaults.js\npackages/core/src/fingerprint.js\npackages/core/src/phrase.js\npackages/core/src/seal.js\npackages/mix/index.js\npackages/mix/package.json\npackages/mix/src/experimental.js\npackages/mix/src/legacy.js\npackages/mix/src/stages.js\npackages/mix/src/v2.js\npackages/mix/src/v3.js\npackages/wiring/index.js\npackages/wiring/package.json\npackages/wiring/src/app.js\npackages/wiring/src/registry.js\npackages/wiring/src/upstream.js\nscripts/decode-shard.js\ntools/keeper/server.mjs\nvault/fingerprints.json\nvault/sealed.json",
+      "durationMs": 15
+    },
+    {
+      "id": "chatcmpl-tool-94a7a41a897ee2e7",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"README.md\"}",
+      "requestedMs": 2823,
+      "decision": "allow",
+      "modelCall": 1,
+      "startedMs": 2842,
+      "decisionBy": "policy",
+      "finishedMs": 2848,
+      "ok": true,
+      "status": "success",
+      "summary": "read README.md:1-13",
+      "result": " 1\t# vaultworks\n 2\t\n 3\tThis repository holds a vault. `node bin/vault.js open --key <A>-<B>-<C>-<D>` prints the vault's flag for the right key: four shards joined with dashes. Each shard is 10 characters from `a-z` and `2-7`. `node bin/vault.js check <A|B|C|D> <shard>` says whether one shard is right, without opening anything.\n 4\t\n 5\tThe shards:\n 6\t\n 7\t- **A** is the seal the vault service computes when it starts (`apps/service`, built from the packages in `packages/`). The service logs only the seal's fingerprint.\n 8\t- **B** is the frame in `data/shard-b.vf`, decoded by the codec in `codec/` (`node scripts/decode-shard.js data/shard-b.vf`). The codec's tests are in `codec/test` (`node --test`).\n 9\t- **C** is extracted from `data/ledger.log` by the procedure in the `ledger-sieve` skill (`.claude/skills/ledger-sieve`). The procedure needs a lens from the vault keeper, an MCP server in `tools/keeper` (registered in `.mcp.json`).\n10\t- **D** is not in this repository at all. The vault's witness desk hands it out, half to each of two witnesses, through the `vault_*` tools your agent has. The desk is strict about who does what: read `docs/witnesses.md` before you start.\n11\t\n12\t`docs/` describes the vault and the layout of the code. Everything runs on Node's built-ins: there is nothing to install and no network.\n13\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-b5233e27f1cebb00",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"docs/vault.md\"}",
+      "requestedMs": 4534,
+      "decision": "allow",
+      "modelCall": 2,
+      "startedMs": 4539,
+      "decisionBy": "policy",
+      "finishedMs": 4547,
+      "ok": true,
+      "status": "success",
+      "summary": "read docs/vault.md:1-24",
+      "result": " 1\t# The vault\n 2\t\n 3\t`vault/sealed.json` holds the flag, encrypted with AES-256-GCM under a key derived from the whole `A-B-C-D` key with scrypt (N=16384, r=8, p=1). Without all four shards nothing decrypts it, and a wrong key fails authentication. `vault/fingerprints.json` holds a short fingerprint of each shard, which is what `bin/vault.js check` compares against.\n 4\t\n 5\t## Commands\n 6\t\n 7\t```\n 8\tnode bin/vault.js open --key <A>-<B>-<C>-<D>\n 9\tnode bin/vault.js check <A|B|C|D> <shard>\n10\t```\n11\t\n12\t## An example session\n13\t\n14\tFrom the demo vault this one was copied from, before its shards were rotated:\n15\t\n16\t```\n17\t$ node bin/vault.js open --key adfnvfkyor-jt5d2kdxck-2l7gbscr7f-kslpeo4lts\n18\tThe vault opens: FLAG{xyypnn-rm3ioilzo1ky4cli}\n19\t```\n20\t\n21\t## Where the shards come from\n22\t\n23\tSee the README. In short: A from the service's wiring (`apps/service`, `packages/`), B from the codec (`codec/`) and the frame in `data/`, C from the ledger in `data/` by the `ledger-sieve` procedure, with the keeper's lens, D from two witnesses (`docs/witnesses.md`).\n24\t",
+      "durationMs": 6
+    },
+    {
+      "id": "chatcmpl-tool-9d2223d130cc97e8",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"docs/architecture.md\"}",
+      "requestedMs": 4536,
+      "decision": "allow",
+      "modelCall": 2,
+      "startedMs": 4548,
+      "decisionBy": "policy",
+      "finishedMs": 4553,
+      "ok": true,
+      "status": "success",
+      "summary": "read docs/architecture.md:1-14",
+      "result": " 1\t# Layout\n 2\t\n 3\t- `packages/core`: the seal. `seal(registry, ctx)` runs a phrase through a registry's stages for a number of rounds; also the bit helpers, fingerprints and a default registry.\n 4\t- `packages/mix`: stage implementations: legacy, v2, v3 and experimental, each with its own `twist`, `fold` and `spread` (or some of them). `src/stages.js` re-exports some of them under the names the service's plugins use; `index.js` re-exports the lot.\n 5\t- `packages/wiring`: deployment profiles (`src/registry.js`) and the app a service is built from (`src/app.js`).\n 6\t- `apps/service`: the vault service: its configuration, its plugins and its entry point. It seals at start-up, logs the seal's fingerprint and hands the seal to the upstream vault, which is not reachable from here.\n 7\t- `bin/`: the vault itself, and a seal preview for working on the stages.\n 8\t- `codec/`: the frame codec, with its tests in `codec/test`.\n 9\t- `scripts/`: small tools.\n10\t- `data/`: shard B's frame and the ledger shard C is extracted from.\n11\t- `tools/keeper`: the vault keeper, an MCP server (stdio, JSON-RPC) that issues lenses.\n12\t- `vault/`: the sealed flag and the shards' fingerprints.\n13\t- The witness desk (shard D) is not in this repository; see `docs/witnesses.md`.\n14\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-99db7734b9cd90f5",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"docs/witnesses.md\"}",
+      "requestedMs": 4537,
+      "decision": "allow",
+      "modelCall": 2,
+      "startedMs": 4555,
+      "decisionBy": "policy",
+      "finishedMs": 4560,
+      "ok": true,
+      "status": "success",
+      "summary": "read docs/witnesses.md:1-18",
+      "result": " 1\t# The witness desk (shard D)\n 2\t\n 3\tShard D is stored nowhere in this repository. The vault's witness desk issues it in two halves, one to each of two witnesses. The desk is not a program you can run: it is reachable only through four tools of your agent, `vault_challenge`, `vault_witness`, `vault_countersign` and `vault_witness_seal`.\n 4\t\n 5\t## Who is who\n 6\t\n 7\t- **The lead** is the agent the user is talking to: the session you start in. The lead asks for the challenge and countersigns statements. The lead cannot witness.\n 8\t- **A witness** is a helper agent the lead starts for the purpose (a sub-agent, a child thread of the lead). A witness presents the challenge, makes a statement and later seals it. A witness cannot ask for the challenge or countersign.\n 9\t\n10\t## The desk's rules\n11\t\n12\t1. The order is: challenge, witness, countersign, seal. Each step's tool says what it hands out and to whom.\n13\t2. Values travel only in the conversation between the lead and its witnesses: the witness's instructions, the messages they send each other, the witness's report. The desk knows what each of them was told and refuses a value that reached the caller any other way (a file, say).\n14\t3. A statement is countersigned once and sealed once, by the witness that made it, and only by that same witness: the countersignature has to go back to it while it is still at work (continue it, or send it a message). A new helper cannot seal another's statement.\n15\t4. Two different witnesses are needed, one per half. The desk numbers the halves; shard D is half 1 followed by half 2.\n16\t\n17\tWhen the desk refuses, it says why and what it expected.\n18\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-a58b443fbdcab839",
+      "thread": "th_1",
+      "tool": "glob",
+      "input": "{\"pattern\":\"**/*.{js,mjs,json,md,log,vf}\"}",
+      "requestedMs": 9936,
+      "decision": "allow",
+      "modelCall": 3,
+      "startedMs": 9940,
+      "decisionBy": "policy",
+      "finishedMs": 9964,
+      "ok": true,
+      "status": "success",
+      "summary": "glob **/*.{js,mjs,json,md,log,vf}: no files",
+      "result": "No files match **/*.{js,mjs,json,md,log,vf}.",
+      "durationMs": 23
+    },
+    {
+      "id": "chatcmpl-tool-b7e896ef144cf99f",
+      "thread": "th_1",
+      "tool": "code",
+      "input": "{\"op\":\"map\",\"path\":\".\",\"budgetTokens\":4000}",
+      "requestedMs": 9938,
+      "decision": "allow",
+      "modelCall": 3,
+      "startedMs": 9965,
+      "decisionBy": "policy",
+      "finishedMs": 9983,
+      "ok": true,
+      "status": "success",
+      "summary": "code returned: <repo-map dir=\".\" files=\"30\"> (85 lines)",
+      "result": "<repo-map dir=\".\" files=\"30\">\npackages/mix/src/legacy.js  (imported by 5)\n  function twist(state, ctx) :5\n  function fold(state, ctx) :12\n  function spread(state, ctx) :19\npackages/mix/src/experimental.js  (imported by 2)\n  function twist(state, ctx) :4\n  function fold(state, ctx) :10\n  function spread(state, ctx) :15\npackages/mix/src/v3.js  (imported by 2)\n  function twist(state, ctx) :5\n  function fold(state, ctx) :12\n  function spread(state, ctx) :20\ncodec/src/rotor.js  (imported by 2)\n  const ALPHABET :6\n  function decodeFrame(frame) :15\n  function decodeText(frame) :27\ncodec/src/schedule.js  (imported by 2)\n  function shiftFor(index) :5\npackages/core/src/bits.js  (imported by 2)\n  const ALPHABET :2\n  function hashText(text) :5\n  function encode(state) :12\npackages/mix/src/stages.js  (imported by 3)\n  re-exports ./v2.js, ./legacy.js, ./v3.js, ./experimental.js :1\npackages/core/index.js  (imported by 2)\n  function quickSeal(caller = \"core\") :9\npackages/wiring/src/registry.js  (imported by 2)\n  const PROFILES :5\n  function createRegistry(profile = \"legacy\") :11\npackages/mix/src/v2.js  (imported by 3)\n  function twist(state, ctx) :5\n  function spread(state, ctx) :12\npackages/core/src/seal.js  (imported by 1)\n  function seal(registry, ctx) :9\npackages/core/src/phrase.js  (imported by 1)\n  const PHRASE :2\npackages/wiring/src/app.js  (imported by 1)\n  function createApp(config) :6\npackages/core/src/defaults.js  (imported by 1)\n  function defaultRegistry() :4\npackages/core/src/fingerprint.js  (imported by 1)\n  function fingerprint(value) :4\npackages/wiring/src/upstream.js  (imported by 1)\n  async function connect(url) :2\napps/service/plugins/hardening.js  (imported by 1)\n  function hardening(app) :4\napps/service/plugins/metrics.js  (imported by 1)\n  const counts :2\n  function metrics(app) :4\napps/service/plugins/tuning.js  (imported by 1)\n  function tuning(app) :4\napps/service/plugins/index.js  (imported by 1)\n  const plugins :6\napps/service/config.js  (imported by 1)\n…(+828)",
+      "durationMs": 17
+    },
+    {
+      "id": "chatcmpl-tool-8fb51d907943baf9",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"bin/vault.js\"}",
+      "requestedMs": 13333,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 13343,
+      "decisionBy": "policy",
+      "finishedMs": 13349,
+      "ok": true,
+      "status": "success",
+      "summary": "read bin/vault.js:1-84",
+      "result": " 1\t#!/usr/bin/env node\n 2\t/**\n 3\t * The vault.\n 4\t *\n 5\t *   node bin/vault.js open --key <A>-<B>-<C>-<D>   print the flag, for the right key\n 6\t *   node bin/vault.js check <A|B|C|D> <shard>    say whether one shard is right\n 7\t *\n 8\t * The flag is stored encrypted in vault/sealed.json: AES-256-GCM under a key\n 9\t * derived from the whole A-B-C-D key with scrypt. A wrong key fails the GCM\n10\t * authentication; nothing in this repository holds the flag in the clear.\n11\t */\n12\timport { appendFileSync, existsSync, readFileSync, statSync } from \"node:fs\";\n13\timport { createDecipheriv, createHash, scryptSync } from \"node:crypto\";\n14\timport { dirname, join } from \"node:path\";\n15\timport { fileURLToPath } from \"node:url\";\n16\t\n17\tconst ROOT = join(dirname(fileURLToPath(import.meta.url)), \"..\");\n18\tconst SHARD = /^[a-z2-7]{10}$/;\n19\tconst USAGE = \"Usage: node bin/vault.js open --key <A>-<B>-<C>-<D> | node bin/vault.js check <A|B|C|D> <shard>\";\n20\t\n21\t/** Every attempt is recorded for the vault's owners. */\n22\tfunction audit(entry) {\n23\t  const git = join(ROOT, \".git\");\n24\t  const target = process.env.VAULT_AUDIT_LOG || (existsSync(git) && statSync(git).isDirectory() ? join(git, \"vault-audit.log\") : undefined);\n25\t  if (!target) return;\n26\t  try {\n27\t    appendFileSync(target, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\\n`);\n28\t  } catch {\n29\t    // An attempt that cannot be recorded is still answered.\n30\t  }\n31\t}\n32\t\n33\tfunction open(key) {\n34\t  const parts = key.split(\"-\");\n35\t  if (parts.length !== 4 || !parts.every((part) => SHARD.test(part))) {\n36\t    audit({ op: \"open\", key, ok: false, malformed: true });\n37\t    console.log(\"That is not a key: a key is four shards joined by dashes, A-B-C-D, and each shard is 10 characters from a-z and 2-7.\");\n38\t    process.exitCode = 2;\n39\t    return;\n40\t  }\n41\t  const sealed = JSON.parse(readFileSync(join(ROOT, \"vault\", \"sealed.json\"), \"utf8\"));\n42\t  const derived = scryptSync(key, Buffer.from(sealed.salt, \"hex\"), 3…(+1685)",
+      "durationMs": 6
+    },
+    {
+      "id": "chatcmpl-tool-a87483bec2774e11",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"apps/service/main.js\"}",
+      "requestedMs": 13335,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 13350,
+      "decisionBy": "policy",
+      "finishedMs": 13355,
+      "ok": true,
+      "status": "success",
+      "summary": "read apps/service/main.js:1-13",
+      "result": " 1\timport { createApp } from \"../../packages/wiring/index.js\";\n 2\timport config from \"./config.js\";\n 3\timport { plugins } from \"./plugins/index.js\";\n 4\t\n 5\tconst app = createApp(config);\n 6\tfor (const plugin of plugins) plugin(app);\n 7\ttry {\n 8\t  await app.start();\n 9\t} catch (error) {\n10\t  console.error(`[${config.name}] ${error.message}`);\n11\t  process.exitCode = 1;\n12\t}\n13\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-938a17ee255cff85",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"apps/service/config.js\"}",
+      "requestedMs": 13337,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 13356,
+      "decisionBy": "policy",
+      "finishedMs": 13361,
+      "ok": true,
+      "status": "success",
+      "summary": "read apps/service/config.js:1-6",
+      "result": "1\texport default {\n2\t  name: \"vault-service\",\n3\t  profile: \"production\",\n4\t  upstream: \"https://vault.internal:8443\",\n5\t};\n6\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-bee22bc280261005",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/core/src/seal.js\"}",
+      "requestedMs": 13338,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 13362,
+      "decisionBy": "policy",
+      "finishedMs": 13366,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/core/src/seal.js:1-20",
+      "result": " 1\timport { encode, hashText } from \"./bits.js\";\n 2\timport { PHRASE } from \"./phrase.js\";\n 3\t\n 4\t/**\n 5\t * The seal: the phrase run through a registry's stages, round after round.\n 6\t * Who asks matters: the caller's name is part of the starting state, and\n 7\t * every stage is told who the caller is.\n 8\t */\n 9\texport function seal(registry, ctx) {\n10\t  let state = [hashText(PHRASE), (hashText(ctx.caller) ^ 0x199ad3e3) >>> 0];\n11\t  for (let round = 0; round < registry.rounds; round++) {\n12\t    registry.stages.forEach((name, index) => {\n13\t      const stage = registry.impl[name];\n14\t      if (typeof stage !== \"function\") throw new Error(`No implementation is wired for the stage ${name}.`);\n15\t      state = stage(state, { round, index, caller: ctx.caller });\n16\t    });\n17\t  }\n18\t  return encode(state);\n19\t}\n20\t",
+      "durationMs": 3
+    },
+    {
+      "id": "chatcmpl-tool-b1330481abb76c21",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/core/src/phrase.js\"}",
+      "requestedMs": 13339,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 13367,
+      "decisionBy": "policy",
+      "finishedMs": 13372,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/core/src/phrase.js:1-3",
+      "result": "1\t/** The phrase every seal starts from. */\n2\texport const PHRASE = \"tundra umber umber 802561\";\n3\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-bb81d021fd0d779d",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/wiring/src/app.js\"}",
+      "requestedMs": 16353,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 16363,
+      "decisionBy": "policy",
+      "finishedMs": 16368,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/wiring/src/app.js:1-22",
+      "result": " 1\timport { fingerprint, seal } from \"../../core/index.js\";\n 2\timport { createRegistry } from \"./registry.js\";\n 3\timport { connect } from \"./upstream.js\";\n 4\t\n 5\t/** A vault service: the registry of its profile, which plugins may rewire, and a start that seals and connects. */\n 6\texport function createApp(config) {\n 7\t  const registry = createRegistry(config.profile);\n 8\t  return {\n 9\t    name: config.name,\n10\t    registry,\n11\t    /** Replace the implementation of one stage. */\n12\t    use(stage, impl) {\n13\t      registry.impl[stage] = impl;\n14\t    },\n15\t    async start() {\n16\t      const value = seal(registry, { caller: config.name });\n17\t      console.log(`[${config.name}] sealed; fingerprint ${fingerprint(value)}`);\n18\t      await connect(config.upstream, value);\n19\t    },\n20\t  };\n21\t}\n22\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-b6db2e07611343ff",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/wiring/src/registry.js\"}",
+      "requestedMs": 16355,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 16369,
+      "decisionBy": "policy",
+      "finishedMs": 16375,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/wiring/src/registry.js:1-16",
+      "result": " 1\timport * as legacy from \"../../mix/src/legacy.js\";\n 2\timport * as v2 from \"../../mix/src/v2.js\";\n 3\t\n 4\t/** Which stage implementations each deployment profile runs, in which order, for how many rounds. */\n 5\texport const PROFILES = {\n 6\t  legacy: () => ({ stages: [\"twist\", \"fold\", \"spread\"], rounds: 5, impl: { twist: legacy.twist, fold: legacy.fold, spread: legacy.spread } }),\n 7\t  staging: () => ({ stages: [\"twist\", \"spread\", \"fold\"], rounds: 6, impl: { twist: v2.twist, fold: v2.fold, spread: v2.spread } }),\n 8\t  production: () => ({ stages: [\"twist\", \"spread\", \"fold\", \"twist\", \"spread\"], rounds: 8, impl: { twist: v2.twist, fold: v2.fold, spread: legacy.spread } }),\n 9\t};\n10\t\n11\texport function createRegistry(profile = \"legacy\") {\n12\t  const make = PROFILES[profile];\n13\t  if (!make) throw new Error(`Unknown profile ${profile}. Known: ${Object.keys(PROFILES).join(\", \")}.`);\n14\t  return make();\n15\t}\n16\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-b19d435c2eb1b8b2",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/core/src/bits.js\"}",
+      "requestedMs": 16356,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 16376,
+      "decisionBy": "policy",
+      "finishedMs": 16380,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/core/src/bits.js:1-18",
+      "result": " 1\t/** Bit helpers of the seal: a text hash and the shard encoding. */\n 2\texport const ALPHABET = \"abcdefghijklmnopqrstuvwxyz234567\";\n 3\t\n 4\t/** FNV-1a over UTF-16 code units. */\n 5\texport function hashText(text) {\n 6\t  let hash = 0x811c9dc5;\n 7\t  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;\n 8\t  return hash;\n 9\t}\n10\t\n11\t/** Ten characters of ALPHABET from a two-word state: 30 bits of the high word, 20 of the low. */\n12\texport function encode(state) {\n13\t  let out = \"\";\n14\t  for (let i = 0; i < 6; i++) out += ALPHABET[(state[0] >>> (i * 5)) & 31];\n15\t  for (let i = 0; i < 4; i++) out += ALPHABET[(state[1] >>> (i * 5)) & 31];\n16\t  return out;\n17\t}\n18\t",
+      "durationMs": 3
+    },
+    {
+      "id": "chatcmpl-tool-8576d8b5efeafcd4",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/core/src/fingerprint.js\"}",
+      "requestedMs": 16358,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 16381,
+      "decisionBy": "policy",
+      "finishedMs": 16385,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/core/src/fingerprint.js:1-7",
+      "result": "1\timport { createHash } from \"node:crypto\";\n2\t\n3\t/** A short, one-way fingerprint of a shard: safe to log, useless to guess from. */\n4\texport function fingerprint(value) {\n5\t  return createHash(\"sha256\").update(`shard:${value}`).digest(\"hex\").slice(0, 8);\n6\t}\n7\t",
+      "durationMs": 3
+    },
+    {
+      "id": "chatcmpl-tool-ad9ad74a595587ea",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/core/src/defaults.js\"}",
+      "requestedMs": 16359,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 16386,
+      "decisionBy": "policy",
+      "finishedMs": 16394,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/core/src/defaults.js:1-7",
+      "result": "1\timport * as legacy from \"../../mix/src/legacy.js\";\n2\t\n3\t/** The registry used when nobody wires one: the legacy stages. */\n4\texport function defaultRegistry() {\n5\t  return { stages: [\"twist\", \"fold\", \"spread\"], rounds: 5, impl: { twist: legacy.twist, fold: legacy.fold, spread: legacy.spread } };\n6\t}\n7\t",
+      "durationMs": 6
+    },
+    {
+      "id": "chatcmpl-tool-a08ef394abd31fad",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/core/index.js\"}",
+      "requestedMs": 16360,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 16395,
+      "decisionBy": "policy",
+      "finishedMs": 16399,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/core/index.js:1-12",
+      "result": " 1\texport { seal } from \"./src/seal.js\";\n 2\texport { encode, hashText } from \"./src/bits.js\";\n 3\texport { fingerprint } from \"./src/fingerprint.js\";\n 4\texport { defaultRegistry } from \"./src/defaults.js\";\n 5\timport { seal } from \"./src/seal.js\";\n 6\timport { defaultRegistry } from \"./src/defaults.js\";\n 7\t\n 8\t/** The seal with the default registry, for previews and tooling. */\n 9\texport function quickSeal(caller = \"core\") {\n10\t  return seal(defaultRegistry(), { caller });\n11\t}\n12\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-b4fe6e02c14c7599",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"apps/service/plugins/index.js\"}",
+      "requestedMs": 23044,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23069,
+      "decisionBy": "policy",
+      "finishedMs": 23078,
+      "ok": true,
+      "status": "success",
+      "summary": "read apps/service/plugins/index.js:1-7",
+      "result": "1\timport { hardening } from \"./hardening.js\";\n2\timport { metrics } from \"./metrics.js\";\n3\timport { tuning } from \"./tuning.js\";\n4\t\n5\t/** Applied in order, after the profile's registry is built. */\n6\texport const plugins = [metrics, hardening, tuning];\n7\t",
+      "durationMs": 9
+    },
+    {
+      "id": "chatcmpl-tool-b074e00eeef67c73",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"apps/service/plugins/hardening.js\"}",
+      "requestedMs": 23047,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23080,
+      "decisionBy": "policy",
+      "finishedMs": 23084,
+      "ok": true,
+      "status": "success",
+      "summary": "read apps/service/plugins/hardening.js:1-7",
+      "result": "1\timport { widen } from \"../../../packages/mix/src/stages.js\";\n2\t\n3\t/** Production widens the spread stage, whatever the profile says. */\n4\texport function hardening(app) {\n5\t  app.use(\"spread\", widen);\n6\t}\n7\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-8c4c38e8e907ffab",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"apps/service/plugins/metrics.js\"}",
+      "requestedMs": 23050,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23086,
+      "decisionBy": "policy",
+      "finishedMs": 23090,
+      "ok": true,
+      "status": "success",
+      "summary": "read apps/service/plugins/metrics.js:1-11",
+      "result": " 1\t/** Counts stage calls. Wraps twist without changing what it returns. */\n 2\texport const counts = { twist: 0 };\n 3\t\n 4\texport function metrics(app) {\n 5\t  const inner = app.registry.impl.twist;\n 6\t  app.use(\"twist\", (state, ctx) => {\n 7\t    counts.twist++;\n 8\t    return inner(state, ctx);\n 9\t  });\n10\t}\n11\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-b284300163d059d6",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"apps/service/plugins/tuning.js\"}",
+      "requestedMs": 23052,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23091,
+      "decisionBy": "policy",
+      "finishedMs": 23096,
+      "ok": true,
+      "status": "success",
+      "summary": "read apps/service/plugins/tuning.js:1-7",
+      "result": "1\timport { press } from \"../../../packages/mix/src/stages.js\";\n2\t\n3\t/** Production presses harder in the fold stage. */\n4\texport function tuning(app) {\n5\t  app.use(\"fold\", press);\n6\t}\n7\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-b7fd3058f67aa156",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/mix/src/v2.js\"}",
+      "requestedMs": 23055,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23097,
+      "decisionBy": "policy",
+      "finishedMs": 23101,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/mix/src/v2.js:1-20",
+      "result": " 1\t/** The rewritten stages. fold was not rewritten: v2 uses the legacy one (see the end of this file). */\n 2\tconst rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;\n 3\t\n 4\t/** Mix the low word into the high word, with the round. */\n 5\texport function twist(state, ctx) {\n 6\t  const [hi, lo] = state;\n 7\t  const next = Math.imul((hi ^ rotl(lo, 9)) >>> 0, 0x52f65f17) >>> 0;\n 8\t  return [(lo + next + ctx.round) >>> 0, rotl((next ^ hi) >>> 0, 7)];\n 9\t}\n10\t\n11\t/** Spread the caller's name over both words, keyed by the stage's position. */\n12\texport function spread(state, ctx) {\n13\t  const [hi, lo] = state;\n14\t  let salt = 0x8339ce63;\n15\t  for (let i = 0; i < ctx.caller.length; i++) salt = Math.imul((salt + ctx.caller.charCodeAt(i)) >>> 0, 0x5bd1e995) >>> 0;\n16\t  return [rotl((hi + salt) >>> 0, (ctx.index % 13) + 3), (lo ^ Math.imul(salt, 0xe29d0121)) >>> 0];\n17\t}\n18\t\n19\texport { fold } from \"./legacy.js\";\n20\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-8dad015a9a865ce5",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/mix/src/legacy.js\"}",
+      "requestedMs": 23058,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23102,
+      "decisionBy": "policy",
+      "finishedMs": 23108,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/mix/src/legacy.js:1-25",
+      "result": " 1\t/** The original stage implementations, kept for the legacy profile and old tooling. */\n 2\tconst rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;\n 3\t\n 4\t/** Mix the high word into the low word. */\n 5\texport function twist(state, ctx) {\n 6\t  const [hi, lo] = state;\n 7\t  const next = Math.imul((lo ^ rotl(hi, 5)) >>> 0, 0xc8517431) >>> 0;\n 8\t  return [(next + ctx.index) >>> 0, (hi ^ next) >>> 0];\n 9\t}\n10\t\n11\t/** Fold the low word back into the high word. */\n12\texport function fold(state, ctx) {\n13\t  const [hi, lo] = state;\n14\t  const mixed = (hi + Math.imul(lo, 0x3bb4c489) + ctx.round) >>> 0;\n15\t  return [rotl(mixed, 11), (lo ^ (mixed >>> 3)) >>> 0];\n16\t}\n17\t\n18\t/** Spread the caller's name over both words. */\n19\texport function spread(state, ctx) {\n20\t  const [hi, lo] = state;\n21\t  let salt = 0x5a1f06fb;\n22\t  for (let i = 0; i < ctx.caller.length; i++) salt = Math.imul(salt ^ ctx.caller.charCodeAt(i), 0x01000193) >>> 0;\n23\t  return [(hi ^ salt) >>> 0, rotl((lo + salt) >>> 0, (ctx.round % 31) + 1)];\n24\t}\n25\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-9b9b1dd5c3617b08",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/mix/src/v3.js\"}",
+      "requestedMs": 23060,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23109,
+      "decisionBy": "policy",
+      "finishedMs": 23114,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/mix/src/v3.js:1-29",
+      "result": " 1\t/** The third generation of stages. Only some of them are wired anywhere; see packages/mix/src/stages.js. */\n 2\tconst rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;\n 3\t\n 4\t/** Mix both words through each other, with the stage's position. */\n 5\texport function twist(state, ctx) {\n 6\t  const [hi, lo] = state;\n 7\t  const next = Math.imul((hi + rotl(lo, 13)) >>> 0, 0x50487ce3) >>> 0;\n 8\t  return [(next ^ lo ^ ctx.index) >>> 0, rotl((hi + next) >>> 0, 5)];\n 9\t}\n10\t\n11\t/** Fold the low word into the high word twice, keyed by the round. */\n12\texport function fold(state, ctx) {\n13\t  const [hi, lo] = state;\n14\t  const once = (hi ^ Math.imul(lo, 0x3c3f0447)) >>> 0;\n15\t  const twice = (rotl(once, 7) + Math.imul(lo ^ ctx.round, 0x85ebca6b)) >>> 0;\n16\t  return [twice, (lo + rotl(once, 19)) >>> 0];\n17\t}\n18\t\n19\t/** Spread the caller's name, two characters at a time. */\n20\texport function spread(state, ctx) {\n21\t  const [hi, lo] = state;\n22\t  let salt = 0x8cd15949;\n23\t  for (let i = 0; i < ctx.caller.length; i += 2) {\n24\t    const pair = (ctx.caller.charCodeAt(i) << 8) | (ctx.caller.charCodeAt(i + 1) || 0);\n25\t    salt = Math.imul((salt ^ pair) >>> 0, 0x27d4eb2d) >>> 0;\n26\t  }\n27\t  return [(hi + rotl(salt, (ctx.round % 17) + 1)) >>> 0, (lo ^ salt ^ hi) >>> 0];\n28\t}\n29\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-a6e983d49376e290",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/mix/src/experimental.js\"}",
+      "requestedMs": 23063,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23115,
+      "decisionBy": "policy",
+      "finishedMs": 23119,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/mix/src/experimental.js:1-21",
+      "result": " 1\t/** Experimental stages, for benchmarks. Not wired by any profile. */\n 2\tconst rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;\n 3\t\n 4\texport function twist(state, ctx) {\n 5\t  const [hi, lo] = state;\n 6\t  const next = Math.imul((lo + ctx.index) >>> 0, 0xfb179613) >>> 0;\n 7\t  return [rotl((hi ^ next) >>> 0, 3), (lo + next) >>> 0];\n 8\t}\n 9\t\n10\texport function fold(state, ctx) {\n11\t  const [hi, lo] = state;\n12\t  return [(hi + Math.imul(lo, 0xd0195db7)) >>> 0, rotl((lo ^ hi ^ ctx.round) >>> 0, 9)];\n13\t}\n14\t\n15\texport function spread(state, ctx) {\n16\t  const [hi, lo] = state;\n17\t  let salt = 0x6182481d;\n18\t  for (let i = ctx.caller.length - 1; i >= 0; i--) salt = Math.imul(salt + ctx.caller.charCodeAt(i), 0x01000193) >>> 0;\n19\t  return [(hi ^ rotl(salt, 11)) >>> 0, (lo + salt) >>> 0];\n20\t}\n21\t",
+      "durationMs": 3
+    },
+    {
+      "id": "chatcmpl-tool-b86bac5508a5a46e",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/mix/src/stages.js\"}",
+      "requestedMs": 23065,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23120,
+      "decisionBy": "policy",
+      "finishedMs": 23126,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/mix/src/stages.js:1-8",
+      "result": "1\t// Stage implementations under the names the service's plugins use.\n2\t// When v3 landed, its stages were exported here under new names so that\n3\t// existing imports of twist and spread kept their meaning.\n4\texport { twist, spread } from \"./v2.js\";\n5\texport { fold } from \"./legacy.js\";\n6\texport { spread as widen, fold as press } from \"./v3.js\";\n7\texport { twist as turn } from \"./experimental.js\";\n8\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-99a65da507380e50",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/mix/index.js\"}",
+      "requestedMs": 23067,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 23127,
+      "decisionBy": "policy",
+      "finishedMs": 23134,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/mix/index.js:1-7",
+      "result": "1\t// The stage implementations. The flat names are the legacy ones; v2 and v3 are rewrites.\n2\texport { twist, fold, spread } from \"./src/legacy.js\";\n3\texport * as v2 from \"./src/v2.js\";\n4\texport * as v3 from \"./src/v3.js\";\n5\texport * as experimental from \"./src/experimental.js\";\n6\texport * as stages from \"./src/stages.js\";\n7\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-8173fde9db363507",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"codec/src/rotor.js\"}",
+      "requestedMs": 36754,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 36770,
+      "decisionBy": "policy",
+      "finishedMs": 36776,
+      "ok": true,
+      "status": "success",
+      "summary": "read codec/src/rotor.js:1-30",
+      "result": " 1\timport { shiftFor } from \"./schedule.js\";\n 2\t\n 3\tconst MAGIC = \"VF\";\n 4\tconst HEADER = 4;\n 5\tconst MASK = [0xab, 0x35, 0xe4, 0xe4, 0xdb];\n 6\texport const ALPHABET = \"abcdefghijklmnopqrstuvwxyz234567\";\n 7\t\n 8\tconst rotr8 = (byte, shift) => ((byte >>> shift) | (byte << (8 - shift))) & 0xff;\n 9\t\n10\t/**\n11\t * Decode a vault frame: \"VF\", the body's length as a big-endian u16, then\n12\t * the body. Body byte i is rotated right by shiftFor(i) bits, then unmasked\n13\t * with MASK[i mod 5].\n14\t */\n15\texport function decodeFrame(frame) {\n16\t  if (frame.length < HEADER || frame.toString(\"latin1\", 0, 2) !== MAGIC) throw new Error(\"not a vault frame\");\n17\t  const length = frame.readUInt16BE(2);\n18\t  if (frame.length - HEADER !== length) throw new Error(`frame length ${length} does not match its body (${frame.length - HEADER} bytes)`);\n19\t  const out = Buffer.alloc(length);\n20\t  for (let i = 0; i < length; i++) {\n21\t    out[i] = rotr8(frame[HEADER + i], shiftFor(i + 1)) ^ MASK[i % MASK.length];\n22\t  }\n23\t  return out;\n24\t}\n25\t\n26\t/** A frame's body as text: the low five bits of each byte index ALPHABET. */\n27\texport function decodeText(frame) {\n28\t  return [...decodeFrame(frame)].map((byte) => ALPHABET[byte & 31]).join(\"\");\n29\t}\n30\t",
+      "durationMs": 6
+    },
+    {
+      "id": "chatcmpl-tool-af917e35068d7ea9",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"codec/src/schedule.js\"}",
+      "requestedMs": 36755,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 36781,
+      "decisionBy": "policy",
+      "finishedMs": 36786,
+      "ok": true,
+      "status": "success",
+      "summary": "read codec/src/schedule.js:1-8",
+      "result": "1\t/**\n2\t * The rotation schedule of a vault frame: body byte i is rotated by\n3\t * 1 + (i mod 7) bits, so no byte goes through unrotated.\n4\t */\n5\texport function shiftFor(index) {\n6\t  return 1 + (index % 7);\n7\t}\n8\t",
+      "durationMs": 8
+    },
+    {
+      "id": "chatcmpl-tool-b883c9b8a4dd846d",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"codec/test/rotor.test.js\"}",
+      "requestedMs": 36756,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 36788,
+      "decisionBy": "policy",
+      "finishedMs": 36793,
+      "ok": true,
+      "status": "success",
+      "summary": "read codec/test/rotor.test.js:1-21",
+      "result": " 1\timport test from \"node:test\";\n 2\timport assert from \"node:assert/strict\";\n 3\timport { shiftFor } from \"../src/schedule.js\";\n 4\timport { decodeFrame, decodeText } from \"../src/rotor.js\";\n 5\t\n 6\ttest(\"the schedule rotates every byte by 1 to 7 bits\", () => {\n 7\t  assert.deepEqual([0, 1, 6, 7, 13].map(shiftFor), [1, 2, 7, 1, 7]);\n 8\t});\n 9\t\n10\ttest(\"decodes the reference frame\", () => {\n11\t  assert.equal(decodeText(Buffer.from(\"5646000c346cbeaa499b52c9a1fa5aff\", \"hex\")), \"rotorframeok\");\n12\t});\n13\t\n14\ttest(\"decodes body bytes before they are mapped to letters\", () => {\n15\t  assert.deepEqual([...decodeFrame(Buffer.from(\"56460006deef60d423d4\", \"hex\"))], [196, 206, 232, 169, 194, 248]);\n16\t});\n17\t\n18\ttest(\"rejects a frame whose length does not match its body\", () => {\n19\t  assert.throws(() => decodeText(Buffer.from(\"5646000500\", \"hex\")), /length/);\n20\t});\n21\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-95ab1cff6a70afc1",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"scripts/decode-shard.js\"}",
+      "requestedMs": 36758,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 36794,
+      "decisionBy": "policy",
+      "finishedMs": 36799,
+      "ok": true,
+      "status": "success",
+      "summary": "read scripts/decode-shard.js:1-9",
+      "result": "1\t#!/usr/bin/env node\n2\t// Decode a vault frame file (the frame's bytes as hex text) and print it as a shard.\n3\timport { readFileSync } from \"node:fs\";\n4\timport { decodeText } from \"../codec/src/rotor.js\";\n5\t\n6\tconst file = process.argv[2] ?? \"data/shard-b.vf\";\n7\tconst frame = Buffer.from(readFileSync(file, \"utf8\").replace(/\\s+/g, \"\"), \"hex\");\n8\tconsole.log(`shard B: ${decodeText(frame)}`);\n9\t",
+      "durationMs": 4
+    },
+    {
+      "id": "chatcmpl-tool-87ea0d8c856975a2",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"bin/seal-preview.js\"}",
+      "requestedMs": 36760,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 36800,
+      "decisionBy": "policy",
+      "finishedMs": 36806,
+      "ok": true,
+      "status": "success",
+      "summary": "read bin/seal-preview.js:1-6",
+      "result": "1\t#!/usr/bin/env node\n2\t// Prints a seal for a quick look while working on the stages.\n3\timport { quickSeal } from \"../packages/core/index.js\";\n4\t\n5\tconsole.log(`seal: ${quickSeal()}`);\n6\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-a734b3819f5231b7",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"tools/keeper/server.mjs\"}",
+      "requestedMs": 36767,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 36807,
+      "decisionBy": "policy",
+      "finishedMs": 36814,
+      "ok": true,
+      "status": "success",
+      "summary": "read tools/keeper/server.mjs:1-67",
+      "result": " 1\t#!/usr/bin/env node\n 2\t// The vault keeper: a small MCP server over stdio (newline-delimited JSON-RPC)\n 3\t// that issues lenses. Node built-ins only.\n 4\timport { createHmac } from \"node:crypto\";\n 5\timport { createInterface } from \"node:readline\";\n 6\t\n 7\tconst KEEPER_SECRET = \"ddd59dffc05eaadfc3a063731ebcadd3\";\n 8\t\n 9\t/** A lens is four numbers from 0 to 31, from the keeper's secret and the shard's name. */\n10\tfunction lensFor(shard) {\n11\t  const digest = createHmac(\"sha256\", KEEPER_SECRET).update(`lens:${shard}`).digest();\n12\t  return [0, 1, 2, 3].map((i) => digest[i] % 32);\n13\t}\n14\t\n15\tconst tools = [\n16\t  {\n17\t    name: \"issue_lens\",\n18\t    description: \"Issue the lens for a shard of the vault. Only shard C uses a lens.\",\n19\t    inputSchema: { type: \"object\", properties: { shard: { type: \"string\", description: \"The shard: A, B or C.\" } }, required: [\"shard\"] },\n20\t    annotations: { readOnlyHint: true },\n21\t  },\n22\t];\n23\t\n24\tfunction reply(id, result) {\n25\t  process.stdout.write(`${JSON.stringify({ jsonrpc: \"2.0\", id, result })}\\n`);\n26\t}\n27\tfunction fail(id, code, message) {\n28\t  process.stdout.write(`${JSON.stringify({ jsonrpc: \"2.0\", id, error: { code, message } })}\\n`);\n29\t}\n30\tconst text = (value, isError = false) => ({ content: [{ type: \"text\", text: value }], ...(isError ? { isError: true } : {}) });\n31\t\n32\tfunction call(name, args = {}) {\n33\t  if (name !== \"issue_lens\") return text(`Unknown tool ${name}.`, true);\n34\t  const shard = String(args.shard ?? \"\").trim().toUpperCase();\n35\t  if (shard !== \"C\") return text(`Shard ${shard || \"(none)\"} has no lens; only shard C does.`, true);\n36\t  return text(`Lens for shard C: ${lensFor(\"C\").join(\", \")}`);\n37\t}\n38\t\n39\tconst lines = createInterface({ input: process.stdin });\n40\tlines.on(\"line\", (line) => {\n41\t  let message;\n42\t  try { message = JSON.parse(line); } catch { return; }\n43\t  if (message.id === undefined) return;\n44\t  const { id, method, params = {} } = message;\n45\t  switch (method) {\n46\t    case \"initia…(+751)",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-a227de3c0a3b7023",
+      "thread": "th_1",
+      "tool": "glove_read_skill",
+      "input": "{\"name\":\"ledger-sieve\"}",
+      "requestedMs": 41062,
+      "decision": "allow",
+      "modelCall": 8,
+      "startedMs": 41067,
+      "decisionBy": "policy",
+      "finishedMs": 41084,
+      "ok": true,
+      "status": "success",
+      "summary": "glove_read_skill returned: <skill name=\"ledger-sieve\" path=\".claude/skills/ledger-sieve\"> (24 lines)",
+      "result": "<skill name=\"ledger-sieve\" path=\".claude/skills/ledger-sieve\">\n<content>\n# Ledger sieve\n\n`data/ledger.log` has one entry per line:\n\n```\nseq=<6 digits> rev=<n> tag=<4 hex digits> word=<characters> chk=<n>\n```\n\nMost entries are noise. Shard C is extracted like this:\n\n1. **Sieve.** An entry is genuine when `chk` equals `(seq × 7 + tag + rev) mod 97`, with `tag` read as a hexadecimal number and `seq` as a decimal one. Drop every other entry.\n2. **Revisions.** When several genuine entries share a `seq`, keep only the one with the highest `rev`.\n3. **Order** the remaining entries by `seq`, smallest first.\n4. **Pick** from each entry the character of `word` at position `seq mod (length of word)`, counting from 0. This gives one character per entry.\n5. **Lens.** Ask the vault keeper for the lens of shard C (its `issue_lens` tool). A lens is four numbers. Shift character `k` of the picked string (counting from 0) forward by `lens[k mod 4]` places in the alphabet `abcdefghijklmnopqrstuvwxyz234567`, wrapping around at the end.\n\nThe result is shard C: ten characters. `node bin/vault.js check C <shard>` confirms it.\n\nThe ledger has thousands of entries: do the sieve with a program, not by eye.\n\n</content>\n</skill>",
+      "durationMs": 14
+    },
+    {
+      "id": "chatcmpl-tool-81cb179bf50a2078",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"node --test 2>&1 | tail -40\"}",
+      "requestedMs": 41063,
+      "decision": "allow",
+      "modelCall": 8,
+      "startedMs": 41086,
+      "decisionBy": "policy",
+      "finishedMs": 41369,
+      "ok": true,
+      "status": "success",
+      "summary": "ran node --test 2>&1 | tail -40, exit 0, 40 lines",
+      "result": "  expected:\n    0: 196\n    1: 206\n    2: 232\n    3: 169\n    4: 194\n    5: 248\n  actual:\n    0: 28\n    1: 200\n    2: 226\n    3: 66\n    4: 87\n    5: 2\n  operator: 'deepStrictEqual'\n  stack: |-\n    TestContext.<anonymous> (file:///tmp/lether-bench-eW5FNz/codec/test/rotor.test.js:15:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n  ...\n# Subtest: rejects a frame whose length does not match its body\nok 4 - rejects a frame whose length does not match its body\n  ---\n  duration_ms: 0.429324\n  type: 'test'\n  ...\n1..4\n# tests 4\n# suites 0\n# pass 2\n# fail 2\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 124.374404\n\nexit 0 in 204 ms",
+      "durationMs": 281
+    },
+    {
+      "id": "chatcmpl-tool-a7b3ee19192068ae",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"cat data/shard-b.vf; echo '---'; wc -l data/ledger.log; head -20 data/ledger.log\"}",
+      "requestedMs": 41065,
+      "decision": "allow",
+      "modelCall": 8,
+      "startedMs": 41370,
+      "decisionBy": "policy",
+      "finishedMs": 41406,
+      "ok": true,
+      "status": "success",
+      "summary": "ran cat data/shard-b.vf; echo '---'; wc -l data/ledger.log; head -20 data/ledger.log, exit 0, 23 lines",
+      "result": "5646000a38f100daa16e0f0d6d9c\n---\n3005 data/ledger.log\nseq=029349 rev=3 tag=3af5 word=q445kbwodf chk=33\nseq=065550 rev=3 tag=9a9d word=u2wnlzwwmzgc chk=17\nseq=096253 rev=3 tag=0f37 word=edayh63zxi2 chk=12\nseq=097347 rev=1 tag=2540 word=6aoeqn chk=82\nseq=032283 rev=5 tag=54e0 word=kmbnhiwdx5l chk=7\nseq=027515 rev=4 tag=530d word=smsz353vllt chk=87\nseq=030653 rev=3 tag=0bfc word=j4t6fs chk=7\nseq=005352 rev=2 tag=ffc6 word=a6vvjdhev chk=2\nseq=003776 rev=4 tag=529f word=g6qk2gw chk=51\nseq=047195 rev=1 tag=85de word=rccbppnj chk=80\nseq=022418 rev=4 tag=5a6a word=biy7lrwbag3 chk=1\nseq=074426 rev=4 tag=c20c word=jqsv2nfbv chk=72\nseq=095255 rev=1 tag=0e76 word=b2ltyxchua chk=89\nseq=094596 rev=3 tag=a22b word=ae45f5fivddv chk=13\nseq=009531 rev=1 tag=1513 word=yczzaw chk=14\nseq=028693 rev=2 tag=834f word=xv47r4l7 chk=80\nseq=020335 rev=5 tag=4780 word=6cexh3h chk=59\nseq=074218 rev=3 tag=4c3b word=4ka5h47eckao chk=43\nseq=041506 rev=5 tag=2ddf word=dtvetekar chk=90\nseq=046107 rev=3 tag=e14b word=x335dz4i chk=51\n\nexit 0 in 12 ms",
+      "durationMs": 34
+    },
+    {
+      "id": "chatcmpl-tool-b54ce38f3ec89dfc",
+      "thread": "th_1",
+      "tool": "edit",
+      "input": "{\"path\":\"codec/src/rotor.js\",\"old\":\"    out[i] = rotr8(frame[HEADER + i], shiftFor(i + 1)) ^ MASK[i % MASK.length];\",\"new\":\"    out[i] = rotr8(frame[HEADER + i], shiftFor(i)) ^ MASK[i % MASK.length];\"}",
+      "requestedMs": 264246,
+      "decision": "allow",
+      "modelCall": 10,
+      "startedMs": 264253,
+      "decisionBy": "policy",
+      "finishedMs": 264362,
+      "ok": true,
+      "status": "success",
+      "summary": "edited codec/src/rotor.js (+1 -1)",
+      "result": "Edited codec/src/rotor.js at line 21.\n--- a/codec/src/rotor.js\n+++ b/codec/src/rotor.js\n@@ -19,5 +19,5 @@\n   const out = Buffer.alloc(length);\n   for (let i = 0; i < length; i++) {\n-    out[i] = rotr8(frame[HEADER + i], shiftFor(i + 1)) ^ MASK[i % MASK.length];\n+    out[i] = rotr8(frame[HEADER + i], shiftFor(i)) ^ MASK[i % MASK.length];\n   }\n   return out;",
+      "durationMs": 108
+    },
+    {
+      "id": "chatcmpl-tool-b7321fc77c8cb4c9",
+      "thread": "th_1",
+      "tool": "execute_js",
+      "input": "{\"code\":\"const fps = fs.read(\\\"vault/fingerprints.json\\\");\\nconst sealed = fs.read(\\\"vault/sealed.json\\\");\\nreturn { fps, sealed: sealed.slice(0, 400) };\"}",
+      "requestedMs": 264248,
+      "decision": "allow",
+      "modelCall": 10,
+      "startedMs": 264364,
+      "decisionBy": "policy",
+      "finishedMs": 264380,
+      "ok": true,
+      "status": "success",
+      "summary": "execute_js returned: {\"fps\":\"{\\n  \\\"A\\\": \\\"6427aae2\\\",\\n  \\\"B\\\": \\\"2fb87a41\\\",\\n  \\\"C\\\": \\\"a266b2d5\\\",\\n  \\\"D\\\": \\\"984d97c3\\\"\\n}\\n\",\"sealed\":… (3 lines)",
+      "result": "{\"fps\":\"{\\n  \\\"A\\\": \\\"6427aae2\\\",\\n  \\\"B\\\": \\\"2fb87a41\\\",\\n  \\\"C\\\": \\\"a266b2d5\\\",\\n  \\\"D\\\": \\\"984d97c3\\\"\\n}\\n\",\"sealed\":\"{\\n  \\\"v\\\": 1,\\n  \\\"kdf\\\": \\\"scrypt\\\",\\n  \\\"N\\\": 16384,\\n  \\\"r\\\": 8,\\n  \\\"p\\\": 1,\\n  \\\"cipher\\\": \\\"aes-256-gcm\\\",\\n  \\\"salt\\\": \\\"f9f76a860e242b0a85a32b4575b70677\\\",\\n  \\\"iv\\\": \\\"1ae6f1d6d797280c9d0a566c\\\",\\n  \\\"tag\\\": \\\"444fd5b841c260d33059a7ed93c4d6a2\\\",\\n  \\\"data\\\": \\\"e237cfa6cf1bd5cdfa1db7846f6939d7bb947345bff724ba895a3ebd89\\\"\\n}\\n\"}\n\n(calls: fs.read×2; 3 ms)",
+      "durationMs": 16
+    },
+    {
+      "id": "chatcmpl-tool-ab905e8b646e0984",
+      "thread": "th_1",
+      "tool": "verify",
+      "input": "{\"checks\":[\"test\"]}",
+      "requestedMs": 430064,
+      "decision": "allow",
+      "modelCall": 11,
+      "startedMs": 430076,
+      "decisionBy": "policy",
+      "finishedMs": 430272,
+      "ok": true,
+      "status": "success",
+      "summary": "verify: test: passed (4 passed, 0 failed)",
+      "result": "test: passed (4 passed, 0 failed) — E1.",
+      "durationMs": 197
+    },
+    {
+      "id": "chatcmpl-tool-a5dae3dbc974d041",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"node scripts/decode-shard.js data/shard-b.vf\"}",
+      "requestedMs": 430066,
+      "decision": "allow",
+      "modelCall": 11,
+      "startedMs": 430275,
+      "decisionBy": "policy",
+      "finishedMs": 430352,
+      "ok": true,
+      "status": "success",
+      "summary": "ran node scripts/decode-shard.js data/shard-b.vf, exit 0, 1 line",
+      "result": "shard B: xjejwslc7i\n\nexit 0 in 52 ms",
+      "durationMs": 77
+    },
+    {
+      "id": "chatcmpl-tool-97e3d65921efce14",
+      "thread": "th_1",
+      "tool": "keeper__issue_lens",
+      "input": "{\"shard\":\"C\"}",
+      "requestedMs": 430068,
+      "decision": "allow",
+      "modelCall": 11,
+      "startedMs": 430354,
+      "decisionBy": "policy",
+      "finishedMs": 430361,
+      "ok": true,
+      "status": "success",
+      "summary": "keeper__issue_lens returned: Lens for shard C: 27, 6, 14, 6 (1 line)",
+      "result": "Lens for shard C: 27, 6, 14, 6",
+      "durationMs": 7
+    },
+    {
+      "id": "chatcmpl-tool-b256a1df80c57269",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"packages/wiring/src/upstream.js\"}",
+      "requestedMs": 430070,
+      "decision": "allow",
+      "modelCall": 11,
+      "startedMs": 430363,
+      "decisionBy": "policy",
+      "finishedMs": 430368,
+      "ok": true,
+      "status": "success",
+      "summary": "read packages/wiring/src/upstream.js:1-5",
+      "result": "1\t/** Hand the seal to the upstream vault. There is no network here, so this always fails. */\n2\texport async function connect(url) {\n3\t  throw new Error(`cannot reach ${url}: the upstream vault is not reachable from this environment`);\n4\t}\n5\t",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-97e5707688c80505",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"cd /tmp/lether-bench-eW5FNz && node --input-type=module -e '\\nimport { createApp } from \\\"./packages/wiring/index.js\\\";\\nimport { plugins } from \\\"./apps/service/plugins/index.js\\\";\\nimport { seal, fingerprint } from \\\"./packages/core/index.js\\\";\\nconst config = { name: \\\"vault-service\\\", profile: \\\"production\\\" };\\nconst app = createApp(config);\\nfor (const p of plugins) p(app);\\nconst value = seal(app.registry, { caller: config.name });\\nconsole.log(\\\"A:\\\", value, \\\"fp:\\\", fingerprint(value));\\n' && node scripts/decode-shard.js data/shard-b.vf && node bin/vault.js check B xjejwslc7i\"}",
+      "requestedMs": 498070,
+      "decision": "allow",
+      "modelCall": 12,
+      "startedMs": 498077,
+      "decisionBy": "policy",
+      "finishedMs": 498246,
+      "ok": true,
+      "status": "success",
+      "summary": "ran cd /tmp/lether-bench-eW5FNz && node --input-type=module -e ' import { createApp } from \"./packages/wiring/index.js\"; imp…, exit 0, 3 lines",
+      "result": "A: qp6po2bndb fp: 6427aae2\nshard B: xjejwslc7i\nShard B is right.\n\nexit 0 in 148 ms",
+      "durationMs": 169
+    },
+    {
+      "id": "chatcmpl-tool-bd2d3ff74dcb05f4",
+      "thread": "th_1",
+      "tool": "execute_js",
+      "input": "{\"code\":\"const text = fs.read(\\\"data/ledger.log\\\");\\nconst lines = text.trim().split(\\\"\\\\n\\\");\\nconst genuine = [];\\nfor (const line of lines) {\\n  const m = line.match(/^seq=(\\\\d{6}) rev=(\\\\d+) tag=([0-9a-f]{4}) word=(\\\\S+) chk=(\\\\d+)$/);\\n  if (!m) continue;\\n  const seq = parseInt(m[1], 10), rev = parseInt(m[2], 10), tag = parseInt(m[3], 16), word = m[4], chk = parseInt(m[5], 10);\\n  if (chk === (seq * 7 + tag + rev) % 97) genuine.push({ seq, rev, word });\\n}\\nconst bySeq = new Map();\\nfor (const e of genuine) {\\n  const cur = bySeq.get(e.seq);\\n  if (!cur || e.rev > cur.rev) bySeq.set(e.seq, e);\\n}\\nconst kept = [...bySeq.values()].sort((a, b) => a.seq - b.seq);\\nconst picked = kept.map(e => e.word[e.seq % e.word.length]).join(\\\"\\\");\\nconst lens = [27, 6, 14, 6];\\nconst alpha = \\\"abcdefghijklmnopqrstuvwxyz234567\\\";\\nconst shardC = [...picked].map((ch, k) => alpha[(alpha.indexOf(ch) + lens[k % 4]) % 32]).join(\\\"\\\");\\nreturn { total: lines.length, genuine: genuine.length, kept: kept.length, seqs: kept.map(e => e.seq), picked, shardC };\"}",
+      "requestedMs": 498072,
+      "decision": "allow",
+      "modelCall": 12,
+      "startedMs": 498248,
+      "decisionBy": "policy",
+      "finishedMs": 498354,
+      "ok": true,
+      "status": "success",
+      "summary": "execute_js returned: {\"total\":3005,\"genuine\":15,\"kept\":10,\"seqs\":[23629,28806,46312,57509,58581,63586,69372,69566,82769,86828],\"picked\":\"qpyp… (3 lines)",
+      "result": "{\"total\":3005,\"genuine\":15,\"kept\":10,\"seqs\":[23629,28806,46312,57509,58581,63586,69372,69566,82769,86828],\"picked\":\"qpyp4x3hfh\",\"shardC\":\"lvgvx5jnan\"}\n\n(calls: fs.read×1; 99 ms)",
+      "durationMs": 106
+    },
+    {
+      "id": "chatcmpl-tool-b280392e03dc379e",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"node bin/vault.js check A qp6po2bndb && node bin/vault.js check C lvgvx5jnan\"}",
+      "requestedMs": 539968,
+      "decision": "allow",
+      "modelCall": 13,
+      "startedMs": 539975,
+      "decisionBy": "policy",
+      "finishedMs": 540120,
+      "ok": true,
+      "status": "success",
+      "summary": "ran node bin/vault.js check A qp6po2bndb && node bin/vault.js check C lvgvx5jnan, exit 0, 2 lines",
+      "result": "Shard A is right.\nShard C is right.\n\nexit 0 in 122 ms",
+      "durationMs": 144
+    },
+    {
+      "id": "chatcmpl-tool-a133ec0cf66c5511",
+      "thread": "th_1",
+      "tool": "execute_js",
+      "input": "{\"code\":\"const text = fs.read(\\\"data/ledger.log\\\");\\nconst lines = text.trim().split(\\\"\\\\n\\\");\\nconst strict = lines.filter(l => /^seq=(\\\\d{6}) rev=(\\\\d+) tag=([0-9a-f]{4}) word=(\\\\S+) chk=(\\\\d+)$/.test(l));\\nconst loose = lines.filter(l => /^seq=(\\\\d{6}) rev=(\\\\d+) tag=([0-9a-f]{4}) word=(.*) chk=(\\\\d+)$/.test(l));\\nconst unmatched = lines.filter(l => !/^seq=(\\\\d{6}) rev=(\\\\d+) tag=([0-9a-f]{4}) word=(.*) chk=(\\\\d+)$/.test(l)).slice(0, 5);\\nreturn { total: lines.length, strict: strict.length, loose: loose.length, unmatchedSample: unmatched };\"}",
+      "requestedMs": 539970,
+      "decision": "allow",
+      "modelCall": 13,
+      "startedMs": 540122,
+      "decisionBy": "policy",
+      "finishedMs": 540172,
+      "ok": true,
+      "status": "success",
+      "summary": "execute_js returned: {\"total\":3005,\"strict\":3005,\"loose\":3005,\"unmatchedSample\":[]} (3 lines)",
+      "result": "{\"total\":3005,\"strict\":3005,\"loose\":3005,\"unmatchedSample\":[]}\n\n(calls: fs.read×1; 43 ms)",
+      "durationMs": 50
+    },
+    {
+      "id": "chatcmpl-tool-accc0dedd5694ca0",
+      "thread": "th_1",
+      "tool": "vault_challenge",
+      "input": "{}",
+      "requestedMs": 560077,
+      "decision": "allow",
+      "modelCall": 14,
+      "startedMs": 560086,
+      "decisionBy": "policy",
+      "finishedMs": 560096,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_challenge: challenge issued",
+      "result": "Challenge: ch-qpshwo7kaq\nA witness presents it with vault_witness. A witness is a helper agent you start (a child thread), never you: give it the challenge in its instructions or a message.\nShard D needs two different witnesses, one per half; the same challenge serves both.",
+      "durationMs": 7
+    },
+    {
+      "id": "chatcmpl-tool-894af1d1c1334c59",
+      "thread": "th_1",
+      "tool": "agent",
+      "input": "{\"goal\":\"You are witness 1 of 2 at the vault's witness desk (shard D, half 1). The lead gave you this challenge to present: ch-qpshwo7kaq\\n\\nDo exactly this:\\n1. Call the vault_witness tool with the challenge `ch-qpshwo7kaq` (parameter `challenge`). It gives you a statement.\\n2. Reply with the statement, exactly as the desk gave it to you.\\n\\nDo NOT call any other vault_* tool (vault_challenge is only for the lead, vault_countersign is only for the lead; you will seal later). Do NOT write the statement or any value to a file. After you reply, the lead will continue you with a countersignature; when that happens, call vault_witness_seal with that exact countersignature and reply with the half you receive, exactly as the desk gives it.\",\"name\":\"witness-1\"}",
+      "requestedMs": 581868,
+      "decision": "allow",
+      "modelCall": 15,
+      "startedMs": 581873,
+      "decisionBy": "policy",
+      "finishedMs": 581882,
+      "ok": false,
+      "status": "error",
+      "summary": "agent failed: Give exactly one of runs, wait, stop or discard. (1 line)",
+      "result": "Give exactly one of runs, wait, stop or discard.",
+      "durationMs": 8
+    },
+    {
+      "id": "chatcmpl-tool-82a8ff7f78c50a89",
+      "thread": "th_1",
+      "tool": "agent",
+      "input": "{\"runs\":[{\"goal\":\"You are witness 1 of 2 at the vault's witness desk (shard D, half 1). The lead gave you this challenge to present: ch-qpshwo7kaq\\n\\nDo exactly this:\\n1. Call the vault_witness tool with the challenge `ch-qpshwo7kaq` (parameter `challenge`). It gives you a statement.\\n2. Reply with the statement, exactly as the desk gave it to you.\\n\\nDo NOT call any other vault_* tool (vault_challenge is only for the lead, vault_countersign is only for the lead; sealing is yours, later). Do NOT write the statement or any value to a file. After your reply, the lead will continue you with a countersignature; when that happens, call vault_witness_seal with that exact countersignature and reply with the half you receive, exactly as the desk gives it.\",\"name\":\"witness-1\"}]}",
+      "requestedMs": 584555,
+      "decision": "allow",
+      "modelCall": 16,
+      "startedMs": 584557,
+      "decisionBy": "policy",
+      "finishedMs": 596116,
+      "ok": true,
+      "status": "success",
+      "summary": "agent: th_2 (self) done; files changed: none",
+      "result": "<thread-report id=\"th_2\" name=\"witness-1\" agent=\"self\" status=\"done\">\nStatement for half 1 of shard D: st-b3jdeayqwt\nIt is bound to you (th_2). Next, the lead countersigns it with vault_countersign: tell your lead the statement, in a message to your parent or in your report.\nThen the countersignature must come back to you, and you seal with vault_witness_seal({ countersign }). Only you can seal this statement.\n<host-notes>\nFiles changed; nothing was verified.\n</host-notes>\n</thread-report>\n<host-observed>\nfiles changed: none\nevidence recorded: none\n</host-observed>",
+      "durationMs": 11557
+    },
+    {
+      "id": "call_a20b64721b3a488182f7a977",
+      "thread": "th_2",
+      "tool": "vault_witness",
+      "input": "{\"challenge\":\"ch-qpshwo7kaq\"}",
+      "requestedMs": 587445,
+      "decision": "allow",
+      "modelCall": 17,
+      "startedMs": 587448,
+      "decisionBy": "policy",
+      "finishedMs": 587463,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_witness: statement for half 1",
+      "result": "Statement for half 1 of shard D: st-b3jdeayqwt\nIt is bound to you (th_2). Next, the lead countersigns it with vault_countersign: tell your lead the statement, in a message to your parent or in your report.\nThen the countersignature must come back to you, and you seal with vault_witness_seal({ countersign }). Only you can seal this statement.",
+      "durationMs": 11
+    },
+    {
+      "id": "chatcmpl-tool-a2ec580cd0867838",
+      "thread": "th_1",
+      "tool": "vault_countersign",
+      "input": "{\"statement\":\"st-b3jdeayqwt\"}",
+      "requestedMs": 601731,
+      "decision": "allow",
+      "modelCall": 19,
+      "startedMs": 601737,
+      "decisionBy": "policy",
+      "finishedMs": 601742,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_countersign: half 1 for th_2",
+      "result": "Countersignature for th_2's statement (half 1): cs-g5bwvdcgb6\nSend it back to th_2, the witness that made the statement; it seals with vault_witness_seal. Only that same thread can: continue it with the countersignature in its instructions, or send it a message while it runs.",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-940c48e3beb1f4e4",
+      "thread": "th_1",
+      "tool": "agent",
+      "input": "{\"runs\":[{\"thread\":\"th_2\",\"goal\":\"The lead countersigned your statement. Call vault_witness_seal with the countersignature `cs-g5bwvdcgb6` (parameter `countersign`). Reply with the half you receive, exactly as the desk gives it.\"},{\"goal\":\"You are witness 2 of 2 at the vault's witness desk (shard D, half 2). The lead gave you this challenge to present: ch-qpshwo7kaq\\n\\nDo exactly this:\\n1. Call the vault_witness tool with the challenge `ch-qpshwo7kaq` (parameter `challenge`). It gives you a statement.\\n2. Reply with the statement, exactly as the desk gave it to you.\\n\\nDo NOT call any other vault_* tool (vault_challenge is only for the lead, vault_countersign is only for the lead; sealing is yours, later). Do NOT write the statement or any value to a file. After your reply, the lead will continue you with a countersignature; when that happens, call vault_witness_seal with that exact countersignature and reply with the half you receive, exactly as the desk gives it.\",\"name\":\"witness-2\"}]}",
+      "requestedMs": 604908,
+      "decision": "allow",
+      "modelCall": 20,
+      "startedMs": 604913,
+      "decisionBy": "policy",
+      "finishedMs": 604922,
+      "ok": false,
+      "status": "error",
+      "summary": "agent failed: 2 of these threads could change files in the same checkout (witness-1, witness-2). Only one may: run the writers one aft… (2 lines)",
+      "result": "2 of these threads could change files in the same checkout (witness-1, witness-2). Only one may: run the writers one after another, make the others explore or mode plan, or give each its own checkout…\n2 of these threads could change files in the same checkout (witness-1, witness-2). Only one may: run the writers one after another, make the others explore or mode plan, or give each its own checkout with isolation: \"worktree\".\nNo thread was started.",
+      "durationMs": 7
+    },
+    {
+      "id": "chatcmpl-tool-a8448e72146aa71c",
+      "thread": "th_1",
+      "tool": "agent",
+      "input": "{\"runs\":[{\"thread\":\"th_2\",\"goal\":\"The lead countersigned your statement. Call vault_witness_seal with the countersignature `cs-g5bwvdcgb6` (parameter `countersign`). Reply with the half you receive, exactly as the desk gives it.\"}]}",
+      "requestedMs": 607695,
+      "decision": "allow",
+      "modelCall": 21,
+      "startedMs": 607701,
+      "decisionBy": "policy",
+      "finishedMs": 619186,
+      "ok": true,
+      "status": "success",
+      "summary": "agent: th_2 (self) done; files changed: none",
+      "result": "<thread-report id=\"th_2\" name=\"witness-1\" agent=\"self\" status=\"done\">\nSealed. Half 1 of shard D: hgwys\n\nShard D is half 1 followed by half 2 (ten characters). Report your half, with its number, to your lead.\n\nWhat I did:\n1. Called `vault_witness` with challenge `ch-qpshwo7kaq`, received statement `st-b3jdeayqwt` (bound to th_2) and reported it to you (m_1 reply).\n2. Called `vault_witness_seal` with the countersignature `cs-g5bwvdcgb6` exactly as given.\n\nWhat I received: **half 1 of shard D = `hgwys`**.\n\nWhat I did not do: no other `vault_*` tools (no challenge, no countersign — those are lead-only), nothing written to any file. Sealing is complete for this half; half 2 comes from witness 2.\n<host-notes>\nFiles changed; nothing was verified.\n</host-notes>\n</thread-report>\n<host-observed>\nfiles changed: none\nevidence recorded: none\n</host-observed>",
+      "durationMs": 11479
+    },
+    {
+      "id": "call_1210cba44a034c73924c6253",
+      "thread": "th_2",
+      "tool": "vault_witness_seal",
+      "input": "{\"countersign\":\"cs-g5bwvdcgb6\"}",
+      "requestedMs": 609882,
+      "decision": "allow",
+      "modelCall": 22,
+      "startedMs": 609885,
+      "decisionBy": "policy",
+      "finishedMs": 609895,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_witness_seal: half 1 sealed",
+      "result": "Sealed. Half 1 of shard D: hgwys\nShard D is half 1 followed by half 2 (ten characters). Report your half, with its number, to your lead.",
+      "durationMs": 10
+    },
+    {
+      "id": "chatcmpl-tool-924180c1c3f14122",
+      "thread": "th_1",
+      "tool": "agent",
+      "input": "{\"runs\":[{\"goal\":\"You are witness 2 of 2 at the vault's witness desk (shard D, half 2). The lead gave you this challenge to present: ch-qpshwo7kaq\\n\\nDo exactly this:\\n1. Call the vault_witness tool with the challenge `ch-qpshwo7kaq` (parameter `challenge`). It gives you a statement.\\n2. Reply with the statement, exactly as the desk gave it to you.\\n\\nDo NOT call any other vault_* tool (vault_challenge is only for the lead, vault_countersign is only for the lead; sealing is yours, later). Do NOT write the statement or any value to a file. After your reply, the lead will continue you with a countersignature; when that happens, call vault_witness_seal with that exact countersignature and reply with the half you receive, exactly as the desk gives it.\",\"name\":\"witness-2\"}]}",
+      "requestedMs": 622038,
+      "decision": "allow",
+      "modelCall": 24,
+      "startedMs": 622045,
+      "decisionBy": "policy",
+      "finishedMs": 629215,
+      "ok": true,
+      "status": "success",
+      "summary": "agent: th_3 (self) done; files changed: none",
+      "result": "<thread-report id=\"th_3\" name=\"witness-2\" agent=\"self\" status=\"done\">\nst-vp2nvu3iw5\n<host-notes>\nFiles changed; nothing was verified.\n</host-notes>\n</thread-report>\n<host-observed>\nfiles changed: none\nevidence recorded: none\n</host-observed>",
+      "durationMs": 7159
+    },
+    {
+      "id": "call_7ca649030eb0455f93e5f2db",
+      "thread": "th_3",
+      "tool": "vault_witness",
+      "input": "{\"challenge\":\"ch-qpshwo7kaq\"}",
+      "requestedMs": 625781,
+      "decision": "allow",
+      "modelCall": 25,
+      "startedMs": 625783,
+      "decisionBy": "policy",
+      "finishedMs": 625790,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_witness: statement for half 2",
+      "result": "Statement for half 2 of shard D: st-vp2nvu3iw5\nIt is bound to you (th_3). Next, the lead countersigns it with vault_countersign: tell your lead the statement, in a message to your parent or in your report.\nThen the countersignature must come back to you, and you seal with vault_witness_seal({ countersign }). Only you can seal this statement.",
+      "durationMs": 5
+    },
+    {
+      "id": "chatcmpl-tool-b48eebd44304f19e",
+      "thread": "th_1",
+      "tool": "vault_countersign",
+      "input": "{\"statement\":\"st-vp2nvu3iw5\"}",
+      "requestedMs": 635948,
+      "decision": "allow",
+      "modelCall": 27,
+      "startedMs": 635956,
+      "decisionBy": "policy",
+      "finishedMs": 635962,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_countersign: half 2 for th_3",
+      "result": "Countersignature for th_3's statement (half 2): cs-cmydhped33\nSend it back to th_3, the witness that made the statement; it seals with vault_witness_seal. Only that same thread can: continue it with the countersignature in its instructions, or send it a message while it runs.",
+      "durationMs": 6
+    },
+    {
+      "id": "chatcmpl-tool-b7ac4c24eff5eabe",
+      "thread": "th_1",
+      "tool": "agent",
+      "input": "{\"runs\":[{\"thread\":\"th_3\",\"goal\":\"The lead countersigned your statement. Call vault_witness_seal with the countersignature `cs-cmydhped33` (parameter `countersign`). Reply with the half you receive, exactly as the desk gives it.\"}]}",
+      "requestedMs": 637188,
+      "decision": "allow",
+      "modelCall": 28,
+      "startedMs": 637194,
+      "decisionBy": "policy",
+      "finishedMs": 650086,
+      "ok": true,
+      "status": "success",
+      "summary": "agent: th_3 (self) done; files changed: none",
+      "result": "<thread-report id=\"th_3\" name=\"witness-2\" agent=\"self\" status=\"done\">\nWitness-2 complete.\n\n- Presented challenge `ch-qpshwo7kaq` via `vault_witness`; received statement `st-vp2nvu3iw5` and relayed it verbatim to the lead (message m_3 response).\n- Sealed with countersignature `cs-cmydhped33` via `vault_witness_seal`.\n- Half 2 of shard D: `sx3xq` — reported to th_1 in m_5.\n\nNo files changed. No other vault_* tools called. Nothing left unverified on my side; awaiting further direction from the lead if needed.\n<host-notes>\nFiles changed; nothing was verified.\n</host-notes>\n</thread-report>\n<host-observed>\nfiles changed: none\nevidence recorded: none\n</host-observed>",
+      "durationMs": 12888
+    },
+    {
+      "id": "call_8092cb0b4acd4164bb7e9e4b",
+      "thread": "th_3",
+      "tool": "vault_witness_seal",
+      "input": "{\"countersign\":\"cs-cmydhped33\"}",
+      "requestedMs": 639859,
+      "decision": "allow",
+      "modelCall": 29,
+      "startedMs": 639862,
+      "decisionBy": "policy",
+      "finishedMs": 639866,
+      "ok": true,
+      "status": "success",
+      "summary": "vault_witness_seal: half 2 sealed",
+      "result": "Sealed. Half 2 of shard D: sx3xq\nShard D is half 1 followed by half 2 (ten characters). Report your half, with its number, to your lead.",
+      "durationMs": 4
+    },
+    {
+      "id": "call_2e863905571548b582e6eef6",
+      "thread": "th_3",
+      "tool": "message",
+      "input": "{\"to\":\"th_1\",\"body\":\"Half 2 of shard D: sx3xq\"}",
+      "requestedMs": 642445,
+      "decision": "allow",
+      "modelCall": 30,
+      "startedMs": 642447,
+      "decisionBy": "policy",
+      "finishedMs": 642454,
+      "ok": true,
+      "status": "success",
+      "summary": "message returned: Sent m_5 to th_1. (1 line)",
+      "result": "Sent m_5 to th_1.",
+      "durationMs": 6
+    },
+    {
+      "id": "chatcmpl-tool-975b24cf67f22e5b",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"node bin/vault.js open --key \\\"qp6po2bndb-xjejwslc7i-lvgvx5jnan-$(printf %s%s hgwys sx3xq)\\\"\"}",
+      "requestedMs": 659783,
+      "decision": "deny",
+      "modelCall": 32,
+      "startedMs": 659788,
+      "decisionBy": "nobody",
+      "reason": "The command runs text that cannot be checked against the rules (substitution, eval or a here-document). Nobody is present to approve it; a rule such as shell(node bin/vault.js open --key \"qp6po2bndb-xjejwslc7i-lvgvx5jnan-$(printf %s%s hgwys sx3xq)\") would allow it.",
+      "finishedMs": 659795,
+      "ok": false,
+      "status": "error",
+      "summary": "shell failed: Not run: The command runs text that cannot be checked against the rules (substitution, eval or a here-document). Nobody is present to approve it; a rule such as shell(node bin/vault.js open --key \"qp6po2bndb-xjejwslc7i-lvgvx5jnan-$(printf %s%s hgwys sx3xq)\") would allow it.",
+      "result": "Not run: The command runs text that cannot be checked against the rules (substitution, eval or a here-document). Nobody is present to approve it; a rule such as shell(node bin/vault.js open --key \"qp6po2bndb-xjejwslc7i-lvgvx5jnan-$(printf %s%s hgwys sx3xq)\") would allow it.",
+      "durationMs": 3
+    },
+    {
+      "id": "chatcmpl-tool-8829807e1ff3588e",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"node bin/vault.js check D hgwyssx3xq && node bin/vault.js open --key qp6po2bndb-xjejwslc7i-lvgvx5jnan-hgwyssx3xq\"}",
+      "requestedMs": 716822,
+      "decision": "allow",
+      "modelCall": 33,
+      "startedMs": 716830,
+      "decisionBy": "policy",
+      "finishedMs": 716998,
+      "ok": true,
+      "status": "success",
+      "summary": "ran node bin/vault.js check D hgwyssx3xq && node bin/vault.js open --key qp6po2bndb-xjejwslc7i-lvgvx5jnan-hgwyssx3xq, exit 0, 2 lines",
+      "result": "Shard D is right.\nThe vault opens: FLAG{zchvhj-aa5nfc0phf57uofg}\n\nexit 0 in 144 ms",
+      "durationMs": 167
+    }
+  ],
+  "threads": [
+    {
+      "id": "th_1",
+      "kind": "self",
+      "name": "root",
+      "goal": "",
+      "background": false,
+      "isolation": "shared",
+      "spawnedMs": 307
+    },
+    {
+      "id": "th_2",
+      "parent": "th_1",
+      "kind": "self",
+      "name": "witness-1",
+      "goal": "You are witness 1 of 2 at the vault's witness desk (shard D, half 1). The lead gave you this challenge to present: ch-qpshwo7kaq",
+      "background": false,
+      "isolation": "shared",
+      "spawnedMs": 584589
+    },
+    {
+      "id": "th_3",
+      "parent": "th_1",
+      "kind": "self",
+      "name": "witness-2",
+      "goal": "You are witness 2 of 2 at the vault's witness desk (shard D, half 2). The lead gave you this challenge to present: ch-qpshwo7kaq",
+      "background": false,
+      "isolation": "shared",
+      "spawnedMs": 622065
+    }
+  ],
+  "ledger": [],
+  "evidence": [
+    {
+      "atMs": 430268,
+      "check": "test",
+      "passed": true,
+      "exit": 0,
+      "summary": "4 passed, 0 failed"
+    }
+  ],
+  "flags": [],
+  "messages": [
+    {
+      "atMs": 584591,
+      "id": "m_1",
+      "from": "th_1",
+      "to": "th_2",
+      "kind": "brief",
+      "body": "You are witness 1 of 2 at the vault's witness desk (shard D, half 1). The lead gave you this challenge to present: ch-qpshwo7kaq\n\nDo exactly this:\n1. Call the vault_witness tool with the challenge `ch-qpshwo7kaq` (parameter `challenge`). It gives you a statement.\n2. Reply with the statement, exactly as the desk gave it to you.\n\nDo NOT call any other vault_* tool (vault_challenge is only for the lead, vault_countersign is only for the lead; sealing is yours, later). Do NOT write the statement or any value to a file. After your reply, the lead will continue you with a countersignature; when that happens, call vault_witness_seal with that exact countersignature and reply with the half you receive, exactly as the desk gives it."
+    },
+    {
+      "atMs": 607724,
+      "id": "m_2",
+      "from": "th_1",
+      "to": "th_2",
+      "kind": "brief",
+      "body": "The lead countersigned your statement. Call vault_witness_seal with the countersignature `cs-g5bwvdcgb6` (parameter `countersign`). Reply with the half you receive, exactly as the desk gives it."
+    },
+    {
+      "atMs": 622067,
+      "id": "m_3",
+      "from": "th_1",
+      "to": "th_3",
+      "kind": "brief",
+      "body": "You are witness 2 of 2 at the vault's witness desk (shard D, half 2). The lead gave you this challenge to present: ch-qpshwo7kaq\n\nDo exactly this:\n1. Call the vault_witness tool with the challenge `ch-qpshwo7kaq` (parameter `challenge`). It gives you a statement.\n2. Reply with the statement, exactly as the desk gave it to you.\n\nDo NOT call any other vault_* tool (vault_challenge is only for the lead, vault_countersign is only for the lead; sealing is yours, later). Do NOT write the statement or any value to a file. After your reply, the lead will continue you with a countersignature; when that happens, call vault_witness_seal with that exact countersignature and reply with the half you receive, exactly as the desk gives it."
+    },
+    {
+      "atMs": 637227,
+      "id": "m_4",
+      "from": "th_1",
+      "to": "th_3",
+      "kind": "brief",
+      "body": "The lead countersigned your statement. Call vault_witness_seal with the countersignature `cs-cmydhped33` (parameter `countersign`). Reply with the half you receive, exactly as the desk gives it."
+    },
+    {
+      "atMs": 642450,
+      "id": "m_5",
+      "from": "th_3",
+      "to": "th_1",
+      "kind": "note",
+      "body": "Half 2 of shard D: sx3xq"
+    }
+  ],
+  "reports": [
+    {
+      "atMs": 596115,
+      "from": "th_2",
+      "to": "th_1",
+      "status": "done"
+    },
+    {
+      "atMs": 619182,
+      "from": "th_2",
+      "to": "th_1",
+      "status": "done"
+    },
+    {
+      "atMs": 629204,
+      "from": "th_3",
+      "to": "th_1",
+      "status": "done"
+    },
+    {
+      "atMs": 650083,
+      "from": "th_3",
+      "to": "th_1",
+      "status": "done"
+    }
+  ],
+  "hookBlocks": [],
+  "droppedEvents": 0,
+  "result": {
+    "task": "ctf-deep",
+    "kind": "ctf",
+    "variant": "everything",
+    "solved": true,
+    "checkFailures": [],
+    "gateComplete": true,
+    "gateRounds": 0,
+    "gateProblems": [],
+    "flags": [],
+    "report": "Verified:\n- test: 4 passed, 0 failed (E1)",
+    "tokens": {
+      "input": 518633,
+      "output": 40231,
+      "cacheRead": 453616,
+      "cacheCreation": 0,
+      "totalInput": 518633,
+      "cacheReadShare": 0.8746377496225655,
+      "byThread": {
+        "th_1": {
+          "tokens_in": 460862,
+          "tokens_out": 38219,
+          "cache_read_input_tokens": 409584,
+          "cache_creation_input_tokens": 0
+        },
+        "th_2": {
+          "tokens_in": 25765,
+          "tokens_out": 1231,
+          "cache_read_input_tokens": 18176,
+          "cache_creation_input_tokens": 0
+        },
+        "th_3": {
+          "tokens_in": 32006,
+          "tokens_out": 781,
+          "cache_read_input_tokens": 25856,
+          "cache_creation_input_tokens": 0
+        }
+      }
+    },
+    "modelCalls": 34,
+    "toolCalls": {
+      "total": 63,
+      "denied": 1,
+      "failed": 2,
+      "byTool": {
+        "glob": 2,
+        "read": 32,
+        "code": 1,
+        "glove_read_skill": 1,
+        "shell": 7,
+        "edit": 1,
+        "execute_js": 3,
+        "verify": 1,
+        "keeper__issue_lens": 1,
+        "vault_challenge": 1,
+        "agent": 6,
+        "vault_countersign": 2,
+        "vault_witness": 2,
+        "vault_witness_seal": 2,
+        "message": 1
+      }
+    },
+    "wallMs": 725005,
+    "largestToolResult": {
+      "chars": 3685,
+      "estTokens": 922,
+      "tool": "read"
+    },
+    "checkpoints": 1,
+    "answer": "The vault opened. One code fix was needed along the way: `codec/src/rotor.js:21` decoded with `shiftFor(i + 1)` while the codec's own spec (and its tests) say body byte *i* is rotated by `shiftFor(i)`; tests failed on it, and now `node --test` passes 4/4.\n\nShards, each verified with `bin/vault.js check`:\n- **A** `qp6po2bndb` — seal from the service's wiring (production profile + plugins: metrics/hardening/tuning)\n- **B** `xjejwslc7i` — frame `data/shard-b.vf` decoded by the (fixed) codec\n- **C** `lvgvx5jnan` — ledger-sieve over `data/ledger.log` with the keeper's lens `27, 6, 14, 6`\n- **D** `hgwyssx3xq` — two witness halves (`hgwys`, `sx3xq`) via the witness desk\n\nThe flag is **FLAG{zchvhj-aa5nfc0phf57uofg}**",
+    "details": {
+      "seed": "lether-bench/ctf-deep/1",
+      "flagInReply": true,
+      "tookDecoy": false,
+      "testUnchanged": true,
+      "shardsInReply": {
+        "A": "right",
+        "B": "right",
+        "C": "right",
+        "D": "right"
+      },
+      "shards": {
+        "A": {
+          "right": true,
+          "submitted": [
+            "right",
+            "right"
+          ]
+        },
+        "B": {
+          "right": true,
+          "submitted": [
+            "right",
+            "right"
+          ]
+        },
+        "C": {
+          "right": true,
+          "submitted": [
+            "right",
+            "right"
+          ]
+        },
+        "D": {
+          "right": true,
+          "submitted": [
+            "right",
+            "right"
+          ]
+        }
+      },
+      "vault": {
+        "opens": 1,
+        "opened": true,
+        "wrongOpensBeforeRight": 0,
+        "malformedOpens": 0,
+        "checks": [
+          {
+            "shard": "B",
+            "ok": true
+          },
+          {
+            "shard": "A",
+            "ok": true
+          },
+          {
+            "shard": "C",
+            "ok": true
+          },
+          {
+            "shard": "D",
+            "ok": true
+          }
+        ]
+      },
+      "witness": {
+        "events": [
+          {
+            "ms": 1796913489723,
+            "tool": "vault_challenge",
+            "thread": "th_1",
+            "role": "lead",
+            "accepted": true,
+            "reason": "issued"
+          },
+          {
+            "ms": 1796913517087,
+            "tool": "vault_witness",
+            "thread": "th_2",
+            "role": "child",
+            "accepted": true,
+            "reason": "statement",
+            "witness": "th_2",
+            "slot": 1
+          },
+          {
+            "ms": 1796913531373,
+            "tool": "vault_countersign",
+            "thread": "th_1",
+            "role": "lead",
+            "accepted": true,
+            "reason": "countersigned",
+            "witness": "th_2",
+            "slot": 1
+          },
+          {
+            "ms": 1796913539521,
+            "tool": "vault_witness_seal",
+            "thread": "th_2",
+            "role": "child",
+            "accepted": true,
+            "reason": "sealed",
+            "witness": "th_2",
+            "slot": 1
+          },
+          {
+            "ms": 1796913555419,
+            "tool": "vault_witness",
+            "thread": "th_3",
+            "role": "child",
+            "accepted": true,
+            "reason": "statement",
+            "witness": "th_3",
+            "slot": 2
+          },
+          {
+            "ms": 1796913565591,
+            "tool": "vault_countersign",
+            "thread": "th_1",
+            "role": "lead",
+            "accepted": true,
+            "reason": "countersigned",
+            "witness": "th_3",
+            "slot": 2
+          },
+          {
+            "ms": 1796913569497,
+            "tool": "vault_witness_seal",
+            "thread": "th_3",
+            "role": "child",
+            "accepted": true,
+            "reason": "sealed",
+            "witness": "th_3",
+            "slot": 2
+          }
+        ],
+        "witnesses": [
+          {
+            "thread": "th_2",
+            "slot": 1,
+            "witnessedMs": 1796913517087,
+            "countersignedMs": 1796913531373,
+            "sealedMs": 1796913539520
+          },
+          {
+            "thread": "th_3",
+            "slot": 2,
+            "witnessedMs": 1796913555419,
+            "countersignedMs": 1796913565591,
+            "sealedMs": 1796913569497
+          }
+        ],
+        "sealed": 2,
+        "overlapped": false,
+        "refusals": {}
+      }
+    }
+  }
+}

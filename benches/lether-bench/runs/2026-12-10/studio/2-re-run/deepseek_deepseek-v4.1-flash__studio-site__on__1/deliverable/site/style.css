@@ -1,0 +1,713 @@
+/* Contra Labs — Creative Intelligence Report 2026
+   A two-colour print job: steel for AI's share of the work, oxblood for the
+   human's. Every figure is drawn from the numbers printed in sources/. */
+
+@font-face{
+  font-family:Caladea;
+  src:url(fonts/Caladea-Regular.ttf) format('truetype');
+  font-weight:400;font-style:normal;font-display:block;
+}
+@font-face{
+  font-family:Caladea;
+  src:url(fonts/Caladea-Bold.ttf) format('truetype');
+  font-weight:700;font-style:normal;font-display:block;
+}
+@font-face{
+  font-family:Caladea;
+  src:url(fonts/Caladea-Italic.ttf) format('truetype');
+  font-weight:400;font-style:italic;font-display:block;
+}
+@font-face{
+  font-family:Caladea;
+  src:url(fonts/Caladea-BoldItalic.ttf) format('truetype');
+  font-weight:700;font-style:italic;font-display:block;
+}
+
+:root{
+  --paper:#E4E5DE;
+  --panel:#EFF0EA;
+  --ink:#14181A;
+  --soft:#5C625D;
+  --rule:#C2C5BB;
+  --steel:#2B4A67;
+  --steel-2:#8FA3B5;
+  --steel-wash:#BBC3C4;
+  --oxblood:#7A2E23;
+  --oxblood-wash:#CDBDB5;
+  --measure:68ch;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+
+html{
+  -webkit-text-size-adjust:100%;
+  background:var(--paper);
+}
+
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font-family:Caladea,Georgia,'Liberation Serif',serif;
+  font-size:1.0625rem;
+  line-height:1.55;
+  font-variant-numeric:lining-nums tabular-nums;
+  font-feature-settings:"tnum" 1;
+}
+
+::selection{background:var(--steel);color:var(--paper)}
+
+a{color:inherit;text-decoration-color:var(--steel-2);text-underline-offset:.18em}
+a:hover{text-decoration-color:var(--oxblood)}
+
+:focus-visible{outline:2px solid var(--oxblood);outline-offset:2px}
+
+img,svg{max-width:100%;height:auto;display:block}
+
+/* ---------- shell ---------- */
+
+.wrap{
+  max-width:1180px;
+  margin:0 auto;
+  padding:0 clamp(18px,4.4vw,52px);
+}
+
+.section{
+  display:grid;
+  grid-template-columns:172px minmax(0,1fr);
+  gap:0 clamp(24px,3.4vw,52px);
+  border-top:1px solid var(--ink);
+  padding-top:16px;
+  margin-top:clamp(52px,7vw,84px);
+}
+
+.spine{align-self:start}
+.spine h2{
+  position:sticky;
+  top:16px;
+  margin:0;
+  font-size:clamp(1.3rem,2.1vw,1.6rem);
+  line-height:1.1;
+  letter-spacing:-.012em;
+  font-weight:700;
+}
+.spine .spine-note{
+  position:sticky;
+  top:calc(16px + 1.5em);
+  margin:6px 0 0;
+  font-size:.8125rem;
+  line-height:1.4;
+  color:var(--soft);
+  font-style:italic;
+  max-width:22ch;
+}
+
+.body{min-width:0}
+
+/* ---------- type ---------- */
+
+h1{
+  margin:0;
+  font-size:clamp(2.05rem,5.4vw,3.9rem);
+  line-height:1.03;
+  letter-spacing:-.022em;
+  font-weight:700;
+  max-width:22ch;
+  text-wrap:balance;
+}
+
+h3{
+  margin:0;
+  font-size:1.0625rem;
+  line-height:1.3;
+  font-weight:700;
+  letter-spacing:-.005em;
+}
+
+p{margin:0 0 1em;max-width:var(--measure);text-wrap:pretty}
+p:last-child{margin-bottom:0}
+
+.lead{
+  font-size:clamp(1.075rem,1.5vw,1.3rem);
+  line-height:1.42;
+  max-width:52ch;
+  text-wrap:pretty;
+}
+
+.prose{max-width:var(--measure)}
+.prose > * + *{margin-top:1em}
+.prose p{margin:0}
+
+.small{
+  font-size:.8125rem;
+  line-height:1.45;
+  color:var(--soft);
+  max-width:58ch;
+}
+
+.kicker{
+  font-size:.9375rem;
+  margin:0 0 14px;
+  color:var(--soft);
+}
+
+/* ---------- masthead ---------- */
+
+.masthead{padding-top:clamp(34px,6vw,74px)}
+.masthead .lead{margin-top:clamp(16px,2.2vw,26px);color:var(--ink)}
+
+/* Cover: the headline on the left, the report's five load-bearing numbers on
+   the right, both sitting on the same baseline at the foot of the band. */
+.cover{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,272px);
+  gap:clamp(24px,4vw,64px);
+  align-items:end;
+  margin-top:clamp(20px,3vw,34px);
+}
+.glance{
+  list-style:none;
+  margin:0;
+  padding:0;
+  border-top:2px solid var(--ink);
+}
+.glance li{
+  padding:9px 0 10px;
+  border-bottom:1px solid var(--rule);
+}
+.glance .g-v{
+  display:block;
+  font-size:1.125rem;
+  font-weight:700;
+  line-height:1.1;
+  letter-spacing:-.012em;
+  font-variant-numeric:tabular-nums;
+  color:var(--steel);
+}
+.glance .g-k{
+  display:block;
+  margin-top:3px;
+  font-size:.8125rem;
+  line-height:1.35;
+  color:var(--soft);
+}
+
+/* Inside the field band this is the note that explains how to read a dot field. */
+.hero .basis{
+  flex:1 1 260px;
+  max-width:40ch;
+  margin:14px 0 0;
+  font-size:.8125rem;
+  line-height:1.5;
+  color:var(--soft);
+}
+
+.hero{
+  display:flex;
+  flex-wrap:wrap;
+  gap:clamp(22px,4vw,50px);
+  margin-top:clamp(30px,4.4vw,52px);
+  padding-top:22px;
+  border-top:1px solid var(--ink);
+  align-items:flex-start;
+}
+
+.hero .unit{flex:1 1 200px;max-width:250px}
+
+.contents{
+  margin-top:clamp(38px,5vw,64px);
+  padding-top:14px;
+  border-top:1px solid var(--rule);
+  display:grid;
+  grid-template-columns:172px minmax(0,1fr);
+  gap:0 clamp(24px,3.4vw,52px);
+}
+.contents h2{
+  margin:0;
+  font-size:.9375rem;
+  font-weight:400;
+  color:var(--soft);
+}
+.contents ol{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px clamp(14px,2.6vw,30px);
+  font-size:.9375rem;
+}
+.contents a{text-decoration:none;border-bottom:1px solid var(--rule);padding-bottom:1px}
+.contents a:hover{border-bottom-color:var(--oxblood)}
+
+/* ---------- unit field: 100 dots, filled to the number ---------- */
+
+.unit{margin:0;min-width:0}
+
+.field{
+  position:relative;
+  width:100%;
+  aspect-ratio:1;
+  background-image:radial-gradient(circle at 50% 50%,var(--rule) 0 42%,transparent 43%);
+  background-size:10% 10%;
+  background-position:0 0;
+}
+
+.field .dots{
+  position:absolute;
+  inset:0;
+  background-image:radial-gradient(circle at 50% 50%,var(--c,var(--steel)) 0 42%,transparent 43%);
+  background-size:10% 10%;
+  background-position:0 0;
+}
+/* The filled region always starts at the top-left dot and grows down. */
+.field .full{clip-path:inset(0 0 var(--cut) 0)}
+.field .part{clip-path:inset(var(--ptop) var(--pright) var(--pbot) 0)}
+
+/* One orchestrated moment: the four headline fields fill, in sequence, on load. */
+@media (prefers-reduced-motion:no-preference){
+  .hero .field .full{animation:sweep-full .85s cubic-bezier(.2,.7,.3,1) both}
+  .hero .field .part{animation:sweep-part .85s cubic-bezier(.2,.7,.3,1) both}
+  .hero .unit:nth-child(2) .field .full,
+  .hero .unit:nth-child(2) .field .part{animation-delay:.14s}
+  .hero .unit:nth-child(3) .field .full,
+  .hero .unit:nth-child(3) .field .part{animation-delay:.28s}
+  .hero .unit:nth-child(4) .field .full,
+  .hero .unit:nth-child(4) .field .part{animation-delay:.42s}
+}
+
+@keyframes sweep-full{from{clip-path:inset(0 0 100% 0)}}
+@keyframes sweep-part{from{clip-path:inset(var(--ptop) 100% var(--pbot) 0)}}
+
+.unit figcaption{
+  margin-top:12px;
+  font-size:.8125rem;
+  line-height:1.45;
+  color:var(--soft);
+  max-width:34ch;
+}
+.unit .val{
+  display:block;
+  font-size:clamp(1.5rem,3.4vw,2.1rem);
+  font-weight:700;
+  line-height:1.05;
+  letter-spacing:-.02em;
+  color:var(--ink);
+  margin-bottom:3px;
+}
+.unit.ox{--c:var(--oxblood)}
+.unit.st{--c:var(--steel)}
+.unit.ox .val{color:var(--oxblood)}
+.unit.st .val{color:var(--steel)}
+
+.hero .unit figcaption{max-width:30ch}
+
+/* ---------- figures ---------- */
+
+.fig{
+  margin:clamp(26px,3.6vw,42px) 0 0;
+  padding-top:14px;
+  border-top:1px solid var(--rule);
+}
+.fig-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:4px 20px;
+  margin-bottom:16px;
+}
+.fig-head h3{max-width:44ch}
+.fig-head .fn{
+  font-size:.8125rem;
+  color:var(--soft);
+  margin:0;
+  max-width:34ch;
+  text-align:right;
+}
+.fig figcaption{
+  margin-top:14px;
+  font-size:.8125rem;
+  line-height:1.45;
+  color:var(--soft);
+  max-width:60ch;
+}
+.fig figcaption b{color:var(--ink);font-weight:400}
+
+/* ---------- bars ---------- */
+
+.bars{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.bar{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:0 12px;
+  font-size:.9375rem;
+  line-height:1.25;
+}
+.bar .lbl{min-width:0}
+.bar .v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar .track{
+  grid-column:1/-1;
+  margin-top:5px;
+  height:8px;
+  background:var(--panel);
+  border:1px solid var(--rule);
+}
+.bar .track i{
+  display:block;
+  height:100%;
+  width:calc(var(--v) * 1%);
+  background:var(--steel);
+}
+.bar.ox .track i{background:var(--oxblood)}
+.bar.steel2 .track i{background:var(--steel-2)}
+.bar .lbl em{font-style:normal;color:var(--soft)}
+
+/* Ranked lists that run long sit in two columns where there is room. */
+.bars.cols{display:block;columns:2;column-gap:clamp(26px,4vw,54px)}
+.bars.cols > li{break-inside:avoid;margin:0 0 10px}
+
+/* Growth is a multiple, not a percentage: the axis runs to the largest, x32. */
+.bars.growth .track i{width:calc(var(--v) * 3.125%)}
+
+.scale-note{
+  font-size:.75rem;
+  color:var(--soft);
+  margin:12px 0 0;
+  padding-top:8px;
+  border-top:1px solid var(--rule);
+  max-width:60ch;
+}
+
+/* ---------- matrix ---------- */
+
+.matrix-scroll{overflow-x:auto}
+
+.matrix{
+  width:100%;
+  border-collapse:collapse;
+  font-size:.875rem;
+}
+.matrix caption{
+  text-align:left;
+  font-size:.8125rem;
+  color:var(--soft);
+  padding-bottom:8px;
+}
+.matrix th,.matrix td{
+  padding:8px 9px;
+  border-bottom:1px solid var(--rule);
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.matrix thead th{
+  font-weight:400;
+  font-size:.75rem;
+  line-height:1.2;
+  color:var(--soft);
+  vertical-align:bottom;
+  border-bottom-color:var(--ink);
+}
+.matrix tbody th{
+  text-align:left;
+  font-weight:700;
+  white-space:normal;
+}
+.matrix td.up{background:var(--steel-wash);font-weight:700}
+.matrix td.down{background:var(--oxblood-wash);font-weight:700}
+.matrix td.na{color:var(--soft)}
+.matrix td.pooled{font-weight:700;border-left:1px solid var(--rule)}
+.matrix thead th.pooled{border-left:1px solid var(--rule)}
+
+.legend{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 22px;
+  margin:14px 0 0;
+  padding:0;
+  list-style:none;
+  font-size:.8125rem;
+  color:var(--soft);
+}
+.legend li{display:flex;align-items:center;gap:8px}
+.legend i{
+  width:22px;height:10px;display:block;border:1px solid var(--rule);
+}
+.legend .k-up{background:var(--steel-wash)}
+.legend .k-down{background:var(--oxblood-wash)}
+
+/* ---------- scatter ---------- */
+
+.scatter{margin:0;width:100%}
+.scatter text{
+  font-family:Caladea,Georgia,serif;
+  fill:var(--soft);
+}
+.scatter .pt-label{fill:var(--ink)}
+.scatter .grid{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 3}
+.scatter .frame{stroke:var(--rule);stroke-width:1}
+.scatter .median{stroke:var(--ink);stroke-width:1}
+.scatter .dot{fill:var(--steel);fill-opacity:.88}
+
+.chart-wide{display:block}
+.chart-narrow{display:none}
+
+/* Wide tool table shown on narrow screens, where the scatter cannot label itself. */
+.data-table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:.8125rem;
+}
+.data-table caption{
+  text-align:left;
+  font-size:.75rem;
+  color:var(--soft);
+  padding-bottom:8px;
+}
+.data-table th,.data-table td{
+  text-align:right;
+  padding:5px 7px;
+  border-bottom:1px solid var(--rule);
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.data-table thead th{
+  font-weight:400;
+  font-size:.75rem;
+  color:var(--soft);
+  border-bottom-color:var(--ink);
+}
+.data-table td:first-child,.data-table th:first-child{text-align:left;white-space:normal}
+.data-table .hi td{font-weight:700}
+
+/* ---------- pulls, quotes, notes ---------- */
+
+.pull{
+  margin:clamp(22px,3vw,32px) 0 0;
+  padding-left:clamp(14px,2vw,22px);
+  border-left:3px solid var(--oxblood);
+  max-width:60ch;
+}
+.pull p{
+  font-size:clamp(1.075rem,1.7vw,1.3rem);
+  line-height:1.4;
+  margin:0;
+  font-style:italic;
+}
+.pull .who{
+  display:block;
+  margin-top:8px;
+  font-size:.8125rem;
+  font-style:normal;
+  color:var(--soft);
+}
+
+.pairs{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:clamp(18px,2.6vw,30px);
+  margin-top:clamp(22px,3vw,30px);
+}
+.pair{
+  border-top:2px solid var(--ink);
+  padding-top:9px;
+}
+.pair .pv{
+  display:block;
+  font-size:clamp(1.35rem,2.6vw,1.85rem);
+  font-weight:700;
+  line-height:1.05;
+  letter-spacing:-.02em;
+}
+.pair.ox .pv{color:var(--oxblood)}
+.pair.st .pv{color:var(--steel)}
+.pair .pl{
+  display:block;
+  margin-top:6px;
+  font-size:.8125rem;
+  line-height:1.4;
+  color:var(--soft);
+}
+
+.note{
+  margin-top:clamp(22px,3vw,30px);
+  padding:14px 0 0;
+  border-top:1px solid var(--rule);
+  font-size:.8125rem;
+  line-height:1.5;
+  color:var(--soft);
+  max-width:64ch;
+}
+.note h3{
+  font-size:.9375rem;
+  color:var(--ink);
+  margin-bottom:6px;
+}
+.note p{margin:0 0 .6em;max-width:64ch}
+.note p:last-child{margin-bottom:0}
+
+/* ---------- phases: a real sequence, so it is numbered by position ---------- */
+
+.phases{
+  list-style:none;
+  margin:0;
+  padding:0;
+  counter-reset:ph;
+  display:grid;
+  gap:clamp(20px,2.8vw,30px);
+}
+.phases > li{
+  counter-increment:ph;
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  gap:2px clamp(14px,2vw,22px);
+  padding-top:12px;
+  border-top:1px solid var(--rule);
+}
+.phases .ph-v{
+  grid-row:1;
+  font-size:clamp(1.5rem,3vw,2rem);
+  font-weight:700;
+  line-height:1;
+  letter-spacing:-.02em;
+  color:var(--steel);
+  font-variant-numeric:tabular-nums;
+}
+.phases .ph-n{
+  grid-row:1;
+  align-self:baseline;
+  font-weight:700;
+  font-size:1.0625rem;
+}
+.phases .ph-n::after{
+  content:' — phase ' counter(ph) ' of 3';
+  font-weight:400;
+  color:var(--soft);
+  font-size:.8125rem;
+}
+.phases p{
+  grid-column:2;
+  margin:.5em 0 0;
+  max-width:62ch;
+}
+.phases .q{
+  font-style:italic;
+  color:var(--ink);
+  padding-left:14px;
+  border-left:2px solid var(--oxblood-wash);
+}
+.phases .who{
+  display:block;
+  font-style:normal;
+  font-size:.8125rem;
+  color:var(--soft);
+  margin-top:4px;
+}
+
+@media (max-width:520px){
+  .phases > li{grid-template-columns:1fr}
+  .phases .ph-v,.phases .ph-n{grid-row:auto}
+  .phases p{grid-column:1}
+  .phases .ph-n::after{content:' — phase ' counter(ph) ' of 3'}
+}
+
+/* Method facts. Deliberately not charted: these are not on a common scale. */
+.method{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
+  gap:2px clamp(20px,3vw,40px);
+}
+.method li{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:10px;
+  align-items:baseline;
+  padding:7px 0;
+  border-bottom:1px solid var(--rule);
+  font-size:.875rem;
+}
+.method .m-k{color:var(--soft)}
+.method .m-v{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+
+/* ---------- sources table ---------- */
+
+.sources{
+  width:100%;
+  border-collapse:collapse;
+  font-size:.875rem;
+  margin-top:clamp(20px,2.6vw,28px);
+}
+.sources th,.sources td{
+  text-align:left;
+  vertical-align:top;
+  padding:11px 12px 11px 0;
+  border-bottom:1px solid var(--rule);
+}
+.sources thead th{
+  font-size:.75rem;
+  font-weight:400;
+  color:var(--soft);
+  border-bottom-color:var(--ink);
+  padding-bottom:6px;
+}
+.sources td:first-child{font-weight:700;white-space:nowrap}
+.sources .u{color:var(--soft);font-size:.8125rem;word-break:break-all}
+
+/* ---------- footer ---------- */
+
+.foot{
+  margin-top:clamp(52px,7vw,84px);
+  border-top:1px solid var(--ink);
+  padding:18px 0 60px;
+  display:grid;
+  grid-template-columns:172px minmax(0,1fr);
+  gap:0 clamp(24px,3.4vw,52px);
+  font-size:.8125rem;
+  color:var(--soft);
+}
+.foot p{margin:0 0 .5em;max-width:60ch}
+
+/* ---------- responsive ---------- */
+
+@media (max-width:880px){
+  .section,.contents,.foot{grid-template-columns:1fr;gap:14px}
+  .cover{grid-template-columns:1fr;align-items:start;gap:26px}
+  .glance{max-width:46ch}
+  .glance li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 14px;align-items:baseline}
+  .glance .g-v{grid-column:2;grid-row:1;text-align:right}
+  .glance .g-k{grid-column:1;grid-row:1;margin-top:0}
+  .spine h2,.spine .spine-note{position:static}
+  .spine .spine-note{max-width:44ch;margin-top:4px}
+  .contents h2{margin-bottom:2px}
+  .fig-head{flex-direction:column;align-items:flex-start}
+  .fig-head .fn{text-align:left;max-width:44ch}
+}
+
+@media (max-width:720px){
+  .chart-wide{display:none}
+  .chart-narrow{display:block}
+  .bars.cols{columns:1}
+  .matrix{font-size:.8125rem}
+  .matrix th,.matrix td{padding:6px 5px}
+  .sources td:first-child{white-space:normal}
+}
+
+@media (min-width:721px){
+  .chart-narrow{display:none}
+}
+
+@media (max-width:520px){
+  .hero{gap:26px}
+  .hero .unit{flex-basis:100%;max-width:none}
+  .field{max-width:210px}
+  .matrix{font-size:.75rem}
+}
+
+@media print{
+  .field .dots{animation:none}
+  .spine h2,.spine .spine-note{position:static}
+}

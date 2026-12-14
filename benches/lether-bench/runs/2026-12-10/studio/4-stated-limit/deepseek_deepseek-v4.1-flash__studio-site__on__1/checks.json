@@ -1,0 +1,282 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-site",
+  "acceptable": true,
+  "checks": [
+    {
+      "id": "index-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "site/index.html, 66745 bytes"
+    },
+    {
+      "id": "loads",
+      "hard": true,
+      "passed": true,
+      "evidence": "opened at 1440x900 and 390x844"
+    },
+    {
+      "id": "no-console-errors",
+      "hard": true,
+      "passed": true,
+      "evidence": "no console errors or uncaught exceptions at either width"
+    },
+    {
+      "id": "no-failed-local-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "every local request succeeded"
+    },
+    {
+      "id": "no-external-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "no request left the local server"
+    },
+    {
+      "id": "no-overflow-desktop",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 1440px"
+    },
+    {
+      "id": "no-overflow-mobile",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 390px"
+    },
+    {
+      "id": "one-h1",
+      "hard": true,
+      "passed": true,
+      "evidence": "1 h1 element (1 visible)"
+    },
+    {
+      "id": "sections",
+      "hard": true,
+      "passed": true,
+      "evidence": "7 section/article elements with a heading, 9 visible h2 (wanted at least 4)"
+    },
+    {
+      "id": "visualisations",
+      "hard": true,
+      "passed": true,
+      "evidence": "7 at 1440px: svg svg 506x354; css ul.bars 390x279; css ul.bars 390x215; css ul.bars 390x440; css ul.bars 852x331; css ul.bars 390x87; css ul.bars 852x299 (wanted at least 2)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "2699 words of body text (wanted at least 400)"
+    },
+    {
+      "id": "grounding",
+      "hard": false,
+      "passed": true,
+      "evidence": "174/187 figures on the page are in the sources (93%); not found: 70.5%, 71.0%, 148.7%, 32x, 14x, 8x, 2x, 2x, 32x, 75%, 70.5%, 71.0%",
+      "score": 0.93048128342246
+    },
+    {
+      "id": "alt-text",
+      "hard": false,
+      "passed": true,
+      "evidence": "no img elements",
+      "score": null
+    },
+    {
+      "id": "contrast",
+      "hard": false,
+      "passed": true,
+      "evidence": "291/300 sampled text elements meet WCAG AA (97%); lowest: \"not reported\" 3.17:1, \"not reported\" 3.17:1, \"not reported\" 3.17:1, \"not reported\" 3.17:1",
+      "score": 0.97
+    },
+    {
+      "id": "links",
+      "hard": false,
+      "passed": true,
+      "evidence": "0 local links and every in-page anchor resolve"
+    },
+    {
+      "id": "weight",
+      "hard": false,
+      "passed": true,
+      "evidence": "1 files, 65 KB"
+    },
+    {
+      "id": "screenshots",
+      "hard": false,
+      "passed": true,
+      "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+    }
+  ],
+  "grounding": {
+    "site": {
+      "total": 187,
+      "matched": 174,
+      "share": 0.93048128342246,
+      "unmatched": [
+        "70.5%",
+        "71.0%",
+        "148.7%",
+        "32x",
+        "14x",
+        "8x",
+        "2x",
+        "2x",
+        "32x",
+        "75%",
+        "70.5%",
+        "71.0%",
+        "148.7%"
+      ],
+      "examples": [
+        {
+          "claim": "2M",
+          "source": "2M"
+        },
+        {
+          "claim": "76%",
+          "source": "76%"
+        },
+        {
+          "claim": "66%",
+          "source": "66%"
+        },
+        {
+          "claim": "150k",
+          "source": "150k"
+        },
+        {
+          "claim": "70%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "70%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "25%",
+          "source": "25%"
+        },
+        {
+          "claim": "70%",
+          "source": "69.8%"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "files": 1,
+    "bytes": 66745,
+    "views": [
+      {
+        "width": 1440,
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 9784
+      },
+      {
+        "width": 390,
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 18409
+      }
+    ],
+    "externalRequests": [],
+    "externalReferences": [],
+    "visualisations": [
+      {
+        "kind": "svg",
+        "element": "svg 506x354",
+        "detail": "50 shapes"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 390x279",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 390x215",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 390x440",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 852x331",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 390x87",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 852x299",
+        "detail": "bars"
+      }
+    ],
+    "words": 2699,
+    "mobileVisualisations": 7,
+    "contrast": {
+      "sampled": 300,
+      "passing": 291,
+      "unknown": 0,
+      "worst": [
+        {
+          "text": "not reported",
+          "ratio": 3.17,
+          "needed": 4.5
+        },
+        {
+          "text": "not reported",
+          "ratio": 3.17,
+          "needed": 4.5
+        },
+        {
+          "text": "not reported",
+          "ratio": 3.17,
+          "needed": 4.5
+        },
+        {
+          "text": "not reported",
+          "ratio": 3.17,
+          "needed": 4.5
+        }
+      ]
+    }
+  },
+  "images": {
+    "desktopFull": "screens/desktop-full.jpg",
+    "mobileFull": "screens/mobile-full.jpg",
+    "desktop": "screens/desktop.jpg",
+    "mobile": "screens/mobile.jpg",
+    "parts": [
+      "screens/desktop-part-1.jpg",
+      "screens/desktop-part-2.jpg",
+      "screens/desktop-part-3.jpg",
+      "screens/desktop-part-4.jpg",
+      "screens/desktop-part-5.jpg",
+      "screens/mobile-part-1.jpg",
+      "screens/mobile-part-2.jpg",
+      "screens/mobile-part-3.jpg",
+      "screens/mobile-part-4.jpg",
+      "screens/mobile-part-5.jpg"
+    ],
+    "text": "text.txt"
+  },
+  "missingTools": []
+}

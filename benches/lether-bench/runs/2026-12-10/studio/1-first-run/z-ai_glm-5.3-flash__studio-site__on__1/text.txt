@@ -1,0 +1,185 @@
+CONTRA LABS · CREATIVE INTELLIGENCE REPORT 2026 · FIELD NOTES
+
+The state of design in 2026
+
+Contra Labs surveyed 150,000+ working creative professionals and combined it with live Contra marketplace data. Its conclusion inverts the three-year-old story: AI did not replace designers — it became the fastest-moving instrument in their workflow, and the designers who mastered where to hand off and where to take back control are earning more than ever.
+
+150k+ creatives surveyed
+2M+ network of vetted experts
+marketplace data, Apr 2025 – Jul 2026
+companion studies, Apr – Jul 2026
+Adoption crossed 70% — and it is nearly flat across seniority.
+
+The report’s adoption chart puts juniors at 71.1%, mid-level at 70.7% and seniors at 69.8%: a spread of barely more than a point. By discipline, Web Development leads at 76%, with Product Design at 73%, Web Design at 72%, Marketing at 70%, Video Editing at 69% and Motion & Animation at 66% — the lowest value the page prints; Brand Design and Graphic Design appear in the chart’s legend without printed values.
+
+The 2026 report page also carries “Paid projects with AI tools”, a chart spanning April 2025 – July 2026 on a 0–20% axis. Its values render only as an animation on the original page and are not printed in the text, so they are not charted here.
+Not printed:
+the barriers chart carries ten values (70.1 / 44.6 / 43.5 / 31.3 / 25.5 / 23.5 / 19.6 / 10.8 / 6.2 / 0%…) but the text conversion does not pair them with labels. Cost and output quality are confirmed as the two leading concerns; the rest stay unpublished.
+Three phases. AI is welcome at one end of each and shown the door at the other.
+
+The report’s workflow breakdown, mapped against the Human Creativity Benchmark, finds AI inside ideation for 87% of creatives, refinement for 79%, and mockup for 69%. The companion study (April 23, 2026) explains the dip: at refinement a near-final artifact is edited toward production readiness, “AI-generated content gets scrutinized the hardest and discarded the most” — the creative’s own standards take over.
+
+Where AI sits in the creative workflow — share of creatives using it, by phase
+
+Creative workflow breakdown
+
+Inspired by the Human Creativity Benchmark · source: Creative Intelligence Report 2026, Workflow
+
+Ideation
+breadth over precision — low stakes
+87%
+Refinement
+own standards take over — most discarded
+79%
+Mockup
+drawing with stakes — drafts and prototypes
+69%
+
+The interview study of high-earning independents (April 8, 2026) adds the harder edge to that shape:
+
+What happens to AI output on real client work
+<25%
+>75% reworked or scrapped
+AI output that survives to the final deliverable
+reworked, corrected, or thrown away by the creative
+
+Dominant answer among surveyed high-earning independents to “what percentage of AI output ends up in final deliverables”. The bar shows the ceiling of that answer, not a precise share.
+
+“I am very specific on details, so I want to retain as much control as I possibly can. I’m always looking for tools that help me get ideas out quickly, while still allowing me to take over at any point.”
+Alex Karpodinis, product / UI / UX, Framer, branding, motion and 3D — in “AI isn’t replacing creative professionals”
+
+The same study finds the #1 benefit cited is faster delivery times, by a wide margin, #2 is more creative exploration — and the creatives using AI most effectively are not those who trust it most, but those most precise about where they don’t. Nobody runs one tool: the real workflow is a chain of specialised tools, each selected for a specific job.
+
+The earnings story: same headcount, more capacity, higher prices.
+
+“Creatives adopting AI are earning more than ever,” the report states. Its earnings panel plots each creator’s change in median project value before adopting AI versus after, capped for display at +260%, with non-adopters as the control group. The companion study of independent top earners ($100k+) puts working numbers on it:
+
+$6k → $10k
+Kyle Panilan raised his project price by $4,000 using ChatGPT for positioning and articulating the value delivered — clearer client conversations, not new headcount.
++50%
+Blank Space Studio took on 50% more projects once the workflow got faster. “We can take more projects now that the workflow is faster.”
+10×
+Better Side, a solo mobile-apps and MVP shop, ships products 10× faster than it used to with a full team — “in a fraction of the cost compared to big teams.”
+
+Majority finding: most independent creatives surveyed report higher earning potential since adopting AI. The report also finds project sizes for AI-powered creatives grew over 40%.
+
+The tools: a short list at the top, and demand shifting underneath it.
+
+“Choosing is the hard part now,” the report says — the field keeps growing but actual use stays narrow. Among the top 25 tools by active users, ChatGPT leads at 29.3% and Claude follows at 27.1%; Google Gemini (14.1%), Figma Make (9.8%) and N8N (9.1%) form the second tier. Among LLMs specifically, ChatGPT reaches 78.6% of users, Claude 59.0%, Gemini 37.8%.
+
+Fastest-growing AI tools in marketplace demand — H1 2026 vs H1 2025
+
+How many times more each tool appears in job specs
+
+H1 2026 vs H1 2025 · source: Creative Intelligence Report 2026, What’s Next
+
+Higgsfield
+10.8×
+Replit
+9.9×
+Claude
+9.0×
+Cursor
+5.5×
+Google Gemini
+5.4×
+Runway
+5.0×
+ElevenLabs
+3.3×
+Lovable
+3.0×
+Midjourney
+1.3×
+ChatGPT
+1.3×
+Momentum vs. installed base
+
+The growth tables and the usage table tell different stories, and both matter. ChatGPT’s job-spec multiple is the smallest on the board, 1.3× — but only because it is already everywhere. Claude pairs a 27.1% active-user share with 9.0× job-spec growth, and the report’s marketplace-demand chart shows its use expanding ×32 between Q4 2025 and Q2 2026 — ahead of Higgsfield (×14) and ElevenLabs (×8). Google Flow is marked as new.
+
+Not printed:
+the mindshare bubble chart’s 25 post counts (ChatGPT 13,165 · Claude 10,286 · Gemini 7,322 · N8N 4,443 · Kling AI 2,876 · Higgsfield 2,622 · Lovable 2,341 · Figma Make 2,270 · Midjourney 3,736 · Google Flow 1,667 · Cursor 1,431 · ElevenLabs 1,351 · Runway 1,071 · Sora 823 · Replit 765 · Google AI Studio 747 · HeyGen 614 · Leonardo AI 679 · Photoroom 559 · Perplexity 498 · Suno 495 · Adobe Firefly 483 · Krea 476 · Ideogram 534) are printed without their axis placement, and the brand-awareness chart is unlabelled beyond its axis marks; both stay out of the charts here.
+New categories of paid work — share of creatives offering or planning them
+AI workflow design
+60.0%
+AI creative direction
+50.0%
+AI landing page generation
+49.8%
+Brand image systems
+36.6%
+Creative evaluation & AI QA
+32.7%
+Brand prompt kits
+31.8%
+AI UGC character design
+26.9%
+Synthetic brand photography
+21.5%
+
+“AI created entirely new categories of paid creative work” — Creative Intelligence Report 2026, What’s Next.
+
+Taste: no model owns aesthetics — and evaluators agree on craft far more than on appeal.
+
+The benchmark work behind the report (12 frontier models, 5 creative domains, scored by working creatives) measured evaluator agreement with Kendall’s W. It is high where criteria are objective — prompt adherence — and much lower on visual appeal; the gap is widest on brand assets. Averaging that disagreement away trains models toward safe defaults, which is why, as working evaluators kept complaining, every output looks the same.
+
+“Honestly, I feel like all four images could be used as brand visuals. What made me choose some over others was the sense of life: some felt more dynamic, realistic, and human.”
+a brand designer evaluating AI-generated brand visuals — in “The undifferentiated work problem”, May 5, 2026
+The tightest race: 8,000 blind designer ratings across four image models
+
+Five professional designers, five aesthetic criteria, 80 prompts per criterion, blind pairwise — 1,600 ratings per criterion. Pooled win rates put three models within four points of each other; the fix, Contra argues, is to treat convergence and divergence as two signals, not one score.
+
+FLUX.2 [max]
+54%
+layout craft
+Nano Banana 2
+52%
+consistency
+GPT Image 1.5
+50%
+feel
+Seedream 5.0 Lite
+44%
+structure only
+Nano Banana 2 — logos (widest margin in the study)
+76%
+Seedream 5.0 Lite — art & design (last overall, first here)
+67%
+FLUX.2 [max] — typography aesthetics
+57%
+FLUX.2 [max] — visual hierarchy
+55%
+GPT Image 1.5 — mood and tone match
+56%
+GPT Image 1.5 — overall UI + aesthetics preference
+54%
+Nano Banana 2 — color harmony
+55%
+Nano Banana 2 — visual hierarchy (its soft spot)
+47%
+GPT Image 1.5 — logos (weakest result anywhere)
+15%
+Nano Banana 2 — top group on 4 of 5 criteria
+4/5
+Discipline specialisation, tool by tool
+
+Within brand design specifically, the report finds Adobe Photoshop leading tool adoption at 69% with ChatGPT close behind at 68% — and the median net paid per deliverable panel (brand guidelines, full brand identity, logo / logo suite, over 18 months) renders only as an animation on the original page, so its values are not printed and not repeated here.
+
+The July 14, 2026 study drew the same lesson from the ratings: pick the model that is strongest where your deliverable lives — typography for a poster, colour and consistency for a logo — “instead of trusting one aggregate score.”
+
+“Three years ago, the story was that AI would replace creatives. That’s not what’s happening.”
+
+That is the report’s own conclusion, and its five companion studies give it the mechanics. AI compresses the exploratory work that used to eat time; human judgment absorbs the rest — less than a quarter of AI output survives to the client. Capacity, not headcount, is what grows: +50% project throughput at Blank Space, 10× shipping speed at Better Side, a $4,000 higher price at the same scope for Panilan. And because models converge on safe defaults while evaluators legitimately disagree on taste, the durable advantages in 2026 are exactly the things that don’t average out: perspective, direction, and knowing precisely where to take the work back from the machine.
+
+“AI adoption is up to over 70% and creatives are earning in entirely new categories. It’s an incredible time for creativity.”
+Contra Labs, Creative Intelligence Report 2026 — Conclusions, on a survey of 150k+ creative professionals
+
+Sources — Contra Labs, Creative Intelligence Report 2026 and companion research:
+
+AI isn’t replacing creative professionals · April 8, 2026
+Solo creatives are earning more with AI and staying independent · April 21, 2026
+The creative process has 3 phases · April 23, 2026
+The undifferentiated work problem · May 5, 2026
+No model owns “aesthetics” · July 14, 2026
+
+All figures are quoted from the published text conversions in sources/. Where a chart on the original page renders only as an animation or image, or where labels cannot be paired with printed values, that is marked on the page rather than estimated. Percentages in the workflow chart are shares of creatives using AI in each phase. This page makes no network requests: system fonts only, no scripts, all charts drawn in HTML and SVG.

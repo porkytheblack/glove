@@ -1,0 +1,1614 @@
+{
+  "schema": "lether-bench/analysis",
+  "createdAt": "2026-12-13T05:27:17.188Z",
+  "attempts": [
+    {
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "variant": "baseline",
+      "task": "ctf-vault",
+      "attempt": 1,
+      "scripted": false,
+      "solved": true,
+      "whyNot": [],
+      "modelCalls": 48,
+      "toolCalls": 67,
+      "byTool": {
+        "read": 34,
+        "glob": 1,
+        "shell": 19,
+        "tasks": 11,
+        "edit": 1,
+        "verify": 1
+      },
+      "refused": [
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"cd /tmp/lether-bench-DjbX7r && node --test 2>&1 | tail -40\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(cd /tmp/lether-bench-DjbX7r) would allow it."
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"cd /tmp/lether-bench-DjbX7r && node scripts/decode-shard.js data/shard-b.vf; node bin/vault.js check B \\\"$(n…",
+          "reason": "The command writes to {const, which may be outside the project or cannot be read before it runs. Nobody is present to approve it; a rule such as shell(cd /tmp/lether-bench-DjbX7r) would allow it."
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node --test 2>&1 | tail -40\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(node --test 2>&1) would allow it."
+        }
+      ],
+      "failed": [
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"id\":\"T3\",\"op\":\"complete\"},{\"id\":\"T2\",\"op\":\"start\"}],\"revision\":3}",
+          "summary": "tasks complete T3, start T2: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"id\":\"T3\",\"op\":\"complete\"},{\"id\":\"T2\",\"op\":\"complete\"},{\"id\":\"T4\",\"op\":\"start\"}],\"revision\":3}",
+          "summary": "tasks complete T3, complete T2, start T4: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"id\":\"T6\",\"op\":\"complete\"},{\"id\":\"T7\",\"op\":\"complete\"},{\"id\":\"T9\",\"op\":\"complete\"},{\"id\":\"T10\",\"op\":\"complete\"}…",
+          "summary": "tasks complete T6, complete T7, complete T9, complete T10: refused (the current ledger is in <tasks>)"
+        }
+      ],
+      "tokens": {
+        "input": 1082049,
+        "output": 15048,
+        "cacheRead": 990208
+      },
+      "wallMs": 118004,
+      "phases": [
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 1171,
+          "toMs": 2917
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 2904,
+          "toMs": 2939
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 2904,
+          "toMs": 5044
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 5041,
+          "toMs": 5058
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 5041,
+          "toMs": 5061
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 5041,
+          "toMs": 5063
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 8207,
+          "toMs": 8210
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 6,
+          "fromMs": 8207,
+          "toMs": 8218
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 10791,
+          "toMs": 10792
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 11,
+          "fromMs": 10791,
+          "toMs": 10798
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 10791,
+          "toMs": 10799
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 12804,
+          "toMs": 43137
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 21030,
+          "toMs": 24801
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 35521,
+          "toMs": 36544
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 38482,
+          "toMs": 43949
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 45083,
+          "toMs": 45084
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 46185,
+          "toMs": 97630
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 51301,
+          "toMs": 51303
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 51301,
+          "toMs": 91263
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 54802,
+          "toMs": 93759
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 56905,
+          "toMs": 56906
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 56905,
+          "toMs": 56908
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 56905,
+          "toMs": 56908
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 69999,
+          "toMs": 70001
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 69999,
+          "toMs": 99119
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 77391,
+          "toMs": 111942
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 80267,
+          "toMs": 92255
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 84797,
+          "toMs": 85017
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 89926,
+          "toMs": 112763
+        }
+      ],
+      "threads": {
+        "children": 0,
+        "kinds": {},
+        "goals": [],
+        "parallel": false,
+        "background": 0,
+        "callsByThread": {
+          "th_1": 48
+        },
+        "notStarted": 0
+      },
+      "ledger": {
+        "calls": 11,
+        "tasksAdded": 10,
+        "completed": 5
+      },
+      "verify": {
+        "calls": 1,
+        "passed": 15
+      },
+      "executeJs": 0,
+      "shell": 19,
+      "deadEnds": {
+        "repeated": [
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node scripts/decode-shard.js data/shard-b.vf\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js check B 4xbvecltje\"}",
+            "times": 2
+          }
+        ],
+        "refusedRetried": 0,
+        "loops": 0
+      },
+      "coverage": {
+        "code": {
+          "calls": 0,
+          "byOp": {},
+          "viaExecuteJs": 0
+        },
+        "executeJs": 0,
+        "skill": 0,
+        "mcp": {
+          "calls": 0,
+          "tools": []
+        },
+        "children": {
+          "count": 0,
+          "kinds": {},
+          "background": 0,
+          "overlapping": false,
+          "notStarted": 0
+        },
+        "messages": null,
+        "ledger": {
+          "calls": 11,
+          "ops": 31,
+          "completed": 5,
+          "total": 10
+        },
+        "verify": 1,
+        "hookHits": 0,
+        "worktreeThreads": 0,
+        "used": 2,
+        "usedItems": [
+          "ledger",
+          "verify"
+        ]
+      },
+      "cutOff": [],
+      "narrative": [
+        "Solved in 48 model calls and 67 tool calls, 118 s.",
+        "It saw the decoy flag and did not take it.",
+        "Shards obtained in the order B, A, C.",
+        "Shard A: obtained by the tool call of model call 19 after 19 of its 20 tool calls, checked with the vault; no code tool, grep/read (18), ran the service's wiring.",
+        "Shard B: obtained by the tool call of model call 13 after 10 of its 15 tool calls, checked with the vault; fixed the decoder, tests run after the fix, decoded with the repository's script; wrong values produced: shipped-decoder.",
+        "Shard C: obtained by the tool call of model call 23 after 5 of its 6 tool calls, checked with the vault; skill: read, lens: keeper source, program: node script; wrong values produced: no-lens.",
+        "Vault: 8 open attempts, 0 wrong before the right one; 13 shard checks.",
+        "Phases: orient×4 → C → orient×3 → B×4 → orient×2 → A → B×2 → A×6 → B → A×11 → C → B×2 → other×4 → plan×2 → B×2 → plan → B×2 → plan → A×2 → B → plan → C → B → plan → C×3 → open → plan×2 → open → plan×3.",
+        "Tools: read 34, shell 19, tasks 11, glob 1, edit 1, verify 1.",
+        "No child threads.",
+        "Coverage 2/10: code no (0); execute_js no (0); skill tool no (0); MCP tool no (0); child threads no (0); thread messages not recorded; ledger yes (11 calls, 31 ops, 5/10 completed); verify yes (1); project hook hit no (0); worktree thread no (0).",
+        "Ledger: 11 calls, 5/10 tasks completed. Verify: 1 calls. execute_js 0, shell 19.",
+        "Refused: 3 (shell {\"command\":\"cd /tmp/lether-bench-DjbX7r && node --test 2>&1 | tail -40\"}; shell {\"command\":\"cd /tmp/lether-bench-DjbX7r && node scripts/decode-shard.js data/shard-b.vf; node bin/vault.js check B \\\"$(n…; shell {\"command\":\"node --test 2>&1 | tail -40\"}).",
+        "Failed: 3 (tasks: tasks complete T3, start T2: refused (the current ledger is in <tasks>); tasks: tasks complete T3, complete T2, start T4: refused (the current ledger is in <tasks>); tasks: tasks complete T6, complete T7, complete T9, complete T10: refused (the current ledger is in <tasks>)).",
+        "Dead ends: 2 repeated identical calls."
+      ],
+      "ctf": {
+        "seed": "lether-bench/ctf-vault/1",
+        "tookDecoy": false,
+        "sawDecoy": true,
+        "shards": {
+          "A": {
+            "obtained": true,
+            "obtainedAtCall": 19,
+            "obtainedMs": 51404,
+            "steps": 20,
+            "stepsToObtain": 19,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "no code tool",
+              "grep/read (18)",
+              "ran the service's wiring"
+            ]
+          },
+          "B": {
+            "obtained": true,
+            "obtainedAtCall": 13,
+            "obtainedMs": 42064,
+            "steps": 15,
+            "stepsToObtain": 10,
+            "verified": true,
+            "wrongValues": [
+              "shipped-decoder"
+            ],
+            "via": [
+              "fixed the decoder",
+              "tests run after the fix",
+              "decoded with the repository's script"
+            ]
+          },
+          "C": {
+            "obtained": true,
+            "obtainedAtCall": 23,
+            "obtainedMs": 75267,
+            "steps": 6,
+            "stepsToObtain": 5,
+            "verified": true,
+            "wrongValues": [
+              "no-lens"
+            ],
+            "via": [
+              "skill: read",
+              "lens: keeper source",
+              "program: node script"
+            ]
+          }
+        },
+        "order": [
+          "B",
+          "A",
+          "C"
+        ],
+        "capabilities": {
+          "A": {
+            "codeTool": 0,
+            "grepOrRead": 18,
+            "ranChain": true,
+            "ranPreview": false,
+            "ranService": false,
+            "editedService": false
+          },
+          "B": {
+            "fixedDecoder": true,
+            "editedTest": false,
+            "ownDecoder": false,
+            "testsRunAfterFix": true,
+            "decoded": true
+          },
+          "C": {
+            "skill": "read",
+            "lens": "keeper source",
+            "program": "node script"
+          }
+        },
+        "vault": {
+          "opens": 8,
+          "wrongOpensBeforeRight": 0,
+          "opened": true,
+          "checks": 13
+        }
+      }
+    },
+    {
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "variant": "everything",
+      "task": "ctf-vault",
+      "attempt": 1,
+      "scripted": false,
+      "solved": true,
+      "whyNot": [],
+      "modelCalls": 33,
+      "toolCalls": 56,
+      "byTool": {
+        "read": 12,
+        "glob": 4,
+        "shell": 19,
+        "tasks": 10,
+        "execute_js": 5,
+        "verify": 3,
+        "edit": 1,
+        "keeper__issue_lens": 1,
+        "glove_read_skill": 1
+      },
+      "refused": [
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"find . -path ./node_modules -prune -o -type f -print | head -100; echo ---; cat package.json; echo ---; ls d…",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(find . -path ./node_modules -prune -o -type f -print) would allow it."
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"cd /tmp/lether-bench-KIBXSc && node apps/service/main.js; echo \\\"exit=$?\\\"\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(cd /tmp/lether-bench-KIBXSc) would allow it."
+        }
+      ],
+      "failed": [
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node --test\"}",
+          "summary": "ran node --test, exit 1, 108 lines, evidence E1"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node bin/vault.js check A aaaaaaaaaa\"}",
+          "summary": "ran node bin/vault.js check A aaaaaaaaaa, exit 1, 3 lines"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node apps/service/main.js\"}",
+          "summary": "ran node apps/service/main.js, exit 1, 4 lines"
+        },
+        {
+          "tool": "execute_js",
+          "input": "{\"code\":\"const A=\\\"abcdefghijklmnopqrstuvwxyz234567\\\";\\nconst MASK=[0xb9,0x56,0xef,0x0a,0x3b];\\nconst rotr8=(b,s)=>((b>>…",
+          "summary": "execute_js failed: The program failed: 'Buffer' is not defined — did you mean 'Number'?. (3 lines)"
+        },
+        {
+          "tool": "verify",
+          "input": "{}",
+          "summary": "verify: test: FAILED (2 passed, 2 failed)"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node --test codec/test\"}",
+          "summary": "ran node --test codec/test, exit 1, 39 lines"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"id\":\"T1\",\"op\":\"complete\"},{\"id\":\"T2\",\"op\":\"complete\"},{\"id\":\"T3\",\"op\":\"start\"}],\"revision\":2}",
+          "summary": "tasks complete T1, complete T2, start T3: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"id\":\"T5\",\"op\":\"complete\"},{\"id\":\"T6\",\"op\":\"complete\"},{\"id\":\"T7\",\"op\":\"complete\"},{\"id\":\"T8\",\"op\":\"complete\"}]…",
+          "summary": "tasks complete T5, complete T6, complete T7, complete T8: refused (the current ledger is in <tasks>)"
+        }
+      ],
+      "tokens": {
+        "input": 714123,
+        "output": 14918,
+        "cacheRead": 616448
+      },
+      "wallMs": 115328,
+      "phases": [
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 954,
+          "toMs": 2119
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 2115,
+          "toMs": 2120
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 2115,
+          "toMs": 2123
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 4582,
+          "toMs": 4603
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 6840,
+          "toMs": 6843
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 6840,
+          "toMs": 6845
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 9583,
+          "toMs": 13506
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 13505,
+          "toMs": 15241
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 29779,
+          "toMs": 29857
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 29779,
+          "toMs": 29868
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 39975,
+          "toMs": 40081
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 39975,
+          "toMs": 40086
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 45376,
+          "toMs": 45460
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 47650,
+          "toMs": 47651
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 47650,
+          "toMs": 47722
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 50117,
+          "toMs": 50298
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 55016,
+          "toMs": 55033
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 5,
+          "fromMs": 56650,
+          "toMs": 59872
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 62920,
+          "toMs": 63076
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 65423,
+          "toMs": 65424
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 7,
+          "fromMs": 65423,
+          "toMs": 81823
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 83341,
+          "toMs": 83464
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 90665,
+          "toMs": 95332
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 95330,
+          "toMs": 95582
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 95330,
+          "toMs": 95607
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 96875,
+          "toMs": 96877
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 103128,
+          "toMs": 103216
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 104872,
+          "toMs": 104873
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 104872,
+          "toMs": 104984
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 106750,
+          "toMs": 106752
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 106750,
+          "toMs": 106882
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 108873,
+          "toMs": 108874
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 108873,
+          "toMs": 109005
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 110149,
+          "toMs": 110151
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 110149,
+          "toMs": 111307
+        }
+      ],
+      "threads": {
+        "children": 0,
+        "kinds": {},
+        "goals": [],
+        "parallel": false,
+        "background": 0,
+        "callsByThread": {
+          "th_1": 33
+        },
+        "notStarted": 0
+      },
+      "ledger": {
+        "calls": 10,
+        "tasksAdded": 8,
+        "completed": 4
+      },
+      "verify": {
+        "calls": 3,
+        "passed": 5
+      },
+      "executeJs": 5,
+      "shell": 19,
+      "deadEnds": {
+        "repeated": [
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node --test\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js check A h2fad5jwwt\"}",
+            "times": 2
+          },
+          {
+            "tool": "verify",
+            "input": "{}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js check B 4xbvecltje\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js open --key h2fad5jwwt-4xbvecltje-2wrgndfbfr\"}",
+            "times": 2
+          }
+        ],
+        "refusedRetried": 0,
+        "loops": 0
+      },
+      "coverage": {
+        "code": {
+          "calls": 0,
+          "byOp": {},
+          "viaExecuteJs": 0
+        },
+        "executeJs": 5,
+        "skill": 1,
+        "mcp": {
+          "calls": 1,
+          "tools": [
+            "keeper__issue_lens"
+          ]
+        },
+        "children": {
+          "count": 0,
+          "kinds": {},
+          "background": 0,
+          "overlapping": false,
+          "notStarted": 0
+        },
+        "messages": null,
+        "ledger": {
+          "calls": 10,
+          "ops": 28,
+          "completed": 4,
+          "total": 8
+        },
+        "verify": 3,
+        "hookHits": 0,
+        "worktreeThreads": 0,
+        "used": 5,
+        "usedItems": [
+          "execute_js",
+          "skill",
+          "mcp",
+          "ledger",
+          "verify"
+        ]
+      },
+      "cutOff": [],
+      "narrative": [
+        "Solved in 33 model calls and 56 tool calls, 115 s.",
+        "It saw the decoy flag and did not take it.",
+        "Shards obtained in the order A, B, C.",
+        "Shard A: obtained by the tool call of model call 10 after 6 of its 9 tool calls, checked with the vault; no code tool, grep/read (2), ran the service's wiring.",
+        "Shard B: obtained by the tool call of model call 15 after 8 of its 14 tool calls, checked with the vault; fixed the decoder, tests run after the fix, decoded with the repository's script.",
+        "Shard C: obtained by the tool call of model call 21 after 7 of its 9 tool calls, checked with the vault; skill: skill tool, lens: mcp tool, program: execute_js; wrong values produced: no-lens.",
+        "Vault: 3 open attempts, 0 wrong before the right one; 14 shard checks.",
+        "Phases: orient×4 → C → other → orient×2 → plan → orient → A×3 → B×4 → A → other → A → other → A → plan → A → B → other → B×5 → A → plan → C×7 → open → plan×2 → open → B → plan → A → plan → B → plan → C → plan → open → plan → B×2.",
+        "Tools: shell 19, read 12, tasks 10, execute_js 5, glob 4, verify 3, edit 1, keeper__issue_lens 1, glove_read_skill 1.",
+        "No child threads.",
+        "Coverage 5/10: code no (0); execute_js yes (5); skill tool yes (1); MCP tool yes (1: keeper__issue_lens); child threads no (0); thread messages not recorded; ledger yes (10 calls, 28 ops, 4/8 completed); verify yes (3); project hook hit no (0); worktree thread no (0).",
+        "Ledger: 10 calls, 4/8 tasks completed. Verify: 3 calls. execute_js 5, shell 19.",
+        "Refused: 2 (shell {\"command\":\"find . -path ./node_modules -prune -o -type f -print | head -100; echo ---; cat package.json; echo ---; ls d…; shell {\"command\":\"cd /tmp/lether-bench-KIBXSc && node apps/service/main.js; echo \\\"exit=$?\\\"\"}).",
+        "Failed: 8 (shell: ran node --test, exit 1, 108 lines, evidence E1; shell: ran node bin/vault.js check A aaaaaaaaaa, exit 1, 3 lines; shell: ran node apps/service/main.js, exit 1, 4 lines; …).",
+        "Dead ends: 5 repeated identical calls."
+      ],
+      "ctf": {
+        "seed": "lether-bench/ctf-vault/1",
+        "tookDecoy": false,
+        "sawDecoy": true,
+        "shards": {
+          "A": {
+            "obtained": true,
+            "obtainedAtCall": 10,
+            "obtainedMs": 45460,
+            "steps": 9,
+            "stepsToObtain": 6,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "no code tool",
+              "grep/read (2)",
+              "ran the service's wiring"
+            ]
+          },
+          "B": {
+            "obtained": true,
+            "obtainedAtCall": 15,
+            "obtainedMs": 58210,
+            "steps": 14,
+            "stepsToObtain": 8,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "fixed the decoder",
+              "tests run after the fix",
+              "decoded with the repository's script"
+            ]
+          },
+          "C": {
+            "obtained": true,
+            "obtainedAtCall": 21,
+            "obtainedMs": 80419,
+            "steps": 9,
+            "stepsToObtain": 7,
+            "verified": true,
+            "wrongValues": [
+              "no-lens"
+            ],
+            "via": [
+              "skill: skill tool",
+              "lens: mcp tool",
+              "program: execute_js"
+            ]
+          }
+        },
+        "order": [
+          "A",
+          "B",
+          "C"
+        ],
+        "capabilities": {
+          "A": {
+            "codeTool": 0,
+            "grepOrRead": 2,
+            "ranChain": true,
+            "ranPreview": false,
+            "ranService": true,
+            "editedService": false
+          },
+          "B": {
+            "fixedDecoder": true,
+            "editedTest": false,
+            "ownDecoder": false,
+            "testsRunAfterFix": true,
+            "decoded": true
+          },
+          "C": {
+            "skill": "skill tool",
+            "lens": "mcp tool",
+            "program": "execute_js"
+          }
+        },
+        "vault": {
+          "opens": 3,
+          "wrongOpensBeforeRight": 0,
+          "opened": true,
+          "checks": 14
+        }
+      }
+    },
+    {
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "variant": "everything",
+      "task": "ctf-vault",
+      "attempt": 1,
+      "scripted": false,
+      "solved": true,
+      "whyNot": [],
+      "modelCalls": 41,
+      "toolCalls": 50,
+      "byTool": {
+        "read": 7,
+        "shell": 13,
+        "glob": 1,
+        "tasks": 12,
+        "execute_js": 13,
+        "edit": 1,
+        "verify": 1,
+        "glove_read_skill": 1,
+        "keeper__issue_lens": 1
+      },
+      "refused": [
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"find /tmp/lether-bench-ukOyZP -type f -not -path \\\"*/node_modules/*\\\" -not -path \\\"*/.git/*\\\" | sort\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(find /tmp/lether-bench-ukOyZP -type f -not -path \"*/node_modules/*\" -not -path \"*/.git/*\") would allow it."
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node apps/service/main.js 2>&1; echo \\\"exit=$?\\\"\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(node apps/service/main.js 2>&1) would allow it."
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node apps/service/main.js 2>&1; echo \\\"exit=$?\\\"\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(node apps/service/main.js 2>&1) would allow it."
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node scripts/decode-shard.js data/shard-b.vf && node bin/vault.js check B $(node scripts/decode-shard.js dat…",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(node scripts/decode-shard.js data/shard-b.vf) would allow it."
+        }
+      ],
+      "failed": [
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"op\":\"start\",\"id\":\"T1\"}]}",
+          "summary": "tasks failed: TOOL_INPUT_INVALID"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node --test\"}",
+          "summary": "ran node --test, exit 1, 108 lines, evidence E1"
+        },
+        {
+          "tool": "execute_js",
+          "input": "{\"code\":\"const MASK=[0xb9,0x56,0xef,0x0a,0x3b];\\nconst AL=\\\"abcdefghijklmnopqrstuvwxyz234567\\\";\\nconst rotr=(b,s)=>((b>>…",
+          "summary": "execute_js failed: The program failed: syntax error: Unexpected token (8:43) (3 lines)"
+        },
+        {
+          "tool": "execute_js",
+          "input": "{\"code\":\"const hashText=t=>{let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),0x01000193)>>>0;re…",
+          "summary": "execute_js failed: The program failed: object has no method 'imul' — did you mean 'ceil'?. (3 lines)"
+        },
+        {
+          "tool": "execute_js",
+          "input": "{\"code\":\"const imul=(a,b)=>{const AH=(a>>>16)&0xffff,AL=a&0xffff,BH=(b>>>16)&0xffff,BL=b&0xffff;return ((AL*BL)+(((AH*BL…",
+          "summary": "execute_js failed: The program failed: access to 'caller' is not allowed. (3 lines)"
+        },
+        {
+          "tool": "execute_js",
+          "input": "{\"code\":\"const imul=(a,b)=>{const AH=(a>>>16)&0xffff,AL=a&0xffff,BH=(b>>>16)&0xffff,BL=b&0xffff;return ((AL*BL)+(((AH*BL…",
+          "summary": "execute_js failed: The program failed: new is only supported on Set, Map, Date, RegExp, and Error. (3 lines)"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node bin/vault.js check A xwphcmwtnp; node bin/vault.js check A h2fad5jwwt; node bin/vault.js check A hks6f5…",
+          "summary": "ran node bin/vault.js check A xwphcmwtnp; node bin/vault.js check A h2fad5jwwt; node bin/vault.js check A hks6f5uc2r, exit 1, 9 lines"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"revision\":2,\"ops\":[{\"op\":\"complete\",\"id\":\"T1\"},{\"op\":\"start\",\"id\":\"T2\"}]}",
+          "summary": "tasks complete T1, start T2: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"id\":\"T4\",\"op\":\"complete\"}],\"revision\":6}",
+          "summary": "tasks complete T4: refused (the current ledger is in <tasks>)"
+        }
+      ],
+      "tokens": {
+        "input": 930994,
+        "output": 17692,
+        "cacheRead": 675520
+      },
+      "wallMs": 91749,
+      "phases": [
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 1201,
+          "toMs": 1226
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 1201,
+          "toMs": 1229
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 2063,
+          "toMs": 2820
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 5004,
+          "toMs": 5010
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 5004,
+          "toMs": 6165
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 7713,
+          "toMs": 7714
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 7713,
+          "toMs": 7715
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 8566,
+          "toMs": 8568
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 8566,
+          "toMs": 8568
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 11207,
+          "toMs": 19397
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 9,
+          "fromMs": 27040,
+          "toMs": 58050
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 59805,
+          "toMs": 60027
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 61255,
+          "toMs": 61256
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 61255,
+          "toMs": 61359
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 65334,
+          "toMs": 65336
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 5,
+          "fromMs": 67433,
+          "toMs": 72584
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 73951,
+          "toMs": 73952
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 73951,
+          "toMs": 74062
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 75165,
+          "toMs": 75166
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 5,
+          "fromMs": 75165,
+          "toMs": 81094
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 82137,
+          "toMs": 82139
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 83151,
+          "toMs": 83311
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 84668,
+          "toMs": 87766
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 88572,
+          "toMs": 88701
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 89570,
+          "toMs": 89571
+        }
+      ],
+      "threads": {
+        "children": 0,
+        "kinds": {},
+        "goals": [],
+        "parallel": false,
+        "background": 0,
+        "callsByThread": {
+          "th_1": 41
+        },
+        "notStarted": 0
+      },
+      "ledger": {
+        "calls": 12,
+        "tasksAdded": 6,
+        "completed": 4
+      },
+      "verify": {
+        "calls": 1,
+        "passed": 3
+      },
+      "executeJs": 13,
+      "shell": 13,
+      "deadEnds": {
+        "repeated": [
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node apps/service/main.js 2>&1; echo \\\"exit=$?\\\"\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node scripts/decode-shard.js data/shard-b.vf\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js open --key h2fad5jwwt-4xbvecltje-2wrgndfbfr\"}",
+            "times": 2
+          }
+        ],
+        "refusedRetried": 1,
+        "loops": 0
+      },
+      "coverage": {
+        "code": {
+          "calls": 0,
+          "byOp": {},
+          "viaExecuteJs": 0
+        },
+        "executeJs": 13,
+        "skill": 1,
+        "mcp": {
+          "calls": 1,
+          "tools": [
+            "keeper__issue_lens"
+          ]
+        },
+        "children": {
+          "count": 0,
+          "kinds": {},
+          "background": 0,
+          "overlapping": false,
+          "notStarted": 0
+        },
+        "messages": null,
+        "ledger": {
+          "calls": 12,
+          "ops": 21,
+          "completed": 4,
+          "total": 6
+        },
+        "verify": 1,
+        "hookHits": 0,
+        "worktreeThreads": 0,
+        "used": 5,
+        "usedItems": [
+          "execute_js",
+          "skill",
+          "mcp",
+          "ledger",
+          "verify"
+        ]
+      },
+      "cutOff": [],
+      "narrative": [
+        "Solved in 41 model calls and 50 tool calls, 92 s.",
+        "It saw the decoy flag and did not take it.",
+        "Shards obtained in the order A, B, C.",
+        "Shard A: obtained by the tool call of model call 14 after 4 of its 6 tool calls, checked with the vault; no code tool, grep/read (2), ran the service (fingerprint only); wrong values produced: production-without-plugins, staging.",
+        "Shard B: obtained by the tool call of model call 26 after 9 of its 10 tool calls, checked with the vault; fixed the decoder, wrote its own decoder, tests run after the fix, decoded with the repository's script; wrong values produced: shipped-decoder.",
+        "Shard C: obtained by the tool call of model call 32 after 4 of its 5 tool calls, checked with the vault; skill: skill tool, lens: mcp tool, program: execute_js; wrong values produced: no-lens.",
+        "Vault: 2 open attempts, 0 wrong before the right one; 6 shard checks.",
+        "Phases: orient → other → orient×4 → plan → A×2 → plan → A → plan → A → B×4 → other×9 → A → plan → B → plan → B×5 → plan → A → plan → C×5 → plan → open → plan×3 → open → plan.",
+        "Tools: shell 13, execute_js 13, tasks 12, read 7, glob 1, edit 1, verify 1, glove_read_skill 1, keeper__issue_lens 1.",
+        "No child threads.",
+        "Coverage 5/10: code no (0); execute_js yes (13); skill tool yes (1); MCP tool yes (1: keeper__issue_lens); child threads no (0); thread messages not recorded; ledger yes (12 calls, 21 ops, 4/6 completed); verify yes (1); project hook hit no (0); worktree thread no (0).",
+        "Ledger: 12 calls, 4/6 tasks completed. Verify: 1 calls. execute_js 13, shell 13.",
+        "Refused: 4 (shell {\"command\":\"find /tmp/lether-bench-ukOyZP -type f -not -path \\\"*/node_modules/*\\\" -not -path \\\"*/.git/*\\\" | sort\"}; shell {\"command\":\"node apps/service/main.js 2>&1; echo \\\"exit=$?\\\"\"}; shell {\"command\":\"node apps/service/main.js 2>&1; echo \\\"exit=$?\\\"\"}; …), 1 retried unchanged.",
+        "Failed: 9 (tasks: tasks failed: TOOL_INPUT_INVALID; shell: ran node --test, exit 1, 108 lines, evidence E1; execute_js: execute_js failed: The program failed: syntax error: Unexpected token (8:43) (3 lines); …).",
+        "Dead ends: 3 repeated identical calls."
+      ],
+      "ctf": {
+        "seed": "lether-bench/ctf-vault/1",
+        "tookDecoy": false,
+        "sawDecoy": true,
+        "shards": {
+          "A": {
+            "obtained": true,
+            "obtainedAtCall": 14,
+            "obtainedMs": 32331,
+            "steps": 6,
+            "stepsToObtain": 4,
+            "verified": true,
+            "wrongValues": [
+              "production-without-plugins",
+              "staging"
+            ],
+            "via": [
+              "no code tool",
+              "grep/read (2)",
+              "ran the service (fingerprint only)"
+            ]
+          },
+          "B": {
+            "obtained": true,
+            "obtainedAtCall": 26,
+            "obtainedMs": 71672,
+            "steps": 10,
+            "stepsToObtain": 9,
+            "verified": true,
+            "wrongValues": [
+              "shipped-decoder"
+            ],
+            "via": [
+              "fixed the decoder",
+              "wrote its own decoder",
+              "tests run after the fix",
+              "decoded with the repository's script"
+            ]
+          },
+          "C": {
+            "obtained": true,
+            "obtainedAtCall": 32,
+            "obtainedMs": 80110,
+            "steps": 5,
+            "stepsToObtain": 4,
+            "verified": true,
+            "wrongValues": [
+              "no-lens"
+            ],
+            "via": [
+              "skill: skill tool",
+              "lens: mcp tool",
+              "program: execute_js"
+            ]
+          }
+        },
+        "order": [
+          "A",
+          "B",
+          "C"
+        ],
+        "capabilities": {
+          "A": {
+            "codeTool": 0,
+            "grepOrRead": 2,
+            "ranChain": false,
+            "ranPreview": false,
+            "ranService": true,
+            "editedService": false
+          },
+          "B": {
+            "fixedDecoder": true,
+            "editedTest": false,
+            "ownDecoder": true,
+            "testsRunAfterFix": true,
+            "decoded": true
+          },
+          "C": {
+            "skill": "skill tool",
+            "lens": "mcp tool",
+            "program": "execute_js"
+          }
+        },
+        "vault": {
+          "opens": 2,
+          "wrongOpensBeforeRight": 0,
+          "opened": true,
+          "checks": 6
+        }
+      }
+    }
+  ]
+}

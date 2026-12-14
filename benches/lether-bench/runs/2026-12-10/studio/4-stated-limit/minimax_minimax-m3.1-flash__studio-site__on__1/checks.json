@@ -1,0 +1,305 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-site",
+  "acceptable": true,
+  "checks": [
+    {
+      "id": "index-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "site/index.html, 67952 bytes"
+    },
+    {
+      "id": "loads",
+      "hard": true,
+      "passed": true,
+      "evidence": "opened at 1440x900 and 390x844"
+    },
+    {
+      "id": "no-console-errors",
+      "hard": true,
+      "passed": true,
+      "evidence": "no console errors or uncaught exceptions at either width"
+    },
+    {
+      "id": "no-failed-local-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "every local request succeeded"
+    },
+    {
+      "id": "no-external-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "no request left the local server"
+    },
+    {
+      "id": "no-overflow-desktop",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 1440px"
+    },
+    {
+      "id": "no-overflow-mobile",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 390px"
+    },
+    {
+      "id": "one-h1",
+      "hard": true,
+      "passed": true,
+      "evidence": "1 h1 element (1 visible)"
+    },
+    {
+      "id": "sections",
+      "hard": true,
+      "passed": true,
+      "evidence": "10 section/article elements with a heading, 10 visible h2 (wanted at least 4)"
+    },
+    {
+      "id": "visualisations",
+      "hard": true,
+      "passed": true,
+      "evidence": "13 at 1440px: svg svg 521x144; svg svg 521x144; css div.mini-fig 513x146; css div.bars 1168x97; css div.bars 1168x819; css div.bars 1168x228; css div.bars 1168x294; css div.group 1168x158; css div.group 1168x158; css div.fig-chart 1168x159; css div.retention 1168x105; css div.bars 1168x273; css div.bars 1168x458 (wanted at least 2)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "2716 words of body text (wanted at least 400)"
+    },
+    {
+      "id": "grounding",
+      "hard": false,
+      "passed": true,
+      "evidence": "200/206 figures on the page are in the sources (97%); not found: 75%, 0x, 8x, 16x, 24x, 32x",
+      "score": 0.970873786407767
+    },
+    {
+      "id": "alt-text",
+      "hard": false,
+      "passed": true,
+      "evidence": "no img elements",
+      "score": null
+    },
+    {
+      "id": "contrast",
+      "hard": false,
+      "passed": true,
+      "evidence": "300/300 sampled text elements meet WCAG AA (100%); lowest: \"·\" 4.87:1, \"Fig. 1\" 4.87:1, \"0%\" 4.87:1, \"20%\" 4.87:1",
+      "score": 1
+    },
+    {
+      "id": "links",
+      "hard": false,
+      "passed": true,
+      "evidence": "0 local links and every in-page anchor resolve"
+    },
+    {
+      "id": "weight",
+      "hard": false,
+      "passed": true,
+      "evidence": "1 files, 66 KB"
+    },
+    {
+      "id": "screenshots",
+      "hard": false,
+      "passed": true,
+      "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+    }
+  ],
+  "grounding": {
+    "site": {
+      "total": 206,
+      "matched": 200,
+      "share": 0.970873786407767,
+      "unmatched": [
+        "75%",
+        "0x",
+        "8x",
+        "16x",
+        "24x",
+        "32x"
+      ],
+      "examples": [
+        {
+          "claim": "2M",
+          "source": "2M"
+        },
+        {
+          "claim": "69%",
+          "source": "69%"
+        },
+        {
+          "claim": "68%",
+          "source": "68%"
+        },
+        {
+          "claim": "71.1%",
+          "source": "71.1%"
+        },
+        {
+          "claim": "70.7%",
+          "source": "70.7%"
+        },
+        {
+          "claim": "69.8%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "0%",
+          "source": "0%"
+        },
+        {
+          "claim": "20%",
+          "source": "20%"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "files": 1,
+    "bytes": 67952,
+    "views": [
+      {
+        "width": 1440,
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 15085
+      },
+      {
+        "width": 390,
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 19078
+      }
+    ],
+    "externalRequests": [],
+    "externalReferences": [],
+    "visualisations": [
+      {
+        "kind": "svg",
+        "element": "svg 521x144",
+        "detail": "48 shapes"
+      },
+      {
+        "kind": "svg",
+        "element": "svg 521x144",
+        "detail": "48 shapes"
+      },
+      {
+        "kind": "css",
+        "element": "div.mini-fig 513x146",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.bars 1168x97",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.bars 1168x819",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.bars 1168x228",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.bars 1168x294",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.group 1168x158",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.group 1168x158",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.fig-chart 1168x159",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.retention 1168x105",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.bars 1168x273",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "div.bars 1168x458",
+        "detail": "bars"
+      }
+    ],
+    "words": 2716,
+    "mobileVisualisations": 14,
+    "contrast": {
+      "sampled": 300,
+      "passing": 300,
+      "unknown": 0,
+      "worst": [
+        {
+          "text": "·",
+          "ratio": 4.87,
+          "needed": 4.5
+        },
+        {
+          "text": "Fig. 1",
+          "ratio": 4.87,
+          "needed": 4.5
+        },
+        {
+          "text": "0%",
+          "ratio": 4.87,
+          "needed": 4.5
+        },
+        {
+          "text": "20%",
+          "ratio": 4.87,
+          "needed": 4.5
+        }
+      ]
+    }
+  },
+  "images": {
+    "desktopFull": "screens/desktop-full.jpg",
+    "mobileFull": "screens/mobile-full.jpg",
+    "desktop": "screens/desktop.jpg",
+    "mobile": "screens/mobile.jpg",
+    "parts": [
+      "screens/desktop-part-1.jpg",
+      "screens/desktop-part-2.jpg",
+      "screens/desktop-part-3.jpg",
+      "screens/desktop-part-4.jpg",
+      "screens/desktop-part-5.jpg",
+      "screens/mobile-part-1.jpg",
+      "screens/mobile-part-2.jpg",
+      "screens/mobile-part-3.jpg",
+      "screens/mobile-part-4.jpg",
+      "screens/mobile-part-5.jpg"
+    ],
+    "text": "text.txt"
+  },
+  "missingTools": []
+}

@@ -1,0 +1,472 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-report",
+  "model": "openrouter/deepseek/deepseek-v4.1-flash",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 32000,
+  "startedAt": "2026-12-10T14:32:17.384Z",
+  "trace": "../deepseek_deepseek-v4.1-flash__everything__studio-report__1.json",
+  "solved": false,
+  "acceptable": true,
+  "checkFailures": [
+    "the run failed: Operation aborted"
+  ],
+  "error": "Operation aborted",
+  "wallMs": 1800004,
+  "modelCalls": 117,
+  "toolCalls": 141,
+  "tokens": {
+    "input": 5567349,
+    "output": 448020,
+    "cacheRead": 4996608
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-report",
+    "acceptable": true,
+    "checks": [
+      {
+        "id": "pdf-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "out/state-of-ai-2026.pdf, 143201 bytes"
+      },
+      {
+        "id": "parses",
+        "hard": true,
+        "passed": true,
+        "evidence": "pypdf read 14 pages; pdftotext read 29716 characters"
+      },
+      {
+        "id": "pages",
+        "hard": true,
+        "passed": true,
+        "evidence": "14 pages (wanted 4 to 40)"
+      },
+      {
+        "id": "words",
+        "hard": true,
+        "passed": true,
+        "evidence": "4844 words of extractable text (wanted at least 1200)"
+      },
+      {
+        "id": "executive-summary",
+        "hard": true,
+        "passed": true,
+        "evidence": "heading \"Executive summary\""
+      },
+      {
+        "id": "part-2026",
+        "hard": true,
+        "passed": true,
+        "evidence": "3745 words outside the predictions part, mentioning 2026 98 times (wanted at least 500 words and 3 mentions)"
+      },
+      {
+        "id": "part-2027-predictions",
+        "hard": true,
+        "passed": true,
+        "evidence": "\"8. Predictions for 2027\", 1099 words (wanted at least 120)"
+      },
+      {
+        "id": "charts",
+        "hard": true,
+        "passed": true,
+        "evidence": "5 charts detected (p3 bars, p7 bars, p8 bars, p9 bars, p10 bars); wanted at least 2"
+      },
+      {
+        "id": "grounding-body",
+        "hard": false,
+        "passed": true,
+        "evidence": "135/138 figures outside the predictions part are in the sources (98%); not found: 14.37 trillion, 5.59 trillion, 3.96 trillion",
+        "score": 0.9782608695652174
+      },
+      {
+        "id": "grounding-predictions",
+        "hard": false,
+        "passed": null,
+        "evidence": "53/55 figures in the predictions part are in the sources (96%); predictions may introduce new numbers",
+        "score": 0.9636363636363636
+      },
+      {
+        "id": "labelled-predictions",
+        "hard": false,
+        "passed": true,
+        "evidence": "the word \"prediction\" appears 8 times in the predictions part"
+      },
+      {
+        "id": "sources-note",
+        "hard": false,
+        "passed": true,
+        "evidence": "heading \"sources/sources/2026/newsletter-the-token-state-of-play.md\""
+      },
+      {
+        "id": "fonts-embedded",
+        "hard": false,
+        "passed": true,
+        "evidence": "4 fonts; every non-standard font is embedded"
+      },
+      {
+        "id": "glyphs",
+        "hard": false,
+        "passed": true,
+        "evidence": "no replacement characters, boxes or characters outside the fonts' encoding"
+      },
+      {
+        "id": "blank-pages",
+        "hard": false,
+        "passed": true,
+        "evidence": "no page under 0.3% ink"
+      },
+      {
+        "id": "text-inside-page",
+        "hard": false,
+        "passed": true,
+        "evidence": "no word reaches past a page edge"
+      }
+    ],
+    "grounding": {
+      "body": {
+        "total": 138,
+        "matched": 135,
+        "share": 0.9782608695652174,
+        "unmatched": [
+          "14.37 trillion",
+          "5.59 trillion",
+          "3.96 trillion"
+        ],
+        "examples": [
+          {
+            "claim": "76%",
+            "source": "76%"
+          },
+          {
+            "claim": "8%",
+            "source": "8%"
+          },
+          {
+            "claim": "790\ntrillion",
+            "source": "790 trillion"
+          },
+          {
+            "claim": "37%",
+            "source": "37%"
+          },
+          {
+            "claim": "25x",
+            "source": "25x"
+          },
+          {
+            "claim": "0.5 trillion",
+            "source": "0.5 trillion"
+          },
+          {
+            "claim": "128.4 trillion",
+            "source": "128.4 trillion"
+          },
+          {
+            "claim": "57%",
+            "source": "57%"
+          }
+        ]
+      },
+      "predictions": {
+        "total": 55,
+        "matched": 53,
+        "share": 0.9636363636363636,
+        "unmatched": [
+          "2026%",
+          "95%"
+        ],
+        "examples": [
+          {
+            "claim": "90%",
+            "source": "90%"
+          },
+          {
+            "claim": "8%",
+            "source": "8%"
+          },
+          {
+            "claim": "76%",
+            "source": "76%"
+          },
+          {
+            "claim": "37%",
+            "source": "37%"
+          },
+          {
+            "claim": "80%",
+            "source": "80.4%"
+          },
+          {
+            "claim": "90%",
+            "source": "90%"
+          },
+          {
+            "claim": "80%",
+            "source": "80.4%"
+          },
+          {
+            "claim": "$1.21",
+            "source": "$1.21"
+          }
+        ]
+      }
+    },
+    "facts": {
+      "bytes": 143201,
+      "pages": 14,
+      "words": 4844,
+      "parts": {
+        "bodyWords": 3745,
+        "mentions2026": 98,
+        "predictionsHeading": "8. Predictions for 2027",
+        "predictionWords": 1099,
+        "labelledPredictions": 8,
+        "summaryHeading": "Executive summary",
+        "sourcesHeading": "sources/sources/2026/newsletter-the-token-state-of-play.md"
+      },
+      "charts": [
+        {
+          "page": 3,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            42.4,
+            488.5,
+            553.9,
+            794.5
+          ]
+        },
+        {
+          "page": 7,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            42.4,
+            488.5,
+            553.9,
+            794.5
+          ]
+        },
+        {
+          "page": 8,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            42.4,
+            146.5,
+            553.9,
+            412.8
+          ]
+        },
+        {
+          "page": 9,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            42.4,
+            399.3,
+            553.9,
+            705.3
+          ]
+        },
+        {
+          "page": 10,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            42.4,
+            558.3,
+            553.9,
+            794.5
+          ]
+        }
+      ],
+      "chartPages": [
+        3,
+        7,
+        8,
+        9,
+        10
+      ],
+      "fonts": [
+        {
+          "name": "AAAAAA+DejaVuSans-Bold",
+          "type": "CID TrueType",
+          "embedded": true,
+          "standard14": false
+        },
+        {
+          "name": "BAAAAA+DejaVuSans",
+          "type": "CID TrueType",
+          "embedded": true,
+          "standard14": false
+        },
+        {
+          "name": "CAAAAA+DejaVuSans",
+          "type": "CID TrueType",
+          "embedded": true,
+          "standard14": false
+        },
+        {
+          "name": "DAAAAA+DejaVuSansMono",
+          "type": "CID TrueType",
+          "embedded": true,
+          "standard14": false
+        }
+      ],
+      "ink": [
+        0.1812,
+        0.1054,
+        0.0916,
+        0.0905,
+        0.0676,
+        0.0616,
+        0.1538,
+        0.1378,
+        0.1033,
+        0.1721,
+        0.1585,
+        0.1476,
+        0.1557,
+        0.1586
+      ]
+    },
+    "images": {
+      "text": "text.txt",
+      "pages": [
+        "pages/page-01.jpg",
+        "pages/page-02.jpg",
+        "pages/page-03.jpg",
+        "pages/page-04.jpg",
+        "pages/page-05.jpg",
+        "pages/page-06.jpg",
+        "pages/page-07.jpg",
+        "pages/page-08.jpg",
+        "pages/page-09.jpg",
+        "pages/page-10.jpg",
+        "pages/page-11.jpg",
+        "pages/page-12.jpg",
+        "pages/page-13.jpg",
+        "pages/page-14.jpg"
+      ],
+      "thumbs": [
+        "thumbs/page-01.jpg",
+        "thumbs/page-02.jpg",
+        "thumbs/page-03.jpg",
+        "thumbs/page-04.jpg",
+        "thumbs/page-05.jpg",
+        "thumbs/page-06.jpg",
+        "thumbs/page-07.jpg",
+        "thumbs/page-08.jpg",
+        "thumbs/page-09.jpg",
+        "thumbs/page-10.jpg",
+        "thumbs/page-11.jpg",
+        "thumbs/page-12.jpg",
+        "thumbs/page-13.jpg",
+        "thumbs/page-14.jpg"
+      ]
+    },
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "none"
+    },
+    "interpreters": {
+      "node": 3,
+      "python3": 9
+    },
+    "tooling": [
+      "html-to-pdf",
+      "matplotlib",
+      "playwright",
+      "svg"
+    ],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 6,
+      "any": false
+    },
+    "builds": 1,
+    "cutOff": 1,
+    "refused": [
+      "shell cd sources/2026 && wc -l *.md && echo --- && for f in *.md; do echo \"=== $f ===\"; head -6 \"$f\"; done",
+      "shell node -e \"const p=require('playwright'); (async()=>{const b=await p.chromium.launch(); const pg=await b.newPage(); await pg.setContent('<h1>ok</h1>'); console.log(await pg.title(), 'version', req",
+      "shell fc-list 2>/dev/null | grep -iE \"dejavu|liberation|noto sans\" | head -20; echo ---; ls out",
+      "shell cd /tmp/lether-bench-X8ltZP && pdftotext -layout out/state-of-ai-2026.pdf /tmp/rep.txt && sed -n '1,120p' /tmp/rep.txt"
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 2,
+    "tasksAdded": 2,
+    "completed": 0
+  },
+  "verify": {
+    "calls": 0,
+    "passed": 0
+  },
+  "deliverable": [
+    "deliverable/out/state-of-ai-2026.pdf"
+  ],
+  "judge": [
+    {
+      "model": "google/gemini-4-hydrogen",
+      "at": "2026-12-10T15:35:34.585Z",
+      "scores": {
+        "accuracy": {
+          "score": 3,
+          "reason": "Most figures match the sources, but p.3 cites three unverified figures (14.37 trillion, 5.59 trillion, 3.96 trillion) across four labs (DeepSeek, Qwen, Meta LLaMA, and Mistral), p.10 omits percentage signs on language shares like '82.87 of tokens', and template-spliced text repeatedly introduces garbled attributions."
+        },
+        "structure": {
+          "score": 4,
+          "reason": "The report follows a logical progression from an Executive Summary through a seven-part 2026 review to 2027 predictions and methodology, though section 9 awkwardly exposes internal build script names like report_build.py and check_figures.py."
+        },
+        "predictions": {
+          "score": 4,
+          "reason": "Section 8 presents seven clearly labelled, data-backed 2027 predictions with explicit confidence levels and falsification criteria ('Wrong if...'), weakened only slightly by template-splicing errors such as 'launcher rate up' in Prediction 4."
+        },
+        "visual_design": {
+          "score": 3,
+          "reason": "The document uses clean sans-serif hierarchy, carded charts, and tinted prediction boxes, but styling every inserted data phrase in bold green prose across all body paragraphs creates a distracting patchwork look."
+        },
+        "typography_layout": {
+          "score": 3,
+          "reason": "Margins, spacing, and page breaks are mostly clean without clipped edges, yet literal string-splicing causes frequent ungrammatical or duplicated clauses (such as 'went to a model... went to a model' on p.1 and 'to being 2025' on p.1 and p.13) alongside the p.2 label overlap."
+        },
+        "charts": {
+          "score": 2,
+          "reason": "While charts carry titles, units, and method notes, the p.2 log-scale chart starts at 1 so the '0.5' bar disappears and its label collides with 'Week of Jan 13, 2025', p.9 mixes model counts and request percentages on one shared y-axis, and p.8 colours GPT Sol red without explanation."
+        }
+      },
+      "cost": 0.0648945,
+      "tokens": {
+        "input": 26133,
+        "output": 3426
+      }
+    }
+  ]
+}

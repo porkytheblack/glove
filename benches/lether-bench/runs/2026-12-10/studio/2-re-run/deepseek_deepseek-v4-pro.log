@@ -1,0 +1,5 @@
+../../.env not found. Continuing without it.
+../../.env not found. Continuing without it.
+--vision auto: deepseek/deepseek-v4-pro takes text input; vision off.
+everything/studio-site #1 (skills on, vision off): solved, 9 model calls, 124.2 s → /tmp/claude-0/s/402791609580/scratchpad/studio/fixed-1/deepseek_deepseek-v4-pro__everything__studio-site__1.json and /tmp/claude-0/s/402791609580/scratchpad/studio/fixed-1/deepseek_deepseek-v4-pro__studio-site__on__1/
+exit 0
