@@ -261,6 +261,8 @@ export function discoverySubAgent(
 
       const subagent = new Glove({
         store,
+        // The parent's source of tool call ids, unless this store issues its own.
+        ...(!store.newToolCallUid && parentGlove.toolCallIds ? { toolCallIds: parentGlove.toolCallIds } : {}),
         model: config.subagentModel ?? parentGlove.model,
         displayManager: parentGlove.displayManager,
         systemPrompt:

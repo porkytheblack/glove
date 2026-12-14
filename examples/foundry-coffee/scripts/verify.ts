@@ -67,7 +67,7 @@ async function confirmationOf(conversationId: string): Promise<Confirmation | nu
 }
 
 /** The customer presses "Place order" on the card: what the shop's approval route does with it. */
-async function placeOrder(approval: { id: string; conversationId: string; requestedAt: string }): Promise<void> {
+async function placeOrder(approval: { id: string; conversationId: string; toolCallUid?: string }): Promise<void> {
   await confirmCheckout(foundry, SHOP.workspaceId, approval, (await visitOf(approval.conversationId)).bag);
 }
 
@@ -101,65 +101,55 @@ async function checkoutAfterFailedWrite(): Promise<void> {
     request: {},
     controls: { emit() {} },
   } as unknown as AgentAssemblyContext);
-  const tool = (name: string) => tools.find((t) => t.name === name)!.do as (input: unknown) => Promise<{ status: string; data: unknown }>;
-  // A checkout as Glove runs it: the permission gate first, where the call
-  // notes when it asked, then the customer's answer, then the tool.
-  const ask = tools.find((t) => t.name === "checkout")!.requiresPermission as () => Promise<boolean>;
+  type Outcome = Promise<{ status: string; data: unknown }>;
+  const tool = (name: string) => tools.find((t) => t.name === name)!.do as (input: unknown) => Outcome;
+  // A checkout as Glove runs it: the tool is told which call it is, in its
+  // sixth argument. Each checkout here is a new call unless a uid is given.
+  let calls = 0;
+  const run = tools.find((t) => t.name === "checkout")!.do as (...args: unknown[]) => Outcome;
+  const checkout = (uid: string | null = `tc_${++calls}`) =>
+    run({ grind: "Whole Bean" }, undefined, undefined, undefined, undefined, uid === null ? undefined : { uid, name: "checkout" });
   const orders = () => (entries.get(visitKey("retry")) as Visit).orders;
   const currentBag = () => (entries.get(visitKey("retry")) as Visit).bag;
-  // The checkout asks, its approval is requested, and the customer confirms
-  // what is in the bag now, as the shop's page records it.
-  const confirm = async (lines = currentBag().lines, confirmedAt?: string, requestedAt?: string) => {
-    await ask();
-    const now = new Date().toISOString();
-    entries.set(confirmationKey("retry"), {
-      approvalId: "approval",
-      requestedAt: requestedAt ?? now,
-      lines,
-      confirmedAt: confirmedAt ?? now,
-    } satisfies Confirmation);
+  // The customer confirms what is in the bag now for the approval of the
+  // checkout call `callUid`, as the shop's page records it.
+  const confirm = (callUid: string, lines = currentBag().lines, confirmedAt = new Date().toISOString()) => {
+    entries.set(confirmationKey("retry"), { approvalId: "approval", callUid, lines, confirmedAt } satisfies Confirmation);
   };
 
   await tool("add_to_cart")({ product_id: "kenyan-aa", quantity: 1 });
 
   // An approval is not enough: checkout orders only the bag the customer
   // confirmed on the shop's page, and a confirmation is used once.
-  const unseen = await tool("checkout")({ grind: "Whole Bean" });
+  const unseen = await checkout();
   assert.equal(unseen.status, "error", "no confirmation, no order");
-  await confirm([{ productId: "colombian-huila", qty: 1 }]);
-  const changed = await tool("checkout")({ grind: "Whole Bean" });
+  confirm("tc_other_bag", [{ productId: "colombian-huila", qty: 1 }]);
+  const changed = await checkout("tc_other_bag");
   assert.equal(changed.status, "error", "a confirmation of another bag orders nothing");
   assert.equal(entries.get(confirmationKey("retry")), null, "and is spent");
-  await confirm(currentBag().lines, new Date(Date.now() - CONFIRMATION_TTL_MS - 1000).toISOString());
-  assert.equal((await tool("checkout")({ grind: "Whole Bean" })).status, "error", "nor does one that is too old");
-  await confirm(currentBag().lines, undefined, new Date(Date.now() - 1000).toISOString());
-  assert.equal(
-    (await tool("checkout")({ grind: "Whole Bean" })).status,
-    "error",
-    "nor one given for an approval that was requested before this checkout asked",
-  );
-  // An approval requested in the millisecond this checkout arrived in is
-  // still an earlier one: the gate waits that millisecond out before it
-  // notes when it asked.
-  const sameMillisecond = new Date().toISOString();
-  await confirm(currentBag().lines, undefined, sameMillisecond);
-  assert.equal(
-    (await tool("checkout")({ grind: "Whole Bean" })).status,
-    "error",
-    "nor one given for an approval requested in the millisecond this checkout arrived",
-  );
+  confirm("tc_too_old", currentBag().lines, new Date(Date.now() - CONFIRMATION_TTL_MS - 1000).toISOString());
+  assert.equal((await checkout("tc_too_old")).status, "error", "nor does one that is too old");
+  // The confirmation names the call its approval was for. Another checkout,
+  // however soon after, is another call.
+  confirm("tc_earlier");
+  assert.equal((await checkout("tc_later")).status, "error", "nor one given for another checkout's approval");
+  confirm("");
+  assert.equal((await checkout("")).status, "error", "nor one whose approval named no call");
+  confirm("tc_untold");
+  assert.equal((await checkout(null)).status, "error", "nor any, for a checkout that was not told which call it is");
   assert.equal(entries.has(visitKey("retry")) && orders().length, 0);
   assert.equal(currentBag().lines.length, 1, "the bag is left as it was");
 
-  await confirm();
-  await assert.rejects(tool("checkout")({ grind: "Whole Bean" }), /stored, then failed/);
-  const retried = await tool("checkout")({ grind: "Whole Bean" });
+  // Glove retries the same call, so the retry is told the same uid.
+  confirm("tc_retried");
+  await assert.rejects(checkout("tc_retried"), /stored, then failed/);
+  const retried = await checkout("tc_retried");
   assert.equal(retried.status, "success", "the retry reports the order that was placed");
   assert.match(String(retried.data), /Order placed/);
   assert.equal(orders().length, 1, "and places no second one");
   assert.equal(entries.get(confirmationKey("retry")), null, "the confirmation went with the order");
 
-  const again = await tool("checkout")({ grind: "Whole Bean" });
+  const again = await checkout();
   assert.equal(again.status, "error", "a later checkout of the empty bag is still refused");
   assert.equal(orders().length, 1);
 
@@ -167,11 +157,11 @@ async function checkoutAfterFailedWrite(): Promise<void> {
   // checkout is a new order, not the earlier one reported again.
   failures = 1;
   await tool("add_to_cart")({ product_id: "kenyan-aa", quantity: 1 });
-  await confirm();
-  await assert.rejects(tool("checkout")({ grind: "Whole Bean" }), /stored, then failed/);
+  confirm("tc_failed");
+  await assert.rejects(checkout("tc_failed"), /stored, then failed/);
   await tool("add_to_cart")({ product_id: "colombian-huila", quantity: 2 });
-  await confirm();
-  const next = await tool("checkout")({ grind: "Whole Bean" });
+  confirm("tc_next");
+  const next = await checkout("tc_next");
   assert.equal(next.status, "success");
   assert.match(String(next.data), /Huila/);
   assert.equal(orders().length, 3);
@@ -412,11 +402,13 @@ try {
   assert.equal(await confirmationOf(visit.id), null, "a confirmation whose approval was refused is withdrawn");
   // The same press, slower: its lines are stored only after the next checkout
   // is already waiting, and that checkout is approved from the Foundry API
-  // before they are withdrawn. They name the declined approval, which was
-  // requested before the new checkout asked, so nothing is ordered.
+  // before they are withdrawn. They name the declined checkout's call, not
+  // the one now waiting, so nothing is ordered.
   const third = await foundry.send(SHOP.agentId, visit.id, "check out", {});
   const unseenByCustomer = await until(async () => (await foundry.approvals({ runId: third.id, status: "pending" }))[0], "the third approval");
   assert.notEqual(unseenByCustomer.id, declined.id);
+  assert.ok(declined.toolCallUid && unseenByCustomer.toolCallUid, "each approval names the call it is for");
+  assert.notEqual(unseenByCustomer.toolCallUid, declined.toolCallUid, "and two checkouts are two calls");
   await foundry.putWorkspaceEntry(SHOP.workspaceId, confirmationKey(visit.id), confirmationFor(declined, afterDecline.bag));
   await foundry.resolveApproval(unseenByCustomer.id, "approve");
   assert.equal((await third.wait({ timeoutMs: 60_000 })).status, "completed");

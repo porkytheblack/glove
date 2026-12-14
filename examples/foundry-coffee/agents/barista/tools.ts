@@ -30,8 +30,6 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
 
   // A checkout whose write threw, so it is not known whether it was stored.
   let unconfirmed: Order | undefined;
-  // When the checkout now waiting asked for the customer's answer.
-  let askedAt: number | undefined;
   const placed = (order: Order) => ({
     status: "success" as const,
     data: `Order placed: ${describeBag({ lines: order.lines })}\nGrind: ${order.grind}.`,
@@ -142,23 +140,14 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         email: z.string().optional().describe("Where to send the receipt, if they gave one"),
       }),
       // Foundry stores this call as an approval and holds the run until the
-      // customer answers it in the web app. The call notes when it asks: its
-      // approval is requested after this, so a confirmation given for an
-      // earlier approval is not for this checkout (see `confirms`). A run
-      // that resumes a checkout it did not ask for has no such time and
-      // orders nothing; the barista asks again.
-      //
-      // Both times have millisecond precision, so the call first lets the
-      // clock pass the millisecond it arrived in. An approval requested
-      // before this call, even within that millisecond, is then strictly
-      // earlier than `askedAt`.
-      async requiresPermission() {
-        const arrived = Date.now();
-        while (Date.now() <= arrived) await new Promise((resolve) => setTimeout(resolve, 1));
-        askedAt = Date.now();
-        return true;
-      },
-      async do(input: { grind: string; name?: string; email?: string }) {
+      // customer answers it in the web app. The approval carries Glove's id
+      // for the call (`toolCallUid`), and `do` is given the same id as
+      // `call.uid`: the web app stores the confirmed bag under it, so a
+      // confirmation given for another checkout's approval is not for this
+      // one (see `confirms`). The id is kept with the call in the
+      // conversation, so it still matches when a later run resumes it.
+      requiresPermission: true,
+      async do(input: { grind: string; name?: string; email?: string }, _display, _glove, _signal, _selection, call) {
         // The customer's answer is for this checkout only. Glove remembers an
         // answer per tool and input for the rest of the run, so without this
         // a second checkout with the same grind would go through unasked,
@@ -194,7 +183,7 @@ export function baristaTools(ctx: AgentAssemblyContext): GloveFoldArgs<any>[] {
         // API, where nobody was shown the bag. Without the lines the customer
         // confirmed on the shop's page, or with a bag that has changed since,
         // nothing is ordered.
-        if (!confirms(confirmation, bag, askedAt)) {
+        if (!confirms(confirmation, bag, call?.uid)) {
           await spend();
           return {
             status: "error" as const,

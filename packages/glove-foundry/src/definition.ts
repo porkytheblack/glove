@@ -15,6 +15,7 @@ import type {
   StoreAdapter,
   SubscriberAdapter,
   SubAgentFactoryContext,
+  ToolCallIdAdapter,
   ToolFilter,
   ToolGroup,
 } from "glove-core";
@@ -493,7 +494,21 @@ export interface DefineAgentOptions extends AgentAssemblyOptions<FoundryRequest>
     readonly conversationId: string;
     readonly workspaceId: string;
   }) => Promise<StoreAdapter> | StoreAdapter;
+  /**
+   * Where this agent's tool call uids come from. Takes precedence over the
+   * application's `toolCallIds`. Without either, the store is asked if it
+   * implements `newToolCallUid`; otherwise uids are random.
+   */
+  readonly toolCallIds?: FoundryToolCallIds;
 }
+
+/** Builds the tool call id source for one conversation of one agent instance. */
+export type FoundryToolCallIds = (scope: {
+  readonly definitionId: string;
+  readonly agentId: string;
+  readonly conversationId: string;
+  readonly workspaceId: string;
+}) => Promise<ToolCallIdAdapter> | ToolCallIdAdapter;
 
 export type FoundryAgentDefinition = Readonly<DefineAgentOptions> & {
   readonly id: string;
@@ -513,6 +528,7 @@ export interface FoundryAgentConventionModule {
   readonly mcpAdapter?: McpAdapterFactory;
   readonly accountSessions?: FoundryAccountSessionAdapter;
   readonly store?: DefineAgentOptions["store"];
+  readonly toolCallIds?: DefineAgentOptions["toolCallIds"];
   readonly model?: AgentAssemblyOptions["model"];
   readonly systemPrompt?: AgentAssemblyOptions["systemPrompt"];
   readonly displayManager?: AgentAssemblyOptions["displayManager"];
@@ -670,7 +686,7 @@ export function defineAgent(options: DefineAgentOptions): FoundryAgentDefinition
 
 const CONVENTION_EXPORTS = [
   "id", "description", "tags", "components", "mcpAdapter",
-  "accountSessions", "store", "model", "systemPrompt",
+  "accountSessions", "store", "toolCallIds", "model", "systemPrompt",
   "displayManager", "serverMode", "runTimeoutMs", "maxConcurrentRuns", "maxRetries", "maxConsecutiveErrors",
   "compactionLimit", "compactionInstructions", "maxTurns",
   "enableToolResultSummary", "filterTools", "tools", "hooks", "skills", "subagents",
@@ -754,6 +770,8 @@ export function defineSubagent(options: DefineFoundrySubagentOptions): DefineSub
         : options.tools ?? [];
       const glove = new Glove({
         ...(store ? { store } : {}),
+        // One source of ids for the agent and its subagents, unless this subagent's own store issues them.
+        ...(!store?.newToolCallUid && parentControls.glove.toolCallIds ? { toolCallIds: parentControls.glove.toolCallIds } : {}),
         // The parent's model as given, so a per-request function keeps choosing.
         model: options.model ?? parentControls.promptMachine?.modelSource ?? parentControls.glove.model,
         displayManager: parentControls.displayManager ?? new DisplayManager(),

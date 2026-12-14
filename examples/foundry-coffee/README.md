@@ -178,11 +178,10 @@ Delete it to start clean.
   stores the confirmed lines with its answer and `checkout` compares them
   with the bag before it orders. Foundry keeps an approval open for longer
   than the card; approved from the inspector or the Foundry API, where nobody
-  was shown the bag, it orders nothing and the barista asks again. A
-  confirmation names the approval it was given for and when that approval
-  was requested, and `checkout` accepts it only for an approval requested
-  after it asked. Glove does not pass a tool its approval id, so the two are
-  tied by time, on Foundry's clock.
+  was shown the bag, it orders nothing and the barista asks again. Glove
+  gives every tool call a `uid`, hands it to the tool when it runs and puts
+  it on the approval as `toolCallUid`. A confirmation stores that uid, and
+  `checkout` accepts only the confirmation given for its own call.
 - Speaker labels are per voice session. They start over if the page reloads
   or the speech connection restarts, and the barista is told when that
   happens.

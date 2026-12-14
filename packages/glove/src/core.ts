@@ -112,7 +112,12 @@ export type SubscriberEvent =
    * request a chunk came from and when its first token arrived.
    */
   | { type: "text_delta"; text: string; request_id?: string }
-  | { type: "tool_use"; id: string; name: string; input: unknown; request_id?: string }
+  /**
+   * `uid` is Glove's id for the call, the one its `tool_use_start`,
+   * `tool_use_deferred` and `tool_use_result` carry. Key on it: `id` is the
+   * provider's and some providers reuse theirs from turn to turn.
+   */
+  | { type: "tool_use"; id: string; name: string; input: unknown; request_id?: string; uid?: string }
   | { type: "model_response"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; request_id?: string }
   /**
@@ -123,7 +128,7 @@ export type SubscriberEvent =
    * and input validation. Calls that never run (denied, invalid, unknown,
    * aborted) get a `tool_use_result` without one.
    */
-  | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number }
   /**
    * A call to a `deferred` tool passed its permission check and input
    * validation and was queued. It runs when the turn ends, which is when its
@@ -131,7 +136,7 @@ export type SubscriberEvent =
    * response and before `turn_end`. A turn that is aborted or fails drops the
    * call, and its `tool_use_result` is `aborted` without a `tool_use_start`.
    */
-  | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
+  | { type: "tool_use_deferred"; id?: string; uid?: string; name: string; input: unknown }
   /**
    * `id` and `name` are ALIASES of `call_id` and `tool_name`, carrying
    * identical values, and they are the pair to prefer.
@@ -150,8 +155,11 @@ export type SubscriberEvent =
    *
    * `duration_ms` was always emitted (it is stamped on the `ToolResult`) and
    * simply missing from this declaration.
+   *
+   * `uid` and `call_uid` are the same pair for Glove's own id for the call:
+   * `uid` as the call's events spell it, `call_uid` as the stored result does.
    */
-  | { type: "tool_use_result"; tool_name: string; call_id?: string; result: ToolResultData; id?: string; name?: string; duration_ms?: number }
+  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
   | { type: "compaction_start"; current_token_consumption: number }
   | {
       type: "compaction_end";
@@ -163,9 +171,9 @@ export type SubscriberEvent =
   | { type: "token_consumption"; consumption: TokenConsumptionCounter }
   | { type: "hook_invoked"; name: string }
   | { type: "skill_invoked"; name: string; source: "user" | "agent"; args?: string }
-  /** `call_id` is the `glove_invoke_subagent` call that ran the subagent. */
-  | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string }
-  | { type: "subagent_completed"; name: string; status: "success" | "error"; message?: string; call_id?: string }
+  /** `call_id` and `call_uid` are the `glove_invoke_subagent` call that ran the subagent. */
+  | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string; call_uid?: string }
+  | { type: "subagent_completed"; name: string; status: "success" | "error"; message?: string; call_id?: string; call_uid?: string }
   /**
    * Resolved inbox items were saved to history for the model to read: before
    * a request's message (`request`) or at a tool-step boundary (`loop`).
@@ -346,6 +354,12 @@ export interface ToolResultData {
 export interface ToolResult {
   tool_name: string;
   call_id?: string;
+  /**
+   * Glove's id for the call this answers: the call's `uid`. Match results to
+   * calls on this, not on `call_id`, which is the provider's and can be
+   * missing or repeat. Absent on results stored before calls had one.
+   */
+  call_uid?: string;
   result: ToolResultData
   /**
    * Wall-clock time this call took, in ms, measured around the whole attempt
@@ -376,15 +390,20 @@ export interface Tool<I> {
    * Gate the tool behind a permission check.
    *
    * - `boolean` — applies to every invocation regardless of input.
-   * - `(input) => boolean | Promise<boolean>` — called with the model-supplied
-   *   input on every call and awaited; resolve `true` to require a permission
-   *   check for THIS call, `false` to skip the check entirely (e.g. read-only
-   *   bash commands, or a policy looked up asynchronously).
+   * - `(input, call) => boolean | Promise<boolean>` — called with the
+   *   model-supplied input on every call and awaited; resolve `true` to
+   *   require a permission check for THIS call, `false` to skip the check
+   *   entirely (e.g. read-only bash commands, or a policy looked up
+   *   asynchronously). `call` identifies the call being checked.
    *
    * When the gate is on, the store is consulted via `getPermission(name, input)`
-   * and a permission prompt is rendered via `handOver({ renderer: "permission_request", toolName, toolInput })`.
+   * and a permission prompt is rendered via
+   * `handOver({ renderer: "permission_request", toolName, toolInput, toolCallId, toolCallUid })`.
+   * `toolCallUid` is the `uid` the tool's `run` is later given for the same
+   * call, so whoever answers the prompt can record something for that call
+   * and the tool can find it.
    */
-  requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
+  requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>);
   unAbortable?: boolean;
   /**
    * Run this tool when the turn ends instead of when the model calls it: for
@@ -430,12 +449,18 @@ export interface Tool<I> {
    * with — every call from one response gets the same object. Absent when
    * the tool runs outside the agent loop, and for a `deferred` tool, which
    * runs after the turn's last request.
+   *
+   * `call` says which call this is. The executor always passes it, to
+   * deferred tools too, and passes the same one again when it retries a
+   * `run` that threw. Absent only when something calls `run` directly
+   * without one.
    */
   run(
     input: I,
     handOver?: (request: unknown) => Promise<unknown>,
     signal?: AbortSignal,
     selection?: ToolSelectionContext,
+    call?: ToolCallContext,
   ): Promise<ToolResultData>;
   /**
    * 
@@ -443,6 +468,44 @@ export interface Tool<I> {
    * @returns 
    */
   generateSummary?: (args: unknown) => Promise<string>
+}
+
+/** What an id source is told about the call it is asked to name. */
+export type ToolCallSeed = Readonly<Pick<ToolCall, "tool_name" | "input_args" | "id">>;
+
+/**
+ * Where tool call uids come from. Glove asks once per call, when the model
+ * makes it, and does the rest itself: it saves the uid with the call, puts
+ * it on the result, the events and the permission request, and hands it to
+ * the tool.
+ *
+ * The value must be a non-empty string, unique among the calls that can
+ * meet in one store, and safe to save as plain data. Glove never sends it
+ * to a model provider. It may be issued by a database, derived from a run
+ * id, or random.
+ *
+ * Give one as `toolCallIds` (`new Glove({ toolCallIds })`), or implement
+ * `newToolCallUid` on the store. Without either, {@link defaultToolCallIds}
+ * is used. {@link resolveToolCallIds} states the order.
+ */
+export interface ToolCallIdAdapter {
+  newToolCallUid(call: ToolCallSeed): string | Promise<string>;
+}
+
+/** What a tool is told about the call it is running under. */
+export interface ToolCallContext {
+  /**
+   * Glove's id for this call. Unique, and the same value everywhere the call
+   * appears: on the stored call (`ToolCall.uid`), its result
+   * (`ToolResult.call_uid`), its events, and the permission request
+   * (`toolCallUid`). It stays the same when a suspended turn is resumed,
+   * in another process too, and when a `run` that threw is retried.
+   */
+  uid: string;
+  /** The model provider's id for the call, when it gave one. Providers may reuse these. */
+  id?: string;
+  /** The tool name as the model called it. */
+  name: string;
 }
 
 /** What tool selection sees before a model request. */
@@ -521,7 +584,15 @@ export interface ModelRequestTool {
 export interface ToolCall {
   tool_name: string;
   input_args: unknown;
+  /** The model provider's id. Sent back to the provider with the result; may be missing or repeat. */
   id?: string;
+  /**
+   * Glove's own id for the call, assigned when the model's response arrives
+   * and saved with it. Never sent to a provider. Its result carries the same
+   * value as `call_uid`. Absent only on calls stored before this existed;
+   * those get one when they run.
+   */
+  uid?: string;
   /**
    * Opaque, provider-scoped state that an adapter must return unchanged on a
    * later turn. This is transport metadata, not model-visible reasoning.
@@ -803,6 +874,16 @@ export interface StoreAdapter {
   // subagent store
   // durable means the subagent can continue to get the same store with full message history from past interactions
   createSubAgentStore?(namespace: string, durable?: boolean): Promise<StoreAdapter>
+
+  /**
+   * Issue the uid for a tool call. A store that implements this is where
+   * tool call ids come from, unless a `ToolCallIdAdapter` was given
+   * explicitly (`toolCallIds`). See {@link ToolCallIdAdapter} for what the
+   * value has to be. Glove saves the uid with the call through
+   * `appendMessages`, so the store need not record it here; it can, if it
+   * keeps its own table of calls.
+   */
+  newToolCallUid?(call: ToolCallSeed): string | Promise<string>
 }
 
 export interface TokenConsumptionCounter {
@@ -879,10 +960,13 @@ export class PromptMachine {
   systemPrompt: string;
   subscribers: Array<SubscriberAdapter> = [];
   enableToolResultSummary: boolean = false
+  /** Where the uid of each call the model makes comes from. */
+  toolCallIds: ToolCallIdAdapter;
   private source: ModelSource;
 
-  constructor(model: ModelSource, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean) {
+  constructor(model: ModelSource, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean, toolCallIds?: ToolCallIdAdapter) {
     this.context = ctx;
+    this.toolCallIds = resolveToolCallIds(toolCallIds, ctx.store);
     this.systemPrompt = systemPrompt;
     this.source = model;
     if (typeof model !== "function") model.setSystemPrompt(systemPrompt);
@@ -976,11 +1060,64 @@ export class PromptMachine {
     const request_id = newRequestId();
     // What the adapter streams says which request it belongs to: a subagent's
     // requests run while its parent's tool call waits, on the same subscribers.
-    const stream: NotifySubscribersFunction = (event_name, event_data) =>
+    // A call is given its uid when the adapter first reports it, so the
+    // `tool_use` event and the stored call carry the same one.
+    const ids = this.toolCallIds;
+    const announced = new Map<string, string[]>();
+    const emit: NotifySubscribersFunction = (event_name, event_data) =>
       this.notifySubscribers(event_name, STREAMED_EVENTS.has(event_name) ? { ...event_data, request_id } as typeof event_data : event_data);
+    // An id source may take time (a store that issues ids). Adapters do not
+    // all wait for one event before sending the next, so once an id is being
+    // waited for, later events queue behind it and arrive in the order sent.
+    let waiting: Promise<void> | undefined;
+    let failure: { error: unknown } | undefined;
+    const announce = async (call: SubscriberEventDataMap["tool_use"], issued: string | Promise<string>) => {
+      let uid: string;
+      try {
+        uid = toolCallUidFrom(await issued);
+      } catch (error) {
+        // The adapter may not be listening for this. The request fails with it once the adapter returns.
+        failure ??= { error };
+        return;
+      }
+      const uids = announced.get(call.id);
+      if (uids) uids.push(uid); else announced.set(call.id, [uid]);
+      await emit("tool_use", { ...call, uid });
+    };
+    const stream: NotifySubscribersFunction = (event_name, event_data) => {
+      if (event_name !== "tool_use") {
+        if (!waiting) return emit(event_name, event_data);
+        const sent = waiting.then(() => emit(event_name, event_data));
+        waiting = sent.catch(() => undefined);
+        return sent;
+      }
+      const call = event_data as SubscriberEventDataMap["tool_use"];
+      let issued: string | Promise<string>;
+      try {
+        issued = call.uid ?? ids.newToolCallUid({ tool_name: call.name, input_args: call.input, id: call.id });
+      } catch (error) {
+        issued = Promise.reject(error);
+      }
+      // The usual case: the id is ready at once and nothing is queued ahead.
+      if (!waiting && typeof issued === "string" && issued) {
+        const uids = announced.get(call.id);
+        if (uids) uids.push(issued); else announced.set(call.id, [issued]);
+        return emit("tool_use", { ...call, uid: issued });
+      }
+      const sent = (waiting ?? Promise.resolve()).then(() => announce(call, issued));
+      waiting = sent.catch(() => undefined);
+      return sent;
+    };
     const adapter = this.model;
+    const send = async () => {
+      const result = await this.send(adapter, request, stream, signal);
+      await waiting;
+      if (failure) throw failure.error;
+      await identifyToolCalls(result.messages, ids, announced);
+      return result;
+    };
     const observers = this.subscribers.filter((s) => s.modelRequests);
-    if (!observers.length) return await this.send(adapter, request, stream, signal);
+    if (!observers.length) return await send();
 
     const notify: NotifySubscribersFunction = async (event_name, event_data) => {
       await Promise.all(observers.map((s) => s.record(event_name, event_data)));
@@ -997,7 +1134,7 @@ export class PromptMachine {
     const started = Date.now();
     let result: ModelPromptResult;
     try {
-      result = await this.send(adapter, request, stream, signal);
+      result = await send();
     } catch (error) {
       const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
       // The model call's own error is the one to surface, not a subscriber's.
@@ -1043,6 +1180,74 @@ let requestCount = 0;
 function newRequestId(): string {
   const random = globalThis.crypto?.randomUUID?.();
   return random ?? `req_${Date.now().toString(36)}_${(requestCount++).toString(36)}`;
+}
+
+/**
+ * The default source of tool call uids: a random `tc_…` value. It needs no
+ * storage and works in a browser and in Node. Used when neither an explicit
+ * `toolCallIds` nor the store issues ids.
+ */
+export const defaultToolCallIds: ToolCallIdAdapter = {
+  newToolCallUid() {
+    const random = globalThis.crypto?.randomUUID?.();
+    return `tc_${random ?? `${Date.now().toString(36)}_${(requestCount++).toString(36)}_${Math.random().toString(36).slice(2)}`}`;
+  },
+};
+
+/**
+ * Which id source applies, in this order:
+ *
+ * 1. `explicit`, when one was given (`toolCallIds` on Glove, PromptMachine or Executor);
+ * 2. the store, when it implements `newToolCallUid`;
+ * 3. {@link defaultToolCallIds}.
+ */
+export function resolveToolCallIds(explicit?: ToolCallIdAdapter, store?: StoreAdapter): ToolCallIdAdapter {
+  if (explicit) return explicit;
+  if (store?.newToolCallUid) return { newToolCallUid: (call) => store.newToolCallUid!(call) };
+  return defaultToolCallIds;
+}
+
+function toolCallUidFrom(value: unknown): string {
+  if (typeof value !== "string" || !value) {
+    throw new Error("A tool call id source returned no id: newToolCallUid must return a non-empty string.");
+  }
+  return value;
+}
+
+/** Ask `ids` for the uid of `call`, and check that it gave one. For runtimes that run tools without the Executor. */
+export async function issueToolCallUid(ids: ToolCallIdAdapter, call: ToolCallSeed): Promise<string> {
+  return toolCallUidFrom(await ids.newToolCallUid({ tool_name: call.tool_name, input_args: call.input_args, ...(call.id !== undefined ? { id: call.id } : {}) }));
+}
+
+/**
+ * Give every tool call in `messages` its `uid`, in place, asking `ids` for
+ * each new one. A call that has one keeps it. `announced` holds the uids
+ * already given out for calls a `tool_use` event reported, by provider id
+ * and in order, so the stored call gets the uid its event carried.
+ */
+export async function identifyToolCalls(messages: ReadonlyArray<Message>, ids: ToolCallIdAdapter, announced?: Map<string, string[]>): Promise<void> {
+  for (const message of messages) {
+    for (const call of message.tool_calls ?? []) {
+      if (call.uid !== undefined) continue;
+      call.uid = (call.id !== undefined ? announced?.get(call.id)?.shift() : undefined) ?? await issueToolCallUid(ids, call);
+    }
+  }
+}
+
+/** What a tool is told about `call`. The call must have its `uid` already. */
+export function toolCallContext(call: ToolCall): ToolCallContext {
+  if (call.uid === undefined) throw new Error(`Tool call "${call.tool_name}" has no uid. Give it one with issueToolCallUid or identifyToolCalls first.`);
+  return { uid: call.uid, ...(call.id !== undefined ? { id: call.id } : {}), name: call.tool_name };
+}
+
+/**
+ * True when `result` answers `call`. Glove's own ids decide when both sides
+ * have them; the provider's id is the fallback for history stored before
+ * calls had a `uid`.
+ */
+export function toolResultAnswers(result: Pick<ToolResult, "call_id" | "call_uid">, call: Pick<ToolCall, "id" | "uid">): boolean {
+  if (result.call_uid !== undefined && call.uid !== undefined) return result.call_uid === call.uid;
+  return result.call_id !== undefined && result.call_id === call.id;
 }
 
 // e.g if a tool call is requesting additional info from the user, perharps will create custom tool for this, but the good thing is this does not need to  be hardcoded into the sdk
@@ -1127,18 +1332,21 @@ export class Executor {
   MAX_RETRIES: number = 3
 
   private store?: StoreAdapter;
+  /** Where the uid comes from for a call that reaches the executor without one. */
+  toolCallIds: ToolCallIdAdapter;
 
-  constructor(MAX_RETRIES?: number, store?: StoreAdapter) {
+  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
     this.store = store;
+    this.toolCallIds = resolveToolCallIds(toolCallIds, store);
   }
 
-  private async checkPermission(tool: Tool<any>, input: unknown, handOver?: HandOverFunction, callId?: string): Promise<boolean> {
+  private async checkPermission(tool: Tool<any>, input: unknown, handOver: HandOverFunction | undefined, call: ToolCallContext): Promise<boolean> {
     // Resolve `requiresPermission` against this specific input. Function form
     // lets a single tool gate writes but not reads (e.g. bash) without
     // store-side rules.
     const gate = typeof tool.requiresPermission === "function"
-      ? Boolean(await tool.requiresPermission(input))
+      ? Boolean(await tool.requiresPermission(input, call))
       : Boolean(tool.requiresPermission);
     if (!gate) return true;
     if (!this.store?.getPermission || !this.store?.setPermission) return true;
@@ -1150,7 +1358,13 @@ export class Executor {
     // status is "unset" — ask the user via handOver
     if (!handOver) return true;
 
-    const result = await handOver({ renderer: 'permission_request', toolName: tool.name, toolInput: input, ...(callId ? { toolCallId: callId } : {}) });
+    const result = await handOver({
+      renderer: 'permission_request',
+      toolName: tool.name,
+      toolInput: input,
+      ...(call.id ? { toolCallId: call.id } : {}),
+      toolCallUid: call.uid,
+    });
     const allowed = Boolean(result);
     await this.store.setPermission(tool.name, allowed ? "granted" : "denied", input);
     return allowed;
@@ -1230,9 +1444,11 @@ export class Executor {
       status,
       message,
       ...(call.id ? { call_id: call.id } : {}),
+      ...(call.uid ? { call_uid: call.uid } : {}),
     });
   }
 
+  /** Queue `call` for `executeToolStack`, which gives it a `uid` if it has none. */
   addToolCallToStack(call: ToolCall) {
     this.toolCallStack.push(call);
   }
@@ -1275,11 +1491,13 @@ export class Executor {
       // store. The event is where the two spellings are useful, because it is
       // the only place a consumer has to line results up against `tool_use`
       // (which carries `id`/`name`).
-      return this.notifySubscribers("tool_use_result", { ...latest, id: latest.call_id, name: latest.tool_name });
+      return this.notifySubscribers("tool_use_result", { ...latest, id: latest.call_id, uid: latest.call_uid, name: latest.tool_name });
     };
 
     for (const [index, call] of this.toolCallStack.entries()) {
       startedAt = Date.now();
+      // The model's calls arrive with a uid. One built by hand may not have one yet.
+      call.uid ??= await issueToolCallUid(this.toolCallIds, call);
       const tool = callable().find(
         (t) => t.name.toLowerCase() == call.tool_name.toLowerCase(),
       );
@@ -1290,6 +1508,7 @@ export class Executor {
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
+          call_uid: call.uid,
           result: {
             status: "aborted",
             message: "Tool execution was aborted by the user.",
@@ -1322,6 +1541,7 @@ export class Executor {
           },
           tool_name: call.tool_name,
           call_id: call.id,
+          call_uid: call.uid,
         });
         await emitResult();
 
@@ -1336,6 +1556,7 @@ export class Executor {
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
+          call_uid: call.uid,
           result: {
             status: "error",
             data: null,
@@ -1348,7 +1569,7 @@ export class Executor {
 
       let permitted: boolean;
       try {
-        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, call.id);
+        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, toolCallContext(call));
       } catch (error) {
         if (!isToolPermissionDeferred(error)) throw error;
         // Nothing past this call runs. The ones before it keep their results.
@@ -1360,6 +1581,7 @@ export class Executor {
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
+          call_uid: call.uid,
           result: {
             status: "error",
             message: `Permission denied for tool "${call.tool_name}". The user has not granted permission to run this tool.`,
@@ -1379,6 +1601,7 @@ export class Executor {
           toolResults.push({
             tool_name: call.tool_name,
             call_id: call.id,
+            call_uid: call.uid,
             result: {
               status: "error",
               message: "TOOL_INPUT_INVALID",
@@ -1402,12 +1625,14 @@ export class Executor {
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
+          call_uid: call.uid,
           result: { status: "success", data: deferredToolAcknowledgement(tool.name) },
           duration_ms: Date.now() - startedAt,
           deferred: true,
         });
         await this.notifySubscribers("tool_use_deferred", {
           ...(call.id ? { id: call.id } : {}),
+          uid: call.uid,
           name: call.tool_name,
           input: validatedInput,
         });
@@ -1427,6 +1652,7 @@ export class Executor {
             name: args.name,
             prompt: args.prompt ?? "",
             ...(call.id ? { call_id: call.id } : {}),
+            ...(call.uid ? { call_uid: call.uid } : {}),
           });
         }
       }
@@ -1435,18 +1661,21 @@ export class Executor {
       // and validation. `tool_use` marked when the model asked for it.
       await this.notifySubscribers("tool_use_start", {
         ...(call.id ? { id: call.id } : {}),
+        uid: call.uid,
         name: call.tool_name,
         input: validatedInput,
         waited_ms: Date.now() - startedAt,
       });
 
+      // One object for every attempt, so a retried run sees the same call.
+      const context = toolCallContext(call);
       let toolRunEffect = Effect.tryPromise({
         try: async () => {
           // Only check abort signal for abortable tools
           if (signal?.aborted && !tool.unAbortable) throw new AbortError();
           const result = tool.unAbortable ?
-            await tool.run(validatedInput, handOver, signal, selection) :
-            await abortablePromise(signal, tool.run(validatedInput, handOver, signal, selection));
+            await tool.run(validatedInput, handOver, signal, selection, context) :
+            await abortablePromise(signal, tool.run(validatedInput, handOver, signal, selection, context));
 
           // add tool result summary to make future tool calls more efficient and less token consuming
           if (tool.generateSummary && result.generateSummaryArgs) {
@@ -1481,6 +1710,7 @@ export class Executor {
             toolResults.push({
               tool_name: call.tool_name,
               call_id: call.id,
+              call_uid: call.uid,
               result: {
                 status: "aborted",
                 message: "Tool execution was aborted by the user.",
@@ -1495,6 +1725,7 @@ export class Executor {
           toolResults.push({
             tool_name: call.tool_name,
             call_id: call.id,
+            call_uid: call.uid,
             result: {
               status: "error",
               message:
@@ -1510,6 +1741,7 @@ export class Executor {
           toolResults.push({
             tool_name: call.tool_name,
             call_id: call.id,
+            call_uid: call.uid,
             result: value,
           });
 
@@ -1540,11 +1772,12 @@ export class Executor {
     const results: Array<ToolResult> = calls.map((call) => ({
       tool_name: call.tool_name,
       call_id: call.id,
+      call_uid: call.uid,
       result: { status: "aborted", message: DEFERRED_DROP_MESSAGES[reason], data: null },
       duration_ms: 0,
     }));
     for (const result of results) {
-      await this.notifySubscribers("tool_use_result", { ...result, id: result.call_id, name: result.tool_name });
+      await this.notifySubscribers("tool_use_result", { ...result, id: result.call_id, uid: result.call_uid, name: result.tool_name });
     }
     return results;
   }
@@ -1847,25 +2080,22 @@ interface ToolSelection {
 /**
  * The calls a turn queued, read back from history: every call after the
  * turn's `trigger` whose result is a deferred tool's acknowledgement. Calls
- * without an id can't be matched to their results and are left out.
+ * and results are matched on Glove's own ids (`toolResultAnswers`), so a
+ * provider that repeats its ids from step to step cannot cross them. Calls
+ * with neither id can't be matched to their results and are left out.
  */
 function queuedCallsSince(messages: ReadonlyArray<Message>, trigger?: Message): Array<ToolCall> {
   const turn = trigger ? messages.slice(messages.lastIndexOf(trigger) + 1) : messages;
-  const calls = new Map<string, ToolCall>();
-  for (const message of turn) {
-    for (const call of message.tool_calls ?? []) if (call.id) calls.set(call.id, call);
-  }
+  const calls = turn.flatMap((message) => message.tool_calls ?? []);
   // A call with a recorded outcome already ran or was dropped. The slice can
   // reach back past an event-woken turn, whose trigger is not a user message.
-  const settled = new Set<string>();
-  for (const message of turn) {
-    for (const result of message.deferred_tool_results ?? []) if (result.call_id) settled.add(result.call_id);
-  }
+  const settled = turn.flatMap((message) => message.deferred_tool_results ?? []);
   const queued: Array<ToolCall> = [];
   for (const message of turn) {
     for (const result of message.tool_results ?? []) {
-      const call = result.deferred && result.call_id && !settled.has(result.call_id) ? calls.get(result.call_id) : undefined;
-      if (call) queued.push(call);
+      if (!result.deferred) continue;
+      const call = calls.find((candidate) => !queued.includes(candidate) && toolResultAnswers(result, candidate));
+      if (call && !settled.some((outcome) => toolResultAnswers(outcome, call))) queued.push(call);
     }
   }
   return queued;
@@ -1959,10 +2189,10 @@ export class Agent {
     const after = messages.slice(step + 1);
     if (after.some((m) => !m.tool_results?.length)) return [];
     const calls = messages[step].tool_calls ?? [];
-    const answered = new Set(after.flatMap((m) => (m.tool_results ?? []).map((r) => r.call_id)));
-    // Without ids, results can't be matched to calls: only an untouched step can resume.
-    if (calls.some((call) => !call.id)) return after.length ? [] : [...calls];
-    return calls.filter((call) => !answered.has(call.id));
+    const results = after.flatMap((m) => m.tool_results ?? []);
+    // With no id of either kind, results can't be matched to calls: only an untouched step can resume.
+    if (calls.some((call) => !call.uid && !call.id)) return after.length ? [] : [...calls];
+    return calls.filter((call) => !results.some((result) => toolResultAnswers(result, call)));
   }
 
   /**

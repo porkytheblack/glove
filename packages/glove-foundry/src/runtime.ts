@@ -1814,6 +1814,7 @@ export class FoundryRuntime {
             toolInput: approval.toolInput,
             status: approval.status,
             ...(approval.toolCallId ? { toolCallId: approval.toolCallId } : {}),
+            ...(approval.toolCallUid ? { toolCallUid: approval.toolCallUid } : {}),
           },
         },
       },

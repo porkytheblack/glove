@@ -50,9 +50,10 @@ export interface TracedMessage {
   readonly is_compaction_request?: true;
   readonly is_skill_injection?: true;
   readonly content?: ReadonlyArray<TracedContentPart>;
-  readonly tool_calls?: ReadonlyArray<{ readonly id?: string; readonly tool_name: string; readonly input_args: unknown }>;
+  readonly tool_calls?: ReadonlyArray<{ readonly id?: string; readonly uid?: string; readonly tool_name: string; readonly input_args: unknown }>;
   readonly tool_results?: ReadonlyArray<{
     readonly call_id?: string;
+    readonly call_uid?: string;
     readonly tool_name: string;
     readonly status: string;
     readonly data: unknown;
@@ -146,12 +147,13 @@ function tracePart(part: ContentPart): TracedContentPart {
 }
 
 function traceCall(call: ToolCall) {
-  return { ...(call.id ? { id: call.id } : {}), tool_name: call.tool_name, input_args: capped(call.input_args) };
+  return { ...(call.id ? { id: call.id } : {}), ...(call.uid ? { uid: call.uid } : {}), tool_name: call.tool_name, input_args: capped(call.input_args) };
 }
 
 function traceResult(result: ToolResult) {
   return {
     ...(result.call_id ? { call_id: result.call_id } : {}),
+    ...(result.call_uid ? { call_uid: result.call_uid } : {}),
     tool_name: result.tool_name,
     status: result.result.status,
     data: capped(result.result.data),

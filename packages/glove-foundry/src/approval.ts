@@ -60,8 +60,14 @@ export interface FoundryApproval {
   readonly workspaceId: string;
   readonly toolName: string;
   readonly toolInput: unknown;
-  /** The tool call waiting for this decision, as the model made it. */
+  /** The model provider's id for the tool call waiting for this decision. Providers may reuse these. */
   readonly toolCallId?: string;
+  /**
+   * Glove's id for that call: the `call.uid` the tool's `do` is given when
+   * the call runs. What an application stores for this approval under this
+   * id, the tool can find again as its own.
+   */
+  readonly toolCallUid?: string;
   readonly status: FoundryApprovalStatus;
   readonly requestedAt: string;
   readonly expiresAt: string;
@@ -176,6 +182,7 @@ export async function createFoundryApproval(
     readonly toolName: string;
     readonly toolInput: unknown;
     readonly toolCallId?: string;
+    readonly toolCallUid?: string;
     readonly timeoutMs?: number;
     /** A durable approval's lifetime, beyond the live wait. Overrides `timeoutMs`. */
     readonly expiresAfterMs?: number;
@@ -196,6 +203,7 @@ export async function createFoundryApproval(
     toolName: input.toolName,
     toolInput: serializable(input.toolInput),
     ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
+    ...(input.toolCallUid ? { toolCallUid: input.toolCallUid } : {}),
     requestedAt: requestedAt.toISOString(),
     expiresAt: new Date(requestedAt.getTime() + timeoutMs).toISOString(),
   });
@@ -370,8 +378,9 @@ export class FoundryApprovalDisplayManager extends DisplayManager implements Dis
       return false as O;
     }
     const toolCallId = typeof request.toolCallId === "string" ? request.toolCallId : undefined;
+    const toolCallUid = typeof request.toolCallUid === "string" ? request.toolCallUid : undefined;
     const durable = this.context.policy?.durable ? this.context.policy : undefined;
-    if (durable) return this.durableDecision<O>(this.context.directory, toolName, request.toolInput, toolCallId, durable);
+    if (durable) return this.durableDecision<O>(this.context.directory, toolName, request.toolInput, { toolCallId, toolCallUid }, durable);
     try {
       const approval = await createFoundryApproval(this.context.directory, {
         runId: this.context.runId,
@@ -382,6 +391,7 @@ export class FoundryApprovalDisplayManager extends DisplayManager implements Dis
         toolName,
         toolInput: request.toolInput,
         ...(toolCallId ? { toolCallId } : {}),
+        ...(toolCallUid ? { toolCallUid } : {}),
         ...(this.context.policy ? { timeoutMs: this.context.policy.waitMs } : {}),
       });
       this.context.emit({ type: "foundry.approval.requested", data: approval });
@@ -414,7 +424,7 @@ export class FoundryApprovalDisplayManager extends DisplayManager implements Dis
     directory: string,
     toolName: string,
     toolInput: unknown,
-    toolCallId: string | undefined,
+    call: { readonly toolCallId?: string; readonly toolCallUid?: string },
     policy: FoundryApprovalPolicy,
   ): Promise<O> {
     let approval: FoundryApproval;
@@ -427,7 +437,8 @@ export class FoundryApprovalDisplayManager extends DisplayManager implements Dis
         workspaceId: this.context.workspaceId,
         toolName,
         toolInput,
-        ...(toolCallId ? { toolCallId } : {}),
+        ...(call.toolCallId ? { toolCallId: call.toolCallId } : {}),
+        ...(call.toolCallUid ? { toolCallUid: call.toolCallUid } : {}),
         expiresAfterMs: policy.expiresAfterMs,
       });
     } catch (cause) {

@@ -186,6 +186,11 @@ const client = new GloveClient({
             "SubscriberAdapter[]",
             "Array of subscriber adapters that receive streaming events.",
           ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "Where tool call uids come from: { newToolCallUid(call) }. Without it, a store that implements newToolCallUid issues them (createRemoteStore does when you give it a newToolCallUid action); otherwise they are random. See Tool call identity in the core docs.",
+          ],
         ]}
       />
 
@@ -218,6 +223,11 @@ const client = new GloveClient({
             "subscribers?",
             "SubscriberAdapter[]",
             "Subscriber adapters provided at construction.",
+          ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "The tool call id source provided at construction.",
           ],
         ]}
       />
@@ -399,6 +409,11 @@ function Chat() {
             "subscribers?",
             "SubscriberAdapter[]",
             "Override subscribers for this hook instance.",
+          ],
+          [
+            "toolCallIds?",
+            "ToolCallIdAdapter",
+            "Override the tool call id source for this hook instance. Read when the agent is built for a session.",
           ],
         ]}
       />
@@ -622,8 +637,8 @@ function DebugPanel() {
           ],
           [
             "do",
-            "(input: I, display: ToolDisplay) => Promise<ToolResultData>",
-            "The tool's implementation. Receives validated input and a display adapter for pushing UI slots. Returns ToolResultData with { status, data, renderData? }. data is sent to the AI; renderData stays client-only.",
+            "(input: I, display: ToolDisplay, glove?, signal?, selection?, call?: ToolCallContext) => Promise<ToolResultData>",
+            "The tool's implementation. Receives validated input and a display adapter for pushing UI slots, then the same arguments a core tool gets. call is { uid, id?, name }: uid is Glove's id for this call, the same one on its timeline entry and its permission request. Returns ToolResultData with { status, data, renderData? }. data is sent to the AI; renderData stays client-only.",
           ],
           [
             "render?",
@@ -642,8 +657,8 @@ function DebugPanel() {
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I) => boolean)",
-            "Permission gate. boolean applies to every call; (input) => boolean runs per-call — return true to require a check for that input, false to skip (e.g. read-only commands). The store is consulted via getPermission(name, input) when the gate is on. Defaults to false.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean)",
+            "Permission gate. boolean applies to every call; (input, call) => boolean runs per-call — return true to require a check for that input, false to skip (e.g. read-only commands). The store is consulted via getPermission(name, input) when the gate is on. Defaults to false.",
           ],
           [
             "unAbortable?",
@@ -771,8 +786,8 @@ const weatherTool: ToolConfig<{ city: string }> = {
           ],
           [
             "do",
-            "(input: z.infer<I>, display: TypedDisplay<z.infer<D>, z.infer<R>>) => Promise<unknown>",
-            "Tool implementation. Return value auto-wrapped into ToolResultData if raw.",
+            "(input: z.infer<I>, display: TypedDisplay<z.infer<D>, z.infer<R>>, glove?, signal?, selection?, call?: ToolCallContext) => Promise<unknown>",
+            "Tool implementation. Return value auto-wrapped into ToolResultData if raw. The arguments after display are the ones a core tool gets; call identifies the call being run.",
           ],
           [
             "render?",
@@ -982,7 +997,7 @@ const askPreference = defineTool({
         code={`type TimelineEntry =
   | { kind: "user"; text: string; images?: string[] }
   | { kind: "agent_text"; text: string }
-  | { kind: "tool"; id: string; name: string; input: unknown; status: "running" | "success" | "error"; output?: string; renderData?: unknown };`}
+  | { kind: "tool"; id: string; uid?: string; name: string; input: unknown; status: "running" | "success" | "error"; output?: string; renderData?: unknown };`}
         language="typescript"
       />
 
@@ -1001,8 +1016,8 @@ const askPreference = defineTool({
           ],
           [
             '"tool"',
-            "id, name, input, status, output?, renderData?",
-            "A tool invocation. Shows the tool name, its input arguments, execution status, optional output, and optional client-only renderData.",
+            "id, uid?, name, input, status, output?, renderData?",
+            "A tool invocation. Shows the tool name, its input arguments, execution status, optional output, and optional client-only renderData. id is the provider's id for the call; uid is Glove's own, unique in the conversation, and the one to key on.",
           ],
         ]}
       />
@@ -1367,6 +1382,11 @@ const store = createRemoteStore("session-123", {
             "setPermission?",
             "(sessionId: string, toolName: string, status: PermissionStatus, input?: unknown) => Promise<void>",
             "Persist a permission decision for a specific (tool, input) pair. Called after the user resolves a permission_request prompt.",
+          ],
+          [
+            "newToolCallUid?",
+            "(sessionId: string, call: ToolCallSeed) => Promise<string>",
+            "Issue the uid for a tool call on your backend. When provided, the remote store is the session's tool call id source. When omitted, ids come from toolCallIds on the hook or client, or are random.",
           ],
         ]}
       />

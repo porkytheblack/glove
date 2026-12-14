@@ -280,3 +280,87 @@ test("a run handler preserves multimodal input and transient runtime context thr
   assert.equal(persisted[0]?.text, "Inspect the delivered reference.\n[mounted:/inbox/reference.png]");
   assert.equal(persisted[0]?.content?.[1]?.source?.data, "AQID");
 });
+
+test("tool call ids come from the definition's toolCallIds, else from a store that issues them", async () => {
+  const scopes: unknown[] = [];
+  const told: unknown[] = [];
+  const run = async (id: string, withIds: boolean) => {
+    class IssuingStore extends MemoryStore {
+      issued = 0;
+      async newToolCallUid(call: { tool_name: string }) { return `store:${call.tool_name}:${++this.issued}`; }
+    }
+    const store = new IssuingStore(id);
+    let asked = false;
+    const model: ModelAdapter = {
+      name: "one-call-model",
+      setSystemPrompt: () => undefined,
+      async prompt() {
+        if (asked) return { messages: [{ sender: "agent", text: "done" }], tokens_in: 1, tokens_out: 1 };
+        asked = true;
+        return {
+          messages: [{ sender: "agent", text: "", tool_calls: [{ tool_name: "stamp", input_args: {}, id: "provider-1" }] }],
+          tokens_in: 1,
+          tokens_out: 1,
+        };
+      },
+    };
+    const definition = defineAgent({
+      description: "Names its tool calls",
+      store: () => store,
+      ...(withIds
+        ? {
+            toolCallIds: (scope) => {
+              scopes.push(scope);
+              let issued = 0;
+              return { newToolCallUid: (call) => `${scope.conversationId}/${call.tool_name}/${++issued}` };
+            },
+          }
+        : {}),
+      model,
+      systemPrompt: "Stamp it.",
+      tools: [{
+        name: "stamp",
+        description: "Stamp.",
+        inputSchema: z.object({}),
+        async do(_input, _display, _glove, _signal, _selection, call) {
+          told.push(call);
+          return { status: "success" as const, data: "stamped" };
+        },
+      }],
+    });
+    const compiled = compileAgentDefinition(definition, id);
+    await compiled.handler!({
+      [FOUNDRY_EXECUTION_MARKER]: true,
+      request: { agentId: `agent-${id}`, conversationId: `conversation-${id}`, workspaceId: "test", message: "Go.", source: { kind: "direct" } },
+      agent: {
+        id: `agent-${id}`, definitionId: id, workspaceId: "test",
+        context: {}, installations: [], playbooks: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      conversation: {
+        id: `conversation-${id}`, agentId: `agent-${id}`, workspaceId: "test",
+        context: {}, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    const messages = await store.getMessages();
+    return {
+      store,
+      call: messages.flatMap((message) => message.tool_calls ?? [])[0],
+      result: messages.flatMap((message) => message.tool_results ?? [])[0],
+    };
+  };
+
+  const named = await run("named", true);
+  assert.deepEqual(scopes, [{ definitionId: "named", agentId: "agent-named", conversationId: "conversation-named", workspaceId: "test" }]);
+  assert.equal(named.call?.uid, "conversation-named/stamp/1");
+  assert.equal(named.result?.call_uid, "conversation-named/stamp/1");
+  assert.equal(named.store.issued, 0, "the definition's source wins over the store's");
+
+  const stored = await run("stored", false);
+  assert.equal(stored.call?.uid, "store:stamp:1");
+  assert.equal(stored.result?.call_uid, "store:stamp:1");
+
+  assert.deepEqual(told, [
+    { uid: "conversation-named/stamp/1", id: "provider-1", name: "stamp" },
+    { uid: "store:stamp:1", id: "provider-1", name: "stamp" },
+  ]);
+});

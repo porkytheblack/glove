@@ -5,7 +5,7 @@
 // how do you achieve undos? include something in the do, that can be undone
 
 import z from "zod";
-import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
+import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
 import {
   AgentEvent,
   defaultEventFormatter,
@@ -67,14 +67,17 @@ export interface GloveFoldArgs<I> {
    * Gate the tool behind a permission check.
    *
    * - `boolean` — applies to every invocation.
-   * - `(input) => boolean | Promise<boolean>` — called with the model-supplied
-   *   input on every call and awaited; resolve `true` to require a check for
-   *   this call, `false` to skip it (e.g. read-only commands).
+   * - `(input, call) => boolean | Promise<boolean>` — called with the
+   *   model-supplied input on every call and awaited; resolve `true` to
+   *   require a check for this call, `false` to skip it (e.g. read-only
+   *   commands). `call` identifies the call being checked.
    *
    * When the gate is on, the store is consulted via `getPermission(name, input)`
-   * and a permission prompt is rendered through the display stack.
+   * and a permission prompt is rendered through the display stack. The
+   * prompt's input carries `toolCallUid`: the `uid` that `do` is given for
+   * the same call.
    */
-  requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),
+  requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>),
   unAbortable?: boolean,
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:
@@ -82,7 +85,8 @@ export interface GloveFoldArgs<I> {
    * call. The call's permission and input are checked at once and the model
    * is told it is queued. Queued calls run in order after the final response,
    * before `processRequest` resolves, and what each did is saved to history.
-   * A turn that is aborted or fails drops them. `do` gets no `selection`.
+   * A turn that is aborted or fails drops them. `do` gets no `selection`, and
+   * does get its `call`.
    */
   deferred?: boolean,
   /**
@@ -117,6 +121,13 @@ export interface GloveFoldArgs<I> {
    * - `selection` — the context the calling model request chose its tools
    *   with (`{ messages, tools, signal }`), the same object for every call
    *   from one response. Absent outside the agent loop.
+   * - `call` — which call this is: `{ uid, id?, name }`. `uid` is Glove's
+   *   id for the call, unique and the same on the stored call, its result,
+   *   its events and its permission request, so something recorded for this
+   *   call elsewhere (an approval, a confirmation) can be matched to it. It
+   *   is unchanged when `do` is retried after throwing, and when a
+   *   suspended turn is resumed. Present whenever a model's call runs the
+   *   tool, deferred tools included.
    */
   do: (
     input: I,
@@ -124,6 +135,7 @@ export interface GloveFoldArgs<I> {
     glove: IGloveRunnable,
     signal?: AbortSignal,
     selection?: ToolSelectionContext,
+    call?: ToolCallContext,
   ) => Promise<ToolResultData>,
   generateToolSummary?: (summaryArgs?: unknown) => Promise<string>
 }
@@ -268,6 +280,12 @@ export interface IGloveRunnable {
   processRequest: (request: string | ContentPart[], signal?: AbortSignal) => Promise<ModelPromptResult | Message>
   /** Carry on a turn that stopped at a deferred permission (`TurnSuspended`). Undefined when there is nothing to resume. */
   resumeToolCalls?: (signal?: AbortSignal) => Promise<ModelPromptResult | undefined>
+  /**
+   * Where this agent's tool call uids come from: the `toolCallIds` it was
+   * given, else its store when the store issues ids, else the default.
+   * Runtimes that run the agent's tools themselves ask it for each call.
+   */
+  readonly toolCallIds?: ToolCallIdAdapter
   /** Replace the model with an adapter, or with a sync function called before every model request. */
   setModel: (model: ModelSource) => void
   setSystemPrompt: (prompt: string) => void
@@ -369,7 +387,12 @@ interface GloveConfig {
   /** The compaction config, or a sync function that returns one — called each time a setting is read. */
   compaction_config: CompactionConfigSource,
   enableToolResultSummary?: boolean,
-  events?: GloveEventsConfig
+  events?: GloveEventsConfig,
+  /**
+   * Where tool call uids come from. Without it the store is asked, if it
+   * implements `newToolCallUid`; otherwise uids are random (`tc_…`).
+   */
+  toolCallIds?: ToolCallIdAdapter
 }
 
 export interface GloveEventsConfig {
@@ -504,6 +527,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
   private store_defined = false
   private built = false
+  /** The id source the config named, kept so a new store does not replace it. */
+  private givenToolCallIds: ToolCallIdAdapter | undefined
 
 
   constructor(config: GloveConfig) {
@@ -523,8 +548,9 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     this.deferTimeoutMs = config.events?.deferTimeoutMs ?? 60_000
 
     this.context = new Context(this.store)
-    this.promptMachine = new PromptMachine(config.model, this.context,config.systemPrompt, config.enableToolResultSummary)
-    this.executor = new Executor(config.maxRetries, this.store)
+    this.givenToolCallIds = config.toolCallIds
+    this.promptMachine = new PromptMachine(config.model, this.context,config.systemPrompt, config.enableToolResultSummary, config.toolCallIds)
+    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds)
     this.registerTaskTool()
     this.registerInboxTool()
 
@@ -983,8 +1009,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       deferred: args.deferred,
       include: includeFor(args),
       group: args.group?.filter ? args.group : undefined,
-      async run(input: I, _handOver, signal?: AbortSignal, selection?: ToolSelectionContext) {
-        const result = await args.do(input, displayManager, self, signal, selection)
+      async run(input: I, _handOver, signal?: AbortSignal, selection?: ToolSelectionContext, call?: ToolCallContext) {
+        const result = await args.do(input, displayManager, self, signal, selection, call)
 
         return result
       },
@@ -1117,6 +1143,10 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     return this._store
   }
 
+  get toolCallIds(): ToolCallIdAdapter {
+    return this.executor.toolCallIds
+  }
+
   get tools(): ReadonlyArray<Tool<unknown>> {
     return this.executor.tools
   }
@@ -1168,8 +1198,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
       this._store = store;
       this.context = new Context(this.store)
-      this.promptMachine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary)
-      this.executor = new Executor(maxRetries, this.store)
+      this.promptMachine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary, this.givenToolCallIds)
+      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds)
       this.registerTaskTool()
       this.registerInboxTool()
 

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { defineAgent } from "../../../../src/index.js";
 import { ScriptedModel } from "../../delegation-scripted.js";
 
-interface Saved { messages: Message[]; permissions: Record<string, PermissionStatus>; tokens: number; turns: number }
+interface Saved { messages: Message[]; permissions: Record<string, PermissionStatus>; tokens: number; turns: number; issued?: number }
 
 /** Transcripts and permission decisions on disk, so a restarted runtime finds them. */
 class FileStore implements StoreAdapter {
@@ -32,6 +32,15 @@ class FileStore implements StoreAdapter {
   async getTurnCount() { return this.read().turns; }
   async incrementTurn() { this.change((saved) => { saved.turns++; }); }
   async resetCounters() { this.change((saved) => { saved.tokens = 0; saved.turns = 0; }); }
+  /** The store issues tool call ids, numbered on disk, so a restart carries on counting. */
+  async newToolCallUid(call: { readonly tool_name: string }) {
+    let uid = "";
+    this.change((saved) => {
+      saved.issued = (saved.issued ?? 0) + 1;
+      uid = `${this.identifier}/${call.tool_name}/${saved.issued}`;
+    });
+    return uid;
+  }
   async getPermission(toolName: string, input?: unknown) { return this.read().permissions[permissionKey(toolName, input)] ?? "unset"; }
   async setPermission(toolName: string, status: PermissionStatus, input?: unknown) {
     this.change((saved) => {
@@ -52,8 +61,8 @@ export default defineAgent({
     description: "Send a note",
     inputSchema: z.object({ to: z.string(), note: z.string() }),
     requiresPermission: true,
-    async do(input: { readonly to: string; readonly note: string }) {
-      appendFileSync(process.env.FOUNDRY_TEST_APPROVAL_LOG!, `${JSON.stringify(input)}\n`);
+    async do(input: { readonly to: string; readonly note: string }, _display: unknown, _glove: unknown, _signal: unknown, _selection: unknown, call?: { readonly uid: string }) {
+      appendFileSync(process.env.FOUNDRY_TEST_APPROVAL_LOG!, `${JSON.stringify({ ...input, callUid: call?.uid })}\n`);
       return { status: "success" as const, data: "delivered" };
     },
   }],

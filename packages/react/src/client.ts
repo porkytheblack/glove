@@ -1,6 +1,6 @@
 import type { ModelAdapter, StoreAdapter } from "glove-core/core";
 import type { ToolConfig, CompactionConfig } from "./types";
-import type { SubscriberAdapter, ToolFilter } from "glove-core/core";
+import type { SubscriberAdapter, ToolCallIdAdapter, ToolFilter } from "glove-core/core";
 import { MemoryStore } from "./adapters/memory-store";
 import { createEndpointModel } from "./adapters/endpoint-model";
 import { generateSessionId, type PersistSessionSetting } from "./session";
@@ -57,6 +57,13 @@ export interface GloveClientConfig {
 
   /** Extra subscribers beyond the built-in state tracker. Can be overridden per-hook. */
   subscribers?: SubscriberAdapter[];
+
+  /**
+   * Where tool call uids come from. Without it, a store that implements
+   * `newToolCallUid` issues them; otherwise they are random. Can be
+   * overridden per-hook.
+   */
+  toolCallIds?: ToolCallIdAdapter;
 }
 
 // ─── Client ─────────────────────────────────────────────────────────────────
@@ -88,6 +95,7 @@ export class GloveClient {
   readonly filterTools?: ToolFilter;
   readonly compaction?: CompactionConfig;
   readonly subscribers?: SubscriberAdapter[];
+  readonly toolCallIds?: ToolCallIdAdapter;
   readonly persistSession?: PersistSessionSetting;
 
   constructor(config: GloveClientConfig) {
@@ -108,6 +116,7 @@ export class GloveClient {
     this.filterTools = config.filterTools;
     this.compaction = config.compaction;
     this.subscribers = config.subscribers;
+    this.toolCallIds = config.toolCallIds;
     this.persistSession = config.persistSession;
   }
 

@@ -1,8 +1,12 @@
 import { Effect } from "effect";
 import {
+  defaultToolCallIds,
   getToolJsonSchema,
+  issueToolCallUid,
   type IGloveRunnable,
   type Tool,
+  type ToolCallContext,
+  type ToolCallIdAdapter,
 } from "glove-core";
 import {
   JsSession,
@@ -350,14 +354,18 @@ function parseProgrammaticToolData(data: unknown): unknown {
 async function runProgrammaticTool(
   tool: Tool<unknown>,
   input: unknown,
+  ids: ToolCallIdAdapter,
   signal?: AbortSignal,
 ) {
-  if (tool.unAbortable || !signal) return tool.run(input, undefined, signal);
+  // Each call a program makes is its own call, with its own uid, from the
+  // same source as the agent's other calls.
+  const call: ToolCallContext = { uid: await issueToolCallUid(ids, { tool_name: tool.name, input_args: input }), name: tool.name };
+  if (tool.unAbortable || !signal) return tool.run(input, undefined, signal, undefined, call);
   if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
   return new Promise<Awaited<ReturnType<Tool<unknown>["run"]>>>((resolve, reject) => {
     const abort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     signal.addEventListener("abort", abort, { once: true });
-    tool.run(input, undefined, signal).then(
+    tool.run(input, undefined, signal, undefined, call).then(
       (value) => {
         signal.removeEventListener("abort", abort);
         resolve(value);
@@ -376,6 +384,7 @@ function programmaticToolFunction(
     readonly available: ReadonlySet<Tool<unknown>>;
     readonly budget: { used: number; readonly max: number };
     readonly context: AgentAssemblyContext<FoundryRequest>;
+    readonly glove: IGloveRunnable;
   },
 ): ToolFn {
   const decorated = isProgrammaticSelection(selection) ? selection : { tool: selection };
@@ -440,7 +449,7 @@ function programmaticToolFunction(
         data: { tool: tool.name, function: name, call: options.budget.used },
       });
       try {
-        const result = await runProgrammaticTool(tool, validated, fnContext.signal);
+        const result = await runProgrammaticTool(tool, validated, options.glove.toolCallIds ?? defaultToolCallIds, fnContext.signal);
         if (result.status !== "success") {
           throw new Error(result.message ?? `Tool "${tool.name}" failed.`);
         }
@@ -525,7 +534,7 @@ async function registerProgrammaticTools(options: {
   const available = new Set(tools);
   const budget = { used: 0, max };
   const functions = selected.map((selection) =>
-    programmaticToolFunction(selection, { available, budget, context: options.context })
+    programmaticToolFunction(selection, { available, budget, context: options.context, glove: options.glove })
   );
   const projected = new Map<string, Tool<unknown>>();
   functions.forEach((fn, index) => {

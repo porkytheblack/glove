@@ -746,3 +746,85 @@ test("a deferred tool can end the call it runs on", async () => {
   assert.deepEqual(call.finished, [["end_call", "success"]], "ending the call does not abort the tool that ended it");
   assert.deepEqual((await call.reports()).map((r) => r.result.status), ["success"]);
 });
+
+test("a tool is told its call, and the stored pair, the events and the permission request name it by the same uid", async () => {
+  const { agent, store, glove } = buildAgent();
+  const gated: any[] = [];
+  const ran: any[] = [];
+  glove.fold({
+    name: "cancel_order",
+    description: "Cancel an order.",
+    inputSchema: z.object({ id: z.string() }),
+    requiresPermission: (_input, call) => { gated.push(call); return true; },
+    async do(input, _display, _glove, _signal, _selection, call) {
+      ran.push({ id: input.id, call });
+      return { status: "success", data: `cancelled ${input.id}` };
+    },
+  });
+  const adapter = new FakeAdapter();
+  const asked: any[] = [];
+  const { events, subscriber } = recorder();
+  const session = new RealtimeSession({ agent, adapter, permissions: (request) => { asked.push(request); return true; } }).addSubscriber(subscriber);
+  await session.start();
+  // The provider repeats its id; the two calls are still told apart.
+  adapter.fire({ type: "tool.call", callId: "same", name: "cancel_order", arguments: '{"id":"1"}' });
+  await settle();
+  adapter.fire({ type: "tool.call", callId: "same", name: "cancel_order", arguments: '{"id":"2"}' });
+  await settle();
+
+  assert.equal(ran.length, 2);
+  const [first, second] = ran.map((entry) => entry.call);
+  assert.match(first.uid, /^tc_/);
+  assert.notEqual(first.uid, second.uid);
+  assert.deepEqual({ id: first.id, name: first.name }, { id: "same", name: "cancel_order" });
+  assert.equal(asked[0].call.uid, first.uid, "the permission policy is asked about that call");
+  assert.ok(gated.length > 0 && gated.every((call) => call.uid === first.uid || call.uid === second.uid));
+
+  const uids = (type: string) => events.filter((e) => e.type === type && (e.data.name ?? e.data.tool_name) === "cancel_order").map((e) => e.data.uid);
+  assert.deepEqual(uids("tool_use"), [first.uid, second.uid]);
+  assert.deepEqual(uids("tool_use_start"), [first.uid, second.uid]);
+  assert.deepEqual(uids("tool_use_result"), [first.uid, second.uid]);
+
+  const messages = await store.getMessages();
+  const calls = messages.flatMap((m) => m.tool_calls ?? []).filter((c) => c.tool_name === "cancel_order");
+  const results = messages.flatMap((m) => m.tool_results ?? []).filter((r) => r.tool_name === "cancel_order");
+  assert.deepEqual(calls.map((c) => c.uid), [first.uid, second.uid]);
+  assert.deepEqual(results.map((r) => r.call_uid), [first.uid, second.uid]);
+  await session.stop();
+});
+
+test("uids come from the agent's id source: its store when the store issues them", async () => {
+  class IssuingStore extends MemoryStore {
+    issued = 0;
+    async newToolCallUid(call: { tool_name: string }) { return `${this.identifier}:${call.tool_name}:${++this.issued}`; }
+  }
+  const store = new IssuingStore("call-9");
+  const { agent } = buildAgent({ store });
+  const adapter = new FakeAdapter();
+  const { events, subscriber } = recorder();
+  const session = new RealtimeSession({ agent, adapter }).addSubscriber(subscriber);
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "c1", name: "lookup_order", arguments: '{"id":"42"}' });
+  await settle();
+
+  assert.equal(events.find((e) => e.type === "tool_use")!.data.uid, "call-9:lookup_order:1");
+  const messages = await store.getMessages();
+  assert.equal(messages.flatMap((m) => m.tool_calls ?? [])[0]?.uid, "call-9:lookup_order:1");
+  assert.equal(messages.flatMap((m) => m.tool_results ?? [])[0]?.call_uid, "call-9:lookup_order:1");
+  await session.stop();
+});
+
+test("an id source that fails still gets the provider an answer, and the tool does not run", async () => {
+  class FailingStore extends MemoryStore {
+    async newToolCallUid(): Promise<string> { throw new Error("the id service is down"); }
+  }
+  const { agent } = buildAgent({ store: new FailingStore("call-10") });
+  const adapter = new FakeAdapter();
+  const session = new RealtimeSession({ agent, adapter });
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "c1", name: "lookup_order", arguments: '{"id":"42"}' });
+  await settle();
+  assert.equal(adapter.results.length, 1);
+  assert.match((adapter.results[0].output as any).message, /could not be given an id: the id service is down/);
+  await session.stop();
+});

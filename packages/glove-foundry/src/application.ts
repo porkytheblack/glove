@@ -1,6 +1,7 @@
 import type { FoundryStationDaemonAdapter } from "./station.js";
 import type { Effect, Layer } from "effect";
 import type { StoreAdapter } from "glove-core";
+import type { FoundryToolCallIds } from "./definition.js";
 import type { AccountReference, AgentBinding, Route } from "./domain.js";
 import type { FoundryDataAdapter } from "./primitives.js";
 import type { AccountDirectory, EventStore, TopologyStore } from "./services.js";
@@ -54,6 +55,12 @@ export interface FoundryApplicationOptions {
     readonly conversationId: string;
     readonly workspaceId: string;
   }) => Promise<StoreAdapter> | StoreAdapter;
+  /**
+   * Where tool call uids come from, for every agent that does not name its
+   * own `toolCallIds`. Without it, a conversation store that implements
+   * `newToolCallUid` issues them; otherwise they are random.
+   */
+  readonly toolCallIds?: FoundryToolCallIds;
   /**
    * User-owned HTTP authorization boundary. Required for non-loopback binds;
    * credential values never enter Foundry data, manifests, or observability.
