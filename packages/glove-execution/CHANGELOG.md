@@ -1,5 +1,13 @@
 # glove-execution
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [[`54d4484`](https://github.com/porkytheblack/glove/commit/54d4484684308500765c6cb437f29c1a6ef24434)]:
+  - glove-core@4.11.0
+  - glove-js@0.6.2
+
 ## 0.4.1
 
 ### Patch Changes

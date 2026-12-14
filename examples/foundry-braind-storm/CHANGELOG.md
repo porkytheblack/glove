@@ -1,5 +1,17 @@
 # glove-foundry-braind-storm
 
+## 1.0.22
+
+### Patch Changes
+
+- Updated dependencies [[`54d4484`](https://github.com/porkytheblack/glove/commit/54d4484684308500765c6cb437f29c1a6ef24434)]:
+  - glove-core@4.11.0
+  - glove-foundry@0.15.0
+  - glove-voice-s2s@0.7.0
+  - glove-image@0.3.2
+  - glove-mesh@0.3.2
+  - glove-working-environment@0.8.0
+
 ## 1.0.21
 
 ### Patch Changes

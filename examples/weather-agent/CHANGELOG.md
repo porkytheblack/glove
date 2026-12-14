@@ -1,5 +1,12 @@
 # glove-weather-agent
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies [[`54d4484`](https://github.com/porkytheblack/glove/commit/54d4484684308500765c6cb437f29c1a6ef24434)]:
+  - glove-core@4.11.0
+
 ## 1.0.14
 
 ### Patch Changes
