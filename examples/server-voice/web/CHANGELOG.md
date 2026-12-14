@@ -1,5 +1,12 @@
 # glove-server-voice-web
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-voice@3.7.1
+
 ## 1.0.14
 
 ### Patch Changes
