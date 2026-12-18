@@ -60,7 +60,7 @@ For the waterfall and Timing panes you need a model with real latency: set the e
 | Agents | Which definitions exist, which instances were provisioned, and how do they differ? |
 | Agent definition | What can this code route assemble, including lazy fields, capabilities, native surfaces, schedules, and playbooks? |
 | Agent instance | Which context, installations, playbooks, conversations, and runs belong to this persisted identity? |
-| Chat | What has this exact instance/conversation said, and how can I continue, stop, or redirect it? |
+| Chat | What did the person and the agent send each other, what ran behind each reply, and how can I continue, stop, or redirect it? |
 | Runs | Which invocations occurred and what status, source, and attempt count did each have? |
 | Run | What did the model see and do at each step: requests, tool calls, log, context and outcome? |
 | Automations | Which schedules, sleeping runs, playbook listeners, and inbound application workers exist? |
@@ -82,6 +82,19 @@ The inspector and APIs share one authorization boundary:
 - Foundry refuses a non-loopback bind without the application's `requestAuthorization` adapter.
 - When that adapter is configured, every HTML, API, health and event stream request must pass it.
 - The adapter owns credential and session validation and the browser challenge. Foundry keeps credential values out of state and traces.
+
+## Chat
+
+**Chat** reads like a messenger. It shows what was actually sent: each message a person typed and each reply the agent wrote. Tool calls, tool results, runtime context, events and compaction summaries stay in the stored history, under **Full history** in the conversation's header.
+
+Click a reply (or focus it and press `Enter`) to open the run behind it beside the conversation. `Esc` closes it.
+
+- **Finding the run.** Stored messages don't name their run. The inspector starts with the run that the person's message started (the n-th time a text was sent is likely the n-th run started with it), then confirms the guess by finding the model request whose response is the reply's text. If no retained run returned that exact text, it shows the likeliest run and says so.
+- **Waterfall.** Each model request and tool call of the run, in order, with its status, duration and a bar on the run's timeline. A subagent's steps sit indented under it, and turns are marked when the run had more than one. The request that wrote the reply is marked *this reply* and opens on its own.
+- **A model request, expanded:** its **System prompt**, its **History** (what's new since the previous request, with earlier messages folded away), **Runtime context**, the **Tools offered** with their input schemas, and the **Response**.
+- **A tool call, expanded:** its timing phases, then its **Input** and **Result** as pretty-printed JSON, each with a copy button. JSON that a tool returned inside a string is opened up.
+
+While the run is live, the inspector follows it. **Open the full trace** opens the run's workbench at the same request.
 
 ## Following a run
 

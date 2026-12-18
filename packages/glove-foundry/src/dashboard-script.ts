@@ -3,12 +3,13 @@ import { DASHBOARD_RUN_SCRIPT } from "./dashboard-run.js";
 import { DASHBOARD_TRACE_SCRIPT } from "./dashboard-trace.js";
 import { DASHBOARD_FOUNDRY_SCRIPT } from "./dashboard-foundry.js";
 import { DASHBOARD_RUN_FOUNDRY_SCRIPT } from "./dashboard-run-foundry.js";
+import { DASHBOARD_CHAT_SCRIPT } from "./dashboard-chat.js";
 
 const ICON_PATHS_JSON = JSON.stringify(PHOSPHOR_ICON_PATHS);
 
 export const DASHBOARD_SCRIPT = String.raw`
 const ICON_PATHS=${ICON_PATHS_JSON};
-const state={manifest:null,instances:[],subscriptions:[],connections:[],runs:[],events:[],health:null,transmissions:[],accounts:[],routes:[],bindings:[],activations:[],approvals:[],conversations:{},workspaces:{},chat:{agentId:"",conversationId:"",transcript:null,query:"",draft:"",files:[],sending:false,error:"",optimistic:null,historyOffset:null,renderedConversationId:"",scrollToBottom:false,scrollToTop:false},runEvents:{},network:{filter:"",kind:"all"},console:{filter:"",level:"default",source:"all"},ready:false,cursor:-1,liveAt:null};
+const state={manifest:null,instances:[],subscriptions:[],connections:[],runs:[],events:[],health:null,transmissions:[],accounts:[],routes:[],bindings:[],activations:[],approvals:[],conversations:{},workspaces:{},chat:{agentId:"",conversationId:"",transcript:null,query:"",draft:"",files:[],sending:false,error:"",optimistic:null,historyOffset:null,renderedConversationId:"",scrollToBottom:false,scrollToTop:false,view:"messenger",inspect:null,replyRuns:{},entries:[]},runEvents:{},network:{filter:"",kind:"all"},console:{filter:"",level:"default",source:"all"},ready:false,cursor:-1,liveAt:null};
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const attr=value=>esc(value).replace(/\x60/g,"&#96;");
@@ -86,6 +87,7 @@ ${DASHBOARD_TRACE_SCRIPT}
 ${DASHBOARD_FOUNDRY_SCRIPT}
 ${DASHBOARD_RUN_SCRIPT}
 ${DASHBOARD_RUN_FOUNDRY_SCRIPT}
+${DASHBOARD_CHAT_SCRIPT}
 /* ---- View state. Live updates repaint the page, so the parts a person is
        actively using -- scroll, focus, caret, expanded rows -- survive it. ---- */
 function captureView(){
@@ -279,7 +281,7 @@ function liveAssistantMessage(run){
   return text?{sender:"agent",text}:null;
 }
 function messageAttachments(message){return(message.content||[]).filter(part=>part.type!=="text")}
-function renderChatMessage(message,pending){
+function renderChatMessage(message,pending,replyKey){
   const internalTools=message.sender==="user"&&(message.tool_results||[]).length>0&&message.text==="tool results";
   const kind=internalTools?"tool":message.sender;
   const sender=internalTools?"Tools":message.sender==="user"?"You":"Agent";
@@ -289,7 +291,8 @@ function renderChatMessage(message,pending){
   const results=(message.tool_results||[]).length?'<details class="message-tools"><summary>'+count(message.tool_results.length,"tool result")+'</summary><pre>'+esc(jsonText(message.tool_results))+'</pre></details>':"";
   const flags=[message.is_compaction?"compaction":null,message.is_skill_injection?"skill context":null,pending?"sending":null].filter(Boolean);
   const text=internalTools?"":message.text||"";
-  return'<article class="chat-message '+attr(kind)+(pending?" optimistic":"")+'"><div class="message-avatar">'+(kind==="user"?esc(sender.slice(0,1)):icon(kind==="tool"?"runs":"agent"))+'</div><div class="message-body"><header><strong>'+esc(sender)+'</strong>'+(flags.length?'<span>'+esc(flags.join(" · "))+'</span>':"")+'</header>'+(text?'<div class="message-text">'+esc(text)+'</div>':"")+attachmentHtml+tools+results+'</div></article>';
+  const inspected=replyKey&&state.chat.inspect&&state.chat.inspect.key===replyKey;
+  return'<article class="chat-message '+attr(kind)+(pending?" optimistic":"")+(replyKey?" reply"+(inspected?" inspected":""):"")+'"'+(replyKey?' data-inspect-reply="'+attr(replyKey)+'" role="button" tabindex="0" aria-label="Open the trace behind this reply"':"")+'><div class="message-avatar">'+(kind==="user"?esc(sender.slice(0,1)):icon(kind==="tool"?"runs":"agent"))+'</div><div class="message-body"><header><strong>'+esc(sender)+'</strong>'+(flags.length?'<span>'+esc(flags.join(" · "))+'</span>':"")+'</header>'+(text?'<div class="message-text">'+esc(text)+'</div>':"")+attachmentHtml+tools+results+'</div></article>';
 }
 function renderChatProgress(run){
   if(!run)return"";
@@ -304,7 +307,7 @@ async function loadChat(current){
   await ensureConversations(agent.id,true);
   const conversations=recent(state.conversations[agent.id]||[]);
   const conversationId=current.id||state.chat.conversationId||conversations[0]?.id||"";
-  if(switchedAgent||(state.chat.conversationId&&state.chat.conversationId!==conversationId)){state.chat.draft="";state.chat.files=[];state.chat.error="";state.chat.optimistic=null;state.chat.historyOffset=null}
+  if(switchedAgent||(state.chat.conversationId&&state.chat.conversationId!==conversationId)){state.chat.inspect=null;state.chat.draft="";state.chat.files=[];state.chat.error="";state.chat.optimistic=null;state.chat.historyOffset=null}
   state.chat.conversationId=conversationId;
   if(!conversationId){state.chat.transcript=null;return}
   const historyQuery="&limit=100"+(state.chat.historyOffset===null?"":"&offset="+encodeURIComponent(state.chat.historyOffset));
@@ -315,6 +318,7 @@ async function loadChat(current){
     const run=state.runs.find(item=>item.id===optimistic.runId);
     if(transcript.messages.length>optimistic.baseCount||(run&&!isLiveRun(run)))state.chat.optimistic=null;
   }
+  await refreshInspector().catch(()=>{});
 }
 function renderChat(){
   crumbs([{label:"Chat"}]);
@@ -333,7 +337,13 @@ function renderChat(){
   const messages=[...(transcript?.messages||[])];
   if(state.chat.optimistic)messages.push(state.chat.optimistic.message);
   const streaming=state.chat.historyOffset===null?liveAssistantMessage(run):null;if(streaming)messages.push(streaming);
-  let html='<section class="chat-shell">';
+  const messenger=chatViewMode()==="messenger";
+  /* Replies keyed by their place in the whole conversation, so the inspector survives paging and live updates. */
+  const entries=messengerEntries(transcript,streaming&&run?{runId:run.id,message:streaming}:null);
+  state.chat.entries=entries;
+  if(state.chat.inspect&&!conversation)state.chat.inspect=null;
+  const inspecting=Boolean(state.chat.inspect&&conversation);
+  let html='<section class="chat-shell'+(inspecting?" inspecting":"")+'">';
   html+='<aside class="session-rail"><div class="session-head"><div><span class="eyebrow">WebChat</span><h1>Conversations</h1></div><button class="button icon-button" type="button" data-new-chat title="New conversation" aria-label="New conversation">'+icon("plus")+'</button></div>';
   html+='<label class="session-agent"><span>Agent instance</span><select id="chat-agent">'+state.instances.map(item=>'<option value="'+attr(item.id)+'"'+(item.id===agent.id?" selected":"")+'>'+esc(item.name||item.definitionId)+" · "+esc(short(item.id))+'</option>').join("")+'</select></label>';
   html+='<label class="session-search">'+icon("search")+'<input id="chat-search" value="'+attr(state.chat.query)+'" placeholder="Search conversations" /></label>';
@@ -342,15 +352,30 @@ function renderChat(){
   if(!conversation){
     html+='<div class="chat-empty">'+icon("chat","chat-empty-icon")+'<h2>Start a conversation</h2><p>Messages route to this exact runtime instance and become part of its durable context.</p><button class="button primary" type="button" data-new-chat>'+icon("plus")+' New conversation</button></div>';
   }else{
-    html+='<header class="conversation-head"><div><span class="conversation-kicker">'+esc(agent.name||agent.definitionId)+" · "+esc(short(agent.id))+'</span><h2>'+esc(conversation.title||"Untitled conversation")+'</h2></div><div class="conversation-meta">'+(run?status(run.status):lastRun?status(lastRun.status):'<span class="status">ready</span>')+'<span>'+esc(transcript?.turnCount??0)+' turns</span><span>'+esc(transcript?.tokenCount??0)+' tokens</span><button type="button" class="conversation-rename" data-export-chat>Export</button><button type="button" class="conversation-rename" data-rename-chat>Rename</button></div></header>';
+    html+='<header class="conversation-head"><div><span class="conversation-kicker">'+esc(agent.name||agent.definitionId)+" · "+esc(short(agent.id))+'</span><h2>'+esc(conversation.title||"Untitled conversation")+'</h2></div><div class="conversation-meta">'+(run?status(run.status):lastRun?status(lastRun.status):'<span class="status">ready</span>')+'<span class="chat-view-toggle" role="group" aria-label="Messages shown"><button type="button" data-chat-view="messenger" class="'+(messenger?"active":"")+'" title="Only what was sent between you and the agent">Messages</button><button type="button" data-chat-view="full" class="'+(messenger?"":"active")+'" title="Everything stored: tool calls, results and runtime messages">Full history</button></span><span>'+esc(transcript?.turnCount??0)+' turns</span><span>'+esc(transcript?.tokenCount??0)+' tokens</span><button type="button" class="conversation-rename" data-export-chat>Export</button><button type="button" class="conversation-rename" data-rename-chat>Rename</button></div></header>';
     if(transcript&&!transcript.persisted)html+='<div class="chat-store-warning">This agent has no conversation store. New turns can run, but history cannot be reopened after the worker exits.</div>';
     const page=transcript?.page;const paging=page&&(page.hasEarlier||page.hasLater)?'<div class="load-history">'+(page.hasEarlier?'<button class="button" type="button" data-history-page="earlier">Earlier</button>':"")+'<span>Showing '+esc(page.offset+1)+'–'+esc(page.offset+(transcript?.messages?.length||0))+' of '+esc(page.total)+'</span>'+(page.hasLater?'<button class="button" type="button" data-history-page="later">Newer</button>':"")+'</div>':"";
-    html+='<div class="message-scroll" id="message-scroll">'+paging+(messages.length?messages.map((message,index)=>renderChatMessage(message,index===messages.length-1&&Boolean(state.chat.optimistic))).join(""):'<div class="chat-empty compact">'+icon("chat","chat-empty-icon")+'<h2>What should '+esc(agent.definitionId)+' work on?</h2><p>This conversation can include text, images, video, and documents.</p></div>')+'</div>';
+    const emptyChat='<div class="chat-empty compact">'+icon("chat","chat-empty-icon")+'<h2>What should '+esc(agent.definitionId)+' work on?</h2><p>This conversation can include text, images, video, and documents.</p></div>';
+    let list="";
+    if(messenger){
+      const shown=[...entries];
+      if(state.chat.optimistic)shown.splice(streaming?shown.length-1:shown.length,0,{kind:"human",key:"optimistic",message:state.chat.optimistic.message,pending:true});
+      list=shown.length?shown.map(entry=>renderMessengerEntry(entry,Boolean(entry.pending))).join(""):messages.length?'<div class="chat-empty compact">'+icon("chat","chat-empty-icon")+'<h2>Nothing sent on this page</h2><p>These messages are tool calls, results and runtime context. Open Full history to read them.</p></div>':emptyChat;
+    }else{
+      const offset=transcript?.page?.offset||0;const stored=(transcript?.messages||[]).length;
+      const replyAt=new Set(entries.filter(entry=>entry.kind==="reply"&&!entry.live).map(entry=>entry.key));
+      list=messages.length?messages.map((message,index)=>{
+        const key=index<stored?String(offset+index):message===streaming&&run?"live:"+run.id:"";
+        return renderChatMessage(message,index===messages.length-1&&Boolean(state.chat.optimistic),replyAt.has(key)||key.startsWith("live:")?key:"");
+      }).join(""):emptyChat;
+    }
+    html+='<div class="message-scroll'+(messenger?" messenger-scroll":"")+'" id="message-scroll">'+paging+list+'</div>';
     html+=renderChatProgress(run);
     html+='<form class="chat-composer" id="chat-form"><div class="selected-files">'+state.chat.files.map((file,index)=>'<span>'+icon("paperclip")+'<b>'+esc(file.name)+'</b><small>'+esc(fmtBytes(file.size))+'</small><button type="button" data-remove-file="'+index+'" aria-label="Remove '+attr(file.name)+'">'+icon("close")+'</button></span>').join("")+'</div><textarea id="chat-message" rows="1" placeholder="Message '+attr(agent.definitionId)+'…" aria-label="Message"'+(state.chat.sending?" disabled":"")+'>'+esc(state.chat.draft)+'</textarea><div class="composer-actions"><label class="attach-button" title="Attach files">'+icon("paperclip")+'<input id="chat-files" type="file" multiple'+(state.chat.sending?" disabled":"")+' /></label><span>Enter to send · Shift + Enter for a new line</span><button class="button primary" type="submit"'+(state.chat.sending?" disabled":"")+'>'+(run?icon("redirect")+' Redirect':icon("send")+' Send')+'</button></div><div class="form-error'+(state.chat.error?"":" hidden")+'" id="chat-error">'+esc(state.chat.error)+'</div></form>';
   }
-  html+='</section></section>';
+  html+='</section>'+(inspecting?renderInspector(agent,conversation):"")+'</section>';
   $("content").innerHTML=html;
+  bindInspector();
   document.querySelectorAll("[data-new-chat]").forEach(node=>node.onclick=()=>void createChatConversation(agent.id));
   const selector=$("chat-agent");if(selector)selector.onchange=event=>void selectChatAgent(event.target.value);
   const search=$("chat-search");if(search)search.oninput=event=>{state.chat.query=event.target.value;renderChat();const next=$("chat-search");if(next){next.focus();next.setSelectionRange(next.value.length,next.value.length)}};
@@ -691,6 +716,7 @@ document.addEventListener("keydown",e=>{
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openSearch();return}
   const modal=$("drawer").classList.contains("open")||$("search-modal").classList.contains("open");
   if(e.key==="Escape"&&modal){closeSearch();closeRunDrawer();return}
+  if(e.key==="Escape"&&state.chat.inspect&&route().section==="chat"&&!isTyping()){closeInspector();return}
   if(e.key==="Escape"&&isTyping()){document.activeElement.blur();return}
   if(e.metaKey||e.ctrlKey||e.altKey||isTyping()||modal)return;
   if(runKeys(e)){e.preventDefault();return}
