@@ -96,6 +96,16 @@ export interface FoundryApplicationOptions {
    */
   readonly ledger?: import("glove-core").ToolCallLedger;
   /**
+   * Who created each external record. Every record a tool call reports in
+   * `result.records` with `action: "created"` is claimed for the acting
+   * instance, scoped by workspace, and tools ask with
+   * `recordOwnershipOf(call, refs)` instead of stamping records themselves.
+   * Default: kept in memory, so it is forgotten on restart (records then
+   * read as undetermined, which only "all" reaches). `FileRecordOwnerStore`
+   * keeps it in a file; bring a store over your database for production.
+   */
+  readonly recordOwners?: import("glove-core").RecordOwnerStore;
+  /**
    * The hosted mesh under your rules: peers across workspaces, a gate on
    * every message, and threads bound and committed to your own record.
    * Omitted, agents on the mesh see their own workspace, ungated.

@@ -5,7 +5,9 @@ import {
   Glove,
   MemoryStore,
   DisplayManager,
+  MemoryRecordOwnerStore,
   MemoryToolCallLedger,
+  recordOwnershipOf,
   ToolCallRefused,
   accessGrant,
   canRead,
@@ -29,6 +31,7 @@ function harness(options: {
   tools: ReadonlyArray<GloveFoldArgs<any>>;
   actor?: ToolCallActorSource;
   filter?: (name: string) => boolean;
+  recordOwners?: MemoryRecordOwnerStore;
 }) {
   const results: ToolResult[] = [];
   const events: Seen[] = [];
@@ -47,6 +50,7 @@ function harness(options: {
     model, store, displayManager: new DisplayManager(), systemPrompt: "s",
     compaction_config: { compaction_instructions: "c" },
     ...(options.actor ? { actor: options.actor } : {}),
+    ...(options.recordOwners ? { recordOwners: options.recordOwners } : {}),
   });
   for (const tool of options.tools) builder.fold(tool);
   if (options.filter) builder.filterTools((tools) => tools.filter((tool) => options.filter!(tool.name)));
@@ -258,4 +262,51 @@ test("without an actor, nothing changes", async () => {
   assert.equal(seen[0]!.actor, undefined);
   assert.equal(run.results[0]!.result.status, "success");
   assert.equal(run.events.some((event) => event.type === "tool_use_refused"), false);
+});
+
+test("records a call reports as created are kept as the acting instance's, with no stamp written by the tool", async () => {
+  const owners = new MemoryRecordOwnerStore();
+  const events = new Map<string, { title: string }>([["e1", { title: "Board prep" }]]);
+  let next = 2;
+  const tools: GloveFoldArgs<any>[] = [
+    {
+      name: "create_event", description: "c", inputSchema: z.object({ title: z.string() }), access: "write",
+      async do(input: { title: string }) {
+        const id = `e${next++}`;
+        events.set(id, { title: input.title });
+        return { status: "success", data: id, records: [{ app: "calendar", id, action: "created" }] };
+      },
+    },
+    {
+      name: "list_events", description: "l", inputSchema: z.object({}), access: "read",
+      async do() { return { status: "success", data: [...events].map(([id, event]) => ({ id, ...event })) }; },
+      async redact(result, { call }) {
+        const rows = result.data as Array<{ id: string; title: string }>;
+        const owned = await recordOwnershipOf(call, rows.map((row) => ({ app: "calendar", id: row.id })));
+        return { ...result, data: rows.map((row, index) => canRead(call.actor?.access, owned[index]!) ? row : { id: row.id, busy: true }) };
+      },
+    },
+  ];
+  const sam = { instanceId: "maya.sam", parents: ["maya"], access: accessGrant("mine") };
+
+  const made = harness({ calls: [{ tool_name: "create_event", input_args: { title: "Coffee" }, id: "c1" }], tools, actor: sam, recordOwners: owners });
+  await made.agent.processRequest("book");
+  assert.deepEqual(owners.owners([{ app: "calendar", id: "e2" }])[0]?.instance, "maya.sam");
+
+  const listed = harness({ calls: [{ tool_name: "list_events", input_args: {}, id: "c2" }], tools, actor: sam, recordOwners: owners });
+  await listed.agent.processRequest("list");
+  assert.deepEqual(listed.results[0]!.result.data, [{ id: "e1", busy: true }, { id: "e2", title: "Coffee" }]);
+
+  // Another instance sees Sam's event as someone else's.
+  const lee = harness({ calls: [{ tool_name: "list_events", input_args: {}, id: "c3" }], tools, actor: { instanceId: "lee", access: accessGrant("mine") }, recordOwners: owners });
+  await lee.agent.processRequest("list");
+  assert.deepEqual(lee.results[0]!.result.data, [{ id: "e1", busy: true }, { id: "e2", busy: true }]);
+
+  // The first claim wins: a later "created" report cannot take a record over.
+  owners.claim([{ app: "calendar", id: "e2", stamp: { instance: "lee" } }]);
+  assert.equal(owners.owners([{ app: "calendar", id: "e2" }])[0]?.instance, "maya.sam");
+
+  // Single player: everything is the caller's own; no store: only stamps tell.
+  assert.deepEqual(await recordOwnershipOf(undefined, [{ id: "e1" }]), ["mine"]);
+  assert.deepEqual(await recordOwnershipOf({ actor: sam }, [{ id: "e1" }, { id: "e2" }], [undefined, "maya.sam"]), ["undetermined", "mine"]);
 });

@@ -19,7 +19,7 @@ import {
   MemoryEventQueue,
 } from "./events";
 import { MemoryStore } from "./utils";
-import type { ToolAccessKind, ToolCallActorSource, ToolRedact } from "./actor";
+import type { RecordOwnerStore, ToolAccessKind, ToolCallActorSource, ToolRedact } from "./actor";
 import { createTaskTool } from "./tools/task-tool";
 import { createInboxTool } from "./tools/inbox-tool";
 import { DisplayManager, DisplayManagerAdapter } from "./display-manager";
@@ -414,6 +414,13 @@ interface GloveConfig {
    * agent.
    */
   actor?: ToolCallActorSource
+  /**
+   * Where Glove keeps who created each external record. Every record a call
+   * reports in `result.records` with `action: "created"` is claimed for the
+   * acting instance, and tools ask with `recordOwnershipOf(call, refs)`, so
+   * they need not stamp records themselves. Needs `actor`.
+   */
+  recordOwners?: RecordOwnerStore
 }
 
 export interface GloveEventsConfig {
@@ -551,6 +558,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   /** The id source the config named, kept so a new store does not replace it. */
   private givenToolCallIds: ToolCallIdAdapter | undefined
   private givenActor: ToolCallActorSource | undefined
+  private givenRecordOwners: RecordOwnerStore | undefined
 
 
   constructor(config: GloveConfig) {
@@ -573,7 +581,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     this.givenToolCallIds = config.toolCallIds
     this.promptMachine = new PromptMachine(config.model, this.context,config.systemPrompt, config.enableToolResultSummary, config.toolCallIds)
     this.givenActor = config.actor
-    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds, config.actor)
+    this.givenRecordOwners = config.recordOwners
+    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds, config.actor, config.recordOwners)
     this.registerTaskTool()
     this.registerInboxTool()
 
@@ -1224,7 +1233,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       this._store = store;
       this.context = new Context(this.store)
       this.promptMachine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary, this.givenToolCallIds)
-      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds, this.givenActor)
+      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds, this.givenActor, this.givenRecordOwners)
       this.registerTaskTool()
       this.registerInboxTool()
 

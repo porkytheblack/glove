@@ -215,6 +215,84 @@ export type ToolRedact<I = unknown> = (
   context: ToolRedactContext<I>,
 ) => ToolResultData | Promise<ToolResultData>;
 
+// ─── Who made a record, kept for you ──────────────────────────────────────────
+
+/** An external record, by the app it lives in and its id there. */
+export interface RecordRef {
+  readonly app?: string;
+  readonly id: string;
+}
+
+/** A record and the stamp of the call that created it. */
+export interface RecordClaim extends RecordRef {
+  readonly stamp: RecordStamp;
+}
+
+/**
+ * Where Glove keeps who created each external record, so tools need not
+ * stamp records themselves. Glove claims every record a call reports in
+ * `result.records` with `action: "created"`, for the acting instance; a
+ * tool asks with {@link recordOwnershipOf}. `scope` separates tenants (Foundry
+ * passes the workspace); records are matched by app and id within it.
+ */
+export interface RecordOwnerStore {
+  claim(claims: ReadonlyArray<RecordClaim>, scope?: string): void | Promise<void>;
+  owners(refs: ReadonlyArray<RecordRef>, scope?: string): ReadonlyArray<RecordStamp | undefined> | Promise<ReadonlyArray<RecordStamp | undefined>>;
+}
+
+/** The key a record is kept under: scope, app and id. */
+export function recordKey(ref: RecordRef, scope?: string): string {
+  return JSON.stringify([scope ?? "", ref.app ?? "", ref.id]);
+}
+
+/**
+ * A record owner store in memory. The first claim on a record wins: a later
+ * call cannot take over a record another instance created.
+ */
+export class MemoryRecordOwnerStore implements RecordOwnerStore {
+  protected readonly owned = new Map<string, RecordStamp>();
+
+  claim(claims: ReadonlyArray<RecordClaim>, scope?: string): void {
+    for (const claim of claims) {
+      const key = recordKey(claim, scope);
+      if (!this.owned.has(key)) this.owned.set(key, claim.stamp);
+    }
+  }
+
+  owners(refs: ReadonlyArray<RecordRef>, scope?: string): ReadonlyArray<RecordStamp | undefined> {
+    return refs.map((ref) => this.owned.get(recordKey(ref, scope)));
+  }
+}
+
+/** What a call's context offers to look records up: present when the Glove has a record owner store and an actor. */
+export type RecordOwnershipLookup = (refs: ReadonlyArray<RecordRef>) => Promise<ReadonlyArray<RecordOwnership>>;
+
+/**
+ * Whose records these are, to the call: `mine` when the acting instance
+ * created them, `others` when another did, `undetermined` when no one
+ * claimed them (they predate the pairing, or the owner made them outside
+ * Glove). With no actor every record is the caller's own. Without a record
+ * owner store, only a stamp the record carries can tell: pass `stamps`.
+ */
+export async function recordOwnershipOf(
+  call: Pick<ToolCallContext, "actor" | "ownership"> | undefined,
+  refs: ReadonlyArray<RecordRef>,
+  stamps?: ReadonlyArray<RecordStamp | string | null | undefined>,
+): Promise<ReadonlyArray<RecordOwnership>> {
+  if (!call?.actor) return refs.map(() => "mine");
+  const claimed = call.ownership ? await call.ownership(refs) : refs.map((): RecordOwnership => "undetermined");
+  return claimed.map((ownership, index) => ownership !== "undetermined" ? ownership : recordOwnership(call.actor, stamps?.[index]));
+}
+
+/** The records a result says it created, as claims for the call in `context`. */
+export function createdRecordClaims(result: ToolResultData, context: Pick<ToolCallContext, "uid" | "actor">): ReadonlyArray<RecordClaim> {
+  const stamp = recordStamp(context);
+  if (!stamp || result.status !== "success") return [];
+  return (result.records ?? [])
+    .filter((record) => record.action === "created" && typeof record.id === "string" && record.id)
+    .map((record) => ({ ...(record.app ? { app: record.app } : {}), id: record.id, stamp }));
+}
+
 // ─── Refusals ─────────────────────────────────────────────────────────────────
 
 /**

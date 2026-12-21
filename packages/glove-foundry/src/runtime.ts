@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { toolCallLedgerSubscriber, type AgentEvent, type SubscriberAdapter, type SubscriberEventDataMap, type ToolCallLedgerEntry, type ToolCallLedgerQuery } from "glove-core";
+import { toolCallLedgerSubscriber, type AgentEvent, type RecordOwnerStore, type SubscriberAdapter, type SubscriberEventDataMap, type ToolCallLedgerEntry, type ToolCallLedgerQuery } from "glove-core";
 import { eventRecordId, eventDue, eventPolicySchema, messageOptionsSchema, foundryEventSchema, type FoundryEventRecord, type FoundryEventTarget, type FoundryEventPolicy, type FoundryMessageOptions } from "./event-delivery.js";
 import { deliveryEvent } from "./delegation.js";
 import { durableRoute, durableKey, durableInstanceId, agentInboxId, inheritedInstallations, type AgentMessageReceipt, type DurableMessageCommand } from "./durable-subagents.js";
 import { mkdir, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { FOUNDRY_ASSEMBLY_COMPOSED_EVENT } from "./assembly-trace.js";
+import { MemoryRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
 import { appsByTool, childAccess, childGrants, isReport, parentChain, pendingReports, postReport, type FoundryReport, type FoundryResolvedLink, type SpawnChildOptions } from "./multiplayer.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -481,6 +482,8 @@ export class FoundryRuntime {
   private readonly settledRuns = new Set<string>();
   /** The built-ins each restricted run mounted, as it reported them. Runs without a policy are absent. */
   /** Each live run's ledger writer, with the app each of its tools came from. */
+  /** Who created each external record, for every agent: the application's store, or one in memory. */
+  private readonly recordOwners: RecordOwnerStore;
   private readonly runLedgers = new Map<string, { readonly apps: Map<string, string>; readonly writer: SubscriberAdapter }>();
   private readonly runBuiltins = new Map<string, { readonly tools: ReadonlySet<string>; readonly transmissionTools: boolean }>();
   /** How runs treat approvals; durable when the data adapter can keep them. */
@@ -554,6 +557,7 @@ export class FoundryRuntime {
         maxEvents: options.config?.observability?.maxEvents,
       });
     this.data = this.application.data ?? new MemoryFoundryDataAdapter();
+    this.recordOwners = this.application.recordOwners ?? new MemoryRecordOwnerStore();
     const durableApprovals = Boolean(
       this.data.putApproval && this.data.getApproval && this.data.listApprovals
         && this.data.claimEvent && this.data.putEvent && this.data.listEvents,
@@ -977,6 +981,25 @@ export class FoundryRuntime {
     if (!ledger) throw new Error("This application keeps no tool call ledger: set `ledger` on defineApplication.");
     if (!ledger.list) throw new Error("This application's tool call ledger cannot be read back: it has no `list`.");
     return ledger.list(query);
+  }
+
+  /**
+   * Claim records for, or look records up on behalf of, the agent a run is
+   * for: within its workspace, and only ever in its own name.
+   */
+  private async executeRecordsCommand(command: FoundryRecordsCommand, runId: string): Promise<unknown> {
+    const run = await this.signalRunner.getRun(runId);
+    const agentId = run ? this.toFoundryRun(run).agentId : undefined;
+    if (!agentId || agentId !== command.agentId) throw new Error("A run may only claim or look up records for its own agent.");
+    const agent = await Effect.runPromise(this.data.getAgent(agentId));
+    if (!agent) throw new Error(`Agent "${agentId}" does not exist.`);
+    if (command.op === "claim") {
+      if (command.claims.some((claim) => claim.stamp?.instance !== agentId)) throw new Error("A run may only claim records in its own agent's name.");
+      await this.recordOwners.claim(command.claims, agent.workspaceId);
+      return { claimed: command.claims.length };
+    }
+    const stamps = await this.recordOwners.owners(command.refs, agent.workspaceId);
+    return { stamps: stamps.map((stamp) => stamp ?? null) };
   }
 
   /** Feed one agent event of a run into the ledger. */
@@ -4813,6 +4836,14 @@ export class FoundryRuntime {
   private async executeCoreCommandUnlocked(command: FoundryCoreCommand, parentRunId: string): Promise<void> {
     if (isMeshCommand(command)) {
       await this.runMeshCommand(command, parentRunId);
+      return;
+    }
+    if (command.type === "records") {
+      try {
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "success", output: await this.executeRecordsCommand(command, parentRunId) });
+      } catch (cause) {
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "error", error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return;
     }
     if (command.type === "report") {

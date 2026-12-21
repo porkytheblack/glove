@@ -11,6 +11,7 @@ import { FileFoundryDataAdapter } from "../src/file-data.js";
 import { FoundryRuntime, type FoundryRun } from "../src/runtime.js";
 import { FoundryServer } from "../src/server.js";
 import { createFoundryClient } from "../src/client.js";
+import { FileRecordOwnerStore } from "../src/record-owners.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(here, "fixtures");
@@ -103,12 +104,12 @@ test("a child is offered only what it was granted, and its report tool", async (
   });
 });
 
-test("a child stamps what it makes, and reads others' records redacted", async () => {
+test("what a child makes is kept as its own without the tool stamping it, and others' records read redacted", async () => {
   await withRuntime(async ({ runtime, ask }) => {
     await runtime.createAgent("assistant", { id: "maya" });
     await runtime.spawnChild("maya", { id: "maya.sam", access: childAccess });
-    const [made] = json<Array<{ data: { event: { id: string; stamp: { instance: string } }; actor: { instanceId: string; parents: string[]; authority: { outside?: boolean }; access: unknown } } }>>(await ask("maya.sam", "book Coffee with Sam"));
-    assert.equal(made!.data.event.stamp.instance, "maya.sam");
+    const [made] = json<Array<{ data: { event: { id: string; stamp?: unknown }; actor: { instanceId: string; parents: string[]; authority: { outside?: boolean }; access: unknown } } }>>(await ask("maya.sam", "book Coffee with Sam"));
+    assert.equal(made!.data.event.stamp, undefined, "the tool stamps nothing: Foundry keeps who made it");
     assert.equal(made!.data.actor.instanceId, "maya.sam");
     assert.deepEqual(made!.data.actor.parents, ["maya"]);
     assert.equal(made!.data.actor.authority.outside, true, "a child's conversation is with someone outside");
@@ -304,4 +305,24 @@ test("the typed client and REST API send out children, change their grants and r
       await server.close();
     }
   }, { ledger });
+});
+
+test("a file record owner store keeps the first claim per workspace, across reopening", async () => {
+  const root = await mkdtemp(join(tmpdir(), "glove-foundry-owners-"));
+  try {
+    const file = join(root, "owners.json");
+    const first = new FileRecordOwnerStore({ file });
+    await first.claim([{ app: "calendar", id: "e1", stamp: { instance: "maya.sam" } }], "ws-a");
+    await first.claim([{ app: "calendar", id: "e1", stamp: { instance: "lee" } }], "ws-a");
+    await first.claim([{ app: "calendar", id: "e1", stamp: { instance: "lee" } }], "ws-b");
+    const reopened = new FileRecordOwnerStore({ file });
+    const [a] = await reopened.owners([{ app: "calendar", id: "e1" }], "ws-a");
+    const [b] = await reopened.owners([{ app: "calendar", id: "e1" }], "ws-b");
+    const [none] = await reopened.owners([{ app: "drive", id: "e1" }], "ws-a");
+    assert.equal(a?.instance, "maya.sam", "the first claim wins");
+    assert.equal(b?.instance, "lee", "workspaces are separate");
+    assert.equal(none, undefined, "records are matched by app and id");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

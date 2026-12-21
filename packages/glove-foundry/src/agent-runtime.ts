@@ -100,6 +100,7 @@ import {
   type FoundrySurfaceContext,
 } from "./surfaces.js";
 import { assemblyRecorder, FOUNDRY_ASSEMBLY_COMPOSED_EVENT } from "./assembly-trace.js";
+import { commandRecordOwners, MemoryRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
 import {
   FOUNDRY_CORE_COMMAND_EVENT,
   createFoundryCoreTools,
@@ -649,10 +650,22 @@ async function executeDefinition(
         controls.emit({ type: "foundry.event.prepare.failed", data: { id: event.id, message: cause instanceof Error ? cause.message : String(cause) } });
       },
     } : undefined);
+    // Who created each record lives in the controller, for every run.
+    const commandDirectory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+    const recordOwners = commandDirectory
+      ? commandRecordOwners(async (operation) => {
+          const command = { type: "records", id: foundryId("command"), agentId: request.agentId, workspaceId: request.workspaceId, ...operation } as FoundryRecordsCommand;
+          const pending = await createFoundryCoreCommandRequest(commandDirectory, { id: command.id, runId, type: "records", timeoutMs: 30_000 });
+          controls.commands.push(command);
+          controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: command });
+          return waitForFoundryCoreCommandResult(commandDirectory, pending, controls.signal, { cleanup: true });
+        })
+      : new MemoryRecordOwnerStore();
     const builder = new Glove({
       ...(gloveStore ? { store: gloveStore } : {}),
       ...(toolCallIds ? { toolCallIds } : {}),
       actor,
+      recordOwners,
       events: { queue: eventQueue, policy: () => "defer", deferTimeoutMs: Infinity, formatter: formatRunEvents },
       model,
       displayManager,

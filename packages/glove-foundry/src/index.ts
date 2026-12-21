@@ -493,3 +493,4 @@ export {
   type FoundryResolvedLink,
   type SpawnChildOptions,
 } from "./multiplayer.js";
+export { FileRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";

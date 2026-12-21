@@ -3,9 +3,13 @@ import z from "zod";
 import { splitAtLastCompaction, abortablePromise } from "./utils";
 import { escapeXml } from "./events";
 import {
+  createdRecordClaims,
   isToolCallRefused,
+  recordOwnership,
   resolveToolCallActor,
   type ExternalRecordRef,
+  type RecordOwnerStore,
+  type RecordOwnershipLookup,
   type ToolAccessKind,
   type ToolCallActor,
   type ToolCallActorSource,
@@ -554,6 +558,12 @@ export interface ToolCallContext {
    * gave the Glove an `actor`.
    */
   actor?: ToolCallActor;
+  /**
+   * Whose records these are, to this call, from the record owner store:
+   * present when the Glove has `recordOwners` and an actor. Use
+   * `recordOwnershipOf(call, refs)`, which also handles its absence.
+   */
+  ownership?: RecordOwnershipLookup;
 }
 
 /** What tool selection sees before a model request. */
@@ -1388,12 +1398,15 @@ export class Executor {
    * before the permission gate.
    */
   actor?: ToolCallActorSource;
+  /** Who created each external record; claimed from results, looked up through `call.ownership`. */
+  recordOwners?: RecordOwnerStore;
 
-  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter, actor?: ToolCallActorSource) {
+  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter, actor?: ToolCallActorSource, recordOwners?: RecordOwnerStore) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
     this.store = store;
     this.toolCallIds = resolveToolCallIds(toolCallIds, store);
     this.actor = actor;
+    this.recordOwners = recordOwners;
   }
 
   /** The context a tool is given for `call`: its ids, and its actor when there is one. */
@@ -1405,7 +1418,26 @@ export class Executor {
       uid: context.uid,
       ...(call.id !== undefined ? { id: call.id } : {}),
     });
-    return actor ? { ...context, actor } : context;
+    if (!actor) return context;
+    const owners = this.recordOwners;
+    if (!owners) return { ...context, actor };
+    const ownership: RecordOwnershipLookup = async (refs) => {
+      const stamps = await owners.owners(refs);
+      return refs.map((_, index) => stamps[index] ? recordOwnership(actor, stamps[index]) : "undetermined");
+    };
+    return { ...context, actor, ownership };
+  }
+
+  /** Keep who created the records a call reports as created. A failed claim leaves them undetermined: less reach, never more. */
+  private async claimCreatedRecords(result: ToolResultData, call: ToolCallContext): Promise<void> {
+    if (!this.recordOwners) return;
+    const claims = createdRecordClaims(result, call);
+    if (!claims.length) return;
+    try {
+      await this.recordOwners.claim(claims);
+    } catch {
+      // Unclaimed records read as undetermined, which only "all" reaches.
+    }
   }
 
   /** Why the actor's access rules this call out, or undefined when it does not. */
@@ -1834,6 +1866,7 @@ export class Executor {
         while: (error) => !isToolCallRefused(error) && (!signal?.aborted || !!tool.unAbortable),
       })
       let toolResult = await Effect.runPromise(Effect.either(retriedEffect))
+      if (Either.isRight(toolResult)) await this.claimCreatedRecords(toolResult.right, context);
       if (Either.isRight(toolResult) && tool.redact) {
         toolResult = Either.right(await this.redactResult(tool, toolResult.right, validatedInput, context));
         redacted = true;

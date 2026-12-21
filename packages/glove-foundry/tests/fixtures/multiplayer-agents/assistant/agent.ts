@@ -4,8 +4,7 @@ import {
   ToolCallRefused,
   canRead,
   permissionKey,
-  recordOwnership,
-  recordStamp,
+  recordOwnershipOf,
   type Message,
   type ModelAdapter,
   type ModelPromptResult,
@@ -104,7 +103,10 @@ function reply(message: Message): ModelPromptResult {
   return { messages: [message], tokens_in: 1, tokens_out: 1 };
 }
 
-const mine = (call: ToolCallContext | undefined, event: CalendarEvent) => recordOwnership(call?.actor, event.stamp);
+// Who made each event comes from Foundry's record owner store, which claims
+// what create_event reports as created; an old event may carry a stamp instead.
+const owned = (call: ToolCallContext | undefined, events: ReadonlyArray<CalendarEvent>) =>
+  recordOwnershipOf(call, events.map((event) => ({ app: "calendar", id: event.id })), events.map((event) => event.stamp));
 
 export default defineAgent({
   description: "Keeps a calendar for its owner",
@@ -116,7 +118,7 @@ export default defineAgent({
       inputSchema: z.object({ title: z.string() }),
       access: "write",
       async do(input: { title: string }, _d: unknown, _g: unknown, _s: unknown, _sel: unknown, call?: ToolCallContext) {
-        const event: CalendarEvent = { id: `evt_${readCalendar().length + 1}`, title: input.title, ...(recordStamp(call) ? { stamp: recordStamp(call)! } : {}) };
+        const event: CalendarEvent = { id: `evt_${readCalendar().length + 1}`, title: input.title };
         writeCalendar([...readCalendar(), event]);
         return { status: "success" as const, data: { event, actor: call?.actor }, records: [{ app: "calendar", id: event.id, action: "created" as const }] };
       },
@@ -128,8 +130,10 @@ export default defineAgent({
       access: "read",
       async do() { return { status: "success" as const, data: readCalendar() }; },
       // Not mine: busy time, no title.
-      redact(result: { status: "success" | "error" | "aborted"; data: unknown }, { call }: { call: ToolCallContext }) {
-        const events = (result.data as CalendarEvent[]).map((event) => canRead(call.actor?.access, mine(call, event))
+      async redact(result: { status: "success" | "error" | "aborted"; data: unknown }, { call }: { call: ToolCallContext }) {
+        const all = result.data as CalendarEvent[];
+        const ownership = await owned(call, all);
+        const events = all.map((event, index) => canRead(call.actor?.access, ownership[index]!)
           ? { id: event.id, title: event.title }
           : { id: event.id, busy: true });
         return { ...result, data: events };
@@ -143,7 +147,7 @@ export default defineAgent({
       async do(input: { id: string; title: string }, _d: unknown, _g: unknown, _s: unknown, _sel: unknown, call?: ToolCallContext) {
         const event = readCalendar().find((candidate) => candidate.id === input.id);
         if (!event) return { status: "error" as const, data: null, message: "No such event." };
-        if (call?.actor?.access?.write === "mine" && mine(call, event) !== "mine") throw new ToolCallRefused(`Event ${input.id} is not yours to edit.`);
+        if (call?.actor?.access?.write === "mine" && (await owned(call, [event]))[0] !== "mine") throw new ToolCallRefused(`Event ${input.id} is not yours to edit.`);
         writeCalendar(readCalendar().map((candidate) => candidate.id === input.id ? { ...candidate, title: input.title } : candidate));
         return { status: "success" as const, data: "edited" };
       },
