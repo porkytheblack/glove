@@ -1,0 +1,261 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { z } from "zod";
+import {
+  Glove,
+  MemoryStore,
+  DisplayManager,
+  MemoryToolCallLedger,
+  ToolCallRefused,
+  accessGrant,
+  canRead,
+  canWrite,
+  narrowAccess,
+  recordOwnership,
+  recordStamp,
+  toolCallLedgerSubscriber,
+  type GloveFoldArgs,
+  type ModelAdapter,
+  type ToolCall,
+  type ToolCallActorSource,
+  type ToolCallContext,
+  type ToolResult,
+} from "../src/index";
+
+type Seen = { type: string; data: Record<string, unknown> };
+
+function harness(options: {
+  calls: ReadonlyArray<Omit<ToolCall, "uid">>;
+  tools: ReadonlyArray<GloveFoldArgs<any>>;
+  actor?: ToolCallActorSource;
+  filter?: (name: string) => boolean;
+}) {
+  const results: ToolResult[] = [];
+  const events: Seen[] = [];
+  let step = 0;
+  const model: ModelAdapter = {
+    name: "test",
+    setSystemPrompt() {},
+    async prompt(request) {
+      if (step++ === 0) return { messages: [{ sender: "agent", text: "", tool_calls: options.calls.map((call) => ({ ...call })) }], tokens_in: 1, tokens_out: 1 };
+      results.push(...(request.messages.at(-1)!.tool_results ?? []));
+      return { messages: [{ sender: "agent", text: "done" }], tokens_in: 1, tokens_out: 1 };
+    },
+  };
+  const store = new MemoryStore("actor");
+  const builder = new Glove({
+    model, store, displayManager: new DisplayManager(), systemPrompt: "s",
+    compaction_config: { compaction_instructions: "c" },
+    ...(options.actor ? { actor: options.actor } : {}),
+  });
+  for (const tool of options.tools) builder.fold(tool);
+  if (options.filter) builder.filterTools((tools) => tools.filter((tool) => options.filter!(tool.name)));
+  const agent = builder.build();
+  agent.addSubscriber({ async record(type, data) { events.push({ type, data: data as Record<string, unknown> }); } });
+  return { agent, store, results, events };
+}
+
+const calendar = [
+  { id: "e1", title: "Board prep", stamp: undefined as string | undefined },
+  { id: "e2", title: "Coffee with Sam", stamp: "maya.sam" },
+  { id: "e3", title: "Dentist", stamp: "maya" },
+];
+
+test("access dials: shorthand, write never wider than read, and narrowing", () => {
+  assert.deepEqual(accessGrant("mine"), { read: "mine", write: "mine" });
+  assert.deepEqual(accessGrant({ read: "all" }), { read: "all", write: "none" });
+  assert.throws(() => accessGrant({ read: "mine", write: "all" }), /cannot be wider/);
+  assert.throws(() => accessGrant("some" as never), /none", "mine" or "all/);
+  assert.deepEqual(narrowAccess(accessGrant("all"), accessGrant({ read: "mine", write: "mine" })), { read: "mine", write: "mine" });
+});
+
+test("record ownership: mine, others and undetermined", () => {
+  const actor = { instanceId: "maya.sam" };
+  assert.equal(recordOwnership(actor, "maya.sam"), "mine");
+  assert.equal(recordOwnership(actor, { instance: "maya" }), "others");
+  assert.equal(recordOwnership(actor, undefined), "undetermined");
+  assert.equal(recordOwnership(undefined, undefined), "mine");
+  const readMine = accessGrant({ read: "mine", write: "mine" });
+  assert.equal(canRead(readMine, "mine"), true);
+  assert.equal(canRead(readMine, "undetermined"), false);
+  assert.equal(canRead(accessGrant({ read: "all" }), "undetermined"), true);
+  assert.equal(canWrite(accessGrant({ read: "all", write: "mine" }), "others"), false);
+  assert.equal(canWrite(undefined, "others"), true);
+});
+
+test("tools are told who the call runs for, and can stamp what they create", async () => {
+  const seen: ToolCallContext[] = [];
+  const run = harness({
+    actor: (call) => ({ instanceId: "maya.sam", parents: ["maya"], authority: { kind: "instance", id: "sam-agent", via: "mesh", outside: true }, thread: `t-${call.tool_name}` }),
+    calls: [{ id: "c", tool_name: "create_event", input_args: { title: "Coffee" } }],
+    tools: [{
+      name: "create_event", description: "Create", inputSchema: z.object({ title: z.string() }), access: "write",
+      async do(_input, _display, _glove, _signal, _selection, call) {
+        seen.push(call!);
+        return { status: "success", data: { stamp: recordStamp(call) }, records: [{ app: "calendar", id: "evt_1", action: "created" }] };
+      },
+    }],
+  });
+  await run.agent.processRequest("go");
+  assert.equal(seen[0]!.actor!.instanceId, "maya.sam");
+  assert.deepEqual(seen[0]!.actor!.parents, ["maya"]);
+  assert.equal(seen[0]!.actor!.thread, "t-create_event");
+  const stamp = (run.results[0]!.result.data as { stamp: { instance: string; call: string } }).stamp;
+  assert.equal(stamp.instance, "maya.sam");
+  assert.equal(stamp.call, seen[0]!.uid);
+  const start = run.events.find((event) => event.type === "tool_use_start")!;
+  const result = run.events.find((event) => event.type === "tool_use_result")!;
+  assert.equal((start.data.actor as { instanceId: string }).instanceId, "maya.sam");
+  assert.equal((result.data.actor as { instanceId: string }).instanceId, "maya.sam");
+});
+
+test("redact filters what the model sees: show, redact or omit", async () => {
+  const run = harness({
+    actor: { instanceId: "maya.sam", access: accessGrant({ read: "mine", write: "mine" }) },
+    calls: [{ id: "c", tool_name: "list_events", input_args: {} }],
+    tools: [{
+      name: "list_events", description: "List", inputSchema: z.object({}), access: "read",
+      async do() { return { status: "success", data: calendar }; },
+      redact(result, { call }) {
+        const events = (result.data as typeof calendar).map((event) => {
+          const ownership = recordOwnership(call.actor, event.stamp);
+          if (canRead(call.actor?.access, ownership)) return { id: event.id, title: event.title };
+          return { id: event.id, busy: true };
+        });
+        return { ...result, data: events, message: `${events.length} events, ${events.filter((event) => "busy" in event).length} redacted` };
+      },
+    }],
+  });
+  await run.agent.processRequest("go");
+  assert.deepEqual(run.results[0]!.result.data, [
+    { id: "e1", busy: true },
+    { id: "e2", title: "Coffee with Sam" },
+    { id: "e3", busy: true },
+  ]);
+  const event = run.events.find((entry) => entry.type === "tool_use_result")!;
+  assert.equal(event.data.redacted, true);
+});
+
+test("a redaction that throws withholds the result", async () => {
+  const run = harness({
+    calls: [{ id: "c", tool_name: "secret", input_args: {} }],
+    tools: [{
+      name: "secret", description: "S", inputSchema: z.object({}),
+      async do() { return { status: "success", data: "the board deck" }; },
+      redact() { throw new Error("no rule"); },
+    }],
+  });
+  await run.agent.processRequest("go");
+  assert.equal(run.results[0]!.result.status, "error");
+  assert.equal(run.results[0]!.result.data, null);
+  assert.match(run.results[0]!.result.message!, /withheld/);
+});
+
+test("access dials refuse writes and every call with no read access, before the permission gate", async () => {
+  let ran = 0;
+  const tools: GloveFoldArgs<any>[] = [
+    { name: "edit_event", description: "E", inputSchema: z.object({}), access: "write", requiresPermission: true, async do() { ran++; return { status: "success", data: "ok" }; } },
+    { name: "read_event", description: "R", inputSchema: z.object({}), access: () => "read", async do() { ran++; return { status: "success", data: "ok" }; } },
+    { name: "drive", description: "D", inputSchema: z.object({}), async do() { ran++; return { status: "success", data: "ok" }; } },
+  ];
+  const run = harness({
+    actor: (call) => ({
+      instanceId: "child",
+      access: call.tool_name === "drive" ? accessGrant("none") : accessGrant({ read: "all" }),
+    }),
+    calls: [
+      { id: "1", tool_name: "edit_event", input_args: {} },
+      { id: "2", tool_name: "read_event", input_args: {} },
+      { id: "3", tool_name: "drive", input_args: {} },
+    ],
+    tools,
+  });
+  await run.agent.processRequest("go");
+  assert.equal(ran, 1);
+  assert.match(run.results[0]!.result.message!, /not change anything/);
+  assert.equal(run.results[1]!.result.status, "success");
+  assert.match(run.results[2]!.result.message!, /no access/);
+  const refused = run.events.filter((event) => event.type === "tool_use_refused");
+  assert.deepEqual(refused.map((event) => [event.data.name, event.data.reason]), [["edit_event", "access"], ["drive", "access"]]);
+  assert.equal((refused[0]!.data.actor as { instanceId: string }).instanceId, "child");
+});
+
+test("a tool can refuse a call: no retry, the model is told, and a refusal is reported", async () => {
+  let attempts = 0;
+  const run = harness({
+    calls: [{ id: "c", tool_name: "edit_event", input_args: { id: "e1" } }],
+    tools: [{
+      name: "edit_event", description: "E", inputSchema: z.object({ id: z.string() }),
+      async do(input) { attempts++; throw new ToolCallRefused(`Event ${input.id} is not yours to edit.`); },
+    }],
+  });
+  await run.agent.processRequest("go");
+  assert.equal(attempts, 1);
+  assert.equal(run.results[0]!.result.message, "Event e1 is not yours to edit.");
+  const refused = run.events.find((event) => event.type === "tool_use_refused")!;
+  assert.equal(refused.data.reason, "tool");
+  assert.deepEqual(refused.data.input, { id: "e1" });
+});
+
+test("permission denials and hidden tools are reported as refusals", async () => {
+  const run = harness({
+    calls: [
+      { id: "1", tool_name: "send_deck", input_args: {} },
+      { id: "2", tool_name: "book", input_args: {} },
+    ],
+    filter: (name) => name !== "send_deck",
+    tools: [
+      { name: "send_deck", description: "S", inputSchema: z.object({}), async do() { return { status: "success", data: "sent" }; } },
+      { name: "book", description: "B", inputSchema: z.object({}), requiresPermission: true, async do() { return { status: "success", data: "booked" }; } },
+    ],
+  });
+  await run.store.setPermission!("book", "denied", {});
+  await run.agent.processRequest("go");
+  assert.match(run.results[0]!.result.message!, /No tool called send_deck exists/);
+  assert.doesNotMatch(run.results[0]!.result.message!, /Available tools:.*send_deck/);
+  const refused = run.events.filter((event) => event.type === "tool_use_refused");
+  assert.deepEqual(refused.map((event) => [event.data.name, event.data.reason]), [["send_deck", "unavailable"], ["book", "permission"]]);
+});
+
+test("the ledger keeps one row per call: who acted, for whom, what it touched", async () => {
+  const ledger = new MemoryToolCallLedger();
+  const run = harness({
+    actor: { instanceId: "maya.sam", authority: { kind: "instance", id: "sam-agent", via: "mesh", outside: true } },
+    calls: [
+      { id: "1", tool_name: "create_event", input_args: { day: "2026-12-22" } },
+      { id: "2", tool_name: "send_deck", input_args: {} },
+    ],
+    filter: (name) => name !== "send_deck",
+    tools: [
+      { name: "create_event", description: "C", inputSchema: z.object({ day: z.string() }), async do() { return { status: "success", data: "made", records: [{ app: "google-calendar", id: "evt_8k2q", action: "created" }] }; } },
+      { name: "send_deck", description: "S", inputSchema: z.object({}), async do() { return { status: "success", data: "sent" }; } },
+    ],
+  });
+  run.agent.addSubscriber(toolCallLedgerSubscriber(ledger, { app: (tool) => tool === "create_event" ? "google-calendar" : undefined }));
+  await run.agent.processRequest("go");
+  const rows = await ledger.list();
+  assert.equal(rows.length, 2);
+  const created = rows.find((row) => row.tool === "create_event")!;
+  assert.equal(created.status, "success");
+  assert.equal(created.app, "google-calendar");
+  assert.equal(created.actor!.instanceId, "maya.sam");
+  assert.deepEqual(created.input, { day: "2026-12-22" });
+  assert.deepEqual(created.records, [{ app: "google-calendar", id: "evt_8k2q", action: "created" }]);
+  const refused = rows.find((row) => row.tool === "send_deck")!;
+  assert.equal(refused.status, "refused");
+  assert.equal(refused.refusal, "unavailable");
+  assert.equal((await ledger.list({ instanceId: "nobody" })).length, 0);
+  assert.equal((await ledger.list({ uid: created.uid })).length, 1);
+});
+
+test("without an actor, nothing changes", async () => {
+  const seen: ToolCallContext[] = [];
+  const run = harness({
+    calls: [{ id: "c", tool_name: "t", input_args: {} }],
+    tools: [{ name: "t", description: "T", inputSchema: z.object({}), access: "write", async do(_i, _d, _g, _s, _sel, call) { seen.push(call!); return { status: "success", data: "ok" }; } }],
+  });
+  await run.agent.processRequest("go");
+  assert.equal(seen[0]!.actor, undefined);
+  assert.equal(run.results[0]!.result.status, "success");
+  assert.equal(run.events.some((event) => event.type === "tool_use_refused"), false);
+});

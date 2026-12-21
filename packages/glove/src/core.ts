@@ -2,6 +2,16 @@ import { Effect, Either } from "effect";
 import z from "zod";
 import { splitAtLastCompaction, abortablePromise } from "./utils";
 import { escapeXml } from "./events";
+import {
+  isToolCallRefused,
+  resolveToolCallActor,
+  type ExternalRecordRef,
+  type ToolAccessKind,
+  type ToolCallActor,
+  type ToolCallActorSource,
+  type ToolRedact,
+  type ToolRefusalReason,
+} from "./actor";
 
 // call model
 // model may return tool call requests or text
@@ -36,6 +46,7 @@ import { escapeXml } from "./events";
  * - `tool_use_deferred` — A call to a `deferred` tool was queued until the turn ends
  * - `tool_use_start` — A tool began running, after its permission check and input validation
  * - `tool_use_result` — Result of a tool execution (success, error, or aborted)
+ * - `tool_use_refused` — A call was refused: by the permission gate, the actor's access, the request's tool set, or the tool itself
  *
  * **Context events** (emitted when something outside the loop joins history):
  * - `inbox_injected` — Resolved inbox items were saved to history for the model to read
@@ -128,7 +139,7 @@ export type SubscriberEvent =
    * and input validation. Calls that never run (denied, invalid, unknown,
    * aborted) get a `tool_use_result` without one.
    */
-  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number; actor?: ToolCallActor }
   /**
    * A call to a `deferred` tool passed its permission check and input
    * validation and was queued. It runs when the turn ends, which is when its
@@ -159,7 +170,15 @@ export type SubscriberEvent =
    * `uid` and `call_uid` are the same pair for Glove's own id for the call:
    * `uid` as the call's events spell it, `call_uid` as the stored result does.
    */
-  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
+  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number; deferred?: boolean; actor?: ToolCallActor; redacted?: boolean }
+  /**
+   * A call did not run, or its tool refused it: the permission gate said no
+   * (`permission`), the actor's access dials ruled it out (`access`), the
+   * tool was not offered to the request (`unavailable`), or the tool threw
+   * `ToolCallRefused` (`tool`). Its `tool_use_result` follows, as an error.
+   * A host that acts for someone else turns these into reports to the owner.
+   */
+  | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown; reason: ToolRefusalReason; message: string; actor?: ToolCallActor }
   | { type: "compaction_start"; current_token_consumption: number }
   | {
       type: "compaction_end";
@@ -349,6 +368,13 @@ export interface ToolResultData {
   summary?: string
   // 
   generateSummaryArgs?: unknown
+  /**
+   * External records this call touched, by the app's own ids: the event it
+   * created, the file it shared. Saved with the result and written to the
+   * tool call ledger, so a record can be traced to the call and the instance
+   * that made it.
+   */
+  records?: ReadonlyArray<ExternalRecordRef>
 }
 
 export interface ToolResult {
@@ -404,6 +430,22 @@ export interface Tool<I> {
    * and the tool can find it.
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>);
+  /**
+   * Whether a call reads records or changes them, for the actor's access
+   * dials. When the call's actor carries `access`, Glove refuses every call
+   * while `read` is `none`, and a `write` call while `write` is `none`.
+   * Undeclared, only the first rule applies: telling a read from a write is
+   * then the tool's own job.
+   */
+  access?: ToolAccessKind | ((input: I, call: ToolCallContext) => ToolAccessKind | Promise<ToolAccessKind>);
+  /**
+   * Filter what the tool returns before the model sees it: show, redact or
+   * omit records the actor may not read in full. Runs on every result the
+   * tool's run produced, with the input and the call, `call.actor`
+   * included. If it throws, the result is withheld and the model gets an
+   * error. What is saved to history and the ledger is what it returns.
+   */
+  redact?: ToolRedact<I>;
   unAbortable?: boolean;
   /**
    * Run this tool when the turn ends instead of when the model calls it: for
@@ -506,6 +548,12 @@ export interface ToolCallContext {
   id?: string;
   /** The tool name as the model called it. */
   name: string;
+  /**
+   * Who the call runs for: the acting instance, its parents, who asked, the
+   * mesh thread, and the access dials for this tool. Present when the host
+   * gave the Glove an `actor`.
+   */
+  actor?: ToolCallActor;
 }
 
 /** What tool selection sees before a model request. */
@@ -1334,11 +1382,54 @@ export class Executor {
   private store?: StoreAdapter;
   /** Where the uid comes from for a call that reaches the executor without one. */
   toolCallIds: ToolCallIdAdapter;
+  /**
+   * Who each call runs for. Asked once per call; the result is the
+   * `actor` on the call's context and events, and its `access` is checked
+   * before the permission gate.
+   */
+  actor?: ToolCallActorSource;
 
-  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter) {
+  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter, actor?: ToolCallActorSource) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
     this.store = store;
     this.toolCallIds = resolveToolCallIds(toolCallIds, store);
+    this.actor = actor;
+  }
+
+  /** The context a tool is given for `call`: its ids, and its actor when there is one. */
+  private async contextFor(call: ToolCall): Promise<ToolCallContext> {
+    const context = toolCallContext(call);
+    const actor = await resolveToolCallActor(this.actor, {
+      tool_name: call.tool_name,
+      input_args: call.input_args,
+      uid: context.uid,
+      ...(call.id !== undefined ? { id: call.id } : {}),
+    });
+    return actor ? { ...context, actor } : context;
+  }
+
+  /** Why the actor's access rules this call out, or undefined when it does not. */
+  private async accessRefusal(tool: Tool<any>, input: unknown, call: ToolCallContext): Promise<string | undefined> {
+    const access = call.actor?.access;
+    if (!access) return undefined;
+    if (access.read === "none") return `Refused: you have no access to "${tool.name}".`;
+    if (access.write !== "none" || tool.access === undefined) return undefined;
+    const kind = typeof tool.access === "function" ? await tool.access(input, call) : tool.access;
+    return kind === "write" ? `Refused: you may read with "${tool.name}" but not change anything.` : undefined;
+  }
+
+  /** Run the tool's `redact` on a result its run produced. A redaction that throws withholds the result. */
+  private async redactResult(tool: Tool<any>, result: ToolResultData, input: unknown, call: ToolCallContext): Promise<ToolResultData> {
+    if (!tool.redact) return result;
+    try {
+      return await tool.redact(result, { input, call });
+    } catch (error) {
+      return {
+        status: "error",
+        data: null,
+        message: `The result of "${tool.name}" was withheld because filtering it failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   }
 
   private async checkPermission(tool: Tool<any>, input: unknown, handOver: HandOverFunction | undefined, call: ToolCallContext): Promise<boolean> {
@@ -1482,6 +1573,9 @@ export class Executor {
     // pushed: the duration belongs to the call, not to the outcome, and
     // attaching it per-branch is how one branch ends up missing it.
     let startedAt = Date.now();
+    // Set per call before its result is emitted.
+    let actor: ToolCallActor | undefined;
+    let redacted = false;
     const emitResult = () => {
       const latest = toolResults.at(-1)!;
       latest.duration_ms = Date.now() - startedAt;
@@ -1491,11 +1585,28 @@ export class Executor {
       // store. The event is where the two spellings are useful, because it is
       // the only place a consumer has to line results up against `tool_use`
       // (which carries `id`/`name`).
-      return this.notifySubscribers("tool_use_result", { ...latest, id: latest.call_id, uid: latest.call_uid, name: latest.tool_name });
+      return this.notifySubscribers("tool_use_result", {
+        ...latest, id: latest.call_id, uid: latest.call_uid, name: latest.tool_name,
+        ...(actor ? { actor } : {}),
+        ...(redacted ? { redacted: true } : {}),
+      });
+    };
+    const refuse = async (call: ToolCall, reason: ToolRefusalReason, message: string) => {
+      await this.notifySubscribers("tool_use_refused", {
+        ...(call.id ? { id: call.id } : {}),
+        uid: call.uid!,
+        name: call.tool_name,
+        input: call.input_args,
+        reason,
+        message,
+        ...(actor ? { actor } : {}),
+      });
     };
 
     for (const [index, call] of this.toolCallStack.entries()) {
       startedAt = Date.now();
+      actor = undefined;
+      redacted = false;
       // The model's calls arrive with a uid. One built by hand may not have one yet.
       call.uid ??= await issueToolCallUid(this.toolCallIds, call);
       const tool = callable().find(
@@ -1530,14 +1641,22 @@ export class Executor {
         const near = available.filter(
           (n) => n.includes(call.tool_name) || call.tool_name.includes(n),
         );
+        const message =
+          `No tool called ${call.tool_name} exists.` +
+          (near.length ? ` Did you mean ${near.join(" or ")}?` : "") +
+          (available.length ? ` Available tools: ${available.join(", ")}.` : " No tools are registered.");
+        // It exists but this request was not given it: hidden or filtered
+        // out. The model is told only what it would be told of any unknown
+        // name; the host hears it was refused.
+        if (offeredNames && this.tools.some((t) => t.name.toLowerCase() == call.tool_name.toLowerCase())) {
+          actor = (await this.contextFor(call)).actor;
+          await refuse(call, "unavailable", message);
+        }
         toolResults.push({
           result: {
             status: "error",
             data: null,
-            message:
-              `No tool called ${call.tool_name} exists.` +
-              (near.length ? ` Did you mean ${near.join(" or ")}?` : "") +
-              (available.length ? ` Available tools: ${available.join(", ")}.` : " No tools are registered."),
+            message,
           },
           tool_name: call.tool_name,
           call_id: call.id,
@@ -1567,9 +1686,28 @@ export class Executor {
         continue;
       }
 
+      // One object for every check and attempt, so a retried run sees the same call.
+      const context = await this.contextFor(call);
+      actor = context.actor;
+
+      if (!deferral?.settling) {
+        const refusal = await this.accessRefusal(tool, call.input_args, context);
+        if (refusal) {
+          await refuse(call, "access", refusal);
+          toolResults.push({
+            tool_name: call.tool_name,
+            call_id: call.id,
+            call_uid: call.uid,
+            result: { status: "error", data: null, message: refusal },
+          });
+          await emitResult();
+          continue;
+        }
+      }
+
       let permitted: boolean;
       try {
-        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, toolCallContext(call));
+        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, context);
       } catch (error) {
         if (!isToolPermissionDeferred(error)) throw error;
         // Nothing past this call runs. The ones before it keep their results.
@@ -1578,13 +1716,15 @@ export class Executor {
         throw new TurnSuspended(error, toolResults, pending);
       }
       if (!permitted) {
+        const message = `Permission denied for tool "${call.tool_name}". The user has not granted permission to run this tool.`;
+        await refuse(call, "permission", message);
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
           call_uid: call.uid,
           result: {
             status: "error",
-            message: `Permission denied for tool "${call.tool_name}". The user has not granted permission to run this tool.`,
+            message,
             data: null,
           },
         });
@@ -1665,10 +1805,9 @@ export class Executor {
         name: call.tool_name,
         input: validatedInput,
         waited_ms: Date.now() - startedAt,
+        ...(actor ? { actor } : {}),
       });
 
-      // One object for every attempt, so a retried run sees the same call.
-      const context = toolCallContext(call);
       let toolRunEffect = Effect.tryPromise({
         try: async () => {
           // Only check abort signal for abortable tools
@@ -1691,9 +1830,16 @@ export class Executor {
       let retriedEffect = Effect.retry(toolRunEffect, {
         times: this.MAX_RETRIES,
         // Allow retries for unAbortable tools even when signal is aborted
-        while: () => !signal?.aborted || !!tool.unAbortable,
+        // A refusal is the tool's answer, not a failure: asking again changes nothing.
+        while: (error) => !isToolCallRefused(error) && (!signal?.aborted || !!tool.unAbortable),
       })
       let toolResult = await Effect.runPromise(Effect.either(retriedEffect))
+      if (Either.isRight(toolResult) && tool.redact) {
+        toolResult = Either.right(await this.redactResult(tool, toolResult.right, validatedInput, context));
+        redacted = true;
+      } else if (Either.isLeft(toolResult) && isToolCallRefused(toolResult.left)) {
+        await refuse(call, "tool", toolResult.left.message);
+      }
 
       let wasAborted = false;
 
@@ -1719,6 +1865,18 @@ export class Executor {
             });
             emitResult();
             this.maybeCloseSubagentBracket(call, "error", "Subagent run aborted by the user.");
+            return;
+          }
+
+          if (isToolCallRefused(error)) {
+            toolResults.push({
+              tool_name: call.tool_name,
+              call_id: call.id,
+              call_uid: call.uid,
+              result: { status: "error", data: null, message: error.message },
+            });
+            emitResult();
+            this.maybeCloseSubagentBracket(call, "error", error.message);
             return;
           }
 
