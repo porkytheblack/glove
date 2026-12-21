@@ -485,6 +485,8 @@ export class FoundryRuntime {
   /** Who created each external record, for every agent: the application's store, or one in memory. */
   private readonly recordOwners: RecordOwnerStore;
   private readonly runLedgers = new Map<string, { readonly apps: Map<string, string>; readonly writer: SubscriberAdapter }>();
+  /** Ledger writes still in flight: reading the ledger waits for them. */
+  private readonly ledgerWrites = new Set<Promise<void>>();
   private readonly runBuiltins = new Map<string, { readonly tools: ReadonlySet<string>; readonly transmissionTools: boolean }>();
   /** How runs treat approvals; durable when the data adapter can keep them. */
   private readonly approvalPolicy: FoundryApprovalPolicy;
@@ -980,6 +982,8 @@ export class FoundryRuntime {
     const ledger = this.application.ledger;
     if (!ledger) throw new Error("This application keeps no tool call ledger: set `ledger` on defineApplication.");
     if (!ledger.list) throw new Error("This application's tool call ledger cannot be read back: it has no `list`.");
+    // A row whose event has arrived is in the ledger when it is read.
+    await Promise.allSettled([...this.ledgerWrites]);
     return ledger.list(query);
   }
 
@@ -1017,14 +1021,18 @@ export class FoundryRuntime {
       for (const [tool, app] of appsByTool(steps)) entry.apps.set(tool, app);
       return;
     }
-    void Promise.resolve(entry.writer.record(type as keyof SubscriberEventDataMap, data as never)).catch((cause) => {
-      this.observability.append({
-        type: "ledger.write.failed",
-        category: "system",
-        runId,
-        data: { error: cause instanceof Error ? cause.message : String(cause) },
-      });
-    });
+    const write: Promise<void> = Promise.resolve()
+      .then(() => entry.writer.record(type as keyof SubscriberEventDataMap, data as never))
+      .catch((cause) => {
+        this.observability.append({
+          type: "ledger.write.failed",
+          category: "system",
+          runId,
+          data: { error: cause instanceof Error ? cause.message : String(cause) },
+        });
+      })
+      .finally(() => this.ledgerWrites.delete(write));
+    this.ledgerWrites.add(write);
   }
 
   /** Reports addressed to `agentId` from its children; pending ones unless `status` says otherwise. */

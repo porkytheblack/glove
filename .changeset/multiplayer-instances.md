@@ -25,6 +25,6 @@ glove-foundry:
 - MCP connections take per-tool `redact` rules.
 - Records are claimed automatically: `defineApplication({ recordOwners })` (default `MemoryRecordOwnerStore`) holds the claims, scoped by workspace, and `FileRecordOwnerStore({ file })` keeps them on disk. Claims made in a run go through the controller, which checks they are in the running agent's own name.
 - The typed client and REST API cover child instances, reports and the ledger: `client.spawnChild` (`POST /api/agent-instances/:id/children`), `client.setChildAccess` (`PUT /api/agent-instances/:id/child-access`), `client.reports` (`GET /api/agent-instances/:id/reports?status=`) and `client.ledger` (`GET /api/ledger`), each also under `/v1`.
-- `defineApplication({ ledger })` keeps one row per tool call: `runtime.listLedger`, `client.ledger`, `GET /api/ledger` (and `/v1/ledger`), and "Tool calls" on an instance's page in the inspector.
+- `defineApplication({ ledger })` keeps one row per tool call: `runtime.listLedger`, `client.ledger`, `GET /api/ledger` (and `/v1/ledger`), and "Tool calls" on an instance's page in the inspector. Reading the ledger waits for rows still being written, so a run's calls are there as soon as it has finished.
 
-glove-mcp: bridged tools are marked `read` when the server sets `readOnlyHint`, and `write` otherwise.
+glove-mcp: bridged tools are marked `read` when the server sets `readOnlyHint`, and `write` otherwise. A server can report the records a call touched as `structuredContent.records` (`[{ app?, id, action? }]`); the bridge passes well-formed ones on as `result.records`, so records an MCP tool creates are claimed like any other.

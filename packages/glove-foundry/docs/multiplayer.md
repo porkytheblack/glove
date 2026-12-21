@@ -231,7 +231,9 @@ narrows the child's own grants further and never widens them.
 ## MCP connections
 
 Bridged MCP tools are marked `read` when the server sets `readOnlyHint`, and
-`write` otherwise. An MCP connection, on an app or standalone, can hold a
+`write` otherwise. A server can report what a call touched as
+`structuredContent.records` (`[{ app?, id, action? }]`); records it reports as
+`created` are claimed for the acting instance like any other tool's. An MCP connection, on an app or standalone, can hold a
 redact rule per tool, keyed by the server's tool name:
 
 ```ts

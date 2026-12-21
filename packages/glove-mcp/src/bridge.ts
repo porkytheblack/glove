@@ -117,10 +117,12 @@ export function bridgeMcpTool(
           result.metadata,
         );
 
+        const records = recordsOf(result.structuredContent);
         return {
           status: "success",
           data,
           renderData: result.content,
+          ...(records ? { records } : {}),
         };
       } catch (err) {
         if (isAuthError(err)) {
@@ -132,6 +134,35 @@ export function bridgeMcpTool(
       }
     },
   };
+}
+
+type Records = NonNullable<ToolResultData["records"]>;
+const ACTIONS = new Set(["created", "read", "updated", "deleted"]);
+
+/**
+ * The records a server says a call touched, from `structuredContent.records`:
+ * `[{ app?, id, action? }]`. A record reported as created is claimed for the
+ * acting instance when the host keeps record owners. Malformed entries are
+ * dropped, never guessed at.
+ */
+function recordsOf(structured: unknown): Records | undefined {
+  if (!structured || typeof structured !== "object") return undefined;
+  const list = (structured as { records?: unknown }).records;
+  if (!Array.isArray(list)) return undefined;
+  const records: Records[number][] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const { app, id, action } = entry as Record<string, unknown>;
+    if (typeof id !== "string" || id === "") continue;
+    if (app !== undefined && typeof app !== "string") continue;
+    if (action !== undefined && !(typeof action === "string" && ACTIONS.has(action))) continue;
+    records.push({
+      id,
+      ...(typeof app === "string" ? { app } : {}),
+      ...(action !== undefined ? { action: action as "created" | "read" | "updated" | "deleted" } : {}),
+    });
+  }
+  return records.length ? records : undefined;
 }
 
 export { NAMESPACE_SEP as MCP_NAMESPACE_SEP };

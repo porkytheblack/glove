@@ -543,6 +543,13 @@ class MyAdapter implements McpAdapter {
           <code>read: &quot;none&quot;</code> refuses every tool of the connection.
         </li>
         <li>
+          <strong>Records</strong> — a server can say what a call touched by putting{" "}
+          <code>{"records: [{ app?, id, action? }]"}</code> in its{" "}
+          <code>structuredContent</code>. The bridge passes well-formed entries on as the
+          result&apos;s <code>records</code>, so with <code>recordOwners</code> on the Glove a
+          record the server reports as <code>created</code> is claimed for the acting instance.
+        </li>
+        <li>
           <strong>Redaction</strong> — an MCP server cannot tell your callers apart, so filter its
           results with a <code>redact</code> on the bridged tool. In Foundry, set it per
           server tool name (without the <code>{"<id>__"}</code> prefix) on{" "}
