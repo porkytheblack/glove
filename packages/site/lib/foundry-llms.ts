@@ -20,6 +20,7 @@ export function buildFoundryLlmsTxt(): string {
     "- A non-loopback bind requires a requestAuthorization adapter.",
     "- Layer agents as siblings by speed, context and duration: a fast interactor that talks and keeps personal memory lists workers in delegates: [{ agent: \"coder\", description }]; it gets glove_foundry_delegate and glove_foundry_reply, workers get glove_foundry_ask, and results and questions come back to the delegating conversation.",
     "- Durable subagents: durableSubagents: { analysis: { agent: worker, inherit, eventDelivery, cleanup } }; one owned instance per parent and slot, created on first use and reused across tasks and restarts. Explicit inheritance, direct messages, tracked delegation and addressed durable events. See /foundry/docs/durable-subagents for identity, provisioning, permissions, delivery and data lifecycle.",
+    "- Multiplayer instances: runtime.spawnChild(parentId, { access: { tool_or_app: \"mine\" | { read, write } }, memory?, instructions? }) sends out the same agent with fixed grants (read/write dials none|mine|all, write never wider than read). Ungranted tools are hidden; permission-gated tools are denied, never asked; the child reports with glove_foundry_report and refused calls are reported too, into the parent's shared inbox (runtime.listReports). A parent run with pending reports gets no standing grants. Tools see call.actor { instanceId, parents, authority, thread, access }; mark tools access: \"read\" | \"write\", filter results with redact, throw ToolCallRefused. mesh.link(self, peer) limits peers; defineApplication({ ledger }) records every call (runtime.listLedger, GET /v1/ledger). See /foundry/docs/multiplayer.",
     "- Agents that already exist as instances in one workspace (a person's bots) can message each other on the mesh Foundry hosts: mesh: true (or { peers, waitMs, mount }) on defineAgent mounts glove_mesh_list_agents, glove_mesh_send_message, glove_mesh_broadcast and glove_mesh_acknowledge. Agents are addressed by instance id; peers are the other instances in the same workspace. A new message starts a thread (a conversation on the recipient); its final reply comes back to the sender's conversation on its own. For workers an agent owns, use delegates or durableSubagents.",
     "- A product with its own record of conversations sets defineApplication({ mesh: { peers, authorize, bindThread, commit, refusal } }): peers(sender) lists who a sender can reach in any workspace; authorize(send) returns deliver, hold, draft (a Foundry approval decides it) or refuse with your wording, and deliver/hold/draft look the same to the sender; bindThread names the thread after your record; commit writes each message to your record (idempotent on message.id) before Foundry delivers it, retried after a crash. runtime.meshHumanMessage(threadId, { authorId, text }) puts a person's message in a thread; runtime.meshTakeOver(threadId, { by, agentId? }) takes agents out of it; runtime.releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\") decides a held message.",
     "- builtins on defineAgent decides which built-in tools (glove_foundry_*, delegation, glove_mesh_*) a run gets: { block: [...] }, { allow: [...] } (or a bare array), or { filter: (tool) => boolean } over { name, group, workspaceWide }, optionally from a resolver per run; names may end in *. Withheld tools are never shown, and the controller refuses commands only a withheld tool could send.",
@@ -364,6 +365,28 @@ memory and files. The delegate tools address it by slot name;
 glove_foundry_message({ to, message, delivery? }) sends without a task; the
 worker answers with to: "parent". Nothing is inherited unless inherit selects it.
 See /foundry/docs/durable-subagents.
+
+Multiplayer instances (an agent acting among other people):
+runtime.spawnChild(parentId, { id?, name?, access, memory?, instructions? }) makes a
+child: same definition, parent's installations, grants fixed as data. access is
+keyed by tool name or app/MCP id; each value is "none" | "mine" | "all" (both dials)
+or { read, write? } (write defaults to none, never wider than read). A tool with no
+grant is hidden. Permission-gated calls are denied, never put to anyone. The child
+keeps glove_foundry_report({ summary, quote? }) and the reply/mesh tools; refused
+calls (reason permission | access | unavailable | tool) are reported too. Reports land
+in the parent's shared inbox (topic "report", from, outside: true):
+runtime.listReports(parentId). A parent run with pending reports runs with authority
+{ kind: "report" } and its standing permission grants do not apply.
+runtime.setChildAccess(childId, { access }) raises or lowers grants from the next run.
+Tools get call.actor { instanceId, parents, authority, thread, access }. Mark tools
+access: "read" | "write"; stamp records with recordStamp(call); check with
+recordOwnership / canRead / canWrite; filter results with redact(result, { input, call });
+refuse with throw new ToolCallRefused(message). MCP connections take redact: {
+<server tool name>: fn }. defineAgent({ mesh: { link: (self, peer) => undefined |
+{ access } } }) limits what a peer's message can make an instance do.
+defineApplication({ ledger: new MemoryToolCallLedger() }) keeps one row per call:
+runtime.listLedger({ instanceId, uid, limit }), GET /v1/ledger, inspector "Tool calls".
+See /foundry/docs/multiplayer.
 
 The mesh (Foundry-hosted Glove Mesh), for agents that already exist as instances
 in one workspace (a person's bots). Owned workers belong in delegates or

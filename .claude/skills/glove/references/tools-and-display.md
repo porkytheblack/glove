@@ -181,6 +181,31 @@ new Glove({ model, store, toolCallIds: { newToolCallUid: (call) => `${runId}:${s
 
 Match results to calls with `toolResultAnswers(result, call)` (uid when both have one, provider id for history saved before uids). `glove-react` tools get the same arguments; a timeline tool entry has `uid`.
 
+### Who a call runs for — `call.actor`, access, redact, refusals
+
+Single-player agents never need this. Once an agent acts among other people (a scoped child instance, a mesh peer), the host sets `actor` on the Glove config (one value, or a function asked once per call) and every call's context carries `call.actor`:
+
+```typescript
+interface ToolCallActor {
+  instanceId: string;                    // the acting instance
+  parents?: string[];                    // instances it was sent out from, nearest first
+  authority?: ToolCallAuthority;         // who asked: { kind: "person" | "instance" | "report" | "system", id?, outside? }
+  thread?: string;                       // the mesh thread the turn answers
+  access?: { read: AccessScope; write: AccessScope }; // "none" | "mine" | "all"; write never wider than read
+}
+new Glove({ ..., actor: (call) => ({ instanceId: "maya.sam", parents: ["maya"], access: grants[call.tool_name] }) });
+```
+
+- `access: "read" | "write"` on a tool says what a call does. Glove refuses a call when `read` is `none`, or `write` is `none` on a write tool.
+- `mine` is the tool's job: stamp what you create with `recordStamp(call)`, check with `recordOwnership(call.actor, stamp)` (`"mine" | "others" | "undetermined"`) and `canRead` / `canWrite(access, ownership)`.
+- `redact(result, { input, call })` on a tool filters every result before the model sees it (show, redact or omit records that are not the caller's). If it throws, the result is withheld.
+- `throw new ToolCallRefused(message)` refuses a call outside a partial grant: not retried, the model gets `message`.
+- Every refusal emits `tool_use_refused { uid, name, input, reason, message, actor }`, reason `permission | access | unavailable | tool`.
+- A result may list `records: [{ app?, id, action? }]` it touched. `toolCallLedgerSubscriber(ledger)` writes one `ToolCallLedgerEntry` per call to a `ToolCallLedger` (`MemoryToolCallLedger` for development).
+- `accessGrant("mine")`, `accessGrant({ read: "all" })` build grants; `narrowAccess(a, b)` takes the narrower dial by dial.
+
+Foundry fills all of this in for child instances and mesh links: see the glove-foundry skill.
+
 ### ToolResultData
 
 ```typescript

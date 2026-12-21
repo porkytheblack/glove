@@ -254,6 +254,10 @@ For agents that already exist as peers, each its own instance in one workspace
   `mesh.thread.started|replied|failed|cancelled`, `mesh.message.sent`,
   `mesh.delivered`, `mesh.refused`.
 
+## Acting among other people
+
+An agent that acts for its owner among other people is a parent that sends out a child: `runtime.spawnChild(parentId, { access })`. The child is data (same definition, grants fixed before it talks), so never write a second definition for the "public" version of an agent. Give each tool a grant by name or by app id; write tools declare `access: "write"`; tools that list records filter with `redact`; tools that change records check `recordOwnership(call.actor, stamp)` and throw `ToolCallRefused`. The child reports what it cannot do; it never asks the other party, or its parent's standing grants, for more. The parent's owner acts on reports, and approvals are asked again while reports are pending. Limit mesh peers with `mesh.link`. Keep a `ledger` on the application to audit every call. See `packages/glove-foundry/docs/multiplayer.md`.
+
 ## Multi-agent systems
 
 Choose the smallest correct composition surface:

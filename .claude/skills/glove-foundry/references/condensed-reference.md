@@ -411,6 +411,28 @@ glove_foundry_spawn (separate run, no result back), glove_foundry_background
 (reconvene via inbox), playbook subscriptions (provision
 a workforce), workspace/inbox/tasks for coordination.
 
+### Multiplayer: child instances, reports, actor, ledger
+
+```ts
+const child = await runtime.spawnChild("maya", {
+  access: { create_event: "mine", list_events: { read: "all" }, "google-drive": { read: "mine" } },
+  memory: ["public-profile"],            // the child's whole memory; none by default
+  instructions: "Book at most 30 minutes.",
+});                                      // id "maya.<8 hex>", same definition, parent's installations
+await runtime.setChildAccess(child.id, { access: { ...access, share_deck: "all" } }); // from its next run
+await runtime.listReports("maya");      // shared inbox items, topic "report", payload { kind: "report" | "refused", summary, quote?, call? }
+await runtime.listLedger({ instanceId: child.id, limit: 50 }); // needs defineApplication({ ledger })
+```
+
+- Ungranted tools hidden; write never wider than read; permission-gated calls denied, never asked.
+- The child keeps `glove_foundry_report`, `glove_foundry_reply`, `glove_mesh_send_message`, `glove_mesh_acknowledge`.
+- Refused calls are reported with reason `permission | access | unavailable | tool`.
+- A parent run with pending reports: authority `{ kind: "report" }`, standing grants do not apply.
+- Tools: `call.actor = { instanceId, parents, authority: { kind, id?, outside? }, thread?, access? }`; `access: "read" | "write"`; `redact(result, { input, call })`; `throw new ToolCallRefused(msg)`; `recordStamp`, `recordOwnership`, `canRead`, `canWrite` from glove-core; results may list `records: [{ app?, id, action? }]`.
+- MCP: `mcp: { entry, redact: { search_mail: (result, { call }) => … } }`; bridged tools are `read` with `readOnlyHint`, else `write`.
+- Mesh: `defineAgent({ mesh: { link: (self, peer) => undefined | { access } } })`; `{ access: {} }` is talk only.
+- HTTP: `GET /v1/ledger?instance=&uid=&limit=` (404 without a ledger).
+
 ## 12. Client and HTTP API
 
 ```ts

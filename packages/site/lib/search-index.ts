@@ -23,6 +23,7 @@ export interface SearchEntry {
 const synonyms: Record<string, string> = {
   "/foundry/docs/openai-compatible": "openai sdk chat completions responses compatible v1 api langchain",
   "/foundry/docs/runtime": "http rest endpoints client sdk createFoundryClient api run handle sse events",
+  "/foundry/docs/multiplayer": "multiplayer child instance spawnChild access grant read write mine all redact report refused actor ledger audit mesh link policy outside trust",
   "/foundry/docs/approvals": "human in the loop permission approve deny confirm redirect interrupt cancel",
   "/foundry/docs/automation": "cron timer setTimeout recurring wake later webhook trigger background spawn",
   "/foundry/docs/persistence": "database postgres sqlite durable restart storage save store",

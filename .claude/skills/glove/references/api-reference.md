@@ -114,6 +114,9 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),  // boolean gates every call; function form gates per-input (return true to require check, false to skip)
   unAbortable?: boolean,                  // When true, tool runs to completion even if abort signal fires (e.g. voice barge-in)
   deferred?: boolean,                     // When true, `do` runs when the turn ends, not when the model calls it (e.g. end a call). See "Deferred tools"
+  access?: "read" | "write",              // What a call does, for the actor's access dials. See "Who a call runs for" in tools-and-display.md
+  redact?: (result: ToolResultData, context: { input: I, call: ToolCallContext }) => ToolResultData | Promise<ToolResultData>,
+                                          // Filter every result before the model sees it; a throw withholds the result
   include?: (tool: GloveFoldArgs<I>, context: { messages, signal? }) => boolean | Promise<boolean>,
                                           // Offer the tool to this model request? Checked before every model call; absent = always.
                                           // Runs before filterTools. A tool left out of a request is refused if the model calls it.
@@ -124,7 +127,7 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
     glove: IGloveRunnable,
     signal?: AbortSignal,
     selection?: ToolSelectionContext,
-    call?: ToolCallContext,               // { uid, id?, name } — which call this run is for. See "Tool call identity"
+    call?: ToolCallContext,               // { uid, id?, name, actor? } — which call this run is for, and who for. See "Tool call identity"
   ) => Promise<ToolResultData>,
   generateToolSummary?: (summaryArgs?: unknown) => Promise<string>,
   // ^ `glove` is the running Glove instance — used by subagent-folded tools (e.g. discovermcp's `activate`)
@@ -436,7 +439,8 @@ interface SubscriberAdapter {
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |
 | `tool_use_start` | Core (Executor) | `{ id?, name, input, waited_ms }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
 | `tool_use_deferred` | Core (Executor) | `{ id?, name, input }` | A call to a `deferred` tool was checked and queued. Its `tool_use_start` and `tool_use_result` arrive when it runs: after the final response, before `turn_end` |
-| `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
+| `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms?, actor?, redacted? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
+| `tool_use_refused` | Core (Executor) | `{ id?, uid, name, input, reason, message, actor? }` | A call did not run, or its tool refused it. `reason`: `permission` (gate said no), `access` (actor's dials), `unavailable` (not offered to this request), `tool` (threw `ToolCallRefused`). Feed it to a host to tell the owner |
 | `compaction_start` | Core (Observer) | `{ current_token_consumption }` | Compaction begun |
 | `compaction_end` | Core (Observer) | `{ current_token_consumption, summary_message }` | Compaction finished |
 | `token_consumption` | Core (Observer) | `{ consumption: { tokens_in, tokens_out } }` | Token counter update — fires after each model turn alongside `store.addTokens` |
@@ -455,7 +459,7 @@ interface SubscriberAdapter {
 - Non-streaming: emit `model_response` once per prompt call
 - Streaming: emit `text_delta` per chunk, `tool_use` per tool call, `model_response_complete` once at end
 - Use `?? undefined` to coerce null `stop_reason` from provider SDKs
-- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
+- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `tool_use_refused`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
 - Don't set `request_id` yourself: core tags what the adapter streams with the request it belongs to
 
 #### Subagent bracket symmetry
