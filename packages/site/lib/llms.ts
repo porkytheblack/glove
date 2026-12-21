@@ -351,7 +351,7 @@ async do(input, display) {
 | anthropic | ANTHROPIC_API_KEY | claude-sonnet-4-20250514 |
 | openrouter | OPENROUTER_API_KEY | anthropic/claude-sonnet-4 |
 | vercel | AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN) | anthropic/claude-sonnet-4 |
-| gemini | GEMINI_API_KEY | gemini-2.5-flash |
+| gemini | GEMINI_API_KEY | gemini-3.6-flash |
 | minimax | MINIMAX_API_KEY | MiniMax-M2.5 |
 | kimi | MOONSHOT_API_KEY | kimi-k2.5 |
 | glm | ZHIPUAI_API_KEY | glm-4-plus |
@@ -389,9 +389,9 @@ provider prompt caching. Cache usage is reported on every response as
 | glove-working-environment | persistent sandboxed VFS: scripts, runs, artifacts |
 | glove-env-fetch | HTTP requests, VFS downloads/uploads, host network policy and credential aliases |
 | glove-env-secret | host keystore, scoped references and pluggable persistence outside VFS snapshots |
-| glove-env-documents/-spreadsheets/-images/-slides/-zip/-media/-render/-motion | stdlib adapters for the working environment |
+| glove-env-documents/-spreadsheets/-images/-slides/-zip/-media/-render/-motion/-ocr/-email/-base/-unlock | stdlib adapters for the working environment |
 | glove-js / glove-python / glove-lisp | one eval tool over a shared ToolFn catalog |
-| glove-egress | measured, enforced egress boundary over that catalog |
+| glove-egress | deprecated: measured, enforced egress boundary over that catalog |
 | glove-image | agentic image generation: prompt pipeline, characters/scenes, refs, edit, assemble, cost |
 | glove-video | agentic video production: temporal prompts, continuity, refs, review gate, resumable flows, cost |
 | glove-mesh | direct/broadcast/ack messaging between agents |
@@ -883,7 +883,9 @@ replaced rather than measured, so two runs of a scene are byte-identical, and
 React Native Reanimated scenes render unchanged. \`glove-motion-doctor\` reports
 what a host is missing, with the fix per row.
 
-### glove-egress
+### glove-egress (deprecated)
+
+No longer developed; not recommended for new agents.
 
 \`\`\`ts
 import { egressFns, guardEffectFns, DEFAULT_EGRESS_POLICY, BoundaryMeter } from "glove-egress";

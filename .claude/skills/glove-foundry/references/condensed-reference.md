@@ -141,9 +141,10 @@ message (native Glove Message), messageInput, messageText, history, messages,
 installations, store, subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
 identity ids, request, message, history, glove, emit, signal, installations,
-onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
-goals/facts/forms handles — but not agentInstance, conversation, data, store or
-controls (use ctx.emit instead of controls.emit there). A run handler executes
+agentInstance, conversation, data, events, delegations, onEvent(handler, match?),
+eventTurn, onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
+goals/facts/forms handles — but not activations, store or controls (use ctx.emit
+instead of controls.emit there). A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
 normal loop.
 
@@ -467,10 +468,14 @@ role is rejected.
 A Glove tool with requiresPermission: true (or a function of its input), or an
 outbound transmission with requiresPermission, pauses the run on an approval
 record: status pending | approved | denied | expired | cancelled; identity = instance
-+ conversation + run + tool + serialized input; expires after 5 minutes; fails
-closed (deny) on expiry, cancellation or channel loss. Approval records live in a
-private temp directory of the Foundry process: they do not survive a restart, and
-the mechanism does not engage if defineAgent supplies its own displayManager. Resolve with
++ conversation + run + tool + serialized input; fails closed (deny) on expiry,
+cancellation or channel loss. With a data adapter that stores approvals and
+events (FileFoundryDataAdapter and MemoryFoundryDataAdapter do), approvals are
+durable: the run waits defineApplication({ approvals: { waitMs } }) (default 60 s)
+and then suspends, the approval stays open expiresAfterMs (default 7 days), and a
+later decision resumes the run at the tool call that asked. Without one they are
+held 5 minutes in a temp directory of the Foundry process and do not survive a
+restart. The mechanism does not engage if defineAgent supplies its own displayManager. Resolve with
 client.approvals({ runId, status: "pending" }) and client.resolveApproval(id,
 "approve" | "deny"), the /api/approvals or /v1/approvals routes, or the inspector.
 Steering (handle.steer(message), /api/runs/:id/steer, /v1/runs/:id/steer, WebChat

@@ -9,6 +9,11 @@ import type { Metadata } from "next";
 export interface BlogPost {
   slug: string;
   title: string;
+  /**
+   * A command or identifier inside the title, shown in code type on the post
+   * and the index. The title itself stays plain text for metadata and cards.
+   */
+  titleCode?: string;
   /** One-line summary — used on the index card and as the page description. */
   summary: string;
   /** ISO date. Sorted newest-first for display. */
@@ -34,7 +39,7 @@ export const posts: BlogPost[] = [
     summary:
       "Users move from onboarding to setup to everyday use to power use, on Free, Pro, Max or Ultra plans, and each stage needs a different agent. We built that around Glove with goals and rebuilds. Now Glove chooses the model, the compaction limits and the tools before every model request.",
     date: "2026-12-02",
-    readingTime: 8,
+    readingTime: 5,
     tags: ["glove-core", "foundry", "design"],
   },
   {
@@ -43,7 +48,7 @@ export const posts: BlogPost[] = [
     summary:
       "Grok Bot, Claude Duet, OpenAI Dots and Meta Muse arrived within a few months of each other. We rebuilt each one from Foundry primitives and deployed it on Kuiper. They share almost every part, and the first one taught us that agents are data.",
     date: "2026-10-24",
-    readingTime: 6,
+    readingTime: 7,
     tags: ["foundry", "kuiper", "examples"],
   },
   {
@@ -61,16 +66,17 @@ export const posts: BlogPost[] = [
     summary:
       "Fourteen things teams and coding agents keep hand-building on top of Glove, from reminder queues and approval tables to Playwright wrappers and prompt rebuilds, and the primitive that already does each one.",
     date: "2026-10-24",
-    readingTime: 10,
+    readingTime: 7,
     tags: ["primitives", "foundry", "guide"],
   },
   {
     slug: "from-foundry-dev-to-production",
     title: "From glove foundry dev to production",
+    titleCode: "glove foundry dev",
     summary:
       "Take the minimal Foundry starter to production on Kuiper: state on a persistent disk, a bearer-token authorizer, models through Kuiper's gateway, and the agent's runs in the dashboard. No Dockerfile.",
     date: "2026-10-24",
-    readingTime: 8,
+    readingTime: 5,
     tags: ["foundry", "kuiper", "deploy", "guide"],
   },
   {
@@ -79,7 +85,7 @@ export const posts: BlogPost[] = [
     summary:
       "glove-classifier brings System One models like TypeSafe's Jev to agents, REPLs, working environments, browsers and Foundry. Measured on a labelled inbox: 85% less agent context, higher accuracy, and customer data kept out of the agent.",
     date: "2026-09-25",
-    readingTime: 10,
+    readingTime: 6,
     tags: ["glove-classifier", "context", "privacy", "egress", "foundry", "benchmark"],
   },
   {
@@ -87,7 +93,7 @@ export const posts: BlogPost[] = [
     title: "Agents with browsers, sandboxes, and one managed daemon",
     summary: "How glove-execution extends the Glove family through capability mounts, and how Foundry hosts jobs and resource adapters on one Station.",
     date: "2026-09-23",
-    readingTime: 7,
+    readingTime: 4,
     tags: ["glove-execution", "foundry", "browsers", "sandboxes", "architecture"],
   },
   {
@@ -96,7 +102,7 @@ export const posts: BlogPost[] = [
     summary:
       "Goals, forms, and shared facts help conversational agents keep their objectives while people interrupt, answer early, and change their minds.",
     date: "2026-09-11",
-    readingTime: 5,
+    readingTime: 4,
     tags: ["memory", "goals", "forms", "realtime"],
   },
   {
@@ -114,7 +120,7 @@ export const posts: BlogPost[] = [
     summary:
       "Use glove-video for reusable creative direction, resumable shot flows, actual-video review, and gated delivery.",
     date: "2026-09-11",
-    readingTime: 5,
+    readingTime: 4,
     tags: ["video", "glove-video", "workflows"],
   },
   {
@@ -123,7 +129,7 @@ export const posts: BlogPost[] = [
     summary:
       "Introducing Glove Foundry: a file-routed, Effect-native application framework where agent systems are assembled from definitions and live instance data—and the work can be imagined at runtime.",
     date: "2026-08-29",
-    readingTime: 14,
+    readingTime: 6,
     tags: ["foundry", "release", "agents", "architecture"],
   },
   {
@@ -132,7 +138,7 @@ export const posts: BlogPost[] = [
     summary:
       "Building video rendering for agents — plus a fourth way to expose a capability, a verb for handing work over, and directories an agent may read but never edit. Six bugs that reported success, and what each one changed about the design.",
     date: "2026-08-07",
-    readingTime: 12,
+    readingTime: 10,
     tags: ["working-environment", "motion", "video", "engineering"],
   },
   {
@@ -141,16 +147,16 @@ export const posts: BlogPost[] = [
     summary:
       "Start with a loop that calls a function, then add one piece at a time — only when something breaks. Every primitive in the framework, in the order it earns its place.",
     date: "2026-08-07",
-    readingTime: 26,
+    readingTime: 24,
     tags: ["guide", "code-execution", "memory", "realtime", "images"],
   },
   {
     slug: "shipping-forms",
-    title: "Shipping Forms",
+    title: "Shipping forms",
     summary:
       "A collection primitive for conversations — the decisions behind it, and the five defects a fifty-cent agentic eval found that reading the code had not.",
     date: "2026-08-07",
-    readingTime: 11,
+    readingTime: 10,
     tags: ["memory", "forms", "evals", "design"],
   },
   {
@@ -159,7 +165,7 @@ export const posts: BlogPost[] = [
     summary:
       "Five examples, three avatar providers, and a run of bugs that every test suite passed through. Notes on the decisions that held and the ones the wire corrected.",
     date: "2026-08-07",
-    readingTime: 11,
+    readingTime: 9,
     tags: ["voice", "avatars", "livekit", "field-notes"],
   },
   {
@@ -168,7 +174,7 @@ export const posts: BlogPost[] = [
     summary:
       "What it takes to shoot the same model, carrying the same bag, in five places — and why agentic image generation is a workflow problem rather than a tool problem.",
     date: "2026-08-07",
-    readingTime: 7,
+    readingTime: 5,
     tags: ["images", "glove-image", "workflow"],
   },
   {
@@ -177,7 +183,7 @@ export const posts: BlogPost[] = [
     summary:
       "Realtime voice and avatars, agentic image generation, a working environment that can look at what it made, and memory that knows what to withhold.",
     date: "2026-08-07",
-    readingTime: 9,
+    readingTime: 6,
     tags: ["release", "voice", "images", "working-environment", "memory"],
   },
 ];

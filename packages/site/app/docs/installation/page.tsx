@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Installation",
+export const metadata = docsMetadata("/docs/installation", {
   description:
     "Which Glove packages to install for which shape of app, plus model providers and environment variables.",
-};
+});
 
 export default function InstallationPage() {
   return (
@@ -175,7 +175,7 @@ npm install glove-react glove-next zod`}
             </td>
           </tr>
           <tr>
-            <td>A measured, enforced egress boundary</td>
+            <td>A measured, enforced egress boundary (deprecated)</td>
             <td>
               <code>glove-egress</code>
             </td>
@@ -321,7 +321,7 @@ export const model = createAdapter({
               <code>GEMINI_API_KEY</code>
             </td>
             <td>
-              <code>gemini-2.5-flash</code>
+              <code>gemini-3.6-flash</code>
             </td>
           </tr>
           <tr>

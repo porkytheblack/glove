@@ -319,6 +319,7 @@ export default defineConfig({
           <tr><td><code>execution.pollIntervalMs</code></td><td><code>100</code></td><td>Queue polling interval.</td></tr>
           <tr><td><code>execution.idlePollIntervalMs</code></td><td><code>1000</code></td><td>Deprecated; accepted but not forwarded (the daemon owns idle backoff).</td></tr>
           <tr><td><code>observability.maxEvents</code></td><td><code>10000</code></td><td>Size of the in-memory event buffer.</td></tr>
+          <tr><td><code>observability.modelRequests</code></td><td><code>true</code></td><td>Record what each model request was sent (system prompt, messages, runtime context, tools). Set <code>false</code> for systems that must not keep prompts in the event log.</td></tr>
         </tbody>
       </table>
       <p>

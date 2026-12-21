@@ -32,7 +32,7 @@ export function buildFoundryLlmsTxt(): string {
     "- Source: https://github.com/porkytheblack/glove/tree/main/packages/glove-foundry",
     "- Canonical example: https://github.com/porkytheblack/glove/tree/main/examples/foundry-agent",
     "- Layered assistant example (interactor + workers + voice): https://github.com/porkytheblack/glove/tree/main/examples/foundry-layered-assistant",
-    "- Rebuilds of always-on agent products, each a runnable example with an illustrated build: Grok Bot (examples/foundry-bot-crew), Claude Duet (examples/foundry-proactive-partner), OpenAI Dots (examples/foundry-standing-agents).",
+    "- Rebuilds of always-on agent products, each a runnable example with an illustrated build: Grok Bot (examples/foundry-bot-crew), Claude Duet (examples/foundry-proactive-partner), OpenAI Dots (examples/foundry-standing-agents), Meta Muse (examples/foundry-personal-agent).",
     "- Agent skill: https://github.com/porkytheblack/glove/blob/main/.claude/skills/glove-foundry/SKILL.md",
     "",
   ];
@@ -160,13 +160,33 @@ export default defineAgent({
 \`\`\`
 
 Every assembly field is a literal or a resolver (agent, ctx) => value | Promise.
-Fields: description, tags, components, store, model, systemPrompt, displayManager,
-serverMode, maxRetries, maxConsecutiveErrors, compactionLimit,
-compactionInstructions, maxTurns, enableToolResultSummary, tools, hooks, skills,
-subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
-function), subscribers, layers, calls, schedules, playbooks, mesh,
-workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
-spawn(agent, ctx, message), run(agent, ctx), mcpAdapter, accountSessions.
+Fields: description, tags, components, store, toolCallIds, model, systemPrompt,
+displayManager, serverMode, runTimeoutMs, maxConcurrentRuns, maxRetries,
+maxConsecutiveErrors, compactionLimit, compactionInstructions, maxTurns,
+enableToolResultSummary, filterTools, tools, hooks, skills, subagents, delegates,
+durableSubagents, eventDelivery, prepareEvent, builtins, answerWaitMs, memory,
+goals, facts, forms, contextProviders, inboxes (always a function), subscribers,
+layers, calls, schedules, playbooks, mesh, workingEnvironment, repl,
+configure(agent, ctx), build(agent, ctx), spawn(agent, ctx, message),
+run(agent, ctx), mcpAdapter, accountSessions. (id and handler are deprecated.)
+Per request: model can resolve to a function (model: () => () => (urgent() ? fast
+: thorough)) that Glove asks before every model request; maxTurns,
+compactionLimit and compactionInstructions can resolve to functions read each
+time they are needed (types PerRequest<T>, FoundryPerRequestResolver<T>).
+Subagents without their own model follow the parent's, per-request function
+included. filterTools: (tools, ctx, run) => kept (or a list of them) narrows
+every model request's tools, built-ins included, after each tool's include and
+its group's filter; REPL programmatic tools follow it too. include / filter also
+exist on app-backed MCP, defineMcp, memory surfaces, defineFacts and mesh.
+toolCallIds: a factory given { definitionId, agentId, conversationId,
+workspaceId } returning a ToolCallIdAdapter; each tool call gets a uid
+(call.uid in the tool, approval.toolCallUid) that is the same after a restart.
+Without it: the application's toolCallIds, then a conversation store that
+implements newToolCallUid, then random tc_ ids.
+prepareEvent(event, ctx) runs just before a text turn sees an addressed event:
+return { say } to replace its content with current facts or { suppress } to
+finish it unseen; a throw withholds it and the runtime retries after a delay
+that doubles from 1 s to 5 minutes.
 An agent definition never declares request input/output — Foundry owns
 FoundryRequest/FoundryResult.
 
@@ -175,10 +195,14 @@ workspaceId, runId, request, agentInstance, conversation, activations, data,
 message (native Glove Message), messageInput, messageText, history, messages,
 installations, store, subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
-identity ids, request, message, history, glove, emit, signal, installations,
-onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
-goals/facts/forms handles — but not agentInstance, conversation, data, store or
-controls (use ctx.emit instead of controls.emit there). A run handler executes
+identity ids, request, message, history, glove, emit, signal, agentInstance,
+conversation, data, installations, events, delegations, onCleanup,
+invoke(callName, input), onDelegationUpdate, onMeshMessage, onEvent(handler,
+match?), eventTurn, workingEnvironment, vfs, repl and goals/facts/forms handles —
+but not activations, store or controls (use ctx.emit instead of controls.emit
+there). onEvent takes addressed events (agent messages, transmissions) one at a
+time; only handled.ack() consumes one, and an unacknowledged event stays pending
+for a later run. A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
 normal loop.
 
@@ -281,7 +305,7 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 
 | Tool | Purpose |
 | glove_foundry_spawn | Invoke an agent now ({ definitionId?, agentId?, conversationId?, message, payload? }) |
-| glove_foundry_schedule | Create a future/recurring activation; timing { kind: "at", at } / { kind: "after", duration } / { kind: "every", interval } / { kind: "cron", expression, timezone? } |
+| glove_foundry_schedule | Create a future/recurring activation; timing { kind: "at", at } / { kind: "after", duration } / { kind: "every", interval, misfire? } / { kind: "cron", expression, timezone?, misfire? } |
 | glove_foundry_schedules | list / update / pause / resume / cancel this instance's activations |
 | glove_foundry_sleep | Record a wake-up for the same instance + conversation ({ kind: "for", duration } or { kind: "until", at } in UTC ISO with Z); the current run ends and a new run starts at wake time |
 | glove_foundry_background | Queue a run on the same instance + conversation; with reconvene (default true) it waits up to 60 s and posts a resolved background.reconvene item to the shared inbox (it does not wake the conversation) |
@@ -292,11 +316,25 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 | glove_foundry_tasks | List or create shared tasks |
 | glove_foundry_environment | List non-secret environment metadata |
 
+builtins on defineAgent decides which of these (and the delegation, messaging and
+glove_mesh_* tools) a run gets: { block }, { allow } (or a bare list) or
+{ filter: (tool) => boolean } over { name, group, workspaceWide }; names may end
+in *. FOUNDRY_BUILTIN_TOOLS lists them; builtinAllowed(policy) and
+isFoundryBuiltin(name) test names.
+
 Durations: "30s", "20m", "2h", or Effect forms like "20 minutes".
 defineSchedule({ name, description?, timing, message, payload?, enabled? }) values
 returned from the schedules resolver are reconciled into persisted activations
 (see the Automations page of the inspector, GET /api/activations). Activations are
 persisted before arming and reconstructed on startup with a durable adapter.
+Occurrences are durable: each one that comes due is journalled
+(GET /api/schedule-occurrences, client.scheduleOccurrences({ activationId,
+workspaceId, agentId, status })) before it is handed to the conversation, so a
+crash does not lose it; delivery is at least once, so key side effects on
+request.source.occurrenceId.
+Recurring timings take misfire: "fire-once" (default: deliver the earliest
+missed occurrence, fold the rest into it), "catch-up" (deliver every missed one)
+or "skip" (record occurrences more than 60 s late as skipped).
 Never use setTimeout for agent work.
 
 ## 9. Conversations and shared work
@@ -455,7 +493,15 @@ Accept: text/event-stream), GET|PUT|DELETE /api/installations, GET /api/approval
 GET|POST /api/approvals/:id, /api/workspaces/:id/entries|inbox|tasks|environment,
 /api/playbook-subscriptions, /api/activations, /api/transmissions,
 POST /api/transmissions/:routeId/fire, /api/accounts, /api/routes, /api/bindings,
-/api/application-connections, /api/capabilities, /api/surfaces.
+/api/application-connections, /api/capabilities, /api/surfaces,
+GET /api/schedule-occurrences, POST /api/events ({ target: { agentId,
+conversationId }, event, policy? } → 202 AgentMessageReceipt; client.emitEvent),
+GET /api/agent-instances/:id/subagents, POST /api/agent-instances/:id/subagents/:name
+[/messages|/archive|/resume|/purge], GET …/subagents/:name/data
+(client.subagents(parentId), client.subagent(parentId, name).ensure|send|data|
+archive|resume|purge), GET /api/threads, GET /api/threads/:id,
+POST /api/threads/:id/messages|take-over|held/:messageId (client.threads,
+thread, meshHumanMessage, meshTakeOver, releaseMeshMessage).
 Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
@@ -524,8 +570,14 @@ attachments, Stop and Redirect), Runs (filters in the URL: ?status=&source=&q=),
 a run opened like browser DevTools (Network: each model request with the system
 prompt, messages, runtime context/memory and tools it was sent, and each tool
 call with input, result and approval; Console: levelled log; Context: what the
-agent had; Summary; URL state ?tab=&item=&pane=), Automations, Integrations,
-Workspaces. ⌘K search, j/k navigation, 1-4 run views, c to start a run. Events stream from /api/events;
+agent had; Composition: each assembly step with its time and every tool under
+the step or installation that added it; Queues: everything that crossed the
+run's boundary (inbound, transmission follow-ups, delegation updates, agent and
+mesh messages, live deliveries, resolved inbox items); Call chain: the runs this
+one came from and the runs it started; Summary; URL state ?tab=&item=&pane=),
+Automations, Integrations, Workspaces. ⌘K search, j/k navigation, 1-7 run
+views, c to start a run. observability.modelRequests: false keeps model request
+contents out of /api/events. Events stream from /api/events;
 custom sinks use defineSubscriber or a FoundryObservabilityAdapter. Use
 controls.emit({ type, data }) for safe work notes; never emit secrets or hidden
 reasoning. The event envelope carries the definition id and run id (not instance,
@@ -592,11 +644,11 @@ process builds its own. Run one controller per data store.
 
 ## 17. Application, config and security
 
-defineApplication({ name, data, conversationStore, accounts, routes, bindings,
-requestAuthorization, provisioner, services, daemon }).
+defineApplication({ name, data, conversationStore, toolCallIds, accounts, routes,
+bindings, requestAuthorization, provisioner, approvals, mesh, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
-observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
+observability: { maxEvents, modelRequests }, branding, strictFileRoutes }) — unknown keys are
 rejected. Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback

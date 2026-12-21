@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Classifier Models",
+export const metadata = docsMetadata("/docs/classifier", {
   description:
     "Fast, calibrated, typed decisions for Glove — TypeSafe's Jev or any classifier behind one adapter, with an LLM fallback, confidence-gated cascades, and agent tools.",
-};
+});
 
 export default function ClassifierPage() {
   return (

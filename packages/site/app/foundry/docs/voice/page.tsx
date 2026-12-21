@@ -23,7 +23,7 @@ export default function VoicePage() {
 
       <VoiceCallStory />
 
-      <p>For workers owned by each parent instance, see <Link href="/foundry/docs/durable-subagents">durable subagents</Link>: identity, provisioning, inheritance, direct messages and event delivery. The <Link href="/foundry/docs/durable-subagents/realtime-example">realtime front and researcher walkthrough</Link> applies those primitives in a running application.</p>
+      <p>The work a call hands off can also go to a <Link href="/foundry/docs/durable-subagents">durable subagent</Link>: a worker the agent owns that keeps its identity and data from one call to the next. The <Link href="/foundry/docs/durable-subagents/realtime-example">realtime front and researcher walkthrough</Link> pairs a live front with one.</p>
 
       <h2 id="define">Define the call</h2>
       <p>

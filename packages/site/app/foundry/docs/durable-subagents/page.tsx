@@ -198,8 +198,8 @@ await workerHandle.send("Handle this update promptly.", {
     <p>Use <code>client.emitEvent</code>, <code>runtime.emitEvent</code> or the Foundry messaging tool for durable acceptance. A direct <code>glove.emitEvent</code> call inside a process does not create a Foundry journal record. Optional live mesh transport has its own configuration and is not required here. See <Link href="/docs/runtime-context">runtime context and spontaneous events</Link> for the native primitives.</p>
 
     <h2 id="on-event">Take events in a handler</h2>
-    <p>A custom <code>handler</code> or <code>run</code> that never runs the default turn has every event that started the run acknowledged when it returns. To handle addressed events yourself (agent messages and transmissions, not delegation, mesh or approval deliveries), register <code>context.onEvent</code>: then nothing but your <code>ack()</code> consumes them.</p>
-    <CodeBlock filename="agents/notifier/agent.ts" language="typescript" code={`async handler(context) {
+    <p>A custom <code>run</code> that never runs the default turn has every event that started the run acknowledged when it returns. To handle addressed events yourself (agent messages and transmissions, not delegation, mesh or approval deliveries), register <code>context.onEvent</code>: then nothing but your <code>ack()</code> consumes them.</p>
+    <CodeBlock filename="agents/notifier/agent.ts" language="typescript" code={`async run(agent, context) {
   const stop = context.onEvent(async (handled) => {
     // handled.id is the journal id: the same on every redelivery.
     if (await notices.alreadySent(handled.id)) return handled.ack();

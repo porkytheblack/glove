@@ -164,7 +164,7 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "The model adapter for language model communication, or a sync function that returns one. The function is called before every model request (each turn, each step between tools, and compaction's summary request), and the adapter it returns is given the system prompt first. Required.",
           ],
           [
-            "displayManager",
+            "displayManager?",
             "DisplayManagerAdapter",
             "The display manager adapter for UI slot management. Optional; defaults to a new DisplayManager.",
           ],
@@ -184,6 +184,11 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Maximum number of retries for failed tool executions. Passed to the Executor.",
           ],
           [
+            "maxConsecutiveErrors?",
+            "number",
+            "Accepted in the config (Foundry passes it through from an agent definition), but glove-core 4.11 does not read it: it has no effect on the loop today.",
+          ],
+          [
             "compaction_config",
             "CompactionConfig | (() => CompactionConfig)",
             "Configuration for automatic context window compaction, or a sync function that returns it. The function is called each time a setting is read: the turn limit before every model call, the token limit after each response, and the instructions when compaction runs. Required.",
@@ -197,6 +202,11 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "toolCallIds?",
             "ToolCallIdAdapter",
             "Where tool call uids come from: { newToolCallUid(call) }. Without it the store is asked, if it implements newToolCallUid; otherwise uids are random. See Tool call identity.",
+          ],
+          [
+            "events?",
+            "GloveEventsConfig",
+            "How events from emitEvent are handled: { queue?, policy?, formatter?, userActivityWindowMs?, deferTimeoutMs? }. queue is where events wait (in-memory by default); policy decides what an idle agent does with one (\"wake\" | \"defer\" | \"drop\"); formatter turns queued events into a message (escaped <event> XML by default); userActivityWindowMs is how long notifyUserActivity counts the user as present (default 15000); deferTimeoutMs is how long a deferred event waits before it wakes the agent (default 60000; Infinity holds it). See Runtime Context → Events.",
           ],
         ]}
       />
@@ -336,8 +346,8 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I) => boolean)",
-            "Gate the tool behind a permission check. Pass true to gate every call. Pass (input) => boolean to gate per-call — return true to require a check for that input, false to skip (e.g. read-only commands). When the gate is on, the store is consulted via getPermission(name, input) and a permission_request slot is pushed via handOver. Defaults to false.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>)",
+            "Gate the tool behind a permission check. Pass true to gate every call. Pass (input, call) => boolean | Promise<boolean> to gate per-call — it is awaited on every call; resolve true to require a check for that input, false to skip (e.g. read-only commands). call identifies the call being checked ({ uid, id?, name }). When the gate is on, the store is consulted via getPermission(name, input) and a permission_request slot is pushed via handOver; its input carries toolCallUid. Defaults to false.",
           ],
           [
             "unAbortable?",
@@ -351,7 +361,7 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
           ],
           [
             "include?",
-            "(tool: GloveFoldArgs<I>, context: { messages, signal }) => boolean | Promise<boolean>",
+            "(tool: GloveFoldArgs<I>, context: { messages, tools, signal }) => boolean | Promise<boolean>",
             "Decide before each model request whether the tool is offered; absent means always. Re-evaluated before every model call, including between tool steps. Runs before filterTools, which can narrow further but not bring the tool back. A tool left out of a request is refused if the model calls it.",
           ],
           [
@@ -1396,7 +1406,15 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
   | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string; call_uid?: string }
   | { type: "subagent_completed"; name: string; status: "success" | "error";
       message?: string; call_id?: string; call_uid?: string }
-  | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" };`}
+  | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" }
+  // Resolved runtime context snapshots (see Runtime Context)
+  | { type: "runtime_context"; messages: Array<Message>; delivery?: "iteration" | "request" | "history" }
+  // Events from emitEvent (see Runtime Context → Events)
+  | { type: "event_received"; id: string; source: string; kind?: string;
+      disposition: "queued" | "woke" | "deferred" | "dropped" | "duplicate"; preview?: string }
+  | { type: "event_injected"; ids: string[]; phase: "loop" | "request" | "wake" }
+  | { type: "event_dropped"; id: string; reason: "policy" | "expired" }
+  | { type: "event_wake_failed"; ids: string[]; message: string };`}
         language="typescript"
       />
 
@@ -1499,6 +1517,31 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "inbox_injected",
             "Agent",
             'Resolved inbox items were saved to history for the model to read: ids, tags, and phase ("request" before a request\'s message, "loop" at a tool-step boundary).',
+          ],
+          [
+            "runtime_context",
+            "Glove",
+            'Runtime context providers were read: messages is the resolved snapshot, delivery names which providers ("iteration", "request" or "history"); absent for an unfiltered read.',
+          ],
+          [
+            "event_received",
+            "Glove",
+            'emitEvent took an event: id, source, kind, preview (the start of its text), and disposition — "queued", "woke", "deferred", "dropped" or "duplicate".',
+          ],
+          [
+            "event_injected",
+            "Glove",
+            'Queued events were saved to history: ids and phase — "loop" at a tool-step boundary, "request" before a request\'s message, "wake" as the message that started a turn of their own.',
+          ],
+          [
+            "event_dropped",
+            "Glove",
+            'An event was discarded: reason "policy" or "expired".',
+          ],
+          [
+            "event_wake_failed",
+            "Glove",
+            "A turn started for queued events failed: ids and the error message.",
           ],
         ]}
       />
@@ -2024,8 +2067,8 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I, call?: ToolCallContext) => boolean)",
-            "Permission gate. boolean applies to every call; (input, call) => boolean runs on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>)",
+            "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
           ],
           [
             "unAbortable?",
@@ -3003,7 +3046,7 @@ const total = await store.getTokenConsumption?.();`}
           ["anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-4-20250514"],
           ["openrouter", "OPENROUTER_API_KEY", "anthropic/claude-sonnet-4"],
           ["vercel", "AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN)", "anthropic/claude-sonnet-4"],
-          ["gemini", "GEMINI_API_KEY", "gemini-2.5-flash"],
+          ["gemini", "GEMINI_API_KEY", "gemini-3.6-flash"],
           ["minimax", "MINIMAX_API_KEY", "MiniMax-M2.5"],
           ["kimi", "MOONSHOT_API_KEY", "kimi-k2.5"],
           ["glm", "ZHIPUAI_API_KEY", "glm-4-plus"],

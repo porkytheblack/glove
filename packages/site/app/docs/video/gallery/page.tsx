@@ -1,11 +1,12 @@
 import { CodeBlock } from "@/components/code-block";
 import { videoBrandGallery } from "@/lib/video-brand-gallery-data";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
+export const metadata = docsMetadata("/docs/video/gallery", {
   title: "Aethel — an agent-directed video campaign",
   description:
     "A recorded glove-video campaign: recurring model references, three locations, provider fallbacks, full-clip reviews, a sequence delivery gate, and reconciled spend.",
-};
+});
 
 type Attempt = (typeof videoBrandGallery.attempts)[number];
 

@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Glove for LLMs",
+export const metadata = docsMetadata("/docs/llms", {
   description:
     "llms.txt, llms-full.txt and the agent skill — how to give a coding model accurate knowledge of Glove.",
-};
+});
 
 export default function LlmsPage() {
   return (

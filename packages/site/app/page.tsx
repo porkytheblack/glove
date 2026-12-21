@@ -214,7 +214,7 @@ const paths: Path[] = [
     href: "/docs/getting-started",
     cta: "Quickstart",
     hue: "#5c4a2a",
-    code: "pnpm add glove-core glove-react",
+    code: "pnpm add glove-react glove-next zod",
   },
   {
     label: "Add one capability",
@@ -227,7 +227,7 @@ const paths: Path[] = [
   },
 ];
 
-type Link = { name: string; href: string; badge?: "new" | "beta" };
+type Link = { name: string; href: string; badge?: "new" | "beta" | "deprecated" };
 type Group = {
   name: string;
   line: string;
@@ -295,7 +295,7 @@ const groups: Group[] = [
       { name: "Working environment", href: "/docs/working-environment" },
       { name: "Code execution", href: "/docs/code-execution" },
       { name: "Classifier models", href: "/docs/classifier" },
-      { name: "Egress control", href: "/docs/egress", badge: "beta" },
+      { name: "Egress control", href: "/docs/egress", badge: "deprecated" },
     ],
   },
   {

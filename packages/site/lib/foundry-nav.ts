@@ -25,7 +25,6 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "Agents are data",
         href: "/foundry/docs/agents-are-data",
-        badge: "new",
         summary: "A definition is everything a kind of agent could be; each agent, its name, job, apps and teammates are instance data. What goes where, and the mistakes that come from one definition per agent.",
       },
       {
@@ -36,13 +35,11 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "Tutorial: first agent system",
         href: "/foundry/docs/tutorial",
-        badge: "new",
         summary: "Build a support agent step by step: a tool, an installed app, instances, conversations, a schedule, an approval, and an OpenAI SDK client.",
       },
       {
         label: "Project structure",
         href: "/foundry/docs/project-structure",
-        badge: "new",
         summary: "Every file convention, how filenames become ids, foundry.application.ts vs foundry.config.ts, generated route types and the ESLint preset.",
       },
     ],
@@ -58,6 +55,7 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "defineAgent & assembly",
         href: "/foundry/docs/composition",
+        badge: "new",
         summary: "Every defineAgent field, the value-or-resolver rule, the assembly context, and configure/build/run lifecycle hooks.",
       },
       {
@@ -79,24 +77,27 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "Layered agents",
         href: "/foundry/docs/layered-agents",
-        badge: "new",
         summary: "Split an assistant by speed, context and duration: an interactor that talks and remembers, workers that do the work, delegates that hand off and hear back.",
       },
       {
         label: "Durable subagents",
         href: "/foundry/docs/durable-subagents",
-        badge: "new",
         summary: "Persistent workers owned by each parent instance: definitions, slots, provisioning, inheritance, memory/app permissions, messaging, delegation, delivery policies and data lifecycle.",
+      },
+      {
+        label: "Durable subagents: worked example",
+        href: "/foundry/docs/durable-subagents/realtime-example",
+        summary: "A runnable realtime front with a long-running durable researcher: explicit inheritance, restricted apps, direct messages, task delegation, delivery policies and restart verification.",
       },
       {
         label: "Voice agents",
         href: "/foundry/docs/voice",
-        badge: "new",
         summary: "Run an agent as a live call with voiceCall: rooms, the tools a call may use, and delegation results spoken at the next pause.",
       },
       {
         label: "Multi-agent systems",
         href: "/foundry/docs/multi-agent",
+        badge: "new",
         summary: "Every way agents work together: delegates, durable subagents, subagents, typed calls, spawn, the mesh Foundry hosts, client fan-out and coordination through shared work.",
       },
     ],
@@ -107,31 +108,26 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "Rebuilds",
         href: "/foundry/docs/rebuilds",
-        badge: "new",
         summary: "Grok Bot, Claude Duet, OpenAI Dots and Meta Muse rebuilt from Foundry primitives and deployed on Kuiper: how the four shapes compare and what they share.",
       },
       {
         label: "Grok Bot",
         href: "/foundry/docs/rebuilds/grok-bot",
-        badge: "new",
         summary: "One bot definition and every bot as data: sibling bots each started by their own requests, bots that name themselves from their job, Gmail and Linear connected as Foundry apps with the person's accounts and read in code, routines on a schedule or on new mail, group chats with no host, handoffs over the mesh, one shared computer and skills.",
       },
       {
         label: "Claude Duet",
         href: "/foundry/docs/rebuilds/claude-duet",
-        badge: "new",
         summary: "A proactive partner in one thread: connected Gmail and Calendar read in code, new mail as it lands, a morning brief and quiet check-ins on schedules, approvals before it sends, pays, signs or deletes, a guard on everything outbound, voice, and its own computer.",
       },
       {
         label: "OpenAI Dots",
         href: "/foundry/docs/rebuilds/openai-dots",
-        badge: "new",
         summary: "A dot you name, holding your ongoing responsibilities: a connected mailbox, read-only proactive research, Custom Rules (allow, ask, block) and an auto-review before every action, its own computer, the app, Slack and calls, and specialist dots as instances.",
       },
       {
         label: "Meta Muse",
         href: "/foundry/docs/rebuilds/meta-muse",
-        badge: "new",
         summary: "A personal agent in the app and on WhatsApp: connected apps at the access the person chooses, its own computer behind a separate Sentinel, logins it never sees, one-time cards, approvals, long work, forgetting, and a log of what it did and plans.",
       },
     ],
@@ -182,7 +178,6 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "OpenAI-compatible API",
         href: "/foundry/docs/openai-compatible",
-        badge: "new",
         summary: "Point any OpenAI SDK at Foundry: /v1/chat/completions and /v1/responses backed by durable instances and conversations.",
       },
       {
@@ -199,25 +194,21 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "Durability",
         href: "/foundry/docs/durability",
-        badge: "new",
         summary: "What Foundry guarantees when a process dies, the journal-first and at-least-once model, what to make idempotent, and how to back it with PostgreSQL, Redis, MongoDB or DynamoDB.",
       },
       {
         label: "Persistence",
         href: "/foundry/docs/persistence",
-        badge: "new",
         summary: "The four things to persist separately — runtime data, transcripts, memory and the VFS — on PostgreSQL or another database, or on files for one host.",
       },
       {
         label: "Next.js integration",
         href: "/foundry/docs/nextjs",
-        badge: "new",
         summary: "Add Foundry to an existing Next.js app: the generated layout, the typed client, route handlers and FOUNDRY_URL.",
       },
       {
         label: "Deploy on Kuiper",
         href: "/foundry/docs/kuiper",
-        badge: "new",
         summary: "Deploy a Foundry folder with no Dockerfile: the /data disk, secrets, the model gateway, browsers, sandboxes, email, and the agent's runs in the Kuiper dashboard.",
       },
       {
@@ -233,13 +224,11 @@ export const foundrySections: FoundryNavSection[] = [
       {
         label: "API reference",
         href: "/foundry/docs/reference",
-        badge: "new",
         summary: "Every export of glove-foundry and its subpaths, the built-in agent tools, HTTP endpoints, CLI flags and config keys in one place.",
       },
       {
         label: "FAQ & troubleshooting",
         href: "/foundry/docs/faq",
-        badge: "new",
         summary: "Why a tool is missing, why state reset, why the server refuses to bind, and other questions people ask in their first week.",
       },
     ],

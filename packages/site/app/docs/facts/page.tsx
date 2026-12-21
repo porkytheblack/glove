@@ -1,9 +1,11 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
+export const metadata = docsMetadata("/docs/facts", {
   title: "Shared facts and preparation",
-  description: "Retain early evidence and prepare goals and forms with scoped, source-linked model inference.",
-};
+  description:
+    "Retain early evidence and prepare goals and forms with scoped, source-linked model inference.",
+});
 
 export default function FactsPage() {
   return <div className="docs-content">

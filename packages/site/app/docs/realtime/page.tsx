@@ -1,10 +1,7 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Realtime Agents",
-  description:
-    "Run a Glove agent on OpenAI Realtime, Gemini Live, GPT-Live or ElevenLabs Realtime with its tools, permissions, store, context and goals intact.",
-};
+export const metadata = docsMetadata("/docs/realtime");
 
 export default function RealtimePage() {
   return (
@@ -61,7 +58,8 @@ const agent = new Glove({
 const session = new RealtimeSession({
   agent,
   compaction: { contextLimit: 24_000 },
-  permissions: async ({ tool, input }) => confirmWithSupervisor(tool, input),
+  // call.uid is the id the tool's do() gets if this is allowed: store it with the decision.
+  permissions: async ({ tool, input, call, signal }) => confirmWithSupervisor(tool, input, { callUid: call.uid, signal }),
 });
 
 session.on("audio", (pcm, format) => speaker.play(pcm, format.sampleRate));
@@ -174,7 +172,13 @@ camera.on("frame", (jpeg) => session.sendVideoFrame(jpeg));`}
           (the display stack&apos;s <code>permission_request</code>),{" "}
           <code>&quot;deny&quot;</code>, <code>&quot;allow&quot;</code>, or a
           function. The default is <code>&quot;deny&quot;</code> for a{" "}
-          <code>serverMode</code> agent.
+          <code>serverMode</code> agent. A policy function receives{" "}
+          <code>{"{ tool, input, signal, call }"}</code>: <code>signal</code>{" "}
+          aborts when the call is cancelled or the session stops, and{" "}
+          <code>call</code> is the call being asked about (
+          <code>{"{ uid, id?, name }"}</code>), whose <code>uid</code> is the one
+          the tool&apos;s <code>do</code> is given if it is allowed. See{" "}
+          <a href="/docs/core#tool-call-identity">Tool call identity</a>.
         </li>
         <li>
           <strong>

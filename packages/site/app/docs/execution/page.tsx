@@ -1,9 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Browsers & Sandboxes",
-  description: "Mount browser scripting and persistent sandbox capabilities on Glove agents, with optional shared Station hosting in Foundry.",
-};
+export const metadata = docsMetadata("/docs/execution", {
+  description:
+    "Mount browser scripting and persistent sandbox capabilities on Glove agents, with optional shared Station hosting in Foundry.",
+});
 export default function ExecutionPage() {
   return <article className="docs-content">
     <h1>Browsers &amp; sandboxes</h1>

@@ -41,8 +41,10 @@ const surfaceFields: Field[] = [
   { name: "delegates", type: "(string | { agent, description? })[]", lazy: "yes", purpose: "Sibling agents, by route, that this one hands work to and hears back from. Adds glove_foundry_delegate and glove_foundry_reply; see Layered agents." },
   { name: "durableSubagents", type: "Record<string, { agent, inherit?, eventDelivery?, cleanup? }>", lazy: "no", purpose: "Named persistent workers owned by each instance. Reuse imported or inline definitions; supports messaging, delegation and restricted inheritance. See Durable subagents." },
   { name: "eventDelivery", type: "{ whenIdle?: 'wake' | 'defer', deferTimeoutMs?: number }", lazy: "no", purpose: "Default idle delivery policy for the addressed event journal. Durable slots and individual sends can override it." },
+  { name: "prepareEvent", type: "(event: AgentEvent, ctx: { runId, definitionId, agentId, conversationId, workspaceId, eventRecordId, signal }) => { say } | { suppress } | Promise", lazy: "own signature", purpose: "Reads current facts just before a text turn sees an addressed event, whether it starts the run or joins a turn already going. { say } replaces the event's content, { suppress } finishes it unseen, and a throw withholds it; the runtime delivers a withheld event again after a delay that doubles from 1 s to 5 minutes. See Durable subagents." },
   { name: "runTimeoutMs / maxConcurrentRuns", type: "positive integers", lazy: "no", purpose: "Per-definition run deadline and concurrent-run limit; reserve runtime capacity for responsive fronts." },
   { name: "answerWaitMs", type: "number", lazy: "no", purpose: "When working on a delegated task, how long glove_foundry_ask waits in the same run before it suspends. Default 90 000." },
+  { name: "builtins", type: "string[] | { allow } | { block } | { filter: (tool) => boolean }", lazy: "yes", purpose: "Which built-in tools (glove_foundry_*, delegation, glove_mesh_*) a run gets. Names may end in *; filter sees { name, group, workspaceWide }. Withheld tools are never offered, and the controller refuses commands only a withheld tool could send. Default: all of them. See Tools, MCP & memory." },
   { name: "memory", type: "(defineMemory | configureMemory(...))[]", lazy: "yes", purpose: "Memory profiles to mount. Each must also be in components." },
   { name: "goals / facts / forms", type: "defineGoals / defineFacts / defineForms", lazy: "yes", purpose: "Guidance runners; handles appear on the execution context." },
   { name: "contextProviders", type: "RuntimeContextProvider[]", lazy: "yes", purpose: "Transient context re-read before each model iteration." },
@@ -52,7 +54,7 @@ const surfaceFields: Field[] = [
   { name: "calls", type: "defineCall(...)[]", lazy: "yes", purpose: "Typed functions, exposed as tools unless exposeToAgent: false; callable with ctx.invoke." },
   { name: "schedules", type: "defineSchedule(...)[]", lazy: "yes", purpose: "Desired recurring work, reconciled into activations every run." },
   { name: "playbooks", type: "composePlaybook(...)[]", lazy: "yes", purpose: "Inbound-event policy persisted on the instance. Omit to keep the instance's own playbooks." },
-  { name: "mesh", type: "true | { peers?, waitMs?, mount? } | { adapter: MeshAdapter, identity?, delivery?, whenIdle? }", lazy: "no", purpose: "Messaging between agents that already exist as instances. true or options: Glove Mesh hosted by Foundry, the glove_mesh_* tools, to message the other agents in the workspace by instance id; peers(self, peer) narrows who it can reach, waitMs is how long a blocking send waits in the run (default 90 000), mount(ctx) decides per run whether the tools are mounted. A value with an adapter is the raw glove-mesh transport. For workers an agent owns, use delegates or durableSubagents. See Multi-agent." },
+  { name: "mesh", type: "true | { peers?, waitMs?, mount?, include?, filter? } | { adapter: MeshAdapter, identity?, delivery?, whenIdle? }", lazy: "no", purpose: "Messaging between agents that already exist as instances. true or options: Glove Mesh hosted by Foundry, the glove_mesh_* tools, to message the other agents in the workspace by instance id; peers(self, peer) narrows who it can reach, waitMs is how long a blocking send waits in the run (default 90 000), mount(ctx) decides per run whether the tools are mounted, and include/filter choose which mounted mesh tools each model request is offered. A value with an adapter is the raw glove-mesh transport. For workers an agent owns, use delegates or durableSubagents. See Multi-agent." },
   { name: "workingEnvironment", type: "defineWorkingEnvironment(...)", lazy: "yes", purpose: "Persistent VFS and named scripts." },
   { name: "repl", type: "defineRepl(...)", lazy: "yes", purpose: "One JavaScript, Python or Lisp REPL, optionally with programmatic tool calling." },
 ];
@@ -230,6 +232,7 @@ type FoundryResolver<T, TInput> =
         <code>configure</code>, <code>spawn</code>, <code>run</code> and call handlers receive a{" "}
         <code>FoundryExecutionContext</code> instead. It shares the identity and message
         fields (<code>definitionId</code> through <code>messages</code>, <code>request</code>,{" "}
+        <code>agentInstance</code>, <code>conversation</code>, <code>data</code>,{" "}
         <code>installations</code>) and adds:
       </p>
       <table>
@@ -241,17 +244,22 @@ type FoundryResolver<T, TInput> =
           <tr><td><code>invoke(name, input)</code></td><td>Call one of this run&apos;s <code>calls</code>; input and output are validated</td></tr>
           <tr><td><code>onDelegationUpdate(handler)</code></td><td>Take delegation results and questions inside this run while it stays live, instead of Foundry starting a new run for each. Returns <code>stop()</code>. <Link href="/foundry/docs/voice"><code>voiceCall</code></Link> uses it.</td></tr>
           <tr><td><code>onMeshMessage(handler)</code></td><td>Take mesh messages for this conversation (replies and questions from other agents) inside this run while it stays live, instead of Foundry starting a new run for each. Returns <code>stop()</code>. <Link href="/foundry/docs/voice"><code>voiceCall</code></Link> uses it.</td></tr>
+          <tr><td><code>onEvent(handler, match?)</code></td><td>Take addressed events (agent messages and transmissions; not delegation, mesh or approval deliveries) one at a time, both those that started the run and those that arrive while it is registered, optionally only those <code>match</code> accepts. Only <code>event.ack()</code> consumes one; an unacknowledged event stays pending for a later run. Returns <code>stop()</code>, which waits for handler calls still running. See <Link href="/foundry/docs/durable-subagents#on-event">Durable subagents</Link>.</td></tr>
+          <tr><td><code>eventTurn</code></td><td><code>true</code> when the run was started for addressed events rather than a message of its own</td></tr>
+          <tr><td><code>events</code>, <code>delegations</code></td><td>The addressed events that started the run, and the delegations this conversation started that are still open</td></tr>
           <tr><td><code>workingEnvironment</code>, <code>vfs</code>, <code>repl</code></td><td>Present when those fields are configured</td></tr>
           <tr><td><code>goals</code>, <code>facts</code>, <code>forms</code></td><td>Runner handles when guidance is configured</td></tr>
           <tr><td><code>defaultRun(message?)</code>, <code>spawn(message?)</code></td><td><code>run</code> only: the standard loop, or your <code>spawn</code> path</td></tr>
         </tbody>
       </table>
       <div className="docs-note"><span className="docs-note-icon">!</span><p>
-        The execution context does <strong>not</strong> carry <code>agentInstance</code>,{" "}
-        <code>conversation</code>, <code>activations</code>, <code>data</code>,{" "}
-        <code>store</code> or <code>controls</code>. Read instance data in a resolver (a{" "}
-        <code>calls</code> resolver can close over it, as below), and use{" "}
-        <code>ctx.emit</code> instead of <code>controls.emit</code>.
+        The execution context carries the persisted <code>agentInstance</code>,{" "}
+        <code>conversation</code> and the application&apos;s <code>data</code> adapter, as
+        resolvers see them. It does <strong>not</strong> carry <code>activations</code>,{" "}
+        <code>threads</code>, <code>thread</code>, <code>store</code> or <code>controls</code>:
+        read those in a resolver (a <code>calls</code> resolver can close over them, as
+        below), and use <code>ctx.emit</code> and <code>ctx.signal</code> instead of{" "}
+        <code>controls.emit</code> and <code>controls.signal</code>.
       </p></div>
 
       <h2 id="lifecycle">Assembly order for one run</h2>

@@ -22,9 +22,11 @@ export default function V4ReleaseNotesPage() {
         Every release since is minor: Foundry&apos;s production controls and
         native goals, facts and forms; browser and sandbox mounts; the Vercel
         AI Gateway; context delivery modes and events; durable approvals;
-        richer subscriber events; and, in 4.9, a model, compaction settings and
-        tools chosen before every model request. The current release is{" "}
-        <strong>4.9.0</strong>. The other Glove packages are versioned
+        richer subscriber events; in 4.9, a model, compaction settings and
+        tools chosen before every model request; in 4.10, deferred tools that
+        run after the reply; and, in 4.11, an id of Glove&apos;s own on every
+        tool call, handed to the tool that runs it. The current release is{" "}
+        <strong>4.11.0</strong>. The other Glove packages are versioned
         independently.
       </p>
 
@@ -118,6 +120,27 @@ export default function V4ReleaseNotesPage() {
               Per-request model, compaction settings and tools;{" "}
               <code>include</code> / <code>filter</code> on every mounter;
               optional display manager.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-10">4.10.0</a>
+            </td>
+            <td>
+              Deferred tools: <code>deferred: true</code> runs a tool after the
+              reply; <code>tool_use_deferred</code> event;{" "}
+              <code>addDeferredToolGate</code>.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <a href="#v4-11">4.11.0</a>
+            </td>
+            <td>
+              Tool call identity: <code>ToolCall.uid</code> and{" "}
+              <code>ToolResult.call_uid</code>, a <code>ToolCallContext</code>{" "}
+              for every tool, and <code>toolCallIds</code> to choose where the
+              ids come from.
             </td>
           </tr>
         </tbody>
@@ -488,6 +511,108 @@ const model = createAdapter({
   .filterTools((tools) => (user.stage === "onboarding" ? tools.filter(isOnboarding) : tools))
   .build();`}
       />
+
+      <h2 id="v4-10">4.10</h2>
+
+      <p>
+        A tool folded with <code>deferred: true</code> runs when the turn ends
+        instead of when the model calls it, for actions that must come after
+        the reply, such as ending a call. See{" "}
+        <a href="/docs/deferred-tools">Deferred Tools</a>.
+      </p>
+
+      <ul>
+        <li>
+          <strong>Checked now, run later.</strong> The call&apos;s permission
+          and input are checked when the model makes it, and the model is
+          answered with an acknowledgement (a <code>ToolResult</code> with{" "}
+          <code>deferred: true</code>) so it can finish its reply. Queued calls
+          run in order after the final response, before <code>turn_end</code>{" "}
+          and before <code>processRequest</code> resolves.
+        </li>
+        <li>
+          <strong>Recorded in history.</strong> What each queued call did is
+          saved as a <code>framework_context: &quot;deferred_tools&quot;</code>{" "}
+          message (<code>deferred_tool_results</code> for hosts), so the next
+          turn knows. A turn that is aborted or fails drops its queued calls
+          and records that they did not run; a turn suspended at a deferred
+          permission keeps them for <code>resumeToolCalls</code>, across a
+          restart too.
+        </li>
+        <li>
+          <strong>Events and gates.</strong> A new{" "}
+          <code>tool_use_deferred</code> event fires when a call is queued; its{" "}
+          <code>tool_use_start</code> and <code>tool_use_result</code> arrive
+          when it runs. <code>addDeferredToolGate(gate)</code> holds queued
+          calls until the host says the reply has been delivered (a stream
+          flushed, speech played).
+        </li>
+        <li>
+          <strong>For runtimes that run tools themselves.</strong>{" "}
+          <code>Executor.executeToolStack</code> takes a <code>deferral</code>{" "}
+          argument (<code>{"{ queue }"}</code> to collect, <code>{"{ settling: true }"}</code>{" "}
+          to run collected calls); <code>deferredToolAcknowledgement</code> and{" "}
+          <code>deferredToolResultsMessage</code> are exported. GloveVoice,
+          glove-realtime and glove-voice-s2s all honour <code>deferred</code>.
+        </li>
+      </ul>
+
+      <h2 id="v4-11">4.11</h2>
+
+      <p>
+        Every tool call has a <code>uid</code> of Glove&apos;s own, and a tool
+        is told which call it is running for. Until now the only id on a call
+        was the provider&apos;s, which some providers repeat from turn to turn
+        and some calls lack, so an approval or a confirmation stored outside
+        the turn could only be tied to its call by guessing. See{" "}
+        <a href="/docs/core#tool-call-identity">Tool call identity</a>.
+      </p>
+
+      <ul>
+        <li>
+          <strong>One id everywhere.</strong> <code>ToolCall.uid</code> is set
+          when the model makes the call, saved with it and never sent to a
+          provider. The result carries it as <code>ToolResult.call_uid</code>;
+          the <code>tool_use</code>, <code>tool_use_start</code>,{" "}
+          <code>tool_use_deferred</code>, <code>tool_use_result</code> and
+          subagent events carry it; a permission request&apos;s input has{" "}
+          <code>toolCallUid</code>. It is the same across retries of a{" "}
+          <code>do</code> that throws, across a deferred permission&apos;s
+          suspend and resume, and for a deferred tool run at the end of the
+          turn.
+        </li>
+        <li>
+          <strong>Tools are told their call.</strong> <code>do</code> (and{" "}
+          <code>Tool.run</code>, and a <code>requiresPermission</code>{" "}
+          function) receives a <code>ToolCallContext</code>,{" "}
+          <code>{"{ uid, id?, name }"}</code>, as its last argument.
+        </li>
+        <li>
+          <strong>You choose where ids come from.</strong> A{" "}
+          <code>ToolCallIdAdapter</code> (<code>{"{ newToolCallUid(call) }"}</code>,
+          sync or async) is asked once per call: <code>toolCallIds</code> on the
+          Glove config when given, else the store when it implements{" "}
+          <code>newToolCallUid</code>, else <code>defaultToolCallIds</code>, a
+          random <code>tc_…</code> value. The agent exposes the resolved source
+          as <code>agent.toolCallIds</code>.
+        </li>
+        <li>
+          <strong>Matching.</strong> Calls and results are paired by uid, so a
+          provider that reuses its ids no longer confuses a queued call with a
+          later one. History saved by older versions has no uids and is still
+          matched by provider id; <code>toolResultAnswers(result, call)</code>{" "}
+          does both.
+        </li>
+        <li>
+          <strong>Across the packages.</strong> glove-react adds{" "}
+          <code>toolCallIds</code> on <code>useGlove</code> and{" "}
+          <code>GloveClient</code> and a <code>newToolCallUid</code> action on{" "}
+          <code>createRemoteStore</code>; Foundry approvals carry{" "}
+          <code>toolCallUid</code>; glove-realtime hands a permission policy
+          function the call as <code>request.call</code>; RealtimeAgent passes
+          each tool its call.
+        </li>
+      </ul>
 
       <h2 id="read-more">Where to read more</h2>
 

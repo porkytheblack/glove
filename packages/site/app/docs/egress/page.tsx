@@ -1,15 +1,25 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Egress Control",
+export const metadata = docsMetadata("/docs/egress", {
   description:
-    "Turn the sandbox boundary into a measured, enforced privacy boundary — QIF metering, an egress gate, and red-team simulation.",
-};
+    "Deprecated. Turn the sandbox boundary into a measured, enforced privacy boundary — QIF metering, an egress gate, and red-team simulation.",
+});
 
 export default function EgressPage() {
   return (
     <div className="docs-content">
       <h1>Egress Control</h1>
+
+      <div className="docs-note">
+        <span className="docs-note-icon" aria-hidden="true">◆</span>
+        <p>
+          <strong>Deprecated.</strong> <code>glove-egress</code> is still
+          published and works as described below, but it is no longer developed
+          and is not recommended for new agents. This page stays as a reference
+          for the measurements and the exfiltration study.
+        </p>
+      </div>
 
       <p>
         The one-eval-tool boundary makes an agent{" "}
@@ -30,9 +40,9 @@ export default function EgressPage() {
         <span className="docs-note-icon">›</span>
         <p>
           <strong>Honest status.</strong> <code>glove-egress</code> is consumed
-          by two benchmarks today, not yet by a production deployment. It is the
-          tested primitive the exfiltration study concludes is needed, ready for
-          the first app that wants a measured, enforced boundary.
+          by two benchmarks, not by a production deployment. It is the tested
+          primitive the exfiltration study concluded was needed; the study and
+          its numbers remain the reason to read this page.
         </p>
       </div>
 

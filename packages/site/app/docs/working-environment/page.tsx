@@ -540,8 +540,23 @@ export default async function () {
           ["glove-env-motion", "env:motion", "a React scene to an mp4, GIF, PNG frames or a still — deterministically. React Native Reanimated scenes render unchanged."],
           ["glove-env-fetch", "env:fetch", "HTTP calls, downloads/uploads, forms and multipart with host policy, DNS/IP protection and credential aliases."],
           ["glove-env-secret", "env:secret", "Host keystore with scoped names/references, optional reveal/writes and persistence outside the VFS."],
+          ["glove-env-ocr", "env:ocr", "scanned PDFs and photos of documents to text with per-page confidence — Tesseract WASM, no network."],
+          ["glove-env-email", "env:email", "open .eml and Outlook .msg files — headers, body, and attachments written into the tree for the other adapters."],
+          ["glove-env-base", "env:base", "mount a knowledge base (pages, blocks, collections) as markdown and records — bring a provider for your backend."],
+          ["glove-env-unlock", "(shared)", "unlock(input, output, { password }) for password-protected PDF, Office and ZIP files, exported by the documents, spreadsheets, slides, archives, render and OCR modules."],
         ]}
       />
+
+      <p>
+        The adapter table on{" "}
+        <a href="/docs/packages#glove-env-*">All Packages</a> lists them too:{" "}
+        <a href="/docs/packages#glove-env-render">render</a>,{" "}
+        <a href="/docs/packages#glove-env-motion">motion</a>,{" "}
+        <a href="/docs/packages#glove-env-ocr">OCR</a>,{" "}
+        <a href="/docs/packages#glove-env-email">email</a>,{" "}
+        <a href="/docs/packages#glove-env-base">base</a> and{" "}
+        <a href="/docs/packages#glove-env-unlock">unlock</a>.
+      </p>
 
       <p>
         Every one of them leads with <code>describe(path)</code>: a summary of a

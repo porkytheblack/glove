@@ -57,10 +57,14 @@ export default async function Post() {
       <CodeBlock
         filename="/scripts/check-pages.js"
         language="javascript"
-        code={`import { rasterize } from 'env:render';
+        code={`import { render } from 'env:render';
+// env:vision is not built in: the host defines it with
+// defineTools({ name: 'vision', fns: [look] }), backed by its vision model.
 import { look } from 'env:vision';
 
-const { pages } = await rasterize('/out/report.pdf', '/tmp/pages');
+// 'all' is capped by the adapter's maxPages (default 20), so this host
+// mounts render({ maxPages: 50 }) for long reports.
+const { pages } = await render('/out/report.pdf', '/tmp/pages', { pages: 'all' });
 const bad = [];
 for (const p of pages) {
   const answer = await look({ path: p.path, prompt: 'Is any text cut off at the page edge?' });

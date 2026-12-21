@@ -88,6 +88,18 @@ const features: { title: string; text: string; api: string; href: string }[] = [
     href: "/foundry/docs/approvals#steering",
   },
   {
+    title: "Teams of agents",
+    text: "A fast agent hands slow work to delegates and hears back, owns durable workers that keep their identity across runs, or messages peer agents on a mesh Foundry hosts.",
+    api: "delegates · durableSubagents · mesh",
+    href: "/foundry/docs/multi-agent",
+  },
+  {
+    title: "Voice agents",
+    text: "Run the same agent as a live call. Slow work goes to a delegate, and its result is spoken at the next pause.",
+    api: "voiceCall · glove-foundry/voice",
+    href: "/foundry/docs/voice",
+  },
+  {
     title: "Workspaces, files & code",
     text: "A persistent virtual filesystem, JavaScript/Python/Lisp REPLs, document and media adapters, shared tasks and an inbox.",
     api: "defineWorkingEnvironment · defineRepl",
@@ -278,6 +290,7 @@ import refunds from "./tools/refunds.tool.js";
 // Same code, two customers, different capabilities.
 // Installed tools and apps mount only on the instance that installed them.
 export const acme = defineAgentInstance(support, {
+  id: "support-acme",                      // a fixed id: seeded once, kept across restarts
   workspaceId: "acme",
   context: { company: "Acme" },
   installations: [
@@ -287,6 +300,7 @@ export const acme = defineAgentInstance(support, {
 });
 
 export const globex = defineAgentInstance(support, {
+  id: "support-globex",
   workspaceId: "globex",
   context: { company: "Globex" },
   installations: [],                       // no refunds, no helpdesk
@@ -354,6 +368,11 @@ export const globex = defineAgentInstance(support, {
             <span className="doc-card-title">Release planner & guided intake</span>
             <p className="doc-card-desc">The canonical small project: a typed handler, schedules, and goals, facts and forms on SQLite.</p>
           </a>
+          <Link className="doc-card" href="/foundry/docs/rebuilds">
+            <span className="doc-card-kicker">Rebuilds · deployed on Kuiper</span>
+            <span className="doc-card-title">Grok Bot, Claude Duet, OpenAI Dots, Meta Muse</span>
+            <p className="doc-card-desc">Four always-on agent products rebuilt from Foundry primitives, each a runnable example.</p>
+          </Link>
         </div>
       </section>
 

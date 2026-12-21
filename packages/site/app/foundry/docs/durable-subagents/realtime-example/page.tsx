@@ -16,7 +16,7 @@ export default function DurableSubagentsPage() {
     <p>Start with the <Link href="/foundry/docs/durable-subagents">durable subagents guide</Link> for the ownership model, instance lifecycle, inheritance, messaging and delivery contract. This walkthrough applies those primitives to one particular system: a responsive front and a background researcher.</p>
     <p className="blog-lede">Keep the conversation responsive while another agent does substantial work. A named durable worker keeps its identity and data across runs. Direct messages and delegated tasks reach an exact runtime context through the same persistent event-delivery layer.</p>
     <p>This complete <a href={source}>runnable example</a> uses <Link href="/docs/realtime">glove-realtime</Link> for the front and a text model for the researcher. The browser uses typed input and text output to keep transport code small; it is a provider-owned realtime session, not repeated text-model calls. Voice can use the same session with audio capture and playback. File listings below are read from the example source at build time.</p>
-    <p>The example requires the durable-subagent APIs in this checkout; an older registry release may not include them. The fictional vendor corpus is small and finishes quickly. The researcher has a four-hour run allowance, not an artificial four-hour delay.</p>
+    <p>The fictional vendor corpus is small and finishes quickly. The researcher has a four-hour run allowance, not an artificial four-hour delay.</p>
 
     <h2 id="flow">What stays alive, and what persists</h2>
     <CodeBlock language="text" code={`Browser ↔ front / demo-live (RealtimeSession, up to 30 minutes)

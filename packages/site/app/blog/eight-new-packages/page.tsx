@@ -61,7 +61,10 @@ export default async function Post() {
   }),
   displayManager: new DisplayManager(),
   systemPrompt: "...",
-}).fold(bookTableTool);
+  compaction_config: { compaction_instructions: "Summarise the call so far." },
+})
+  .fold(bookTableTool)
+  .build();
 
 const rt = new RealtimeAgent({ agent });
 await rt.start();`}

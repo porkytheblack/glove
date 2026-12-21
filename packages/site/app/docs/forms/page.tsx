@@ -1,10 +1,7 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Forms",
-  description:
-    "Structured collection over a conversation — Zod-authored definitions, lazily loaded, with colocated executors.",
-};
+export const metadata = docsMetadata("/docs/forms");
 
 export default function FormsPage() {
   return (

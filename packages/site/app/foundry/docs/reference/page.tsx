@@ -39,7 +39,7 @@ const groups: ReadonlyArray<Group> = [
       ["isFoundryAgentDefinition", "function", "Type guard for values created by `defineAgent`."],
       ["isFoundryAgent", "function", "Alias of `isFoundryAgentDefinition`."],
     ],
-    types: ["AnyFoundryAgent", "AgentAssemblyContext", "AgentAssemblyOptions", "AgentFactoryContext (deprecated)", "AgentHandlerContext", "AgentRuntimeControls", "DefineAgentOptions", "FoundryAgent", "FoundryAgentDefinition", "DefineFoundrySubagentOptions", "FoundrySubagentToolContext", "FoundryHookDefinition", "FoundryCall", "FoundryCallContext", "FoundryCallOptions", "FoundryExecutionContext", "FoundryResolver", "FoundryListResolver", "FoundryAgentConventionModule", "FoundryAgentMode", "FoundryRouteMap", "InferAgentInput", "InferAgentOutput", "FoundryMeshConfig", "FoundryDelegate", "FoundryDelegateOptions", "FoundryDelegation", "FoundryDelegationStatus", "FoundryDelegationUpdate", "FoundryDelegationReply"],
+    types: ["AnyFoundryAgent", "AgentAssemblyContext", "AgentAssemblyOptions", "AgentFactoryContext (deprecated)", "AgentHandlerContext", "AgentRuntimeControls", "DefineAgentOptions", "FoundryAgent", "FoundryAgentDefinition", "DefineFoundrySubagentOptions", "FoundrySubagentToolContext", "FoundryHookDefinition", "FoundryCall", "FoundryCallContext", "FoundryCallOptions", "FoundryExecutionContext", "FoundryResolver", "FoundryListResolver", "PerRequest", "FoundryPerRequestResolver", "FoundryToolFilter", "FoundryToolCallIds", "FoundryContextProvider", "FoundryAgentConventionModule", "FoundryAgentMode", "FoundryRouteMap", "InferAgentInput", "InferAgentOutput", "FoundryMeshConfig", "FoundryDelegate", "FoundryDelegateOptions", "FoundryDelegation", "FoundryDelegationStatus", "FoundryDelegationUpdate", "FoundryDelegationReply", "FoundryTransmissionDelivery"],
   },
   {
     id: "data",
@@ -56,7 +56,7 @@ const groups: ReadonlyArray<Group> = [
       ["toGloveMessage", "function", "Convert a `FoundryMessageInput` (string or content parts) into the native Glove user `Message`."],
       ["toGloveRequestInput", "function", "Clone a `FoundryMessageInput` into the mutable input `Glove.processRequest` accepts."],
     ],
-    types: ["AgentInstance", "Conversation", "CreateAgentInstanceOptions", "UpdateAgentInstanceOptions", "CreateConversationOptions", "UpdateConversationOptions", "EnvironmentValue", "FoundryDataAdapter", "FoundryActivationRecord", "FoundryMessageInput", "InboundDeliveryClaim", "ProvisionAgentOptions", "FoundryRequest", "FoundryResult", "FoundrySuspension", "FoundryTask", "FoundryWorkingEnvironmentSnapshotOwner", "SharedInboxItem", "WorkspaceEntry", "FileFoundryDataAdapterOptions"],
+    types: ["AgentInstance", "Conversation", "CreateAgentInstanceOptions", "UpdateAgentInstanceOptions", "CreateConversationOptions", "UpdateConversationOptions", "EnvironmentValue", "FoundryDataAdapter", "FoundryActivationRecord", "FoundryMessageInput", "InboundDeliveryClaim", "FoundryPendingInbound", "ProvisionAgentOptions", "FoundryRequest", "FoundryResult", "FoundrySuspension", "FoundryTask", "FoundryWorkingEnvironmentSnapshotOwner", "SharedInboxItem", "WorkspaceEntry", "FileFoundryDataAdapterOptions"],
   },
   {
     id: "capabilities",
@@ -82,7 +82,7 @@ const groups: ReadonlyArray<Group> = [
       ["isInboxCapableStore", "function", "True when a `StoreAdapter` implements `getInboxItems`, `addInboxItem`, `updateInboxItem`, `getResolvedInboxItems` (needed by `inboxes` and legacy mesh inbox delivery)."],
       ["EMPTY_CAPABILITY_REGISTRY, EMPTY_NATIVE_REGISTRY", "const", "Empty catalogues."],
     ],
-    types: ["FoundryAgentComponent", "FoundryAgentComposition", "FoundryCompositionSource", "FoundryToolBody", "AgentApplicationOptions", "AgentApplicationContribution", "AgentApplicationInstallContext", "AgentInstallContext", "AgentDefinitionSurfaceContext", "AgentInstallation", "AgentInstallationKind", "InstallationSelection", "FoundryInstallable", "FoundryCapabilityKind", "FoundryAgentApplication", "FoundryApp", "FoundryAccountSessionAdapter", "FoundryCapabilityRegistry", "FoundryCapabilityManifest", "FoundryCapabilityManifestEntry", "FoundryMcp", "FoundryMcpOptions", "FoundryResolvedMcp", "FoundryMemoryProfile", "FoundryMemoryReference", "DefinitionConfigInput", "FoundryMemorySelection", "FoundryMemoryProfileOptions", "FoundrySharedTool", "McpAdapterFactory", "SharedToolOptions", "FoundryLayer", "FoundryLayerOptions", "FoundryLayerReference", "FoundryLayerSelection", "FoundryNativeManifest", "FoundryNativeManifestEntry", "FoundryNativeRegistry", "FoundrySubscriber", "FoundrySubscriberOptions", "FoundrySubscriberSelection", "FoundrySurfaceContext"],
+    types: ["FoundryAgentComponent", "FoundryAgentComposition", "FoundryCompositionSource", "FoundryToolBody", "AgentApplicationOptions", "AgentApplicationContribution", "AgentApplicationInstallContext", "AgentInstallContext", "AgentDefinitionSurfaceContext", "AgentInstallation", "AgentInstallationKind", "InstallationSelection", "FoundryInstallable", "FoundryCapabilityKind", "FoundryAgentApplication", "FoundryApp", "FoundryAppMcp", "FoundryAppMcpTool", "FoundryAppToolDecision", "FoundryInstalledApp", "AppRestrictions", "FoundryAccountSessionAdapter", "FoundryCapabilityRegistry", "FoundryCapabilityManifest", "FoundryCapabilityManifestEntry", "FoundryMcp", "FoundryMcpOptions", "FoundryResolvedMcp", "FoundryMemoryProfile", "FoundryMemoryReference", "DefinitionConfigInput", "FoundryMemorySelection", "FoundryMemoryProfileOptions", "FoundrySharedTool", "McpAdapterFactory", "SharedToolOptions", "FoundryLayer", "FoundryLayerOptions", "FoundryLayerReference", "FoundryLayerSelection", "FoundryNativeManifest", "FoundryNativeManifestEntry", "FoundryNativeRegistry", "FoundrySubscriber", "FoundrySubscriberOptions", "FoundrySubscriberSelection", "FoundrySurfaceContext"],
   },
   {
     id: "integrations",
@@ -131,13 +131,16 @@ const groups: ReadonlyArray<Group> = [
     values: [
       ["defineSchedule", "function", "Agent-local schedule `{ name, message, timing, payload?, enabled?, description? }` returned from the `schedules` field. `timing`: `at`, `after`, `every` or `cron` (timezone default `UTC`)."],
       ["isFoundrySchedule", "function", "Brand guard."],
+      ["activationScheduleRevision", "function", "`activationScheduleRevision(activation)`: a sha256 of what a schedule delivers, to whom and when. It changes only when that configuration changes, so it keys the occurrence journal."],
+      ["scheduleOccurrenceId", "function", "`scheduleOccurrenceId(activationId, revision, scheduledFor)`: the stable id of one occurrence, the same after a crash or restart."],
+      ["scheduleRevisionMatches", "function", "`scheduleRevisionMatches(activation, revision)`: whether a stored revision belongs to this configuration (the canonical one, or one 0.10.0 stored), so existing occurrence ids are kept."],
       ["createFoundryCoreTools", "function", "Build the built-in `glove_foundry_*` tools for an assembly context. The runtime mounts them on every run the definition's `builtins` policy allows."],
       ["FOUNDRY_BUILTIN_TOOLS", "const", "Every built-in tool as `{ name, group, workspaceWide }`. `group` is `scheduling`, `spawning`, `transmission`, `conversations`, `workspace`, `environment`, `delegation`, `messaging` or `mesh`; `workspaceWide` marks tools that reach the whole workspace or every conversation of the instance."],
       ["builtinAllowed", "function", "`builtinAllowed(policy)` → `(name) => boolean`: whether a tool is on under a `builtins` policy. Names that are not built-ins are always on."],
       ["isFoundryBuiltin", "function", "Whether a tool name is one of Foundry's built-ins."],
       ["FOUNDRY_CORE_COMMAND_EVENT", "const", "`\"foundry.core.command\"` — the event type that carries tool-issued commands to the runtime."],
     ],
-    types: ["DefineFoundryScheduleOptions", "FoundryScheduleDefinition", "FoundryScheduleTiming", "FoundryScheduleTimingInput", "FoundryCoreCommand", "FoundryBuiltinsPolicy", "FoundryBuiltinTool", "FoundryBuiltinGroup"],
+    types: ["DefineFoundryScheduleOptions", "FoundryScheduleDefinition", "FoundryScheduleTiming", "FoundryScheduleTimingInput", "FoundryScheduleMisfirePolicy", "FoundryScheduleOccurrence", "FoundryScheduleOccurrenceFilter", "FoundryScheduleOccurrenceStatus", "FoundryCoreCommand", "FoundryBuiltinsPolicy", "FoundryBuiltinTool", "FoundryBuiltinGroup"],
   },
   {
     id: "mesh",
@@ -145,9 +148,22 @@ const groups: ReadonlyArray<Group> = [
     guide: { href: "/foundry/docs/multi-agent#mesh", label: "Multi-agent: the mesh" },
     values: [
       ["meshIdentity", "function", "How an instance appears to its peers on the mesh: `{ id, name, description, metadata: { definitionId } }`, from the instance's `name` and `description` (the id when there is no name)."],
+      ["hostedMeshOptions", "function", "`hostedMeshOptions(mesh)`: the hosted-mesh options a definition's `mesh` field asks for (`true` → `{}`), or `undefined` when it names its own transport or no mesh."],
+      ["isMeshTransport", "function", "`isMeshTransport(mesh)`: whether a definition's `mesh` is your own glove-mesh transport (a config with an `adapter`, or a resolver for one) rather than the mesh Foundry hosts."],
       ["DEFAULT_MESH_REFUSAL", "const", "`\"Your message could not be sent.\"`: what a sender reads when the application's mesh refuses and gives no wording."],
     ],
     types: ["FoundryMeshOptions", "FoundryMeshThread", "FoundryMeshThreadStatus", "FoundryMeshMessage", "FoundryMeshParty", "FoundryApplicationMesh", "FoundryMeshPeer", "FoundryMeshSend", "FoundryMeshDecision", "FoundryMeshThreadStart", "FoundryMeshRecordedMessage", "FoundryMeshHookContext", "FoundryMeshHeldMessage", "FoundryMeshOutgoing"],
+  },
+  {
+    id: "events",
+    title: "Addressed events & durable subagents",
+    guide: { href: "/foundry/docs/durable-subagents", label: "Durable subagents" },
+    values: [
+      ["eventReceiptStore", "function", "`eventReceiptStore(data)`: delivery receipts through the data adapter's optional `claimEventReceipt`/`putEventReceipt`/`getEventReceipt`/`listEventReceipts`, or in this process when the adapter keeps none."],
+      ["lateChatEffectId", "function", "`lateChatEffectId(receiptId)`: the stable `effectId` for an event's late-chat effect, the same on every retry. Key your idempotency on it."],
+      ["eventTranscriptMessageId", "function", "`eventTranscriptMessageId(receiptId)`: the transcript message id for an event's spoken line (`foundry-event:<receiptId>`), the same on every repair."],
+    ],
+    types: ["DurableSubagents", "DurableSubagentOptions", "DurableSubagentOwnership", "AgentMessageReceipt", "FoundryEventTarget", "FoundryEventPolicy", "FoundryMessageOptions", "FoundryEventRecord", "FoundryHandledEvent", "FoundryEventPreparation", "FoundryEventPreparationContext", "FoundryEventReceipt", "FoundryEventReceiptFilter", "FoundryEventReceiptStatus", "EventReceiptStore"],
   },
   {
     id: "workbench",
@@ -158,7 +174,7 @@ const groups: ReadonlyArray<Group> = [
       ["defineRepl", "function", "One native JavaScript, Python or Lisp REPL for the `repl` field, with optional programmatic tool calling (`programmaticTools`: `select` receives `tools` and `apps`, one group per installed app; `keepDirect: false` keeps selected tools out of context; `maxCalls` default 50, max 1000). Selected tools follow the agent's per-request tool selection, code-only ones too."],
       ["foundryDataEnvironmentPersistence", "function", "VFS persistence through the data adapter's private snapshot methods: `foundryDataEnvironmentPersistence({ scope: \"agent\" | \"conversation\" | \"workspace\" })` (default `agent`; `workspace` is one tree shared by every agent in the workspace)."],
     ],
-    types: ["DefineFoundryReplOptions", "DefineFoundryWorkingEnvironmentOptions", "FoundryJavaScriptReplDefinition", "FoundryLispReplDefinition", "FoundryMountedRepl", "FoundryProgrammaticToolContext", "FoundryProgrammaticToolSelection", "FoundryProgrammaticTools", "FoundryPythonReplDefinition", "FoundryReplDefinition", "FoundryVfs", "FoundryVfsHandle", "FoundryWorkingEnvironmentCreateContext", "FoundryWorkingEnvironmentDefinition", "FoundryWorkingEnvironmentPersistenceAdapter", "FoundryWorkingEnvironmentPersistenceContext"],
+    types: ["DefineFoundryReplOptions", "DefineFoundryWorkingEnvironmentOptions", "FoundryJavaScriptReplDefinition", "FoundryLispReplDefinition", "FoundryMountedRepl", "FoundryProgrammaticToolContext", "FoundryProgrammaticToolSelection", "FoundryProgrammaticTools", "FoundryPythonReplDefinition", "FoundryReplApp", "FoundryReplDefinition", "FoundryVfs", "FoundryVfsHandle", "FoundryWorkingEnvironmentCreateContext", "FoundryWorkingEnvironmentDefinition", "FoundryWorkingEnvironmentPersistenceAdapter", "FoundryWorkingEnvironmentPersistenceContext"],
   },
   {
     id: "guidance",
@@ -175,7 +191,7 @@ const groups: ReadonlyArray<Group> = [
     title: "Runtime, server & client",
     guide: { href: "/foundry/docs/runtime", label: "Client & HTTP API" },
     values: [
-      ["defineApplication", "function", "Default export of `foundry.application.ts`: `name` plus optional `data`, `conversationStore`, `accounts`, `routes`, `bindings`, `requestAuthorization`, `provisioner`, `approvals`, `mesh` (peers, gate, record binding and commit for the hosted mesh), `services`, `daemon`."],
+      ["defineApplication", "function", "Default export of `foundry.application.ts`: `name` plus optional `data`, `conversationStore`, `toolCallIds` (where tool call uids come from for agents that name none), `accounts`, `routes`, `bindings`, `requestAuthorization`, `provisioner`, `approvals`, `mesh` (peers, gate, record binding and commit for the hosted mesh), `services`, `daemon`."],
       ["isFoundryApplication", "function", "Brand guard."],
       ["EMPTY_FOUNDRY_APPLICATION", "const", "`defineApplication({ name: \"Glove Foundry\" })`, used when there is no application file."],
       ["FoundryRuntime", "class", "The control process: `FoundryRuntime.discover({ rootDir, agentsDir, application?, applicationFilePath?, config? })`, then `start()` / `stop()`. Owns data, activations, approvals, delegations, durable workers, mesh threads and the execution daemon; every HTTP endpoint calls one of its methods. `listDelegations({ agentId?, conversationId?, status? })` lists delegations, newest first; `listSubagents(parentId)` lists durable workers; `listThreads({ agentId?, conversationId?, to?, status? })` lists mesh threads by who started them, the conversation that started them, the recipient or status; `meshHumanMessage(threadId, { authorId, name?, text, id? })` puts a person's message in a thread; `meshTakeOver(threadId, { by, agentId? })` takes agents out of one; `releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\")` decides a message the application's gate held."],
@@ -198,10 +214,12 @@ const groups: ReadonlyArray<Group> = [
     guide: { href: "/foundry/docs/approvals", label: "Approvals & steering" },
     values: [
       ["FoundryApprovalDisplayManager", "class", "Default display manager inside agent runs; turns a permission prompt into an approval record and waits for the decision, then suspends the turn when approvals are durable."],
+      ["DEFAULT_APPROVAL_WAIT_MS", "const", "`60_000`: how long a run waits for a decision before it suspends, when approvals are durable (`defineApplication({ approvals: { waitMs } })` overrides it)."],
+      ["DEFAULT_APPROVAL_EXPIRES_AFTER_MS", "const", "Seven days: how long an approval stays open (`approvals.expiresAfterMs` overrides it)."],
       ["withFoundryPermissions", "function", "Wrap a store that lacks `getPermission`/`setPermission` with a per-run, exact-input permission overlay."],
       ["createFoundryApproval, listFoundryApprovals, resolveFoundryApproval", "function", "File-directory approval records shared by job processes and the control process. Hosts use `client.approvals()` and `client.resolveApproval(id, \"approve\" | \"deny\")` instead."],
     ],
-    types: ["FoundryApproval", "FoundryApprovalDecision", "FoundryApprovalStatus"],
+    types: ["FoundryApproval", "FoundryApprovalDecision", "FoundryApprovalStatus", "FoundryApprovalPolicy"],
   },
   {
     id: "observability",
@@ -250,7 +268,7 @@ const groups: ReadonlyArray<Group> = [
 
 const coreTools: ReadonlyArray<Row> = [
   ["glove_foundry_spawn", "{ message, definitionId?, agentId?, conversationId?, payload? }", "Queue a run now. Omitted `agentId`/`conversationId` create new ones. Returns a command id only."],
-  ["glove_foundry_schedule", "{ message, timing, definitionId?, agentId?, conversationId?, payload? }", "Create a future or recurring activation. `timing`: `{ kind: \"at\", at }`, `{ kind: \"after\", duration }`, `{ kind: \"every\", interval }`, `{ kind: \"cron\", expression, timezone }`."],
+  ["glove_foundry_schedule", "{ message, timing, definitionId?, agentId?, conversationId?, payload? }", "Create a future or recurring activation. `timing`: `{ kind: \"at\", at }`, `{ kind: \"after\", duration }`, `{ kind: \"every\", interval, misfire? }`, `{ kind: \"cron\", expression, timezone, misfire? }`; `misfire` is `fire-once` (default), `skip` or `catch-up`."],
   ["glove_foundry_schedules", "{ action: \"list\" | \"update\" | \"pause\" | \"resume\" | \"cancel\", … }", "Manage this instance's schedules; `list` takes `status` (`active` default, `paused`, `completed`, `cancelled`, `all`)."],
   ["glove_foundry_sleep", "{ kind: \"until\", at } | { kind: \"for\", duration }, message?", "Suspend, then wake the same instance and conversation. Default message: \"Continue the suspended work.\""],
   ["glove_foundry_background", "{ message, definitionId?, payload?, reconvene? }", "Queue a run on the same instance and conversation; `reconvene` (default `true`) posts a `background.reconvene` shared inbox item."],
@@ -280,12 +298,14 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
   ["createConversation · conversations · updateConversation · conversationTranscript", "/api/conversations[/:id[/messages]]"],
   ["send(agentId, conversationId, message, { payload?, context? })", "POST /api/conversations/:id/messages"],
   ["getRun · runs(route?) · cancelRun · steerRun · getEvents(filter?)", "/api/runs/:id · /api/runs · …/cancel · …/steer · /api/events"],
-  ["approvals(filter?) · resolveApproval(id, decision)", "GET /api/approvals · POST /api/approvals/:id"],
+  ["approvals(filter?) · approval(id) · resolveApproval(id, decision)", "GET /api/approvals · GET /api/approvals/:id · POST /api/approvals/:id"],
+  ["emitEvent(target, event, policy?)", "POST /api/events"],
+  ["subagents(parentAgentId) · subagent(parentAgentId, name).ensure() · .send(message, delivery?) · .data() · .archive() · .resume() · .purge()", "GET /api/agent-instances/:id/subagents · POST …/subagents/:name[/messages|/archive|/resume|/purge] · GET …/subagents/:name/data"],
   ["threads(filter?) · thread(threadId)", "GET /api/threads · GET /api/threads/:id"],
   ["meshHumanMessage(threadId, input) · meshTakeOver(threadId, options) · releaseMeshMessage(threadId, messageId, decision)", "POST /api/threads/:id/messages · POST …/take-over · POST …/held/:messageId"],
   ["workspaceEntries · putWorkspaceEntry · sharedInbox · postSharedInbox · updateSharedInbox · tasks · createTask · updateTask · dataEnvironment", "/api/workspaces/:ws/{entries,inbox,tasks,environment}"],
   ["dispatchInbound(input) · dispatchOutbound(input)", "POST /api/transmissions/:routeId/{fire,deliver}"],
-  ["playbookSubscriptions · putPlaybookSubscription · deletePlaybookSubscription · activations", "/api/playbook-subscriptions · /api/activations"],
+  ["playbookSubscriptions · putPlaybookSubscription · deletePlaybookSubscription · activations · scheduleOccurrences(filter?)", "/api/playbook-subscriptions · /api/activations · /api/schedule-occurrences"],
   ["applicationConnections() · reconnectApplicationConnection(id)", "/api/application-connections[/:id/reconnect]"],
   ["manifest() · capabilities(definitionId) · surfaces(definitionId)", "GET /api/manifest · /api/capabilities · /api/surfaces"],
   ["accounts · routes · putRoute · removeRoute · bindings · putBinding · removeBinding · resolveGrant", "/api/accounts · /api/routes · /api/bindings · /api/grants/resolve"],
@@ -303,6 +323,7 @@ const configKeys: ReadonlyArray<readonly [string, string, string]> = [
   ["execution.pollIntervalMs", "100", "Queue poll interval."],
   ["execution.idlePollIntervalMs", "1000", "Deprecated; not forwarded to the Station 3 daemon."],
   ["observability.maxEvents", "10000", "Events kept by the in-memory log."],
+  ["observability.modelRequests", "true", "Record what each model request was sent (system prompt, messages, runtime context, tools) for the inspector's Network and Context views. `false` keeps prompts out of `/api/events`."],
   ["branding.name / label / descriptor / accent", "\"Glove Foundry\" / — / \"Inspector\" / —", "Inspector shell; `accent` is a six-digit hex colour."],
   ["strictFileRoutes", "true", "Reject an agent module whose deprecated `id` export differs from its file route."],
 ];
@@ -325,7 +346,7 @@ export default function ReferencePage() {
       <span className="foundry-doc-kicker">Reference / API reference</span>
       <h1>API reference</h1>
       <p className="blog-lede">
-        Every value exported by <code>glove-foundry</code> 0.5.1 and its subpaths, grouped
+        Every value exported by <code>glove-foundry</code> (0.15.0) and its subpaths, grouped
         by purpose, with the built-in agent tools, client methods, CLI, config keys and
         environment variables. Each group links to the handbook page that explains it.
       </p>
@@ -338,7 +359,7 @@ export default function ReferencePage() {
           <tr><td><code>glove-foundry/client</code></td><td><code>createFoundryClient</code>, <code>FoundryClient</code>, <code>FoundryRunHandle</code>; types <code>FoundryClientOptions</code>, <code>FoundryClientAuthorizationAdapter</code>, <code>FoundryHealth</code>, <code>FoundrySteerHandleResult</code>, <code>WaitOptions</code></td><td>No runtime imports: safe in browsers, route handlers and voice hosts.</td></tr>
           <tr><td><code>glove-foundry/config</code></td><td><code>defineConfig</code>, <code>DEFAULT_FOUNDRY_CONFIG</code>; types <code>FoundryConfig</code>, <code>FoundryExecutionConfig</code>, <code>FoundryBrandingConfig</code></td><td><code>DEFAULT_FOUNDRY_CONFIG</code> is only exported here.</td></tr>
           <tr><td><code>glove-foundry/station</code></td><td><code>stationDaemon</code>; types <code>FoundryStationDaemonOptions</code>, <code>FoundryStationDaemonAdapter</code>, <code>FoundryStationConnection</code>, <code>FoundryStationResources</code></td><td>Only exported here.</td></tr>
-          <tr><td><code>glove-foundry/voice</code></td><td><code>voiceCall</code>, <code>webSocketRoom</code>, <code>announceDelegationUpdate</code>, <code>announceMeshMessage</code>, <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code>; types <code>VoiceCallOptions</code>, <code>VoiceCallResult</code>, <code>FoundryVoiceRoom</code>, <code>FoundryVoiceCall</code>, <code>WebSocketRoomOptions</code>, <code>VoiceRoomClientMessage</code>, <code>VoiceRoomServerMessage</code></td><td>Only exported here. See <Link href="/foundry/docs/voice">Voice agents</Link>.</td></tr>
+          <tr><td><code>glove-foundry/voice</code></td><td><code>voiceCall</code>, <code>webSocketRoom</code>, <code>announceDelegationUpdate</code>, <code>announceMeshMessage</code>, <code>defaultEventTranscript</code>, <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code>; types <code>VoiceCallOptions</code>, <code>VoiceCallEvents</code>, <code>VoiceEventContext</code>, <code>VoiceCallResult</code>, <code>FoundryVoiceRoom</code>, <code>FoundryVoiceCall</code>, <code>WebSocketRoomOptions</code>, <code>VoiceRoomClientMessage</code>, <code>VoiceRoomServerMessage</code></td><td>Only exported here. See <Link href="/foundry/docs/voice">Voice agents</Link>.</td></tr>
           <tr><td><code>glove-foundry/eslint</code></td><td><code>foundryEslintConfig</code> (also the default export), <code>foundryEslintPlugin</code></td><td>Requires <code>eslint</code> 9+ (optional peer dependency).</td></tr>
           <tr><td>bin <code>glove</code>, <code>glove-foundry</code></td><td>The CLI</td><td>See <a href="#cli">CLI</a>.</td></tr>
         </tbody>
@@ -401,10 +422,11 @@ export default function ReferencePage() {
       <table>
         <thead><tr><th>Export</th><th>Kind</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td><code>voiceCall</code></td><td>function</td><td>Returns a <code>run</code> that hosts a live call over the assembled agent: <code>{"{ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?, transcript?, realtime?, announce?, offCall? }"}</code>. The agent&apos;s model must be <code>s2sDrivenModel(...)</code>, or pass <code>realtime.adapter</code>.</td></tr>
+          <tr><td><code>voiceCall</code></td><td>function</td><td>Returns a <code>run</code> that hosts a live call over the assembled agent: <code>{"{ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?, transcript?, realtime?, announce?, announceMesh?, offCall?, events? }"}</code>. <code>events</code> (<code>{"{ accept, prepare?, transcript?, afterCall?, resolveUncertain?, respond? }"}</code>) tells addressed events at a pause in speech, with durable delivery receipts. The agent&apos;s model must be <code>s2sDrivenModel(...)</code>, or pass <code>realtime.adapter</code>.</td></tr>
           <tr><td><code>webSocketRoom</code></td><td>function</td><td>A room served by the run on its own port: <code>{"{ port, token, host?, path?, sampleRate?, agentName?, model? }"}</code>. PCM16 both ways plus JSON captions and state.</td></tr>
           <tr><td><code>announceDelegationUpdate</code></td><td>function</td><td>The default wording for a delegation update put to the model mid-call.</td></tr>
           <tr><td><code>announceMeshMessage</code></td><td>function</td><td>The default wording for a mesh message (a reply, a failure or a question from another agent) put to the model mid-call.</td></tr>
+          <tr><td><code>defaultEventTranscript</code></td><td>function</td><td>The default transcript line for an event told on a call: <code>[event from &lt;source&gt;] &lt;what was said&gt;</code>. Replace it with <code>events.transcript</code>.</td></tr>
           <tr><td><code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code></td><td>const</td><td>Foundry tools kept off every call. Tools with <code>requiresPermission</code> are kept off too.</td></tr>
         </tbody>
       </table>

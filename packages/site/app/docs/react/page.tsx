@@ -657,8 +657,8 @@ function DebugPanel() {
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I, call?: ToolCallContext) => boolean)",
-            "Permission gate. boolean applies to every call; (input, call) => boolean runs per-call — return true to require a check for that input, false to skip (e.g. read-only commands). The store is consulted via getPermission(name, input) when the gate is on. Defaults to false.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>)",
+            "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited per-call — resolve true to require a check for that input, false to skip (e.g. read-only commands). The store is consulted via getPermission(name, input) when the gate is on. Defaults to false.",
           ],
           [
             "unAbortable?",
@@ -766,8 +766,8 @@ const weatherTool: ToolConfig<{ city: string }> = {
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: z.infer<I>) => boolean)",
-            "Permission gate. boolean applies to every call; (input) => boolean runs per-call — return true to require a check for that input, false to skip. See the core docs for full semantics.",
+            "boolean | ((input: z.infer<I>, call?: ToolCallContext) => boolean | Promise<boolean>)",
+            "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited per-call — resolve true to require a check for that input, false to skip. See the core docs for full semantics.",
           ],
           [
             "unAbortable?",
@@ -997,7 +997,7 @@ const askPreference = defineTool({
         code={`type TimelineEntry =
   | { kind: "user"; text: string; images?: string[] }
   | { kind: "agent_text"; text: string }
-  | { kind: "tool"; id: string; uid?: string; name: string; input: unknown; status: "running" | "success" | "error"; output?: string; renderData?: unknown };`}
+  | { kind: "tool"; id: string; uid?: string; name: string; input: unknown; status: "running" | "success" | "error" | "aborted"; output?: string; renderData?: unknown };`}
         language="typescript"
       />
 
@@ -1017,7 +1017,7 @@ const askPreference = defineTool({
           [
             '"tool"',
             "id, uid?, name, input, status, output?, renderData?",
-            "A tool invocation. Shows the tool name, its input arguments, execution status, optional output, and optional client-only renderData. id is the provider's id for the call; uid is Glove's own, unique in the conversation, and the one to key on.",
+            "A tool invocation. Shows the tool name, its input arguments, execution status, optional output, and optional client-only renderData. status is \"aborted\" when the run was aborted while the tool was running, or its result was aborted (for example a deferred call that was dropped). id is the provider's id for the call; uid is Glove's own, unique in the conversation, and the one to key on.",
           ],
         ]}
       />

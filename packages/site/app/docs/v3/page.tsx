@@ -1,11 +1,10 @@
-import type { Metadata } from "next";
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata: Metadata = {
-  title: "v3.0.0 Release Notes — Glove",
+export const metadata = docsMetadata("/docs/v3", {
   description:
     "Glove 3.0.0 ships first-class subagents, a guaranteed-symmetric event system, MemoryStore in core, sub-stores, pre-emptive compaction, and signal-aware tool execution. Migration guide included.",
-};
+});
 
 export default function V3ReleaseNotesPage() {
   return (

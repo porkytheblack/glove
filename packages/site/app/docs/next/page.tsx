@@ -146,7 +146,7 @@ export const POST = createChatHandler({
           [
             "model?",
             "string",
-            "The model name to use. Defaults to the provider's default model (e.g., \"gpt-4o\" for openai, \"claude-sonnet-4-20250514\" for anthropic).",
+            "The model name to use. Defaults to the provider's default model (e.g., \"gpt-4.1\" for openai, \"claude-sonnet-4-20250514\" for anthropic).",
           ],
           [
             "apiKey?",
@@ -178,6 +178,11 @@ export const POST = createChatHandler({
             "boolean",
             "When true, wrap reasoning in <think>…</think> and stream alongside the visible text. Defaults to false — the trace stays on Message.reasoning_content and isn't streamed to the client. Honoured by the OpenAI-compat and MiMo handlers; the Anthropic handler ignores it.",
           ],
+          [
+            "cache?",
+            'boolean | { ttl?: "5m" | "1h" }',
+            "Prompt caching. Off by default. Pass true to enable with defaults or an object to set the cache lifetime (ttl, default \"5m\"). The Anthropic handler places cache_control breakpoints on the tool + system prefix and the latest turn, and honours ttl. On openrouter and vercel the OpenAI-compat handler forwards cache_control breakpoints to the upstream model. Other OpenAI-compatible providers cache automatically, so enabling it changes nothing in the request; cached token counts are still reported either way.",
+          ],
         ]}
       />
 
@@ -195,13 +200,13 @@ export const POST = createChatHandler({
       <PropTable
         headers={["Provider", "SDK Format", "Default Model"]}
         rows={[
-          ["openai", "openai", "gpt-4o"],
+          ["openai", "openai", "gpt-4.1"],
           ["anthropic", "anthropic", "claude-sonnet-4-20250514"],
-          ["openrouter", "openai", "openai/gpt-4o"],
+          ["openrouter", "openai", "anthropic/claude-sonnet-4"],
           ["vercel", "openai", "anthropic/claude-sonnet-4"],
-          ["gemini", "openai", "gemini-2.0-flash"],
-          ["minimax", "openai", "MiniMax-Text-01"],
-          ["kimi", "openai", "moonshot-v1-auto"],
+          ["gemini", "openai", "gemini-3.6-flash"],
+          ["minimax", "openai", "MiniMax-M2.5"],
+          ["kimi", "openai", "kimi-k2.5"],
           ["glm", "openai", "glm-4-plus"],
           ["mimo", "mimo", "mimo-v2.5"],
           ["ollama", "openai", "(user-specified)"],

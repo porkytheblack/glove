@@ -164,6 +164,8 @@ await summary.wait();`} />
           <tr><td><code>agentInstances(definitionId?)</code></td><td><code>AgentInstance[]</code></td><td><code>GET /api/agent-instances</code></td></tr>
           <tr><td><code>configureAgent(agentId, {"{ context?, installations?, playbooks? }"})</code></td><td><code>AgentInstance</code></td><td><code>PATCH /api/agent-instances/:id</code></td></tr>
           <tr><td><code>setAgentPlaybooks(agentId, playbooks)</code></td><td><code>AgentInstance</code></td><td><code>PUT /api/agent-instances/:id/playbooks</code></td></tr>
+          <tr><td><code>subagents(parentAgentId)</code></td><td><code>AgentInstance[]</code></td><td><code>GET /api/agent-instances/:id/subagents</code></td></tr>
+          <tr><td><code>subagent(parentAgentId, name)</code></td><td>a handle (no request yet): <code>ensure()</code> → <code>AgentInstance</code>, <code>send(message, delivery?)</code> → <code>AgentMessageReceipt</code>, <code>data()</code>, <code>archive()</code> / <code>resume()</code> → <code>AgentInstance</code>, <code>purge()</code></td><td><code>POST …/subagents/:name</code>, <code>…/messages</code>, <code>GET …/data</code>, <code>POST …/archive</code>, <code>…/resume</code>, <code>…/purge</code></td></tr>
           <tr><td colSpan={3}><strong>Conversations</strong></td></tr>
           <tr><td><code>createConversation(agentId, {"{ id?, workspaceId?, title?, context? }"})</code></td><td><code>Conversation</code></td><td><code>POST /api/conversations</code></td></tr>
           <tr><td><code>conversations(agentId)</code></td><td><code>Conversation[]</code></td><td><code>GET /api/conversations?agent=</code></td></tr>
@@ -176,8 +178,10 @@ await summary.wait();`} />
           <tr><td><code>cancelRun(runId)</code></td><td><code>boolean</code></td><td><code>POST /api/runs/:id/cancel</code></td></tr>
           <tr><td><code>steerRun(runId, message)</code></td><td><code>FoundrySteerResult</code> (plain run record, not a handle)</td><td><code>POST /api/runs/:id/steer</code></td></tr>
           <tr><td><code>getEvents({"{ runId?, agent?, after?, category? }"})</code></td><td><code>FoundryEvent[]</code></td><td><code>GET /api/events</code></td></tr>
+          <tr><td><code>emitEvent(target, event, policy?)</code></td><td><code>AgentMessageReceipt</code> (durable acceptance)</td><td><code>POST /api/events</code></td></tr>
           <tr><td colSpan={3}><strong>Approvals</strong></td></tr>
           <tr><td><code>approvals({"{ runId?, status? }"})</code></td><td><code>FoundryApproval[]</code></td><td><code>GET /api/approvals</code></td></tr>
+          <tr><td><code>approval(approvalId)</code></td><td><code>FoundryApproval</code></td><td><code>GET /api/approvals/:id</code></td></tr>
           <tr><td><code>resolveApproval(approvalId, &quot;approve&quot; | &quot;deny&quot;)</code></td><td><code>FoundryApproval</code></td><td><code>POST /api/approvals/:id</code></td></tr>
           <tr><td><code>threads({"{ agentId?, conversationId?, to?, status? }"})</code> · <code>thread(threadId)</code></td><td><code>FoundryMeshThread[]</code> · <code>FoundryMeshThread</code></td><td><code>GET /api/threads</code> · <code>GET /api/threads/:id</code></td></tr>
           <tr><td><code>meshHumanMessage(threadId, {"{ authorId, name?, text, id? }"})</code></td><td><code>FoundryMeshMessage</code></td><td><code>POST /api/threads/:id/messages</code></td></tr>
@@ -196,6 +200,7 @@ await summary.wait();`} />
           <tr><td><code>playbookSubscriptions(workspaceId?)</code></td><td><code>PlaybookSubscription[]</code></td><td><code>GET /api/playbook-subscriptions</code></td></tr>
           <tr><td><code>putPlaybookSubscription(subscription)</code> / <code>deletePlaybookSubscription(id)</code></td><td><code>PlaybookSubscription</code> / <code>boolean</code></td><td><code>PUT</code> / <code>DELETE /api/playbook-subscriptions</code></td></tr>
           <tr><td><code>activations(workspaceId?)</code></td><td><code>FoundryActivationRecord[]</code></td><td><code>GET /api/activations</code></td></tr>
+          <tr><td><code>scheduleOccurrences({"{ activationId?, workspaceId?, agentId?, status? }"})</code></td><td><code>FoundryScheduleOccurrence[]</code></td><td><code>GET /api/schedule-occurrences</code></td></tr>
           <tr><td colSpan={3}><strong>Application connections</strong></td></tr>
           <tr><td><code>applicationConnections()</code></td><td><code>ApplicationConnectionState[]</code></td><td><code>GET /api/application-connections</code></td></tr>
           <tr><td><code>reconnectApplicationConnection(id)</code></td><td><code>void</code></td><td><code>POST /api/application-connections/:id/reconnect</code></td></tr>
@@ -245,6 +250,12 @@ await summary.wait();`} />
           <tr><td><code>POST /api/agent-instances</code></td><td><code>definitionId</code>, <code>id?</code>, <code>workspaceId?</code>, <code>context?</code>, <code>installations?</code>, <code>playbooks?</code></td><td><code>201</code> <code>AgentInstance</code></td></tr>
           <tr><td><code>PATCH /api/agent-instances/:id</code></td><td><code>context?</code>, <code>installations?</code>, <code>playbooks?</code> — each given field is replaced whole</td><td><code>AgentInstance</code></td></tr>
           <tr><td><code>PUT /api/agent-instances/:id/playbooks</code></td><td><code>playbooks</code></td><td><code>AgentInstance</code></td></tr>
+          <tr><td><code>GET /api/agent-instances/:id/subagents</code></td><td>—</td><td>The durable workers this instance owns, <code>AgentInstance[]</code></td></tr>
+          <tr><td><code>POST /api/agent-instances/:id/subagents/:name</code></td><td>—</td><td>Creates the named worker once, or returns it: <code>AgentInstance</code></td></tr>
+          <tr><td><code>POST /api/agent-instances/:id/subagents/:name/messages</code></td><td><code>message</code> (required), <code>delivery?</code>: <code>{"{ id?, conversationId?, whenIdle?, deferTimeoutMs?, expiresAt? }"}</code></td><td><code>202</code> <code>AgentMessageReceipt</code></td></tr>
+          <tr><td><code>GET /api/agent-instances/:id/subagents/:name/data</code></td><td>—</td><td><code>{"{ agent, conversations, events, children, activations, pendingMessages, tasks, inbox }"}</code></td></tr>
+          <tr><td><code>POST /api/agent-instances/:id/subagents/:name/archive</code> · <code>…/resume</code></td><td>—</td><td><code>AgentInstance</code></td></tr>
+          <tr><td><code>POST /api/agent-instances/:id/subagents/:name/purge</code></td><td>—</td><td><code>{"{ purged: true }"}</code></td></tr>
           <tr><td><code>GET /api/installations</code></td><td><code>?agent=</code> (required)</td><td><code>AgentInstallation[]</code></td></tr>
           <tr><td><code>PUT /api/installations</code></td><td><code>agentId</code>, <code>kind</code> (<code>tool</code> | <code>application</code> | <code>mcp</code>), <code>id</code>, <code>accountId?</code>, <code>config?</code></td><td>Installs; returns <code>AgentInstance</code>.</td></tr>
           <tr><td><code>DELETE /api/installations</code></td><td>same body</td><td>Uninstalls; returns <code>AgentInstance</code>.</td></tr>
@@ -260,9 +271,11 @@ await summary.wait();`} />
           <tr><td><code>GET /api/runs/:id/events</code></td><td>—</td><td>Up to 5 000 events of that run.</td></tr>
           <tr><td><code>POST /api/runs/:id/cancel</code></td><td>—</td><td><code>{"{ cancelled: boolean }"}</code></td></tr>
           <tr><td><code>POST /api/runs/:id/steer</code></td><td><code>message</code> (or <code>input</code> / <code>guidance</code>)</td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code></td></tr>
+          <tr><td><code>POST /api/events</code></td><td><code>target: {"{ agentId, conversationId }"}</code> (required; the conversation must belong to the agent), <code>event</code> (an <code>AgentEvent</code>), <code>policy?</code>: <code>{"{ whenIdle?, deferTimeoutMs? }"}</code></td><td><code>202</code> <code>AgentMessageReceipt</code>. Durable acceptance into the event journal, not completion.</td></tr>
           <tr><td><code>GET /api/events</code></td><td><code>runId</code>, <code>agent</code>, <code>category</code>, <code>after</code>, <code>limit</code></td><td>JSON array, or SSE with <code>Accept: text/event-stream</code></td></tr>
           <tr><td colSpan={3}><strong>Approvals</strong></td></tr>
           <tr><td><code>GET /api/approvals</code></td><td><code>runId</code> (or <code>run_id</code>), <code>status</code></td><td><code>FoundryApproval[]</code>, oldest first</td></tr>
+          <tr><td><code>GET /api/approvals/:id</code></td><td>—</td><td><code>FoundryApproval</code>, or <code>404</code></td></tr>
           <tr><td><code>POST /api/approvals/:id</code></td><td><code>decision</code>: <code>&quot;approve&quot;</code> | <code>&quot;deny&quot;</code></td><td><code>FoundryApproval</code></td></tr>
           <tr><td><code>GET /api/threads</code></td><td><code>agentId</code>, <code>conversationId</code>, <code>to</code>, <code>status</code></td><td><code>FoundryMeshThread[]</code>, newest first</td></tr>
           <tr><td><code>GET /api/threads/:id</code></td><td>—</td><td><code>FoundryMeshThread</code>, or <code>404</code></td></tr>
@@ -278,6 +291,7 @@ await summary.wait();`} />
           <tr><td><code>GET /api/workspaces/:id/environment</code></td><td><code>?agent=</code>, <code>?conversation=</code></td><td>Non-secret <code>EnvironmentValue[]</code></td></tr>
           <tr><td colSpan={3}><strong>Automation &amp; integrations</strong></td></tr>
           <tr><td><code>GET /api/activations</code></td><td><code>?workspace=</code></td><td>Schedule and sleep records.</td></tr>
+          <tr><td><code>GET /api/schedule-occurrences</code></td><td><code>?activation=</code>, <code>?workspace=</code>, <code>?agent=</code>, <code>?status=</code> (repeatable)</td><td><code>FoundryScheduleOccurrence[]</code>: the occurrence journal. See <Link href="/foundry/docs/automation">Automation</Link>.</td></tr>
           <tr><td><code>GET</code> / <code>PUT /api/playbook-subscriptions</code></td><td>GET <code>?workspace=</code>; PUT a <code>PlaybookSubscription</code></td><td>subscriptions / the saved one</td></tr>
           <tr><td><code>DELETE /api/playbook-subscriptions/:id</code></td><td>—</td><td><code>{"{ removed: boolean }"}</code></td></tr>
           <tr><td><code>GET /api/transmissions</code></td><td>—</td><td>Compiled transmission manifest.</td></tr>

@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Virtual Filesystem",
+export const metadata = docsMetadata("/docs/vfs", {
   description:
     "glove-vfs — one tree a working environment, a memory resource store and the REPLs all share, with mounts, access policies, metadata and search.",
-};
+});
 
 const tableWrapStyle: React.CSSProperties = {
   overflowX: "auto",
