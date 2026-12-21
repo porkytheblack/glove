@@ -19,13 +19,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
-import { createCanvas } from "@napi-rs/canvas";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { createAdapterTestEnv } from "glove-working-environment/testing";
 import { render } from "glove-env-render";
 import { documents } from "glove-env-documents";
 import { ocr } from "../src/index";
 
 const LINES = ["ACME LOGISTICS LTD", "Invoice 2024-0731", "Total due 3775.20 EUR"];
+
+/**
+ * The glyphs come from a font file this package already depends on, not from
+ * whatever `sans-serif` resolves to on the host. A runner image with no system
+ * fonts draws nothing for `sans-serif`, and OCR then correctly reads an empty
+ * page. Only the file is read here: pdfjs itself is not loaded into this
+ * process, so which adapter registers pdfjs first is still up to the scripts.
+ */
+const FONT = "Fixture Sans";
+GlobalFonts.registerFromPath(
+  join(dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "standard_fonts", "LiberationSans-Regular.ttf"),
+  FONT,
+);
 
 /** An image-only PDF: pictures of glyphs, no text layer. */
 async function scannedPdf(): Promise<Uint8Array> {
@@ -34,7 +49,7 @@ async function scannedPdf(): Promise<Uint8Array> {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, 1200, 1600);
   ctx.fillStyle = "#000000";
-  ctx.font = "44px sans-serif";
+  ctx.font = `44px "${FONT}"`;
   LINES.forEach((line, i) => ctx.fillText(line, 90, 160 + i * 70));
 
   const doc = await PDFDocument.create();
