@@ -10,6 +10,7 @@ import { discoverAgents } from "../src/discovery.js";
 import { FileFoundryDataAdapter } from "../src/file-data.js";
 import { FoundryRuntime, type FoundryRun } from "../src/runtime.js";
 import { FoundryServer } from "../src/server.js";
+import { createFoundryClient } from "../src/client.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(here, "fixtures");
@@ -273,4 +274,34 @@ test("an application with no ledger says so when asked for one", async () => {
   await withRuntime(async ({ runtime }) => {
     await assert.rejects(runtime.listLedger(), /keeps no tool call ledger/);
   });
+});
+
+test("the typed client and REST API send out children, change their grants and read reports and the ledger", async () => {
+  const ledger = new MemoryToolCallLedger();
+  await withRuntime(async ({ runtime, ask }) => {
+    const server = new FoundryServer(runtime, { port: 0 });
+    const { url } = await server.listen();
+    try {
+      const client = createFoundryClient({ baseUrl: url });
+      await runtime.createAgent("assistant", { id: "maya" });
+      const child = await client.spawnChild("maya", { id: "maya.sam", access: childAccess, name: "Maya's assistant" });
+      assert.equal(child.child?.parentAgentId, "maya");
+      await assert.rejects(client.spawnChild("maya", { access: { list_events: { read: "mine", write: "all" } } }), /cannot be wider/);
+
+      await ask("maya.sam", "tell Can I see the board deck?");
+      const reports = await client.reports("maya");
+      assert.equal(reports.length, 1);
+      assert.equal(reports[0]!.payload.quote, "Can I see the board deck?");
+      assert.deepEqual(await client.reports("maya", "resolved"), []);
+
+      const raised = await client.setChildAccess("maya.sam", { access: { ...childAccess, share_deck: "all" } });
+      assert.deepEqual(raised.child?.access.share_deck, { read: "all", write: "all" });
+      await assert.rejects(client.setChildAccess("maya", { access: {} }), /not a child/);
+
+      const rows = await client.ledger({ instanceId: "maya.sam" });
+      assert.equal(rows[0]?.tool, "glove_foundry_report");
+    } finally {
+      await server.close();
+    }
+  }, { ledger });
 });

@@ -1,4 +1,5 @@
-import type { AgentEvent } from "glove-core";
+import type { AgentEvent, ToolCallLedgerEntry, ToolCallLedgerQuery } from "glove-core";
+import type { FoundryReport, SpawnChildOptions } from "./multiplayer.js";
 import type { FoundryEventTarget, FoundryEventPolicy, FoundryMessageOptions } from "./event-delivery.js";
 import type { AgentMessageReceipt } from "./durable-subagents.js";
 import type { FoundryRuntime } from "./runtime.js";
@@ -548,6 +549,48 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
     if (filter.status) query.set("status", filter.status);
     const suffix = query.size ? `?${query}` : "";
     return readResponse(await this.fetcher(`${this.baseUrl}/api/approvals${suffix}`));
+  }
+
+  /**
+   * Send out a child of `parentAgentId`: the same agent with grants fixed
+   * before it talks. See runtime.spawnChild.
+   */
+  async spawnChild(parentAgentId: string, options: SpawnChildOptions): Promise<AgentInstance> {
+    return readResponse(await this.fetcher(
+      `${this.baseUrl}/api/agent-instances/${encodeURIComponent(parentAgentId)}/children`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(options) },
+    ));
+  }
+
+  /** Change a child's grants, memory or instructions from its next run. */
+  async setChildAccess(
+    childAgentId: string,
+    update: Partial<Pick<SpawnChildOptions, "access" | "memory" | "instructions">>,
+  ): Promise<AgentInstance> {
+    return readResponse(await this.fetcher(
+      `${this.baseUrl}/api/agent-instances/${encodeURIComponent(childAgentId)}/child-access`,
+      { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(update) },
+    ));
+  }
+
+  /** Reports sent to `agentId` by its children: pending unless `status` says otherwise. */
+  async reports(
+    agentId: string,
+    status: SharedInboxItem["status"] | "all" = "pending",
+  ): Promise<ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>> {
+    return readResponse(await this.fetcher(
+      `${this.baseUrl}/api/agent-instances/${encodeURIComponent(agentId)}/reports?status=${status}`,
+    ));
+  }
+
+  /** Rows of the application's tool call ledger, newest first. */
+  async ledger(query: ToolCallLedgerQuery = {}): Promise<ReadonlyArray<ToolCallLedgerEntry>> {
+    const search = new URLSearchParams();
+    if (query.instanceId) search.set("instance", query.instanceId);
+    if (query.uid) search.set("uid", query.uid);
+    if (query.limit) search.set("limit", String(query.limit));
+    const suffix = search.size ? `?${search}` : "";
+    return readResponse(await this.fetcher(`${this.baseUrl}/api/ledger${suffix}`));
   }
 
   /** One approval, by id: what a link to it opens. */

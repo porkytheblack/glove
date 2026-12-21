@@ -968,7 +968,6 @@ export class FoundryRuntime {
     return next;
   }
 
-  /** Reports addressed to `agentId` from its children; pending ones unless `status` says otherwise. */
   /**
    * Rows of the tool call ledger, newest first: every call agents made, who
    * made it and for whom. Needs `ledger` on the application, with `list`.
@@ -1005,6 +1004,7 @@ export class FoundryRuntime {
     });
   }
 
+  /** Reports addressed to `agentId` from its children; pending ones unless `status` says otherwise. */
   async listReports(agentId: string, status: SharedInboxItem["status"] | "all" = "pending"): Promise<ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>> {
     const agent = await Effect.runPromise(this.data.getAgent(agentId));
     if (!agent) throw new Error(`Agent "${agentId}" does not exist.`);
