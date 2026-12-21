@@ -24,6 +24,8 @@ import {
   createReportTool,
   effectiveAccess,
   parentChain,
+  ancestorLimits,
+  allowedMemory,
   pendingReports,
   postReport,
   type FoundryReport,
@@ -431,6 +433,7 @@ async function executeDefinition(
     readonly threads?: ReadonlyArray<unknown>;
     /** The instances this one was spawned from, nearest first. */
     readonly parents?: ReadonlyArray<string>;
+    readonly limits?: ReadonlyArray<import("./multiplayer.js").AncestorLimit>;
     /** Reports from its children still pending, oldest first. */
     readonly reports?: ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>;
     /** The policy on the mesh link this conversation answers. */
@@ -487,13 +490,18 @@ async function executeDefinition(
   // is refused. A run shown reports from its children acts on outside words,
   // so standing grants stop covering it and the owner is asked.
   const childGrant = envelope.agent.child;
+  // An instance under a child (its own child, or a worker it owns) is held
+  // to every such ancestor's grants as well, and asks no one either.
+  const limits = envelope.limits ?? (application.data ? await ancestorLimits(envelope.agent, application.data) : []);
+  const restricted = Boolean(childGrant) || limits.length > 0;
+  const memoryAllowed = allowedMemory(childGrant, limits);
   let actingOnReports = false;
   const permissionStore = store ? withFoundryPermissions(store) : null;
   const runtimeStore = permissionStore
-    ? childGrant ? childPermissions(permissionStore) : reportPermissions(permissionStore, () => actingOnReports)
+    ? restricted ? childPermissions(permissionStore) : reportPermissions(permissionStore, () => actingOnReports)
     : null;
   // Without a conversation store a child still must not ask for approvals.
-  const gloveStore = runtimeStore ?? (childGrant ? childPermissions(new MemoryStore(request.conversationId)) : null);
+  const gloveStore = runtimeStore ?? (restricted ? childPermissions(new MemoryStore(request.conversationId)) : null);
   const toolCallIdsFactory = definition.toolCallIds ?? application.toolCallIds;
   const toolCallIds = toolCallIdsFactory
     ? await toolCallIdsFactory({
@@ -575,6 +583,7 @@ async function executeDefinition(
     // A child's grants and the mesh link's policy each limit the run; the narrower wins.
     const accessSets = [
       ...(childGrant ? [childGrant.access] : []),
+      ...limits.map((limit) => limit.access),
       ...(envelope.link ? [envelope.link.access] : []),
     ];
     const actor = (call: { readonly tool_name: string }) => actorFor({
@@ -1290,9 +1299,9 @@ async function executeDefinition(
     await Effect.runPromise(
       mountAgentDefinitionMemory({
         registry: registry.capabilities,
-        // A child gets only the memory profiles it was granted.
-        memory: childGrant
-          ? memory.filter((item) => (childGrant.memory ?? []).includes("profile" in item ? item.profile.id : item.id))
+        // A child, and anything under one, gets only the memory profiles granted all the way up.
+        memory: memoryAllowed
+          ? memory.filter((item) => memoryAllowed.has("profile" in item ? item.profile.id : item.id))
           : memory,
         context: {
           definitionId: id,
@@ -1555,6 +1564,11 @@ export function compileAgentDefinition(
     request: requestSchema,
     events: z.array(z.custom<FoundryConversationDelivery>()).optional(),
     parents: z.array(z.string()).optional(),
+    limits: z.array(z.object({
+      agentId: z.string(),
+      access: z.record(z.string(), z.object({ read: z.enum(["none", "mine", "all"]), write: z.enum(["none", "mine", "all"]) })),
+      memory: z.array(z.string()).optional(),
+    })).optional(),
     link: z.object({
       peer: z.string(),
       access: z.record(z.string(), z.object({ read: z.enum(["none", "mine", "all"]), write: z.enum(["none", "mine", "all"]) })),

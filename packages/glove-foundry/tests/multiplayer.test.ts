@@ -326,3 +326,26 @@ test("a file record owner store keeps the first claim per workspace, across reop
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a child's own child can never do more than the child, even when asked for more", async () => {
+  await withRuntime(async ({ runtime, ask }) => {
+    await runtime.createAgent("assistant", { id: "maya" });
+    await runtime.spawnChild("maya", { id: "maya.sam", access: childAccess });
+    // Asked for everything, including what maya.sam itself was never given.
+    await runtime.spawnChild("maya.sam", { id: "maya.sam.kim", access: { create_event: "all", list_events: "all", edit_event: "all", share_deck: "all" } });
+
+    const { offered } = json<{ offered: string[] }>(await ask("maya.sam.kim", "tools?"));
+    assert.ok(!offered.includes("share_deck"), "its parent has no grant for it, so neither does it");
+    const [listed] = json<Array<{ data: Array<{ busy?: boolean }> }>>(await ask("maya.sam.kim", "list"));
+    assert.ok(listed!.data.every((event) => event.busy), "read all is held to its parent's read mine");
+    const [made] = json<Array<{ data: { actor: { parents: string[]; access: unknown } } }>>(await ask("maya.sam.kim", "book Lunch"));
+    assert.deepEqual(made!.data.actor.parents, ["maya.sam", "maya"]);
+    assert.deepEqual(made!.data.actor.access, { read: "mine", write: "mine" });
+
+    // Lowering the parent lowers everything under it, from the next run.
+    await runtime.setChildAccess("maya.sam", { access: { list_events: { read: "mine" } } });
+    const after = json<{ offered: string[] }>(await ask("maya.sam.kim", "tools?"));
+    assert.ok(!after.offered.includes("create_event"));
+    assert.ok(after.offered.includes("list_events"));
+  });
+});

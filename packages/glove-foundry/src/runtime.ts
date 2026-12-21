@@ -7,7 +7,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { FOUNDRY_ASSEMBLY_COMPOSED_EVENT } from "./assembly-trace.js";
 import { MemoryRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
-import { appsByTool, childAccess, childGrants, isReport, parentChain, pendingReports, postReport, type FoundryReport, type FoundryResolvedLink, type SpawnChildOptions } from "./multiplayer.js";
+import { ancestorLimits, appsByTool, childAccess, childGrants, isReport, parentChain, pendingReports, postReport, type FoundryReport, type FoundryResolvedLink, type SpawnChildOptions } from "./multiplayer.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -5732,11 +5732,13 @@ export class FoundryRuntime {
     const delegations = await this.openDelegationsFrom(request.agentId, request.conversationId);
     const threads = await this.openThreadsFrom(conversation);
     const parents = await parentChain(agent, this.data);
+    const limits = await ancestorLimits(agent, this.data);
     const reports = agent.child ? [] : await pendingReports(this.data, agent.workspaceId, agent.id);
     const link = await this.meshLinkFor(agent, conversation);
     return {
       [FOUNDRY_EXECUTION_MARKER]: true,
       parents,
+      limits,
       reports,
       ...(link ? { link } : {}),
       request: { ...request, context: { ...request.context, durableMemoryOwners: owners } },

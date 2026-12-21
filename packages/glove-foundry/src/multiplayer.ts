@@ -214,6 +214,40 @@ export async function parentChain(agent: AgentInstance, data: FoundryDataAdapter
   return chain;
 }
 
+/** What an ancestor that is a child allows: everything under it is held to it too. */
+export interface AncestorLimit {
+  readonly agentId: string;
+  readonly access: Readonly<Record<string, AccessGrant>>;
+  readonly memory?: ReadonlyArray<string>;
+}
+
+/**
+ * The grants of every ancestor of `agent` that is a child, nearest first.
+ * A child's own children, and the workers it owns, can never do more than
+ * it may: each of these limits them as their own grants do. Read at every
+ * run, so lowering a child's grants also lowers everything under it.
+ */
+export async function ancestorLimits(agent: AgentInstance, data: FoundryDataAdapter): Promise<ReadonlyArray<AncestorLimit>> {
+  const limits: AncestorLimit[] = [];
+  for (const id of await parentChain(agent, data)) {
+    const ancestor = await Effect.runPromise(data.getAgent(id));
+    if (!ancestor?.child) continue;
+    limits.push({
+      agentId: ancestor.id,
+      access: ancestor.child.access,
+      ...(ancestor.child.memory ? { memory: ancestor.child.memory } : {}),
+    });
+  }
+  return limits;
+}
+
+/** The memory profiles an instance may use: its own grant and every ancestor's, intersected. Undefined when nothing limits it. */
+export function allowedMemory(child: ChildInstanceGrants | undefined, limits: ReadonlyArray<AncestorLimit>): ReadonlySet<string> | undefined {
+  const lists = [...(child ? [child.memory ?? []] : []), ...limits.map((limit) => limit.memory ?? [])];
+  if (!lists.length) return undefined;
+  return new Set(lists.reduce((kept, list) => kept.filter((id) => list.includes(id))));
+}
+
 /**
  * A child asks for no approvals: a call its standing grants do not cover is
  * refused, not put to anyone. `unset` permissions read as `denied`.
