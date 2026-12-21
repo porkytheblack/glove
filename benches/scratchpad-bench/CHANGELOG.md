@@ -1,5 +1,18 @@
 # glove-scratchpad-bench
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies [[`54d4484`](https://github.com/porkytheblack/glove/commit/54d4484684308500765c6cb437f29c1a6ef24434)]:
+  - glove-core@4.11.0
+  - glove-mcp@1.3.2
+  - glove-js@0.6.2
+  - glove-lisp@0.6.2
+  - glove-python@0.5.2
+  - glove-scratchpad@4.0.2
+  - glove-egress@0.2.14
+
 ## 1.0.14
 
 ### Patch Changes

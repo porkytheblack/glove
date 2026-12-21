@@ -1,5 +1,16 @@
 # glove-coffee
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies [[`54d4484`](https://github.com/porkytheblack/glove/commit/54d4484684308500765c6cb437f29c1a6ef24434)]:
+  - glove-core@4.11.0
+  - glove-react@4.3.0
+  - glove-sqlite@3.0.16
+  - glove-voice@3.7.1
+  - glove-next@3.2.8
+
 ## 1.0.14
 
 ### Patch Changes

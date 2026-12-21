@@ -1,5 +1,14 @@
 # glove-classifier-inbox-example
 
+## 0.0.9
+
+### Patch Changes
+
+- Updated dependencies [[`54d4484`](https://github.com/porkytheblack/glove/commit/54d4484684308500765c6cb437f29c1a6ef24434)]:
+  - glove-core@4.11.0
+  - glove-classifier@1.0.2
+  - glove-js@0.6.2
+
 ## 0.0.8
 
 ### Patch Changes
