@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { permissionKey } from "glove-core";
+import { MemoryToolCallLedger, permissionKey } from "glove-core";
 import { defineApplication } from "../src/application.js";
 import { discoverAgents } from "../src/discovery.js";
 import { FileFoundryDataAdapter } from "../src/file-data.js";
 import { FoundryRuntime, type FoundryRun } from "../src/runtime.js";
+import { FoundryServer } from "../src/server.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(here, "fixtures");
@@ -21,7 +22,7 @@ interface Setup {
   readonly ask: (agentId: string, text: string, conversationId?: string) => Promise<FoundryRun>;
 }
 
-async function withRuntime(work: (setup: Setup) => Promise<void>): Promise<void> {
+async function withRuntime(work: (setup: Setup) => Promise<void>, extra: { readonly ledger?: MemoryToolCallLedger } = {}): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "glove-foundry-multiplayer-"));
   const directory = join(root, "state");
   await mkdir(directory, { recursive: true });
@@ -39,6 +40,7 @@ async function withRuntime(work: (setup: Setup) => Promise<void>): Promise<void>
       name: "Multiplayer",
       data: new FileFoundryDataAdapter({ file: join(root, "foundry.json") }),
       approvals: { waitMs: 300 },
+      ...extra,
     }),
     config: { execution: { pollIntervalMs: 10, idlePollIntervalMs: 10, maxConcurrent: 4 } },
   });
@@ -92,7 +94,7 @@ test("a child is offered only what it was granted, and its report tool", async (
     await runtime.createAgent("assistant", { id: "maya" });
     await runtime.spawnChild("maya", { id: "maya.sam", access: childAccess });
     const { offered } = json<{ offered: string[] }>(await ask("maya.sam", "tools?"));
-    assert.deepEqual([...offered].sort(), ["create_event", "edit_event", "glove_foundry_report", "list_events"]);
+    assert.deepEqual([...offered].sort(), ["create_event", "edit_event", "glove_foundry_report", "glove_mesh_acknowledge", "glove_mesh_send_message", "list_events"]);
 
     const parent = json<{ offered: string[] }>(await ask("maya", "tools?"));
     assert.ok(parent.offered.includes("share_deck"));
@@ -195,5 +197,80 @@ test("raising a child's grants is a change to data, applied from its next run", 
     assert.equal(reports.at(-1)!.payload.call?.reason, "permission");
     assert.deepEqual(await runtime.listApprovals({ status: "pending" }), []);
     await assert.rejects(runtime.setChildAccess("maya", { access: {} }), /not a child/);
+  });
+});
+
+test("the mesh link between two instances limits what a peer's message can make the other do", async () => {
+  await withRuntime(async ({ runtime, ask, directory }) => {
+    await runtime.createAgent("assistant", { id: "lee" });
+    await runtime.createAgent("assistant", { id: "stranger" });
+    await runtime.createAgent("assistant", { id: "boss", context: { trusted: true } });
+    const seen = async (from: string) => {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const lines = (await readFile(join(directory, "mesh-seen.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean);
+        const found = lines.map((line) => JSON.parse(line) as { from: string; offered: string[] }).find((entry) => entry.from === from);
+        if (found) return found.offered;
+        assert.ok(Date.now() < deadline, `timed out waiting for lee to hear from ${from}`);
+        await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      }
+    };
+
+    await ask("stranger", "message lee");
+    const limited = await seen("stranger");
+    assert.ok(limited.includes("list_events"), "the link grants reading the calendar");
+    assert.ok(!limited.includes("create_event") && !limited.includes("share_deck"), "and nothing else");
+    assert.ok(limited.includes("glove_mesh_send_message"), "lee can still answer");
+
+    await ask("boss", "message lee");
+    const open = await seen("boss");
+    assert.ok(open.includes("create_event") && open.includes("share_deck"), "a trusted link sets no limit");
+  });
+});
+
+test("the ledger writes down every call: who acted, for whom, what it touched, what was refused", async () => {
+  const ledger = new MemoryToolCallLedger();
+  await withRuntime(async ({ runtime, ask }) => {
+    await runtime.createAgent("assistant", { id: "maya" });
+    await runtime.spawnChild("maya", { id: "maya.sam", access: childAccess });
+    await ask("maya.sam", "book Coffee with Sam");
+    await ask("maya.sam", "send the deck");
+    await ask("maya.sam", "edit e1");
+
+    const deadline = Date.now() + 10_000;
+    let rows = await runtime.listLedger({ instanceId: "maya.sam" });
+    while (rows.length < 3 && Date.now() < deadline) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      rows = await runtime.listLedger({ instanceId: "maya.sam" });
+    }
+    const byTool = new Map(rows.map((row) => [row.tool, row]));
+    const created = byTool.get("create_event")!;
+    assert.equal(created.status, "success");
+    assert.deepEqual(created.input, { title: "Coffee with Sam" });
+    assert.deepEqual(created.actor?.parents, ["maya"]);
+    assert.equal(created.actor?.authority?.outside, true);
+    assert.deepEqual(created.records, [{ app: "calendar", id: "evt_3", action: "created" }]);
+
+    assert.equal(byTool.get("share_deck")?.status, "refused");
+    assert.equal(byTool.get("share_deck")?.refusal, "unavailable");
+    assert.equal(byTool.get("edit_event")?.status, "refused");
+    assert.equal(byTool.get("edit_event")?.refusal, "tool");
+    assert.ok(rows.every((row) => row.actor?.instanceId === "maya.sam"));
+
+    const server = new FoundryServer(runtime, { port: 0 });
+    const { url } = await server.listen();
+    try {
+      const served = await (await fetch(`${url}/v1/ledger?instance=maya.sam&limit=1`)).json() as Array<{ tool: string }>;
+      assert.equal(served.length, 1);
+      assert.equal(served[0]!.tool, rows[0]!.tool, "newest first");
+    } finally {
+      await server.close();
+    }
+  }, { ledger });
+});
+
+test("an application with no ledger says so when asked for one", async () => {
+  await withRuntime(async ({ runtime }) => {
+    await assert.rejects(runtime.listLedger(), /keeps no tool call ledger/);
   });
 });

@@ -7,8 +7,10 @@
 import { Effect } from "effect";
 import { z } from "zod";
 import {
+  NO_ACCESS,
   accessGrant,
   escapeXml,
+  narrowAccess,
   type AccessGrant,
   type AccessScope,
   type GloveFoldArgs,
@@ -112,11 +114,50 @@ export function grantFor(
 
 /** Hide every tool a child has no grant to read with. */
 export function childToolFilter(child: ChildInstanceGrants, appOf: (toolName: string) => string | undefined): ToolFilter {
+  return accessToolFilter([child.access], appOf);
+}
+
+/**
+ * Hide every tool that any of `grants` gives no read access to: a child's
+ * own grants, a mesh link's policy, or both. Conversation tools stay.
+ */
+export function accessToolFilter(
+  grants: ReadonlyArray<Readonly<Record<string, AccessGrant>>>,
+  appOf: (toolName: string) => string | undefined,
+): ToolFilter {
   return (tools) => tools.filter((tool) => {
     if (CHILD_CONVERSATION_TOOLS.has(tool.name)) return true;
-    const grant = grantFor(child.access, tool.name, appOf);
-    return grant !== undefined && grant.read !== "none";
+    return grants.every((access) => {
+      const grant = grantFor(access, tool.name, appOf);
+      return grant !== undefined && grant.read !== "none";
+    });
   });
+}
+
+/**
+ * The dials for one tool under several grant sets: the narrowest of them.
+ * Undefined when no set limits the call.
+ */
+export function effectiveAccess(
+  grants: ReadonlyArray<Readonly<Record<string, AccessGrant>>>,
+  toolName: string,
+  appOf: (toolName: string) => string | undefined,
+): AccessGrant | undefined {
+  // Reporting and answering are never limited by the dials.
+  if (CHILD_CONVERSATION_TOOLS.has(toolName)) return undefined;
+  let effective: AccessGrant | undefined;
+  for (const access of grants) {
+    const grant = grantFor(access, toolName, appOf) ?? NO_ACCESS;
+    effective = effective ? narrowAccess(effective, grant) : grant;
+  }
+  return effective;
+}
+
+/** The policy on the mesh link a run answers, resolved by the runtime. */
+export interface FoundryResolvedLink {
+  /** The peer instance on the other end. */
+  readonly peer: string;
+  readonly access: Readonly<Record<string, AccessGrant>>;
 }
 
 /** What a child is told, before its own instructions. */

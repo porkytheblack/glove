@@ -88,6 +88,14 @@ export interface FoundryApplicationOptions {
     readonly url?: (approval: import("./approval.js").FoundryApproval) => string | undefined;
   };
   /**
+   * Where every tool call is written down: one row per call with the acting
+   * instance, who asked, the input, the outcome, the records it touched and
+   * whether it was refused. Omitted, Foundry keeps no ledger; the event log
+   * still holds each call. `MemoryToolCallLedger` from glove-core works for
+   * development; write a store of your own for production.
+   */
+  readonly ledger?: import("glove-core").ToolCallLedger;
+  /**
    * The hosted mesh under your rules: peers across workspaces, a gate on
    * every message, and threads bound and committed to your own record.
    * Omitted, agents on the mesh see their own workspace, ungated.

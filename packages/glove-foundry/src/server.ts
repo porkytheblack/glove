@@ -734,6 +734,16 @@ export class FoundryServer {
         json(response, 200, run);
         return;
       }
+      if (method === "GET" && (url.pathname === "/v1/ledger" || url.pathname === "/api/ledger")) {
+        if (!this.runtime.application.ledger) throw new RequestError(404, "This application keeps no tool call ledger.");
+        const limit = Number(url.searchParams.get("limit") ?? "");
+        json(response, 200, await this.runtime.listLedger({
+          ...(url.searchParams.get("instance") ? { instanceId: url.searchParams.get("instance")! } : {}),
+          ...(url.searchParams.get("uid") ? { uid: url.searchParams.get("uid")! } : {}),
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+        }));
+        return;
+      }
       if (method === "GET" && url.pathname === "/v1/approvals") {
         json(response, 200, await this.runtime.listApprovals(approvalFilter(url)));
         return;
@@ -1178,6 +1188,16 @@ export class FoundryServer {
         } else {
           json(response, 200, this.runtime.observability.list(filter));
         }
+        return;
+      }
+      if (method === "GET" && (url.pathname === "/v1/ledger" || url.pathname === "/api/ledger")) {
+        if (!this.runtime.application.ledger) throw new RequestError(404, "This application keeps no tool call ledger.");
+        const limit = Number(url.searchParams.get("limit") ?? "");
+        json(response, 200, await this.runtime.listLedger({
+          ...(url.searchParams.get("instance") ? { instanceId: url.searchParams.get("instance")! } : {}),
+          ...(url.searchParams.get("uid") ? { uid: url.searchParams.get("uid")! } : {}),
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+        }));
         return;
       }
       if (url.pathname === "/api/approvals" && method === "GET") {

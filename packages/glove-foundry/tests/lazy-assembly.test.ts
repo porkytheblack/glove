@@ -359,8 +359,9 @@ test("tool call ids come from the definition's toolCallIds, else from a store th
   assert.equal(stored.call?.uid, "store:stamp:1");
   assert.equal(stored.result?.call_uid, "store:stamp:1");
 
+  // Foundry also tells each call who it runs for.
   assert.deepEqual(told, [
-    { uid: "conversation-named/stamp/1", id: "provider-1", name: "stamp" },
-    { uid: "store:stamp:1", id: "provider-1", name: "stamp" },
+    { uid: "conversation-named/stamp/1", id: "provider-1", name: "stamp", actor: { instanceId: "agent-named", authority: { kind: "person" } } },
+    { uid: "store:stamp:1", id: "provider-1", name: "stamp", actor: { instanceId: "agent-stored", authority: { kind: "person" } } },
   ]);
 });

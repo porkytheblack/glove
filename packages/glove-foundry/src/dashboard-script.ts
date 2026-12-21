@@ -8,7 +8,7 @@ const ICON_PATHS_JSON = JSON.stringify(PHOSPHOR_ICON_PATHS);
 
 export const DASHBOARD_SCRIPT = String.raw`
 const ICON_PATHS=${ICON_PATHS_JSON};
-const state={manifest:null,instances:[],subscriptions:[],connections:[],runs:[],events:[],health:null,transmissions:[],accounts:[],routes:[],bindings:[],activations:[],approvals:[],conversations:{},workspaces:{},chat:{agentId:"",conversationId:"",transcript:null,query:"",draft:"",files:[],sending:false,error:"",optimistic:null,historyOffset:null,renderedConversationId:"",scrollToBottom:false,scrollToTop:false},runEvents:{},network:{filter:"",kind:"all"},console:{filter:"",level:"default",source:"all"},ready:false,cursor:-1,liveAt:null};
+const state={manifest:null,instances:[],subscriptions:[],connections:[],runs:[],events:[],health:null,transmissions:[],accounts:[],routes:[],bindings:[],activations:[],approvals:[],conversations:{},ledger:{},workspaces:{},chat:{agentId:"",conversationId:"",transcript:null,query:"",draft:"",files:[],sending:false,error:"",optimistic:null,historyOffset:null,renderedConversationId:"",scrollToBottom:false,scrollToTop:false},runEvents:{},network:{filter:"",kind:"all"},console:{filter:"",level:"default",source:"all"},ready:false,cursor:-1,liveAt:null};
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const attr=value=>esc(value).replace(/\x60/g,"&#96;");
@@ -251,6 +251,8 @@ function renderDefinition(id){
   html+='</div>';$("content").innerHTML=html;document.querySelectorAll("[data-new-run]").forEach(x=>x.onclick=()=>openRunDrawer(id));document.querySelectorAll("[data-create-instance]").forEach(x=>x.onclick=()=>void createInstance(id));dataLinks();
 }
 
+async function ensureLedger(agentId){try{state.ledger[agentId]=await api("/api/ledger?limit=20&instance="+encodeURIComponent(agentId))}catch{state.ledger[agentId]=null}}
+function ledgerWho(row){const a=row.actor||{};const by=a.authority?(a.authority.kind+(a.authority.id?" · "+a.authority.id:"")+(a.authority.outside?" · outside":"")):"";return(a.parents&&a.parents.length?"for "+a.parents.join(" → ")+(by?" · ":""):"")+by}
 async function ensureConversations(agentId,force=false){if(force||!state.conversations[agentId])state.conversations[agentId]=await api("/api/conversations?agent="+encodeURIComponent(agentId))}
 function renderInstance(id){
   const instance=state.instances.find(x=>x.id===id);if(!instance)return renderNotFound("Agent instance");
@@ -263,6 +265,9 @@ function renderInstance(id){
   html+=card("Conversations",'<div class="table-wrap"><table class="table"><thead><tr><th>Conversation</th><th>Updated</th></tr></thead><tbody>'+convRows+'</tbody></table></div>'+(convRows?"":empty("No conversations","The first message creates a conversation for this instance.")),count(conversations.length,"conversation"));
   const runRows=runs.slice(0,8).map(run=>'<tr class="clickable'+(run.status==="failed"?" row-failed":"")+(isLiveRun(run)?" row-live":"")+'" data-go="/runs/'+attr(run.id)+'"><td>'+idCell(run.id)+'<span class="secondary">'+esc(explainRun(run))+'</span></td><td>'+status(run.status)+'</td><td>'+durCell(run)+'</td><td>'+relCell(run.createdAt)+'</td></tr>').join("");
   html+=card("Recent runs",'<div class="table-wrap"><table class="table"><thead><tr><th>Run</th><th>Status</th><th>Duration</th><th>Started</th></tr></thead><tbody>'+runRows+'</tbody></table></div>'+(runRows?"":empty("No runs","Send this instance a message to begin."))+(runs.length>8?'<div class="card-foot"><a class="link inline-icon" href="/runs?q='+encodeURIComponent(instance.id)+'" data-link>View all '+count(runs.length,"run")+' '+icon("external")+'</a></div>':""),count(runs.length,"run"));
+  const ledger=state.ledger[id];
+  if(ledger){const ledgerRows=ledger.map(row=>'<tr><td><span class="primary-cell mono">'+esc(row.tool)+'</span><span class="secondary">'+esc(ledgerWho(row)||(row.app?"app "+row.app:""))+'</span></td><td>'+status(row.status==="refused"?"refused":row.status==="success"?"completed":"failed")+(row.refusal?'<span class="secondary">'+esc(row.refusal)+'</span>':"")+'</td><td>'+esc(String((row.records||[]).length))+(row.redacted?' <span class="secondary">redacted</span>':"")+'</td><td>'+relCell(row.at)+'</td></tr>').join("");
+  html+=card("Tool calls",'<div class="table-wrap"><table class="table"><thead><tr><th>Tool</th><th>Outcome</th><th>Records</th><th>When</th></tr></thead><tbody>'+ledgerRows+'</tbody></table></div>'+(ledgerRows?"":empty("No tool calls","Every tool call this instance makes is written to the application's ledger.")),count(ledger.length,"call"));}
   html+=card("Installed capabilities",'<div class="card-body">'+(instance.installations.length?instance.installations.map(x=>'<div class="cap">'+esc(x.kind)+" · "+esc(x.id)+(x.accountId?" · account "+esc(x.accountId):"")+'</div>').join(""):empty("Nothing installed","Applications, MCP servers, and shared tools are instance data."))+'</div>',count(instance.installations.length,"installation"));
   html+=card("Playbooks and context",'<div class="card-body"><div class="summary-box"><dl><dt>Playbooks</dt><dd>'+esc(instance.playbooks.map(x=>x.name||x.id).join(", ")||"None")+'</dd><dt>Context keys</dt><dd>'+esc(Object.keys(instance.context||{}).join(", ")||"None")+'</dd><dt>Provisioning key</dt><dd class="mono">'+esc(instance.provisioningKey||"Directly provisioned")+'</dd></dl></div><details><summary class="link">View stored instance data</summary><pre class="json">'+esc(jsonText(instance))+'</pre></details></div>',"Persisted data");
   html+='</div>';$("content").innerHTML=html;document.querySelector("[data-instance-run]").onclick=()=>openRunDrawer(instance.definitionId,id);dataLinks();
@@ -629,7 +634,7 @@ async function navigate(load=true,preserve=false){
   $("content").classList.toggle("chat-content",current.section==="chat");
   const view=preserve?captureView():null;
   try{
-    if(load&&current.section==="instances"&&current.id)await ensureConversations(current.id);
+    if(load&&current.section==="instances"&&current.id)await Promise.all([ensureConversations(current.id),ensureLedger(current.id)]);
     if(load&&current.section==="workspaces"&&current.id)await ensureWorkspace(current.id);
     if(load&&current.section==="runs"&&current.id)await ensureRunEvents(current.id);
     if(current.section==="chat")await loadChat(current);

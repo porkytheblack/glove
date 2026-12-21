@@ -60,6 +60,9 @@ function isAuthError(err: unknown): boolean {
  *   description is the only channel to surface it on the plain bridged path.
  * - `requiresPermission` defaults: in `serverMode` always false; otherwise
  *   true unless the tool is annotated `readOnlyHint: true`.
+ * - `access` is `read` for a tool annotated `readOnlyHint: true` and `write`
+ *   otherwise, so an actor whose write dial is `none` cannot call a tool
+ *   that may change something.
  * - 401-shaped errors during call are mapped to a documented
  *   `{ status: "error", message: "auth_expired" }` result so consumers can
  *   detect token expiry from the conversation log.
@@ -90,6 +93,7 @@ export function bridgeMcpTool(
     description,
     jsonSchema: tool.inputSchema,
     requiresPermission,
+    access: tool.annotations?.readOnlyHint === true ? "read" : "write",
     async do(input): Promise<ToolResultData> {
       try {
         const result = await connection.callTool(tool.name, input);

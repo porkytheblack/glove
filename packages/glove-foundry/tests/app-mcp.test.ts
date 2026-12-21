@@ -198,3 +198,45 @@ test("the REPL sees installed apps as groups and can keep their tools out of con
   assert.ok(value.functions.includes("mail__search_mail"));
   assert.ok(value.functions.includes("mail__send_mail"));
 });
+
+test("an app's MCP connection holds redact rules for its tools, and marks reads and writes", async () => {
+  const seenActors: Array<string | undefined> = [];
+  const redacted = defineAgentApplication({
+    id: "mail",
+    description: "Mail for the person who connected it",
+    mcp: {
+      entry: mailServer,
+      auth: (session) => ({ MAIL_TOKEN: (session as { readonly token: string }).token }),
+      tools: (tool) => tool.destructive ? "hide" : "allow",
+      redact: {
+        search_mail: (result, { call }) => {
+          seenActors.push(call.actor?.instanceId);
+          return { ...result, data: "[redacted for a child]" };
+        },
+      },
+    },
+  });
+  const glove = runnable();
+  const cleanups: Array<() => Promise<void>> = [];
+  await Effect.runPromise(installRegistry({
+    registry: { tools: [], applications: [redacted], mcp: [], memory: [] },
+    installations: [{ kind: "application", id: "mail", accountId: "ada-google" }],
+    context: context(glove),
+    accountSessions: sessions([]),
+    onCleanup: (cleanup) => { cleanups.push(cleanup); },
+  }));
+  try {
+    const tools = new Map(glove.tools.map((tool) => [tool.name, tool]));
+    assert.equal(tools.get("mail__search_mail")?.access, "read", "readOnlyHint makes a read");
+    assert.equal(tools.get("mail__send_mail")?.access, "write", "anything else may change something");
+    assert.equal(typeof tools.get("mail__search_mail")?.redact, "function");
+    assert.equal(tools.get("mail__send_mail")?.redact, undefined, "only the tools it names");
+    const search = tools.get("mail__search_mail")!;
+    const raw = await search.run({ query: "invoice" });
+    const filtered = await search.redact!(raw, { input: { query: "invoice" }, call: { uid: "tc_1", name: search.name, actor: { instanceId: "maya.sam" } } });
+    assert.equal(filtered.data, "[redacted for a child]");
+    assert.deepEqual(seenActors, ["maya.sam"]);
+  } finally {
+    for (const cleanup of cleanups) await cleanup();
+  }
+});

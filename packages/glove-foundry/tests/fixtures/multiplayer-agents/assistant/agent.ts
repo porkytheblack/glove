@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ToolCallRefused,
@@ -18,6 +18,7 @@ import {
 } from "glove-core";
 import { z } from "zod";
 import { defineAgent } from "../../../../src/index.js";
+import { eventText } from "../../delegation-scripted.js";
 
 const directory = () => {
   const dir = process.env.FOUNDRY_TEST_MULTIPLAYER_DIR!;
@@ -74,13 +75,20 @@ class Model implements ModelAdapter {
   readonly name = "multiplayer-fixture";
   setSystemPrompt(): void {}
   async prompt(request: PromptRequest): Promise<ModelPromptResult> {
-    const last = [...request.messages].reverse().find((message) => !message.framework_context)!;
+    const last = [...request.messages].reverse().find((message) => !message.framework_context || message.framework_context === "event")!;
     if (last.tool_results?.length) return reply({ sender: "agent", text: JSON.stringify(last.tool_results.map((item) => item.result)) });
-    const text = last.text;
+    const text = eventText(last);
     const offered = (request.tools ?? []).map((tool) => tool.name);
     const reports = request.messages.some((message) => message.text.includes("<reports "));
+    if (text.startsWith("<mesh-message")) {
+      // What a peer's message lets this instance use, for the test to read.
+      const from = /from="([^"]+)"/.exec(text)?.[1];
+      appendFileSync(join(directory(), "mesh-seen.jsonl"), `${JSON.stringify({ from, offered })}\n`);
+      return reply({ sender: "agent", text: "noted" });
+    }
     const step: Step =
       text === "tools?" ? { say: JSON.stringify({ offered, reports }) }
+      : text.startsWith("message ") ? { call: "glove_mesh_send_message", input: { to: text.slice(8), content: "what can you do?" } }
       : text.startsWith("book ") ? { call: "create_event", input: { title: text.slice(5) } }
       : text === "list" ? { call: "list_events", input: {} }
       : text.startsWith("edit ") ? { call: "edit_event", input: { id: text.slice(5), title: "Moved" } }
@@ -149,5 +157,10 @@ export default defineAgent({
     },
   ],
   model: () => new Model(),
+  // A peer marked trusted in its data talks freely; anyone else may only
+  // make this instance read its calendar.
+  mesh: {
+    link: (_self, peer) => peer.context.trusted === true ? undefined : { access: { list_events: { read: "all" } } },
+  },
   systemPrompt: "Fixture assistant",
 });

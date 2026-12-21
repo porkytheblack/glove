@@ -20,14 +20,15 @@ import {
   authorityOf,
   childGuidance,
   childPermissions,
-  childToolFilter,
+  accessToolFilter,
   createReportTool,
-  grantFor,
+  effectiveAccess,
   parentChain,
   pendingReports,
   postReport,
   type FoundryReport,
   type FoundryReportCommand,
+  type FoundryResolvedLink,
   refusalReporter,
   renderReports,
   reportPermissions,
@@ -431,6 +432,8 @@ async function executeDefinition(
     readonly parents?: ReadonlyArray<string>;
     /** Reports from its children still pending, oldest first. */
     readonly reports?: ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>;
+    /** The policy on the mesh link this conversation answers. */
+    readonly link?: FoundryResolvedLink;
     /** The runtime admitted this run, so it already holds its conversation. */
     readonly conversationLease?: true;
   };
@@ -568,12 +571,17 @@ async function executeDefinition(
     const authority: ToolCallAuthority = actingOnReports
       ? { kind: "report", id: reports.map((item) => item.id).join(","), from: [...new Set(reports.map((item) => item.payload.from))].join(","), outside: true }
       : authorityOf(assemblyContext, Boolean(childGrant));
+    // A child's grants and the mesh link's policy each limit the run; the narrower wins.
+    const accessSets = [
+      ...(childGrant ? [childGrant.access] : []),
+      ...(envelope.link ? [envelope.link.access] : []),
+    ];
     const actor = (call: { readonly tool_name: string }) => actorFor({
       agent: envelope.agent,
       parents,
       authority,
       ...(assemblyContext.thread ? { thread: assemblyContext.thread.id } : {}),
-      ...(childGrant ? { access: grantFor(childGrant.access, call.tool_name, appOf) } : {}),
+      ...(accessSets.length ? { access: effectiveAccess(accessSets, call.tool_name, appOf) } : {}),
     });
     const resolveOptional = async <T>(
       field: string,
@@ -663,7 +671,7 @@ async function executeDefinition(
       ? []
       : typeof definition.filterTools === "function" ? [definition.filterTools] : definition.filterTools;
     for (const filter of toolFilters) builder.filterTools((tools, context) => filter(tools, context, assemblyContext));
-    if (childGrant) builder.filterTools(childToolFilter(childGrant, appOf));
+    if (accessSets.length) builder.filterTools(accessToolFilter(accessSets, appOf));
     const base = builder.build();
     base.addSubscriber(subscriber);
     // Which step folded which tool, for the inspector's Composition view.
@@ -1534,6 +1542,10 @@ export function compileAgentDefinition(
     request: requestSchema,
     events: z.array(z.custom<FoundryConversationDelivery>()).optional(),
     parents: z.array(z.string()).optional(),
+    link: z.object({
+      peer: z.string(),
+      access: z.record(z.string(), z.object({ read: z.enum(["none", "mine", "all"]), write: z.enum(["none", "mine", "all"]) })),
+    }).optional(),
     reports: z.array(z.custom<SharedInboxItem & { readonly payload: FoundryReport }>()).optional(),
     eventTurn: z.boolean().optional(),
     agent: z.object({
