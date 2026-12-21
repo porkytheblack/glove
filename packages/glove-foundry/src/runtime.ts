@@ -5,6 +5,7 @@ import { deliveryEvent } from "./delegation.js";
 import { durableRoute, durableKey, durableInstanceId, agentInboxId, inheritedInstallations, type AgentMessageReceipt, type DurableMessageCommand } from "./durable-subagents.js";
 import { mkdir, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { childGrants, isReport, parentChain, pendingReports, postReport, type FoundryReport, type SpawnChildOptions } from "./multiplayer.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -187,6 +188,7 @@ import {
   createAgentInstance,
   createConversation,
   id as foundryId,
+  reconstructAgentInstance,
   normalizeAgentInstallations,
   type AgentInstance,
   type Conversation,
@@ -884,6 +886,7 @@ export class FoundryRuntime {
     options: CreateAgentInstanceOptions = {},
   ): Promise<AgentInstance> {
     if (definitionId.includes("/workers/") || options.durableSubagent) throw new Error("Create durable workers through subagent(parentAgentId, name).");
+    if (options.child) throw new Error("Create child instances through spawnChild(parentAgentId, options).");
     if (!this.byRoute.has(definitionId)) {
       throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
     }
@@ -899,6 +902,61 @@ export class FoundryRuntime {
     this.observability.append({ type: "agent.instance.created", category: "agent", agent: definitionId, data: agent });
     if (this.started) await this.reconcileApplicationConnections();
     return agent;
+  }
+
+  /**
+   * Send out a child of `parentAgentId`: another instance of the same agent,
+   * to act among other people. It gets the parent's installations, only the
+   * tools and memory `options` grant, and no way to ask for approval. What it
+   * may not do is refused and reported to the parent through the shared
+   * inbox (`listReports`).
+   */
+  async spawnChild(parentAgentId: string, options: SpawnChildOptions): Promise<AgentInstance> {
+    const parent = await Effect.runPromise(this.data.getAgent(parentAgentId));
+    if (!parent) throw new Error(`Parent agent "${parentAgentId}" does not exist.`);
+    if (parent.durableSubagent && parent.durableSubagent.status !== "active") throw new Error(`Agent "${parentAgentId}" is ${parent.durableSubagent.status}.`);
+    const child = childGrants(parent.id, options);
+    const agent = createAgentInstance(parent.definitionId, {
+      id: options.id ?? `${parent.id}.${randomUUID().slice(0, 8)}`,
+      workspaceId: parent.workspaceId,
+      ...(options.name !== undefined ? { name: options.name } : {}),
+      ...(options.description !== undefined ? { description: options.description } : {}),
+      context: options.context ?? {},
+      installations: parent.installations,
+      child,
+    });
+    if (await Effect.runPromise(this.data.getAgent(agent.id))) {
+      throw new Error(`Foundry agent instance "${agent.id}" already exists.`);
+    }
+    await Effect.runPromise(this.data.putAgent(agent));
+    this.observability.append({ type: "agent.instance.created", category: "agent", agent: parent.definitionId, data: agent });
+    return agent;
+  }
+
+  /**
+   * Change what a child may do from its next run on. The only way its
+   * grants change: nothing said in a conversation can.
+   */
+  async setChildAccess(childAgentId: string, update: Partial<Pick<SpawnChildOptions, "access" | "memory" | "instructions">>): Promise<AgentInstance> {
+    const agent = await Effect.runPromise(this.data.getAgent(childAgentId));
+    if (!agent?.child) throw new Error(`Agent "${childAgentId}" is not a child instance.`);
+    const child = childGrants(agent.child.parentAgentId, {
+      access: update.access ?? agent.child.access,
+      ...((update.memory ?? agent.child.memory) ? { memory: update.memory ?? agent.child.memory } : {}),
+      ...((update.instructions ?? agent.child.instructions) ? { instructions: update.instructions ?? agent.child.instructions } : {}),
+    });
+    const next = reconstructAgentInstance({ ...agent, child, updatedAt: new Date().toISOString() });
+    await Effect.runPromise(this.data.putAgent(next));
+    this.observability.append({ type: "agent.instance.updated", category: "agent", agent: agent.definitionId, data: next });
+    return next;
+  }
+
+  /** Reports addressed to `agentId` from its children; pending ones unless `status` says otherwise. */
+  async listReports(agentId: string, status: SharedInboxItem["status"] | "all" = "pending"): Promise<ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>> {
+    const agent = await Effect.runPromise(this.data.getAgent(agentId));
+    if (!agent) throw new Error(`Agent "${agentId}" does not exist.`);
+    const items = await this.listSharedInbox(agent.workspaceId);
+    return items.filter(isReport).filter((item) => item.agentId === agentId && (status === "all" || item.status === status));
   }
 
   /** Provision exactly one owned worker per parent instance and declared slot. */
@@ -4703,6 +4761,20 @@ export class FoundryRuntime {
       await this.runMeshCommand(command, parentRunId);
       return;
     }
+    if (command.type === "report") {
+      // A child's report goes to its parent through the shared inbox. Only a
+      // child has a parent to report to.
+      try {
+        const agent = await Effect.runPromise(this.data.getAgent(command.agentId));
+        if (!agent?.child) throw new Error(`Agent "${command.agentId}" is not a child instance and has no one to report to.`);
+        const item = await postReport(this.data, agent, command.report, () => foundryId("inbox"));
+        this.observability.append({ type: "agent.report.posted", category: "agent", agent: agent.definitionId, runId: parentRunId, data: item });
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "success", output: { id: item.id } });
+      } catch (cause) {
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "error", error: cause instanceof Error ? cause.message : String(cause) });
+      }
+      return;
+    }
     if (command.type === "agent.message") {
       try {
         const output = await this.executeAgentMessage(command);
@@ -5574,8 +5646,12 @@ export class FoundryRuntime {
       .filter((activation) => activation.agentId === request.agentId);
     const delegations = await this.openDelegationsFrom(request.agentId, request.conversationId);
     const threads = await this.openThreadsFrom(conversation);
+    const parents = await parentChain(agent, this.data);
+    const reports = agent.child ? [] : await pendingReports(this.data, agent.workspaceId, agent.id);
     return {
       [FOUNDRY_EXECUTION_MARKER]: true,
+      parents,
+      reports,
       request: { ...request, context: { ...request.context, durableMemoryOwners: owners } },
       eventTurn: options.eventTurn ?? false,
       agent: effective,

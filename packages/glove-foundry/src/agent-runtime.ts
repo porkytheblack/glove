@@ -13,7 +13,25 @@ import type {
   SubscriberEvent,
   SubscriberEventDataMap,
 } from "glove-core";
-import { Glove, isTurnSuspended, toolResultAnswers } from "glove-core";
+import { Glove, MemoryStore, isTurnSuspended, toolResultAnswers, type ToolCallAuthority } from "glove-core";
+import {
+  actorFor,
+  appsByTool,
+  authorityOf,
+  childGuidance,
+  childPermissions,
+  childToolFilter,
+  createReportTool,
+  grantFor,
+  parentChain,
+  pendingReports,
+  postReport,
+  type FoundryReport,
+  type FoundryReportCommand,
+  refusalReporter,
+  renderReports,
+  reportPermissions,
+} from "./multiplayer.js";
 import { isGenericDelivery, type FoundryHandledEvent } from "./event-delivery.js";
 import { builtinAllowed, FOUNDRY_BUILTINS_MOUNTED_EVENT, isFoundryBuiltin, type FoundryBuiltinsPolicy } from "./builtins.js";
 import { mountFoundryGuidance } from "./guidance.js";
@@ -90,6 +108,7 @@ import {
 import {
   MemoryFoundryDataAdapter,
   freezeGloveMessage,
+  id as foundryId,
   toGloveMessage,
   toGloveRequestInput,
   type AgentInstance,
@@ -98,6 +117,7 @@ import {
   type FoundryRequest,
   type FoundryResult,
   type FoundryActivationRecord,
+  type SharedInboxItem,
 } from "./primitives.js";
 import {
   agentScheduleActivationId,
@@ -407,6 +427,10 @@ async function executeDefinition(
     readonly activations?: ReadonlyArray<FoundryActivationRecord>;
     readonly delegations?: ReadonlyArray<FoundryDelegation>;
     readonly threads?: ReadonlyArray<unknown>;
+    /** The instances this one was spawned from, nearest first. */
+    readonly parents?: ReadonlyArray<string>;
+    /** Reports from its children still pending, oldest first. */
+    readonly reports?: ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>;
     /** The runtime admitted this run, so it already holds its conversation. */
     readonly conversationLease?: true;
   };
@@ -455,7 +479,17 @@ async function executeDefinition(
         workspaceId: request.workspaceId,
       })
     : null;
-  const runtimeStore = store ? withFoundryPermissions(store) : null;
+  // A child asks no one for approval: what its standing grants do not cover
+  // is refused. A run shown reports from its children acts on outside words,
+  // so standing grants stop covering it and the owner is asked.
+  const childGrant = envelope.agent.child;
+  let actingOnReports = false;
+  const permissionStore = store ? withFoundryPermissions(store) : null;
+  const runtimeStore = permissionStore
+    ? childGrant ? childPermissions(permissionStore) : reportPermissions(permissionStore, () => actingOnReports)
+    : null;
+  // Without a conversation store a child still must not ask for approvals.
+  const gloveStore = runtimeStore ?? (childGrant ? childPermissions(new MemoryStore(request.conversationId)) : null);
   const toolCallIdsFactory = definition.toolCallIds ?? application.toolCallIds;
   const toolCallIds = toolCallIdsFactory
     ? await toolCallIdsFactory({
@@ -523,6 +557,24 @@ async function executeDefinition(
       controls,
     };
     const assemblyContext = initialAssemblyContext;
+    // Who each tool call runs for. The app a tool came from is known once
+    // assembly finishes; the filter and the actor read it per call.
+    let appByTool = new Map<string, string>();
+    const appOf = (toolName: string): string | undefined => appByTool.get(toolName);
+    // The runtime reads these for the run; read them here only without one.
+    const parents = envelope.parents ?? await parentChain(envelope.agent, data);
+    const reports = childGrant ? [] : envelope.reports ?? await pendingReports(data, request.workspaceId, request.agentId);
+    actingOnReports = reports.length > 0;
+    const authority: ToolCallAuthority = actingOnReports
+      ? { kind: "report", id: reports.map((item) => item.id).join(","), from: [...new Set(reports.map((item) => item.payload.from))].join(","), outside: true }
+      : authorityOf(assemblyContext, Boolean(childGrant));
+    const actor = (call: { readonly tool_name: string }) => actorFor({
+      agent: envelope.agent,
+      parents,
+      authority,
+      ...(assemblyContext.thread ? { thread: assemblyContext.thread.id } : {}),
+      ...(childGrant ? { access: grantFor(childGrant.access, call.tool_name, appOf) } : {}),
+    });
     const resolveOptional = async <T>(
       field: string,
       value: unknown,
@@ -590,12 +642,15 @@ async function executeDefinition(
       },
     } : undefined);
     const builder = new Glove({
-      ...(runtimeStore ? { store: runtimeStore } : {}),
+      ...(gloveStore ? { store: gloveStore } : {}),
       ...(toolCallIds ? { toolCallIds } : {}),
+      actor,
       events: { queue: eventQueue, policy: () => "defer", deferTimeoutMs: Infinity, formatter: formatRunEvents },
       model,
       displayManager,
-      systemPrompt,
+      systemPrompt: childGrant
+        ? [systemPrompt, childGuidance(childGrant, envelope.agent)].filter(Boolean).join("\n\n")
+        : systemPrompt,
       serverMode: definition.serverMode ?? true,
       ...(definition.maxRetries !== undefined ? { maxRetries: definition.maxRetries } : {}),
       ...(definition.maxConsecutiveErrors !== undefined ? { maxConsecutiveErrors: definition.maxConsecutiveErrors } : {}),
@@ -608,6 +663,7 @@ async function executeDefinition(
       ? []
       : typeof definition.filterTools === "function" ? [definition.filterTools] : definition.filterTools;
     for (const filter of toolFilters) builder.filterTools((tools, context) => filter(tools, context, assemblyContext));
+    if (childGrant) builder.filterTools(childToolFilter(childGrant, appOf));
     const base = builder.build();
     base.addSubscriber(subscriber);
     // Which step folded which tool, for the inspector's Composition view.
@@ -725,6 +781,25 @@ async function executeDefinition(
       playbooks: desiredPlaybooks,
       applications: registry.capabilities.applications,
     })) foldBuiltin(tool);
+    const sendReport = async (report: Omit<FoundryReport, "from">): Promise<string | undefined> => {
+      const directory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+      // Without a control process, post it through this process's data.
+      if (!directory) return (await postReport(data, envelope.agent, report, () => foundryId("inbox"))).id;
+      const command: FoundryReportCommand = { type: "report", id: foundryId("command"), agentId: request.agentId, workspaceId: request.workspaceId, report };
+      const pending = await createFoundryCoreCommandRequest(directory, { id: command.id, runId, type: "report", timeoutMs: 30_000 });
+      controls.commands.push(command);
+      controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: command });
+      const posted = await waitForFoundryCoreCommandResult(directory, pending, controls.signal, { cleanup: true }) as { id?: string } | undefined;
+      return posted?.id;
+    };
+    const reportContext = childGrant
+      ? {
+          send: sendReport,
+          conversationId: request.conversationId,
+          ...(assemblyContext.thread ? { thread: assemblyContext.thread.id } : {}),
+        }
+      : undefined;
+    if (reportContext) base.fold(createReportTool(reportContext));
     assembly.mark("foundry-core", "Foundry core tools");
     const applicationTransmissionTools = createInstalledApplicationTransmissionTools(
       assemblyContext,
@@ -1194,7 +1269,10 @@ async function executeDefinition(
     await Effect.runPromise(
       mountAgentDefinitionMemory({
         registry: registry.capabilities,
-        memory,
+        // A child gets only the memory profiles it was granted.
+        memory: childGrant
+          ? memory.filter((item) => (childGrant.memory ?? []).includes("profile" in item ? item.profile.id : item.id))
+          : memory,
         context: {
           definitionId: id,
           agentId: request.agentId,
@@ -1264,6 +1342,17 @@ async function executeDefinition(
       glove.addSubscriber(deliverySubscriber);
     }
     cleanups.push(() => { glove.removeSubscriber(subscriber); glove.removeSubscriber(deliverySubscriber); });
+    appByTool = appsByTool(assembly.steps);
+    if (reportContext) {
+      // Every refused call goes up to the parent as a report, with the exact call.
+      const reporter = refusalReporter(reportContext);
+      glove.addSubscriber(reporter);
+      cleanups.push(() => glove.removeSubscriber(reporter));
+    }
+    if (reports.length) {
+      glove.addContextProvider(() => renderReports(reports), { delivery: "request" });
+      controls.emit({ type: "foundry.reports.delivered", data: { ids: reports.map((item) => item.id) } });
+    }
     eventRecipient = glove;
     controls.emit({
       type: FOUNDRY_ASSEMBLY_COMPOSED_EVENT,
@@ -1444,12 +1533,20 @@ export function compileAgentDefinition(
     [FOUNDRY_EXECUTION_MARKER]: z.literal(true),
     request: requestSchema,
     events: z.array(z.custom<FoundryConversationDelivery>()).optional(),
+    parents: z.array(z.string()).optional(),
+    reports: z.array(z.custom<SharedInboxItem & { readonly payload: FoundryReport }>()).optional(),
     eventTurn: z.boolean().optional(),
     agent: z.object({
       id: z.string(), definitionId: z.string(), workspaceId: z.string(),
       provisioningKey: z.string().optional(),
       name: z.string().optional(), description: z.string().optional(),
       durableSubagent: z.object({ parentAgentId: z.string(), name: z.string(), status: z.enum(["active", "archived", "purged"]) }).optional(),
+      child: z.object({
+        parentAgentId: z.string(),
+        access: z.record(z.string(), z.object({ read: z.enum(["none", "mine", "all"]), write: z.enum(["none", "mine", "all"]) })),
+        memory: z.array(z.string()).optional(),
+        instructions: z.string().optional(),
+      }).optional(),
       context: z.record(z.string(), z.unknown()),
       installations: z.array(z.object({
         kind: z.enum(["tool", "application", "mcp"]),

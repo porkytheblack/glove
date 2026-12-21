@@ -18,7 +18,7 @@ export interface FoundryCoreCommandRequest {
    * "transmit" carries its command privately; "agent.message" and "mesh" calls
    * wait for the parent's answer.
    */
-  readonly type: "transmit" | "agent.message" | "mesh";
+  readonly type: "transmit" | "agent.message" | "mesh" | "report";
   readonly requestedAt: string;
   readonly expiresAt: string;
   readonly command?: Extract<FoundryCoreCommand, { readonly type: "transmit" }>;
@@ -119,7 +119,7 @@ export async function createFoundryCoreCommandRequest(
   input: {
     readonly id: string;
     readonly runId: string;
-    readonly type: "transmit" | "agent.message" | "mesh";
+    readonly type: "transmit" | "agent.message" | "mesh" | "report";
     readonly timeoutMs?: number;
     readonly command?: Extract<FoundryCoreCommand, { readonly type: "transmit" }>;
   },

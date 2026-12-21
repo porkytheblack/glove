@@ -475,3 +475,17 @@ export {
   type FoundryBuiltinsPolicy,
   type FoundryBuiltinTool,
 } from "./builtins.js";
+export {
+  CHILD_CONVERSATION_TOOLS,
+  REPORT_TOOL,
+  REPORT_TOPIC,
+  authorityOf,
+  childAccess,
+  childToolFilter,
+  grantFor,
+  isReport,
+  type AccessInput,
+  type ChildInstanceGrants,
+  type FoundryReport,
+  type SpawnChildOptions,
+} from "./multiplayer.js";

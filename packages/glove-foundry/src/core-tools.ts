@@ -29,6 +29,7 @@ import {
 export const FOUNDRY_CORE_COMMAND_EVENT = "foundry.core.command";
 
 export type FoundryCoreCommand =
+  | import("./multiplayer.js").FoundryReportCommand
   | {
       readonly id: string;
       readonly type: "spawn";
