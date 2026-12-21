@@ -11,6 +11,7 @@ import {
   accessGrant,
   escapeXml,
   narrowAccess,
+  permissionKey,
   type AccessGrant,
   type AccessScope,
   type GloveFoldArgs,
@@ -258,23 +259,43 @@ export function childPermissions(store: StoreAdapter): StoreAdapter {
 
 /**
  * While a run acts on reports, standing grants do not apply: a report
- * informs and never authorizes, so a `granted` permission reads as `unset`
- * and the owner is asked.
+ * informs and never authorizes, so a `granted` permission from before the
+ * run reads as `unset` and the owner is asked. A decision the owner makes
+ * during the run (an approval delivered to it, which Foundry writes as a
+ * permission) is the owner's answer, and counts.
  */
 export function reportPermissions(store: StoreAdapter, tainted: () => boolean): StoreAdapter {
-  return withPermissionRead(store, (status) => tainted() && status === "granted" ? "unset" : status);
+  const decidedNow = new Set<string>();
+  const set = store.setPermission?.bind(store);
+  const recorded = set
+    ? new Proxy(store, {
+        get(target, property, receiver) {
+          if (property === "setPermission") {
+            return async (toolName: string, status: "granted" | "denied" | "unset", input?: unknown) => {
+              await set(toolName, status, input);
+              if (status === "granted") decidedNow.add(permissionKey(toolName, input));
+              else decidedNow.delete(permissionKey(toolName, input));
+            };
+          }
+          const value = Reflect.get(target, property, receiver) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      })
+    : store;
+  return withPermissionRead(recorded, (status, toolName, input) =>
+    tainted() && status === "granted" && !decidedNow.has(permissionKey(toolName, input)) ? "unset" : status);
 }
 
 function withPermissionRead(
   store: StoreAdapter,
-  map: (status: "granted" | "denied" | "unset") => "granted" | "denied" | "unset",
+  map: (status: "granted" | "denied" | "unset", toolName: string, input?: unknown) => "granted" | "denied" | "unset",
 ): StoreAdapter {
   const get = store.getPermission?.bind(store);
   if (!get) return store;
   return new Proxy(store, {
     get(target, property, receiver) {
       if (property === "getPermission") {
-        return async (toolName: string, input?: unknown) => map(await get(toolName, input));
+        return async (toolName: string, input?: unknown) => map(await get(toolName, input), toolName, input);
       }
       const value = Reflect.get(target, property, receiver) as unknown;
       return typeof value === "function" ? value.bind(target) : value;

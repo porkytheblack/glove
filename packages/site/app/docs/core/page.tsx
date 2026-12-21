@@ -198,6 +198,16 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "ToolCallIdAdapter",
             "Where tool call uids come from: { newToolCallUid(call) }. Without it the store is asked, if it implements newToolCallUid; otherwise uids are random. See Tool call identity.",
           ],
+          [
+            "actor?",
+            "ToolCallActor | ((call) => ToolCallActor | undefined)",
+            "Who each call runs for: the acting instance, its parents, its authority and the access grant for the tool. Unset, the agent is single-player and every record is the caller's. See Who a call runs for.",
+          ],
+          [
+            "recordOwners?",
+            "RecordOwnerStore",
+            "Where Glove keeps who created each external record. Records a successful call lists in result.records with action \"created\" are claimed for the acting instance (first claim wins), and tools ask with recordOwnershipOf(call, refs). Needs actor. MemoryRecordOwnerStore for development.",
+          ],
         ]}
       />
 
@@ -2271,7 +2281,7 @@ new Glove({ model, store: new PostgresStore(conversationId), systemPrompt, compa
 
       <CodeBlock
         language="typescript"
-        code={`import { canRead, recordOwnership, recordStamp, ToolCallRefused } from "glove-core";
+        code={`import { canRead, canWrite, MemoryRecordOwnerStore, recordOwnershipOf, ToolCallRefused } from "glove-core";
 
 new Glove({
   // ...
@@ -2281,18 +2291,32 @@ new Glove({
     authority: { kind: "person", outside: true },
     access: grants[call.tool_name], // { read: "none" | "mine" | "all", write: ... }
   }),
+  recordOwners: new MemoryRecordOwnerStore(), // who created which record
 });
 
-const mine = (call, event) => recordOwnership(call?.actor, event.stamp);
+const owned = (call, events) => recordOwnershipOf(call, events.map((e) => ({ app: "calendar", id: e.id })));
+
+glove.fold({
+  name: "create_event",
+  access: "write",
+  async do(input) {
+    const event = await calendar.create(input);
+    // Listed as created: Glove claims it for the acting instance.
+    return { status: "success", data: event, records: [{ app: "calendar", id: event.id, action: "created" }] };
+  },
+});
 
 glove.fold({
   name: "list_events",
   access: "read",
   async do() { return { status: "success", data: await calendar.list() }; },
-  redact: (result, { call }) => ({
-    ...result,
-    data: result.data.map((event) => canRead(call.actor?.access, mine(call, event)) ? event : { id: event.id, busy: true }),
-  }),
+  redact: async (result, { call }) => {
+    const ownership = await owned(call, result.data);
+    return {
+      ...result,
+      data: result.data.map((event, i) => canRead(call.actor?.access, ownership[i]) ? event : { id: event.id, busy: true }),
+    };
+  },
 });
 
 glove.fold({
@@ -2300,7 +2324,8 @@ glove.fold({
   access: "write",
   async do(input, _d, _g, _s, _sel, call) {
     const event = await calendar.get(input.id);
-    if (mine(call, event) !== "mine") throw new ToolCallRefused(\`Event \${input.id} is not yours to edit.\`);
+    const [ownership] = await owned(call, [event]);
+    if (!canWrite(call.actor?.access, ownership)) throw new ToolCallRefused(\`Event \${input.id} is not yours to edit.\`);
     return { status: "success", data: await calendar.update(input) };
   },
 });`}
@@ -2310,10 +2335,30 @@ glove.fold({
         Write is never wider than read (<code>accessGrant</code> throws otherwise). Glove
         refuses a call itself when <code>read</code> is <code>none</code>, or when{" "}
         <code>write</code> is <code>none</code> on a tool marked <code>access: &quot;write&quot;</code>.
-        Telling <em>mine</em> from others is the tool&apos;s job: stamp records with{" "}
-        <code>recordStamp(call)</code> and check with <code>recordOwnership</code>,{" "}
-        <code>canRead</code> and <code>canWrite</code>. A record with no stamp is{" "}
+        Telling <em>mine</em> from others is the tool&apos;s job, and{" "}
+        <code>recordOwners</code> does the bookkeeping: before <code>redact</code> runs, Glove
+        claims every record a successful call lists in <code>result.records</code> with{" "}
+        <code>action: &quot;created&quot;</code> for the acting instance. The first claim wins, so a
+        later call cannot take over a record another instance created.{" "}
+        <code>recordOwnershipOf(call, refs)</code> answers <code>mine</code>,{" "}
+        <code>others</code> or <code>undetermined</code> for each <code>{"{ app?, id }"}</code>, and{" "}
+        <code>canRead</code> and <code>canWrite</code> turn that into a decision. A record no one
+        claimed (it predates the store, or was made outside Glove) is{" "}
         <code>undetermined</code>, which only <code>all</code> reaches.
+      </p>
+
+      <p>
+        A <code>RecordOwnerStore</code> is two methods,{" "}
+        <code>claim(claims, scope?)</code> and <code>owners(refs, scope?)</code>; implement it over
+        your database to keep claims across restarts (Foundry ships{" "}
+        <code>FileRecordOwnerStore</code> and scopes claims by workspace). Without a store, pass the
+        stamps your records carry as the third argument,{" "}
+        <code>recordOwnershipOf(call, refs, stamps)</code>, with stamps written by{" "}
+        <code>recordStamp(call)</code>; they are used for any record the store has no claim on. With
+        no actor every record reads as <code>mine</code>. If a claim fails, the call still
+        succeeds and the record stays <code>undetermined</code>, which narrows access rather than
+        widening it. A call&apos;s context also carries <code>call.ownership</code>, the lookup{" "}
+        <code>recordOwnershipOf</code> uses; it is absent without a store or an actor.
       </p>
 
       <p>

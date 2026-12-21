@@ -176,6 +176,14 @@ test("a parent acting on reports asks its owner instead of using standing grants
     assert.equal(output(waiting).status, "suspended");
     assert.equal(output(waiting).suspension?.kind, "approval", "the owner is asked, whatever they granted before");
 
+    // The owner's answer is a decision made now, not a standing grant: it runs.
+    const [approval] = await runtime.listApprovals({ status: "pending" });
+    const decided = await runtime.resolveApproval(approval!.id, "approve");
+    assert.ok(decided.resumeRunId, "approving resumes the run");
+    const resumed = await runtime.waitForRun(decided.resumeRunId!, { timeoutMs: 30_000 });
+    assert.equal(resumed?.status, "completed");
+    assert.equal(output(resumed!).status, "completed", "the approved call is not asked about again");
+
     // Resolved reports no longer hold the parent's grants back.
     for (const report of await runtime.listReports("maya")) await runtime.updateSharedInbox(report.workspaceId, report.id, "resolved");
     const after = json<{ reports: boolean }>(await ask("maya", "tools?"));

@@ -41,7 +41,7 @@ export default function ObservabilityPage() {
           <tr><td><code>/</code></td><td>Overview</td><td>Is the runtime healthy, what is running, and which approvals are pending?</td></tr>
           <tr><td><code>/agents</code></td><td>Agents</td><td>Which definitions exist and which instances were created from them.</td></tr>
           <tr><td><code>/agents/:definitionId</code></td><td>Agent definition</td><td>What the file route can assemble: lazy fields, catalogue, layers, subscribers, schedules, playbooks.</td></tr>
-          <tr><td><code>/instances/:agentId</code></td><td>Agent instance</td><td>Its context, installations, playbooks, conversations and runs.</td></tr>
+          <tr><td><code>/instances/:agentId</code></td><td>Agent instance</td><td>Its context, installations, playbooks, conversations and runs, and, with a <a href="#ledger">ledger</a>, its tool calls.</td></tr>
           <tr><td><code>/chat</code>, <code>/chat/:conversationId?agent=:agentId</code></td><td>Chat (WebChat)</td><td>What this instance and conversation actually said; continue, stop or redirect it.</td></tr>
           <tr><td><code>/runs</code>, <code>/runs?status=&amp;source=&amp;q=</code></td><td>Runs</td><td>Which invocations happened, from which source, with what status and duration.</td></tr>
           <tr><td><code>/runs/:runId</code>, <code>?tab=&amp;item=&amp;pane=</code></td><td>Run</td><td>What the model saw and did at each step: requests, tool calls, log, context and outcome.</td></tr>
@@ -551,6 +551,40 @@ process.once("SIGINT", () => void stop());`} />
         not load <code>.env</code> files or regenerate <code>.foundry/routes.d.ts</code> (call{" "}
         <code>writeGeneratedTypes</code> if you need them). Dedupe exported events by{" "}
         <code>id</code>: <code>sequence</code> restarts with the process.
+      </p>
+
+      <h2 id="ledger">Who did what: refusals and the tool call ledger</h2>
+      <p>
+        Once agents act among other people (<Link href="/foundry/docs/multiplayer">child instances</Link>,
+        mesh peers), every tool call says which instance made it and who asked. Two records
+        follow from that:
+      </p>
+      <ul>
+        <li><strong><code>tool_use_refused</code></strong> is on the event stream (as <code>agent.tool_use_refused</code>) for every call that did not run or that its tool refused: <code>{"{ uid, name, input, reason, message, actor }"}</code>, with reason <code>permission</code>, <code>access</code>, <code>unavailable</code> or <code>tool</code>. <code>tool_use_start</code> and <code>tool_use_result</code> carry the <code>actor</code> too, and a result filtered by <code>redact</code> has <code>redacted: true</code>.</li>
+        <li><strong>The ledger</strong> is one row per call, kept in a store you choose. Set <code>ledger</code> on <code>defineApplication</code>; the controller writes it from the events each run streams, so it needs nothing in the agent.</li>
+      </ul>
+      <CodeBlock filename="foundry.application.ts" language="typescript" code={`import { MemoryToolCallLedger } from "glove-core";
+import { defineApplication } from "glove-foundry";
+
+export default defineApplication({
+  name: "Assistants",
+  ledger: new MemoryToolCallLedger(), // { record(entry), list?(query) }: write one over your database
+});`} />
+      <p>
+        A row is <code>{"{ uid, tool, callId?, app?, actor?, input, status, refusal?, message?, records?, redacted?, at, durationMs? }"}</code>.{" "}
+        <code>status</code> is <code>success</code>, <code>error</code>, <code>aborted</code> or{" "}
+        <code>refused</code>; <code>app</code> is the installed app or MCP connection the tool
+        came from; <code>records</code> lists the external records the tool reported touching.
+        Read it with <code>runtime.listLedger({"{ instanceId, uid, limit }"})</code>,{" "}
+        <code>client.ledger(query)</code> or <code>GET /api/ledger?instance=&amp;uid=&amp;limit=</code>{" "}
+        (also <code>/v1/ledger</code>; 404 when the application keeps none). On an instance&apos;s
+        page, the inspector shows its last 20 calls in a <strong>Tool calls</strong> card:
+        the tool, who it was for, the outcome or refusal reason, how many records it touched,
+        whether it was redacted, and when.
+      </p>
+      <p>
+        The ledger is the audit trail; the event stream is the debugger. Ledger rows hold tool
+        inputs, so give the store the same access control as transcripts.
       </p>
 
       <h2 id="redaction">What is recorded, and what is redacted</h2>

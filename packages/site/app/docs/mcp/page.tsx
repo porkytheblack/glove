@@ -535,6 +535,23 @@ class MyAdapter implements McpAdapter {
           for rich display.
         </li>
         <li>
+          <strong>Read or write</strong> — a tool whose annotation has{" "}
+          <code>readOnlyHint: true</code> is marked <code>access: &quot;read&quot;</code>, every
+          other tool <code>access: &quot;write&quot;</code>. With an{" "}
+          <a href="/docs/core#tool-call-actor">actor</a> on the Glove, a call whose grant has{" "}
+          <code>write: &quot;none&quot;</code> is refused before it reaches the server, and{" "}
+          <code>read: &quot;none&quot;</code> refuses every tool of the connection.
+        </li>
+        <li>
+          <strong>Redaction</strong> — an MCP server cannot tell your callers apart, so filter its
+          results with a <code>redact</code> on the bridged tool. In Foundry, set it per
+          server tool name (without the <code>{"<id>__"}</code> prefix) on{" "}
+          <code>{"defineApp({ mcp: { redact } })"}</code> or{" "}
+          <code>{"defineMcp({ redact })"}</code>, and decide each record with{" "}
+          <code>recordOwnershipOf(call, refs)</code>; see{" "}
+          <a href="/foundry/docs/capabilities#mcp-access">Foundry capabilities</a>.
+        </li>
+        <li>
           <strong>auth_expired</strong> — 401 / unauthorized responses
           during a tool call map to{" "}
           <code>{`{ status: "error", message: "auth_expired", data: null }`}</code>.

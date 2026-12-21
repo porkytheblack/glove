@@ -177,6 +177,16 @@ await foundry.configureAgent("maya-bot-4", { name: "Inbox Zero" });`}
         Even then, every agent of that kind is still an instance, created by your application
         with its own name and data.
       </p>
+      <p>
+        One case looks like it needs a second definition and does not: the same agent with
+        less power, talking to someone outside its owner&apos;s trust boundary. That is a child
+        instance, <code>runtime.spawnChild(parentId, {"{ access }"})</code>: the same definition,
+        with read and write grants per tool stored on the instance. A &quot;public&quot;
+        definition would duplicate every prompt and tool and still let the model reach what
+        it should not; a child&apos;s ungranted tools are hidden, and what it may not do is
+        refused and reported to its parent. See{" "}
+        <Link href="/foundry/docs/multiplayer">Multiplayer instances</Link>.
+      </p>
 
       <h2 id="agents-change-data">Agents can change their own data</h2>
       <p>

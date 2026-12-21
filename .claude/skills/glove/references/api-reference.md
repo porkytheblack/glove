@@ -38,6 +38,11 @@ const agent = new Glove({
     max_turns?: number,                   // Turn limit (default: 120)
     compaction_context_limit?: number,    // Token threshold (default: 100k)
   },
+  toolCallIds?: ToolCallIdAdapter,        // Where tool call uids come from (else store.newToolCallUid, else random)
+  actor?: ToolCallActor | ((call) => ToolCallActor | undefined), // Who each call runs for → call.actor (multiplayer)
+  recordOwners?: RecordOwnerStore,        // Who created each record: records a successful call lists in result.records
+                                          // with action "created" are claimed for the acting instance (first claim wins).
+                                          // Needs actor. MemoryRecordOwnerStore for development.
   events?: {                              // Spontaneous events (glove-core >=4.4), all optional
     queue?: EventQueueAdapter,            // where events wait; default MemoryEventQueue (push/peek/take/remove)
     policy?: EventPolicy,                 // (event, { looping, userActive, queued }) => "wake" | "defer" | "drop"
@@ -496,7 +501,23 @@ interface Message {
 ```typescript
 interface ToolCall { tool_name: string; input_args: unknown; id?: string; uid?: string; }
 interface ToolResult { tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; }
-interface ToolCallContext { uid: string; id?: string; name: string; }   // handed to do / requiresPermission
+interface ToolCallContext {                                             // handed to do / requiresPermission / redact
+  uid: string; id?: string; name: string;
+  actor?: ToolCallActor;                   // set when the Glove has `actor`
+  ownership?: RecordOwnershipLookup;       // set when the Glove has `actor` and `recordOwners`
+}
+// Record ownership (multiplayer):
+interface RecordRef { app?: string; id: string; }
+interface RecordClaim extends RecordRef { stamp: RecordStamp; }
+interface RecordOwnerStore {
+  claim(claims: RecordClaim[], scope?: string): void | Promise<void>;
+  owners(refs: RecordRef[], scope?: string): (RecordStamp | undefined)[] | Promise<(RecordStamp | undefined)[]>;
+}
+class MemoryRecordOwnerStore implements RecordOwnerStore {} // first claim wins; recordKey(ref, scope) is its key
+// "mine" | "others" | "undetermined" per ref. No actor → all "mine". Unclaimed → falls back to stamps (from recordStamp(call)).
+recordOwnershipOf(call, refs: RecordRef[], stamps?): Promise<RecordOwnership[]>;
+// Claims are made before redact; a failed claim is swallowed and leaves the record "undetermined" (only "all" reaches it).
+// Foundry: defineApplication({ recordOwners }), FileRecordOwnerStore({ file }), claims scoped by workspace.
 // id / call_id: the provider's id (sent back to it; may repeat across turns, may be absent).
 // uid / call_uid: issued by the id source (random tc_… by default), unique, never sent to a provider, saved with the call.
 interface ToolCallIdAdapter { newToolCallUid(call: { tool_name; input_args; id? }): string | Promise<string>; }
@@ -526,6 +547,8 @@ interface ToolResultData {
   data: unknown;          // Sent to the AI model
   message?: string;       // Error message (for status: "error")
   renderData?: unknown;   // Client-only — NOT sent to model, used by renderResult
+  records?: { app?: string; id: string; action?: "created" | "read" | "updated" | "deleted" }[];
+                          // External records the call touched; "created" ones are claimed when the Glove has recordOwners
 }
 ```
 

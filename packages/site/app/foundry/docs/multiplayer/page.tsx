@@ -19,6 +19,7 @@ export default function MultiplayerPage() {
       <tr><td>Access dials</td><td>glove-core</td><td><code>read</code> and <code>write</code>, each <code>none</code>, <code>mine</code> or <code>all</code>. Write is never wider than read.</td></tr>
       <tr><td><code>access</code> on a tool</td><td>glove-core</td><td>Whether a call reads or writes, so a grant with <code>write: &quot;none&quot;</code> refuses writes.</td></tr>
       <tr><td><code>redact</code> on a tool</td><td>glove-core</td><td>Filters a result before the model sees it: show, redact or omit records that are not the caller&apos;s.</td></tr>
+      <tr><td>Record owners</td><td>glove-core + Foundry</td><td>Records a call reports as created are kept as the acting instance&apos;s; tools ask <code>recordOwnershipOf(call, refs)</code> instead of stamping records.</td></tr>
       <tr><td><code>ToolCallRefused</code></td><td>glove-core</td><td>Thrown from a tool to refuse a call outside a partial grant. Not retried.</td></tr>
       <tr><td><code>tool_use_refused</code></td><td>glove-core</td><td>An event for every refusal, with a reason: <code>permission</code>, <code>access</code>, <code>unavailable</code> or <code>tool</code>.</td></tr>
       <tr><td>Child instances</td><td>Foundry</td><td><code>runtime.spawnChild</code>: the same agent with fixed, narrower grants that reports to its parent.</td></tr>
@@ -51,6 +52,16 @@ export default function MultiplayerPage() {
     <p>Raising a child&apos;s grants is an edit to data, applied from its next run:</p>
     <CodeBlock language="typescript" code={`await runtime.setChildAccess(child.id, { access: { ...access, share_deck: "all" } });`} />
 
+    <h3 id="under-a-child">Everything under a child is held to its grants</h3>
+    <p>A child can send out a child of its own, and can own durable workers like any instance. Nothing under a child can do more than the child:</p>
+    <ul>
+      <li>Every run of an instance below a child takes its own grants <em>and</em> the grants of every ancestor that is a child, tool by tool. The narrowest wins, so a grandchild with <code>create_event: &quot;all&quot;</code> under a child with <code>create_event: &quot;mine&quot;</code> gets <code>mine</code>.</li>
+      <li>Its memory is the intersection of its own memory grant and every such ancestor&apos;s.</li>
+      <li>It asks no one for approval: a call that needs permission and has no saved decision is denied and reported.</li>
+      <li>The ancestors&apos; grants are read at the start of each run, so lowering a child&apos;s grants with <code>setChildAccess</code> lowers everything under it from its next run.</li>
+      <li><code>call.actor.parents</code> lists the whole chain, nearest first: <code>[&quot;maya.sam&quot;, &quot;maya&quot;]</code> for a grandchild.</li>
+    </ul>
+
     <h2 id="tools">Write tools that tell mine from others</h2>
     <p>Every call carries an actor. For Maya&apos;s child talking to Sam:</p>
     <CodeBlock language="typescript" code={`call.actor = {
@@ -60,17 +71,23 @@ export default function MultiplayerPage() {
   thread: "thread_…",                           // when the turn answers a mesh thread
   access: { read: "all", write: "none" },       // the dials for this tool
 };`} />
-    <p>Glove refuses a call itself when <code>read</code> is <code>none</code>, or when <code>write</code> is <code>none</code> and the tool declares <code>access: &quot;write&quot;</code>. Telling <em>mine</em> from others is the tool&apos;s job: stamp what you create, and check the stamp when you read or change something.</p>
-    <CodeBlock language="typescript" code={`import { canRead, recordOwnership, recordStamp, ToolCallRefused } from "glove-core";
+    <p>Glove refuses a call itself when <code>read</code> is <code>none</code>, or when <code>write</code> is <code>none</code> and the tool declares <code>access: &quot;write&quot;</code>. Telling <em>mine</em> from others takes two things, and Foundry does the first for you:</p>
+    <ul>
+      <li><strong>Who created a record.</strong> When a call returns <code>records</code> with <code>action: &quot;created&quot;</code>, Foundry claims those records for the acting instance, in the application&apos;s record owner store, scoped to the workspace. The tool writes nothing extra onto the record.</li>
+      <li><strong>Asking.</strong> The tool asks <code>recordOwnershipOf(call, refs)</code> when it reads or changes something, and gets <code>mine</code>, <code>others</code> or <code>undetermined</code> for each record.</li>
+    </ul>
+    <CodeBlock language="typescript" code={`import { canRead, recordOwnershipOf, ToolCallRefused } from "glove-core";
 
-const mine = (call, event) => recordOwnership(call?.actor, event.stamp);
+const owned = (call, events) =>
+  recordOwnershipOf(call, events.map((event) => ({ app: "calendar", id: event.id })));
 
 tools: [
   {
     name: "create_event",
     access: "write",
-    async do(input, _d, _g, _s, _sel, call) {
-      const event = await calendar.create({ ...input, private: { stamp: recordStamp(call) } });
+    async do(input) {
+      const event = await calendar.create(input);
+      // "created" is all it takes: Foundry keeps this event as the caller's.
       return { status: "success", data: event, records: [{ app: "calendar", id: event.id, action: "created" }] };
     },
   },
@@ -79,8 +96,9 @@ tools: [
     access: "read",
     async do() { return { status: "success", data: await calendar.list() }; },
     // Not mine: busy time, no title.
-    redact(result, { call }) {
-      return { ...result, data: result.data.map((event) => canRead(call.actor?.access, mine(call, event))
+    async redact(result, { call }) {
+      const ownership = await owned(call, result.data);
+      return { ...result, data: result.data.map((event, i) => canRead(call.actor?.access, ownership[i])
         ? event
         : { id: event.id, start: event.start, end: event.end, busy: true }) };
     },
@@ -90,14 +108,26 @@ tools: [
     access: "write",
     async do(input, _d, _g, _s, _sel, call) {
       const event = await calendar.get(input.id);
-      if (call?.actor?.access?.write === "mine" && mine(call, event) !== "mine") {
+      const [ownership] = await owned(call, [event]);
+      if (call?.actor?.access?.write === "mine" && ownership !== "mine") {
         throw new ToolCallRefused(\`Event \${input.id} is not yours to edit.\`);
       }
       return { status: "success", data: await calendar.update(input) };
     },
   },
 ]`} />
-    <p>A record with no stamp, made before the pairing or by the owner, is <code>undetermined</code>: only <code>all</code> reaches it. With no actor the call acts for itself, single player, and every record is its own. If <code>redact</code> throws, the result is withheld and the model is told so.</p>
+    <p>A record no one claimed, made before the pairing or by the owner outside Glove, is <code>undetermined</code>: only <code>all</code> reaches it. The first claim on a record wins, so a later call cannot take over a record another instance created. With no actor the call acts for itself, single player, and every record is its own. If <code>redact</code> throws, the result is withheld and the model is told so.</p>
+
+    <h3 id="record-owners">Where ownership is kept</h3>
+    <p>The store belongs to the application, and runs reach it through the controller, so every instance and every run sees the same answer. Each run may claim or look up records only in its own agent&apos;s name.</p>
+    <CodeBlock filename="foundry.application.ts" code={`import { defineApplication, FileRecordOwnerStore } from "glove-foundry";
+
+export default defineApplication({
+  name: "Assistants",
+  // Default: in memory, forgotten on restart (records then read as undetermined).
+  recordOwners: new FileRecordOwnerStore({ file: ".foundry/record-owners.json" }),
+});`} />
+    <p>A <code>RecordOwnerStore</code> is <code>{"{ claim(claims, scope?), owners(refs, scope?) }"}</code>; write one over your database for production. A record can also carry a stamp of its own, from <code>recordStamp(call)</code>, as a fallback: pass the stamps as the third argument, <code>recordOwnershipOf(call, refs, stamps)</code>, and a record the store has no claim for is judged by its stamp. A failed claim leaves the record undetermined, which narrows what the child can do; it never widens it.</p>
 
     <h2 id="reports">Reports, not escalations</h2>
     <p>A child calls <code>glove_foundry_report</code> with a summary and the other party&apos;s words, quoted exactly. Every refused call is reported too, with its tool, input and reason. Reports land in the parent&apos;s shared inbox under the topic <code>report</code>, with <code>from</code> set to the child and <code>outside: true</code>.</p>
@@ -137,6 +167,23 @@ await runtime.updateSharedInbox(item.workspaceId, item.id, "resolved");`} />
     },
   },
 });`} />
+
+    <h2 id="from-your-app">From your app: the client and REST API</h2>
+    <p>Everything above is also on the <Link href="/foundry/docs/runtime">typed client</Link> and the HTTP API, so the screen where an owner sends out a child, reads its reports and raises its grants needs no host code:</p>
+    <CodeBlock language="typescript" code={`import { createFoundryClient } from "glove-foundry/client";
+
+const client = createFoundryClient({ baseUrl: process.env.FOUNDRY_URL! });
+const child = await client.spawnChild("maya", { name: "Maya's assistant", access: { create_event: "mine", list_events: { read: "all" } } });
+const pending = await client.reports("maya");                 // or "resolved", "dismissed", "all"
+await client.setChildAccess(child.id, { access: { ...access, share_deck: "all" } });
+const calls = await client.ledger({ instanceId: child.id, limit: 50 });`} />
+    <table><thead><tr><th>Route</th><th>Does</th></tr></thead><tbody>
+      <tr><td><code>POST /api/agent-instances/:id/children</code></td><td>Send out a child of <code>:id</code>. Body: <code>{"{ access, id?, name?, description?, context?, memory?, instructions? }"}</code>. 201 with the child.</td></tr>
+      <tr><td><code>PUT /api/agent-instances/:id/child-access</code></td><td>Change a child&apos;s <code>access</code>, <code>memory</code> or <code>instructions</code> from its next run.</td></tr>
+      <tr><td><code>GET /api/agent-instances/:id/reports?status=</code></td><td>Reports sent to <code>:id</code>; <code>pending</code> by default.</td></tr>
+      <tr><td><code>GET /api/ledger?instance=&amp;uid=&amp;limit=</code></td><td>Ledger rows, newest first. 404 when the application keeps no ledger.</td></tr>
+    </tbody></table>
+    <p>Each route is also served under <code>/v1/</code>. A grant with write wider than read, or a child of an instance that does not exist, answers 400 with the reason.</p>
 
     <h2 id="ledger">The ledger</h2>
     <p>Set <code>ledger</code> on the application to keep one row per tool call:</p>

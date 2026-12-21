@@ -177,6 +177,10 @@ await summary.wait();`} />
           <tr><td><code>steerRun(runId, message)</code></td><td><code>FoundrySteerResult</code> (plain run record, not a handle)</td><td><code>POST /api/runs/:id/steer</code></td></tr>
           <tr><td><code>getEvents({"{ runId?, agent?, after?, category? }"})</code></td><td><code>FoundryEvent[]</code></td><td><code>GET /api/events</code></td></tr>
           <tr><td colSpan={3}><strong>Approvals</strong></td></tr>
+          <tr><td><code>spawnChild(parentAgentId, {"{ access, id?, name?, description?, context?, memory?, instructions? }"})</code></td><td><code>AgentInstance</code></td><td><code>POST /api/agent-instances/:id/children</code>. See <Link href="/foundry/docs/multiplayer">Multiplayer instances</Link>.</td></tr>
+          <tr><td><code>setChildAccess(childAgentId, {"{ access?, memory?, instructions? }"})</code></td><td><code>AgentInstance</code></td><td><code>PUT /api/agent-instances/:id/child-access</code>; applies from the child&apos;s next run</td></tr>
+          <tr><td><code>reports(agentId, status = &quot;pending&quot;)</code></td><td>Shared inbox items with a <code>FoundryReport</code> payload</td><td><code>GET /api/agent-instances/:id/reports?status=</code>; status is <code>pending</code>, <code>resolved</code>, <code>dismissed</code> or <code>all</code></td></tr>
+          <tr><td><code>ledger({"{ instanceId?, uid?, limit? }"})</code></td><td><code>ToolCallLedgerEntry[]</code>, newest first</td><td><code>GET /api/ledger</code>; 404 without an application <code>ledger</code></td></tr>
           <tr><td><code>approvals({"{ runId?, status? }"})</code></td><td><code>FoundryApproval[]</code></td><td><code>GET /api/approvals</code></td></tr>
           <tr><td><code>resolveApproval(approvalId, &quot;approve&quot; | &quot;deny&quot;)</code></td><td><code>FoundryApproval</code></td><td><code>POST /api/approvals/:id</code></td></tr>
           <tr><td><code>threads({"{ agentId?, conversationId?, to?, status? }"})</code> · <code>thread(threadId)</code></td><td><code>FoundryMeshThread[]</code> · <code>FoundryMeshThread</code></td><td><code>GET /api/threads</code> · <code>GET /api/threads/:id</code></td></tr>
@@ -262,6 +266,11 @@ await summary.wait();`} />
           <tr><td><code>POST /api/runs/:id/steer</code></td><td><code>message</code> (or <code>input</code> / <code>guidance</code>)</td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code></td></tr>
           <tr><td><code>GET /api/events</code></td><td><code>runId</code>, <code>agent</code>, <code>category</code>, <code>after</code>, <code>limit</code></td><td>JSON array, or SSE with <code>Accept: text/event-stream</code></td></tr>
           <tr><td colSpan={3}><strong>Approvals</strong></td></tr>
+          <tr><td colSpan={3}><strong>Child instances, reports and the ledger</strong> (also under <code>/v1/</code>)</td></tr>
+          <tr><td><code>POST /api/agent-instances/:id/children</code></td><td><code>access</code> (required), <code>id</code>, <code>name</code>, <code>description</code>, <code>context</code>, <code>memory</code>, <code>instructions</code></td><td><code>201</code> with the child <code>AgentInstance</code>; <code>400</code> when write is wider than read or the parent is unknown</td></tr>
+          <tr><td><code>PUT /api/agent-instances/:id/child-access</code></td><td><code>access</code>, <code>memory</code>, <code>instructions</code> (each optional)</td><td>The updated child; <code>400</code> for an instance that is not a child</td></tr>
+          <tr><td><code>GET /api/agent-instances/:id/reports</code></td><td><code>status</code>: <code>pending</code> (default), <code>resolved</code>, <code>dismissed</code>, <code>all</code></td><td>Shared inbox items, topic <code>report</code>, with <code>from</code>, <code>outside</code> and a <code>FoundryReport</code> payload</td></tr>
+          <tr><td><code>GET /api/ledger</code></td><td><code>instance</code>, <code>uid</code>, <code>limit</code></td><td><code>ToolCallLedgerEntry[]</code>, newest first; <code>404</code> without an application <code>ledger</code></td></tr>
           <tr><td><code>GET /api/approvals</code></td><td><code>runId</code> (or <code>run_id</code>), <code>status</code></td><td><code>FoundryApproval[]</code>, oldest first</td></tr>
           <tr><td><code>POST /api/approvals/:id</code></td><td><code>decision</code>: <code>&quot;approve&quot;</code> | <code>&quot;deny&quot;</code></td><td><code>FoundryApproval</code></td></tr>
           <tr><td><code>GET /api/threads</code></td><td><code>agentId</code>, <code>conversationId</code>, <code>to</code>, <code>status</code></td><td><code>FoundryMeshThread[]</code>, newest first</td></tr>
@@ -345,6 +354,7 @@ data: {"id":"…","sequence":412,"timestamp":"…","type":"agent.text_delta","ca
           <tr><td><code>POST /v1/runs/:id/stop</code></td><td><code>{"{ id, stopped: boolean }"}</code></td></tr>
           <tr><td><code>POST /v1/runs/:id/steer</code></td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code>; body <code>input</code>, <code>message</code> or <code>guidance</code></td></tr>
           <tr><td><code>GET /v1/approvals</code>, <code>POST /v1/approvals/:id</code></td><td>Same as the <code>/api/approvals</code> pair</td></tr>
+          <tr><td><code>POST /v1/agent-instances/:id/children</code>, <code>PUT …/child-access</code>, <code>GET …/reports</code>, <code>GET /v1/ledger</code></td><td>Same as the <code>/api</code> routes for child instances, reports and the ledger</td></tr>
           <tr><td><code>GET /v1/capabilities</code></td><td>Which protocols and controls this server supports</td></tr>
         </tbody>
       </table>

@@ -260,6 +260,17 @@ await worker.purge();             // remove owned data after explicit cleanup`} 
     <p>The bundled adapters then remove owned conversations, event records and deduplication receipts, pending deliveries, activations, VFS snapshots, tasks, inbox items and scoped environment data. Shared parent memory, shared workspace entries and app accounts are preserved. Copies already received in another agent&apos;s history, execution logs, observability and third-party records have separate retention.</p>
     <p>A minimal tombstone keeps the worker&apos;s ownership and provisioning identity. Old retries cannot silently recreate a purged worker. Declare a new slot name when you intentionally want a replacement.</p>
 
+    <h2 id="children">Durable subagents and child instances</h2>
+    <p>Both are agent instances with a parent, but they face opposite ways. A durable subagent works <em>for its parent</em>: the parent hands it tasks, it can inherit the parent&apos;s context, tools and memory, and it answers the parent. A <Link href="/foundry/docs/multiplayer">child instance</Link> works <em>for the parent&apos;s owner, among other people</em>: it talks with someone outside the owner&apos;s trust boundary, its grants are fixed before it talks, and it reports to the parent instead of asking anyone for more.</p>
+    <table><thead><tr><th></th><th>Durable subagent</th><th>Child instance</th></tr></thead><tbody>
+      <tr><td>Made by</td><td>A slot in <code>durableSubagents</code>, on first use</td><td><code>runtime.spawnChild(parentId, {"{ access }"})</code> or <code>client.spawnChild</code></td></tr>
+      <tr><td>Definition</td><td>Any definition the slot names</td><td>Always the parent&apos;s own</td></tr>
+      <tr><td>Capabilities</td><td>Its own, plus what <code>inherit</code> selects</td><td>The parent&apos;s installations, through read/write grants per tool or app; ungranted tools hidden</td></tr>
+      <tr><td>Approvals</td><td>Asks, like any agent</td><td>Never asks: denied and reported</td></tr>
+      <tr><td>Talks back</td><td>Replies and delegation results to the parent&apos;s conversation</td><td>Reports in the parent&apos;s shared inbox, marked as outside words</td></tr>
+    </tbody></table>
+    <p>A worker that should only ever read what it is given is a durable subagent with narrow <code>inherit</code>. An assistant that books time with a client is a child.</p>
+
     <h2 id="run">A complete worked example</h2>
     <p>The <Link href="/foundry/docs/durable-subagents/realtime-example">realtime front and durable researcher walkthrough</Link> puts these primitives together in a runnable project. It includes persistent stores, memory and app inheritance, direct messaging, delegation, delivery policies and restart verification. It is one application of durable workers; the ownership and delivery model above applies regardless of how your agents receive work.</p>
     <p>Continue with <Link href="/foundry/docs/definitions-and-instances">definitions and instances</Link>, <Link href="/foundry/docs/applications">applications</Link>, <Link href="/foundry/docs/layered-agents">task delegation</Link>, or the <Link href="/foundry/docs/reference">API reference</Link>.</p>

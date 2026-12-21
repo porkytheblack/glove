@@ -199,6 +199,23 @@ interface InboxItem {
         text.
       </p>
 
+      <h3 id="foundry-reports">In Foundry: reports from child instances</h3>
+
+      <p>
+        Foundry keeps a workspace inbox beside each conversation&apos;s own, and its items say who
+        posted them: <code>from</code> is the posting instance, and{" "}
+        <code>outside: true</code> marks words from outside the owner&apos;s trust boundary. Such
+        an item informs and never authorizes. A{" "}
+        <a href="/foundry/docs/multiplayer">child instance</a> reports to its parent this way:
+        topic <code>report</code>, a payload with <code>kind</code> (<code>report</code> or{" "}
+        <code>refused</code>), <code>summary</code>, the other party&apos;s exact{" "}
+        <code>quote</code>, and the refused <code>call</code> when there was one. While a run
+        has unresolved reports in it, tools the owner granted ask again. Resolve them with{" "}
+        <code>runtime.updateSharedInbox</code> or{" "}
+        <code>PATCH /api/workspaces/:id/inbox/:item</code>, and list them with{" "}
+        <code>client.reports(agentId, status)</code>.
+      </p>
+
       {/* ------------------------------------------------------------------ */}
       <h2>Resolving items externally</h2>
 

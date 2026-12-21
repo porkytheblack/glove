@@ -28,6 +28,7 @@ export default function MultiAgentPage() {
           <tr><td><Link href="/foundry/docs/layered-agents"><code>delegates</code></Link></td><td>A new run on a sibling definition, in a conversation per task on a worker instance</td><td>Back in the delegating conversation: into a listening run, or as a new turn. The worker can ask questions too.</td><td>A fast agent hands off slow or tool-heavy work and keeps talking.</td></tr>
           <tr><td><Link href="/foundry/docs/durable-subagents"><code>durableSubagents</code></Link></td><td>A new run on a worker the instance owns, created on first use</td><td>The same as delegates, plus direct messages with <code>glove_foundry_message</code></td><td>The worker keeps its identity, memory and files across tasks.</td></tr>
           <tr><td><a href="#mesh"><code>mesh</code></a></td><td>A new run on another agent instance, in a conversation per thread</td><td>Back in the conversation that sent it: into a listening run, or as a new turn. The other agent can ask questions too.</td><td>Agents that already exist as instances, such as a person&apos;s bots, pass work between them.</td></tr>
+          <tr><td><a href="#children"><code>runtime.spawnChild</code></a></td><td>New runs on a child instance of the same definition, with grants fixed as data</td><td>As reports in the parent&apos;s shared inbox, which the parent&apos;s next run sees</td><td>An agent acts for its owner among other people, and must never do more than it was granted.</td></tr>
           <tr><td><a href="#subagents"><code>defineSubagent</code></a></td><td>Inside the parent&apos;s run and process, with its own Glove, prompt and store</td><td>As the parent&apos;s tool result</td><td>A bounded sub-task needs a different prompt or fewer tools, and the parent waits for the answer.</td></tr>
           <tr><td><a href="#calls"><code>defineCall</code></a></td><td>Inside the run; a plain function</td><td>Return value, validated by Zod</td><td>A deterministic step with a known output shape. No model involved.</td></tr>
           <tr><td><a href="#spawn"><code>glove_foundry_spawn</code></a></td><td>A new queued run, new or existing instance and conversation</td><td>Not returned (command id only)</td><td>The model decides to start separate durable work now.</td></tr>
@@ -208,6 +209,45 @@ await foundry.meshTakeOver(threadId, { by: "lena", agentId: "lena-assistant" });
         instances rather than definitions is on{" "}
         <Link href="/foundry/docs/agents-are-data">Agents are data</Link>.
       </p>
+
+      <h3 id="mesh-link">What a peer&apos;s message can make an instance do</h3>
+      <p>
+        A run that answers a peer works for that peer&apos;s words, which come from outside the
+        instance&apos;s owner. Limit it per link, from data, with <code>mesh.link</code> on the
+        definition. It returns <code>undefined</code> for no limit, or{" "}
+        <code>{"{ access }"}</code> with read/write grants by tool name or app id; a tool with no
+        entry is hidden, so <code>{"{ access: {} }"}</code> is talk only:
+      </p>
+      <CodeBlock filename="agents/assistant/agent.ts" language="typescript" code={`mesh: {
+  link: (self, peer) => peer.context.household === self.context.household
+    ? undefined                                      // family: no limit
+    : { access: { list_events: { read: "all" } } },  // anyone else: read the calendar, nothing more
+},`} />
+      <p>
+        Every call in that run carries <code>call.actor.authority</code>{" "}
+        <code>{"{ kind: \"instance\", id: peerId, via: \"mesh\" }"}</code> and the thread id,
+        and the <a href="/foundry/docs/observability#ledger">ledger</a> records it. For a child
+        instance, the link narrows its own grants further and never widens them.
+      </p>
+
+      <h2 id="children">Child instances: act among other people, report back</h2>
+      <p>
+        A child is the same agent sent out with less: <code>runtime.spawnChild(parentId,{" "}
+        {"{ access }"})</code> (or <code>client.spawnChild</code>) makes an instance of the
+        parent&apos;s definition with the parent&apos;s installations and grants fixed before it
+        talks. Tools it has no grant for are hidden, anything that needs permission is denied
+        instead of asked, and what it cannot do it reports, with the other party&apos;s words, to
+        the parent&apos;s shared inbox. Unlike a durable subagent, a child does not work for its
+        parent: it works for the parent&apos;s owner in someone else&apos;s conversation. See{" "}
+        <Link href="/foundry/docs/multiplayer">Multiplayer instances</Link>.
+      </p>
+      <CodeBlock language="typescript" code={`const child = await runtime.spawnChild("maya", {
+  name: "Maya's assistant",
+  access: { create_event: "mine", list_events: { read: "all" } },
+});
+await runtime.createConversation(child.id, { id: "with-sam" });
+await runtime.send(child.id, "with-sam", "Can we meet Thursday?");
+const reports = await runtime.listReports("maya");`} />
 
       <h2 id="subagents">Subagents with least-privilege tools</h2>
       <p>

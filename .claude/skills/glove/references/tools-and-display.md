@@ -197,14 +197,14 @@ new Glove({ ..., actor: (call) => ({ instanceId: "maya.sam", parents: ["maya"], 
 ```
 
 - `access: "read" | "write"` on a tool says what a call does. Glove refuses a call when `read` is `none`, or `write` is `none` on a write tool.
-- `mine` is the tool's job: stamp what you create with `recordStamp(call)`, check with `recordOwnership(call.actor, stamp)` (`"mine" | "others" | "undetermined"`) and `canRead` / `canWrite(access, ownership)`.
-- `redact(result, { input, call })` on a tool filters every result before the model sees it (show, redact or omit records that are not the caller's). If it throws, the result is withheld.
+- `mine` comes from `recordOwners` on the Glove config (`new MemoryRecordOwnerStore()`, or any `{ claim(claims, scope?), owners(refs, scope?) }`): every record a successful call lists in `result.records` with `action: "created"` is claimed for the acting instance before `redact` runs, and the first claim wins. Decide with `await recordOwnershipOf(call, [{ app?, id }], stamps?)` (`"mine" | "others" | "undetermined"`) and `canRead` / `canWrite(access, ownership)`. With no actor every record is `mine`; unclaimed records fall back to `stamps` written by `recordStamp(call)`; a failed claim leaves the record `undetermined`, which only `all` reaches. `call.ownership` is the lookup `recordOwnershipOf` uses.
+- `redact(result, { input, call })` (may be async) on a tool filters every result before the model sees it (show, redact or omit records that are not the caller's). If it throws, the result is withheld.
 - `throw new ToolCallRefused(message)` refuses a call outside a partial grant: not retried, the model gets `message`.
 - Every refusal emits `tool_use_refused { uid, name, input, reason, message, actor }`, reason `permission | access | unavailable | tool`.
 - A result may list `records: [{ app?, id, action? }]` it touched. `toolCallLedgerSubscriber(ledger)` writes one `ToolCallLedgerEntry` per call to a `ToolCallLedger` (`MemoryToolCallLedger` for development).
 - `accessGrant("mine")`, `accessGrant({ read: "all" })` build grants; `narrowAccess(a, b)` takes the narrower dial by dial.
 
-Foundry fills all of this in for child instances and mesh links: see the glove-foundry skill.
+Foundry fills all of this in for child instances and mesh links (`defineApplication({ recordOwners, ledger })`, `FileRecordOwnerStore`), and a host app drives it through the typed client or REST: `client.spawnChild` / `POST /api/agent-instances/:id/children`, `client.setChildAccess` / `PUT /api/agent-instances/:id/child-access`, `client.reports` / `GET /api/agent-instances/:id/reports?status=`, `client.ledger` / `GET /api/ledger` (all also under `/v1`). See the glove-foundry skill.
 
 ### ToolResultData
 
