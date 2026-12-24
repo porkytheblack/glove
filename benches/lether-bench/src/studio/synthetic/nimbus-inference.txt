@@ -1,0 +1,29 @@
+Source: (fictional) Nimbus Exchange, "State of Imaginary Inference 2026"
+Fetched: never: this document is made up for lether-bench's offline tests. None of it is true.
+
+# State of Imaginary Inference 2026 (FICTIONAL)
+
+Nimbus Exchange is an imaginary model marketplace. Every number below is invented so the bench's checks can be tested without the real sources.
+
+## Page 1: Volume and agents
+
+Nimbus routed 412T tokens in 2026, 3.1x the volume of 2025. Requests reached 1.8B per day in December 2026.
+
+Agentic traffic took 64% of all tokens in 2026, up from 22% a year earlier. The average agentic prompt carried 9.2K tokens of context.
+
+The cache hit rate on agentic prompts reached 81.5% in the fourth quarter of 2026.
+
+## Page 2: Prices, openness and tasks
+
+The median price per million tokens fell from $0.90 in January 2026 to $0.35 in December 2026.
+
+Open-weight models served 47% of tokens but only 18% of spend.
+
+By task, coding took 38% of tokens, role-play 12%, and translation 4.5%.
+
+| Quarter | Tokens |
+| --- | --- |
+| Q1 2026 | 61T |
+| Q2 2026 | 88T |
+| Q3 2026 | 117T |
+| Q4 2026 | 146T |

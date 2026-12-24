@@ -1,0 +1,108 @@
+{
+  "schema": "lether-bench/suite",
+  "schemaVersion": 1,
+  "createdAt": "2026-12-10T12:15:03.067Z",
+  "source": {
+    "kind": "model",
+    "label": "model measurement",
+    "model": "openrouter/deepseek/deepseek-v4.1-flash",
+    "inputConvention": "inclusive"
+  },
+  "variants": [
+    "full"
+  ],
+  "results": [
+    {
+      "task": "bugfix-median",
+      "kind": "bugfix",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Fix median for even-length input: test passed",
+      "tokens": {
+        "input": 68369,
+        "output": 1052,
+        "cacheRead": 40192,
+        "cacheCreation": 0,
+        "totalInput": 68369,
+        "cacheReadShare": 0.5878687709341953,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 68369,
+            "tokens_out": 1052,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 40192
+          }
+        }
+      },
+      "modelCalls": 8,
+      "toolCalls": {
+        "total": 11,
+        "denied": 1,
+        "failed": 1,
+        "byTool": {
+          "glob": 1,
+          "shell": 1,
+          "read": 2,
+          "tasks": 3,
+          "verify": 2,
+          "edit": 1,
+          "execute_js": 1
+        }
+      },
+      "wallMs": 7567,
+      "largestToolResult": {
+        "chars": 1759,
+        "estTokens": 440,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "Fixed `median` in src/stats.js:11-12: for an even count it now returns the mean of the two middle sorted values instead of the upper middle one.\n\n- Reproduced first: `node --test` failed 1 of 3 — `median([4,1,3,2])` gave 3, expected 2.5 (evidence E1).\n- After the fix: `node --test` passes 3/3 (evidence E2). Tests unchanged; only src/stats.js is modified."
+    }
+  ],
+  "totals": {
+    "full": {
+      "tasks": 1,
+      "solved": 1,
+      "gateComplete": 1,
+      "errors": 0,
+      "input": 68369,
+      "output": 1052,
+      "cacheRead": 40192,
+      "cacheCreation": 0,
+      "totalInput": 68369,
+      "cacheReadShare": 0.5878687709341953,
+      "modelCalls": 8,
+      "toolCalls": 11,
+      "wallMs": 7567,
+      "gateRoundsMedian": 0,
+      "largestToolResultChars": 1759
+    }
+  },
+  "targets": {
+    "full": [
+      {
+        "id": "cache-read-share",
+        "description": "Cache-read share above 70% of input tokens in sessions longer than 10 model calls",
+        "status": "n/a",
+        "measured": "no task made more than 10 model calls"
+      },
+      {
+        "id": "tool-result-size",
+        "description": "No tool result above 8000 tokens (estimated as characters / 4)",
+        "status": "pass",
+        "measured": "largest 1759 chars ≈ 440 tokens (verify, bugfix-median)"
+      },
+      {
+        "id": "median-gate-rounds",
+        "description": "Median completion-gate rounds per task below 1",
+        "status": "pass",
+        "measured": "median 0 over 1 task(s)"
+      }
+    ]
+  }
+}

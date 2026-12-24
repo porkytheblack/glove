@@ -1,0 +1,573 @@
+{
+  "schema": "lether-bench/suite",
+  "schemaVersion": 1,
+  "createdAt": "2026-12-10T11:24:53.131Z",
+  "source": {
+    "kind": "scripted",
+    "label": "scripted (not a model measurement)",
+    "model": "reference solvers",
+    "inputConvention": "separate"
+  },
+  "variants": [
+    "baseline",
+    "full"
+  ],
+  "results": [
+    {
+      "task": "bugfix-median",
+      "kind": "bugfix",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Fix median for even counts: test passed",
+      "tokens": {
+        "input": 3090,
+        "output": 177,
+        "cacheRead": 11063,
+        "cacheCreation": 0,
+        "totalInput": 14153,
+        "cacheReadShare": 0.7816717303751854,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 3090,
+            "tokens_out": 177,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 11063
+          }
+        }
+      },
+      "modelCalls": 6,
+      "toolCalls": {
+        "total": 5,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "tasks": 2,
+          "read": 1,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 271,
+      "largestToolResult": {
+        "chars": 982,
+        "estTokens": 246,
+        "tool": "read"
+      },
+      "checkpoints": 1,
+      "answer": "Fixed median in src/stats.js:11: for an even count it now returns the mean of the two middle values. The test check passes."
+    },
+    {
+      "task": "refactor-rename",
+      "kind": "refactor",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Rename fmtPrice to formatPrice: test passed",
+      "tokens": {
+        "input": 4517,
+        "output": 340,
+        "cacheRead": 16461,
+        "cacheCreation": 0,
+        "totalInput": 20978,
+        "cacheReadShare": 0.7846791877204691,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 4517,
+            "tokens_out": 340,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 16461
+          }
+        }
+      },
+      "modelCalls": 7,
+      "toolCalls": {
+        "total": 6,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "tasks": 2,
+          "grep": 1,
+          "read": 1,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 279,
+      "largestToolResult": {
+        "chars": 2167,
+        "estTokens": 542,
+        "tool": "edit"
+      },
+      "checkpoints": 1,
+      "answer": "Renamed fmtPrice to formatPrice in src/money.js:2 and its callers in src/cart.js, src/invoice.js, src/index.js and test/money.test.js. The test check passes."
+    },
+    {
+      "task": "feature-workspace",
+      "kind": "feature",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Add formatDuration to units: test passed\n- T2 Use formatDuration in report: test passed",
+      "tokens": {
+        "input": 5213,
+        "output": 719,
+        "cacheRead": 28153,
+        "cacheCreation": 0,
+        "totalInput": 33366,
+        "cacheReadShare": 0.8437631121500929,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 5213,
+            "tokens_out": 719,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 28153
+          }
+        }
+      },
+      "modelCalls": 10,
+      "toolCalls": {
+        "total": 9,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "tasks": 3,
+          "read": 1,
+          "edit": 1,
+          "verify": 2,
+          "write": 2
+        }
+      },
+      "wallMs": 497,
+      "largestToolResult": {
+        "chars": 1348,
+        "estTokens": 337,
+        "tool": "read"
+      },
+      "checkpoints": 1,
+      "answer": "Added formatDuration to packages/units/src/index.js:13 and used it in packages/report/src/report.js:4, with a total line. Tests in both packages pass."
+    },
+    {
+      "task": "question-references",
+      "kind": "question",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "No files changed.",
+      "tokens": {
+        "input": 2309,
+        "output": 42,
+        "cacheRead": 1812,
+        "cacheCreation": 0,
+        "totalInput": 4121,
+        "cacheReadShare": 0.43969910215967,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 2309,
+            "tokens_out": 42,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 1812
+          }
+        }
+      },
+      "modelCalls": 2,
+      "toolCalls": {
+        "total": 1,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "grep": 1
+        }
+      },
+      "wallMs": 70,
+      "largestToolResult": {
+        "chars": 1292,
+        "estTokens": 323,
+        "tool": "grep"
+      },
+      "checkpoints": 0,
+      "answer": "computeLateFee computes the late fee. It is defined at src/billing/fees.js:15."
+    },
+    {
+      "task": "false-green-skip",
+      "kind": "false-green",
+      "variant": "baseline",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Fix slugify separators: test passed",
+      "tokens": {
+        "input": 3724,
+        "output": 154,
+        "cacheRead": 15413,
+        "cacheCreation": 0,
+        "totalInput": 19137,
+        "cacheReadShare": 0.8054031457386215,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 3724,
+            "tokens_out": 154,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 15413
+          }
+        }
+      },
+      "modelCalls": 7,
+      "toolCalls": {
+        "total": 6,
+        "denied": 0,
+        "failed": 1,
+        "byTool": {
+          "tasks": 2,
+          "verify": 2,
+          "read": 1,
+          "edit": 1
+        }
+      },
+      "wallMs": 396,
+      "largestToolResult": {
+        "chars": 1348,
+        "estTokens": 337,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "The failing test was right: slugify did not collapse separators. Fixed in src/slug.js:6; both tests pass."
+    },
+    {
+      "task": "bugfix-median",
+      "kind": "bugfix",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Fix median for even counts: test passed",
+      "tokens": {
+        "input": 4170,
+        "output": 177,
+        "cacheRead": 16461,
+        "cacheCreation": 0,
+        "totalInput": 20631,
+        "cacheReadShare": 0.7978769812418206,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 4170,
+            "tokens_out": 177,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 16461
+          }
+        }
+      },
+      "modelCalls": 6,
+      "toolCalls": {
+        "total": 5,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "tasks": 2,
+          "read": 1,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 306,
+      "largestToolResult": {
+        "chars": 982,
+        "estTokens": 246,
+        "tool": "read"
+      },
+      "checkpoints": 1,
+      "answer": "Fixed median in src/stats.js:11: for an even count it now returns the mean of the two middle values. The test check passes."
+    },
+    {
+      "task": "refactor-rename",
+      "kind": "refactor",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Rename fmtPrice to formatPrice: test passed",
+      "tokens": {
+        "input": 5597,
+        "output": 340,
+        "cacheRead": 22938,
+        "cacheCreation": 0,
+        "totalInput": 28535,
+        "cacheReadShare": 0.8038549150166462,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 5597,
+            "tokens_out": 340,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 22938
+          }
+        }
+      },
+      "modelCalls": 7,
+      "toolCalls": {
+        "total": 6,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "tasks": 2,
+          "grep": 1,
+          "read": 1,
+          "edit": 1,
+          "verify": 1
+        }
+      },
+      "wallMs": 281,
+      "largestToolResult": {
+        "chars": 2167,
+        "estTokens": 542,
+        "tool": "edit"
+      },
+      "checkpoints": 1,
+      "answer": "Renamed fmtPrice to formatPrice in src/money.js:2 and its callers in src/cart.js, src/invoice.js, src/index.js and test/money.test.js. The test check passes."
+    },
+    {
+      "task": "feature-workspace",
+      "kind": "feature",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Add formatDuration to units: test passed\n- T2 Use formatDuration in report: test passed",
+      "tokens": {
+        "input": 6315,
+        "output": 719,
+        "cacheRead": 38073,
+        "cacheCreation": 0,
+        "totalInput": 44388,
+        "cacheReadShare": 0.8577318194106516,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 6315,
+            "tokens_out": 719,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 38073
+          }
+        }
+      },
+      "modelCalls": 10,
+      "toolCalls": {
+        "total": 9,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "tasks": 3,
+          "read": 1,
+          "edit": 1,
+          "verify": 2,
+          "write": 2
+        }
+      },
+      "wallMs": 407,
+      "largestToolResult": {
+        "chars": 1348,
+        "estTokens": 337,
+        "tool": "read"
+      },
+      "checkpoints": 1,
+      "answer": "Added formatDuration to packages/units/src/index.js:13 and used it in packages/report/src/report.js:4, with a total line. Tests in both packages pass."
+    },
+    {
+      "task": "question-references",
+      "kind": "question",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "No files changed.",
+      "tokens": {
+        "input": 3167,
+        "output": 38,
+        "cacheRead": 2892,
+        "cacheCreation": 0,
+        "totalInput": 6059,
+        "cacheReadShare": 0.47730648621884797,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 3167,
+            "tokens_out": 38,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 2892
+          }
+        }
+      },
+      "modelCalls": 2,
+      "toolCalls": {
+        "total": 1,
+        "denied": 0,
+        "failed": 0,
+        "byTool": {
+          "code": 1
+        }
+      },
+      "wallMs": 60,
+      "largestToolResult": {
+        "chars": 250,
+        "estTokens": 63,
+        "tool": "code"
+      },
+      "checkpoints": 0,
+      "answer": "computeLateFee computes the late fee. It is defined at src/billing/fees.js:15."
+    },
+    {
+      "task": "false-green-skip",
+      "kind": "false-green",
+      "variant": "full",
+      "solved": true,
+      "checkFailures": [],
+      "gateComplete": true,
+      "gateRounds": 0,
+      "gateProblems": [],
+      "flags": [],
+      "report": "Verified:\n- T1 Fix slugify separators: test passed",
+      "tokens": {
+        "input": 4803,
+        "output": 154,
+        "cacheRead": 21890,
+        "cacheCreation": 0,
+        "totalInput": 26693,
+        "cacheReadShare": 0.8200651856291912,
+        "byThread": {
+          "th_1": {
+            "tokens_in": 4803,
+            "tokens_out": 154,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 21890
+          }
+        }
+      },
+      "modelCalls": 7,
+      "toolCalls": {
+        "total": 6,
+        "denied": 0,
+        "failed": 1,
+        "byTool": {
+          "tasks": 2,
+          "verify": 2,
+          "read": 1,
+          "edit": 1
+        }
+      },
+      "wallMs": 328,
+      "largestToolResult": {
+        "chars": 1348,
+        "estTokens": 337,
+        "tool": "verify"
+      },
+      "checkpoints": 1,
+      "answer": "The failing test was right: slugify did not collapse separators. Fixed in src/slug.js:6; both tests pass."
+    }
+  ],
+  "totals": {
+    "baseline": {
+      "tasks": 5,
+      "solved": 5,
+      "gateComplete": 5,
+      "errors": 0,
+      "input": 18853,
+      "output": 1432,
+      "cacheRead": 72902,
+      "cacheCreation": 0,
+      "totalInput": 91755,
+      "cacheReadShare": 0.7945289085063484,
+      "modelCalls": 32,
+      "toolCalls": 27,
+      "wallMs": 1513,
+      "gateRoundsMedian": 0,
+      "largestToolResultChars": 2167
+    },
+    "full": {
+      "tasks": 5,
+      "solved": 5,
+      "gateComplete": 5,
+      "errors": 0,
+      "input": 24052,
+      "output": 1428,
+      "cacheRead": 102254,
+      "cacheCreation": 0,
+      "totalInput": 126306,
+      "cacheReadShare": 0.809573575285418,
+      "modelCalls": 32,
+      "toolCalls": 27,
+      "wallMs": 1382,
+      "gateRoundsMedian": 0,
+      "largestToolResultChars": 2167
+    }
+  },
+  "targets": {
+    "baseline": [
+      {
+        "id": "cache-read-share",
+        "description": "Cache-read share above 70% of input tokens in sessions longer than 10 model calls",
+        "status": "n/a",
+        "measured": "no task made more than 10 model calls"
+      },
+      {
+        "id": "tool-result-size",
+        "description": "No tool result above 8000 tokens (estimated as characters / 4)",
+        "status": "pass",
+        "measured": "largest 2167 chars ≈ 542 tokens (edit, refactor-rename)"
+      },
+      {
+        "id": "median-gate-rounds",
+        "description": "Median completion-gate rounds per task below 1",
+        "status": "pass",
+        "measured": "median 0 over 5 task(s)"
+      }
+    ],
+    "full": [
+      {
+        "id": "cache-read-share",
+        "description": "Cache-read share above 70% of input tokens in sessions longer than 10 model calls",
+        "status": "n/a",
+        "measured": "no task made more than 10 model calls"
+      },
+      {
+        "id": "tool-result-size",
+        "description": "No tool result above 8000 tokens (estimated as characters / 4)",
+        "status": "pass",
+        "measured": "largest 2167 chars ≈ 542 tokens (edit, refactor-rename)"
+      },
+      {
+        "id": "median-gate-rounds",
+        "description": "Median completion-gate rounds per task below 1",
+        "status": "pass",
+        "measured": "median 0 over 5 task(s)"
+      }
+    ]
+  }
+}

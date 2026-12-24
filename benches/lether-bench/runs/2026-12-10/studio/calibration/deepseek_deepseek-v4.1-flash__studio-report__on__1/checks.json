@@ -1,0 +1,360 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-report",
+  "acceptable": true,
+  "checks": [
+    {
+      "id": "pdf-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "out/state-of-ai-2026.pdf, 143201 bytes"
+    },
+    {
+      "id": "parses",
+      "hard": true,
+      "passed": true,
+      "evidence": "pypdf read 14 pages; pdftotext read 29716 characters"
+    },
+    {
+      "id": "pages",
+      "hard": true,
+      "passed": true,
+      "evidence": "14 pages (wanted 4 to 40)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "4844 words of extractable text (wanted at least 1200)"
+    },
+    {
+      "id": "executive-summary",
+      "hard": true,
+      "passed": true,
+      "evidence": "heading \"Executive summary\""
+    },
+    {
+      "id": "part-2026",
+      "hard": true,
+      "passed": true,
+      "evidence": "3745 words outside the predictions part, mentioning 2026 98 times (wanted at least 500 words and 3 mentions)"
+    },
+    {
+      "id": "part-2027-predictions",
+      "hard": true,
+      "passed": true,
+      "evidence": "\"8. Predictions for 2027\", 1099 words (wanted at least 120)"
+    },
+    {
+      "id": "charts",
+      "hard": true,
+      "passed": true,
+      "evidence": "5 charts detected (p3 bars, p7 bars, p8 bars, p9 bars, p10 bars); wanted at least 2"
+    },
+    {
+      "id": "grounding-body",
+      "hard": false,
+      "passed": true,
+      "evidence": "135/138 figures outside the predictions part are in the sources (98%); not found: 14.37 trillion, 5.59 trillion, 3.96 trillion",
+      "score": 0.9782608695652174
+    },
+    {
+      "id": "grounding-predictions",
+      "hard": false,
+      "passed": null,
+      "evidence": "53/55 figures in the predictions part are in the sources (96%); predictions may introduce new numbers",
+      "score": 0.9636363636363636
+    },
+    {
+      "id": "labelled-predictions",
+      "hard": false,
+      "passed": true,
+      "evidence": "the word \"prediction\" appears 8 times in the predictions part"
+    },
+    {
+      "id": "sources-note",
+      "hard": false,
+      "passed": true,
+      "evidence": "heading \"sources/sources/2026/newsletter-the-token-state-of-play.md\""
+    },
+    {
+      "id": "fonts-embedded",
+      "hard": false,
+      "passed": true,
+      "evidence": "4 fonts; every non-standard font is embedded"
+    },
+    {
+      "id": "glyphs",
+      "hard": false,
+      "passed": true,
+      "evidence": "no replacement characters, boxes or characters outside the fonts' encoding"
+    },
+    {
+      "id": "blank-pages",
+      "hard": false,
+      "passed": true,
+      "evidence": "no page under 0.3% ink"
+    },
+    {
+      "id": "text-inside-page",
+      "hard": false,
+      "passed": true,
+      "evidence": "no word reaches past a page edge"
+    }
+  ],
+  "grounding": {
+    "body": {
+      "total": 138,
+      "matched": 135,
+      "share": 0.9782608695652174,
+      "unmatched": [
+        "14.37 trillion",
+        "5.59 trillion",
+        "3.96 trillion"
+      ],
+      "examples": [
+        {
+          "claim": "76%",
+          "source": "76%"
+        },
+        {
+          "claim": "8%",
+          "source": "8%"
+        },
+        {
+          "claim": "790\ntrillion",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        },
+        {
+          "claim": "25x",
+          "source": "25x"
+        },
+        {
+          "claim": "0.5 trillion",
+          "source": "0.5 trillion"
+        },
+        {
+          "claim": "128.4 trillion",
+          "source": "128.4 trillion"
+        },
+        {
+          "claim": "57%",
+          "source": "57%"
+        }
+      ]
+    },
+    "predictions": {
+      "total": 55,
+      "matched": 53,
+      "share": 0.9636363636363636,
+      "unmatched": [
+        "2026%",
+        "95%"
+      ],
+      "examples": [
+        {
+          "claim": "90%",
+          "source": "90%"
+        },
+        {
+          "claim": "8%",
+          "source": "8%"
+        },
+        {
+          "claim": "76%",
+          "source": "76%"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        },
+        {
+          "claim": "80%",
+          "source": "80.4%"
+        },
+        {
+          "claim": "90%",
+          "source": "90%"
+        },
+        {
+          "claim": "80%",
+          "source": "80.4%"
+        },
+        {
+          "claim": "$1.21",
+          "source": "$1.21"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "bytes": 143201,
+    "pages": 14,
+    "words": 4844,
+    "parts": {
+      "bodyWords": 3745,
+      "mentions2026": 98,
+      "predictionsHeading": "8. Predictions for 2027",
+      "predictionWords": 1099,
+      "labelledPredictions": 8,
+      "summaryHeading": "Executive summary",
+      "sourcesHeading": "sources/sources/2026/newsletter-the-token-state-of-play.md"
+    },
+    "charts": [
+      {
+        "page": 3,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          488.5,
+          553.9,
+          794.5
+        ]
+      },
+      {
+        "page": 7,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          488.5,
+          553.9,
+          794.5
+        ]
+      },
+      {
+        "page": 8,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          146.5,
+          553.9,
+          412.8
+        ]
+      },
+      {
+        "page": 9,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          399.3,
+          553.9,
+          705.3
+        ]
+      },
+      {
+        "page": 10,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          42.4,
+          558.3,
+          553.9,
+          794.5
+        ]
+      }
+    ],
+    "chartPages": [
+      3,
+      7,
+      8,
+      9,
+      10
+    ],
+    "fonts": [
+      {
+        "name": "AAAAAA+DejaVuSans-Bold",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "BAAAAA+DejaVuSans",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "CAAAAA+DejaVuSans",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "DAAAAA+DejaVuSansMono",
+        "type": "CID TrueType",
+        "embedded": true,
+        "standard14": false
+      }
+    ],
+    "ink": [
+      0.1812,
+      0.1054,
+      0.0916,
+      0.0905,
+      0.0676,
+      0.0616,
+      0.1538,
+      0.1378,
+      0.1033,
+      0.1721,
+      0.1585,
+      0.1476,
+      0.1557,
+      0.1586
+    ]
+  },
+  "images": {
+    "text": "text.txt",
+    "pages": [
+      "pages/page-01.jpg",
+      "pages/page-02.jpg",
+      "pages/page-03.jpg",
+      "pages/page-04.jpg",
+      "pages/page-05.jpg",
+      "pages/page-06.jpg",
+      "pages/page-07.jpg",
+      "pages/page-08.jpg",
+      "pages/page-09.jpg",
+      "pages/page-10.jpg",
+      "pages/page-11.jpg",
+      "pages/page-12.jpg",
+      "pages/page-13.jpg",
+      "pages/page-14.jpg"
+    ],
+    "thumbs": [
+      "thumbs/page-01.jpg",
+      "thumbs/page-02.jpg",
+      "thumbs/page-03.jpg",
+      "thumbs/page-04.jpg",
+      "thumbs/page-05.jpg",
+      "thumbs/page-06.jpg",
+      "thumbs/page-07.jpg",
+      "thumbs/page-08.jpg",
+      "thumbs/page-09.jpg",
+      "thumbs/page-10.jpg",
+      "thumbs/page-11.jpg",
+      "thumbs/page-12.jpg",
+      "thumbs/page-13.jpg",
+      "thumbs/page-14.jpg"
+    ]
+  },
+  "missingTools": []
+}

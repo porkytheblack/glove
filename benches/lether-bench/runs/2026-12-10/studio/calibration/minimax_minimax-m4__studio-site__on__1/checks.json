@@ -1,0 +1,17 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-site",
+  "acceptable": false,
+  "checks": [
+    {
+      "id": "index-exists",
+      "hard": true,
+      "passed": false,
+      "evidence": "site/index.html is missing"
+    }
+  ],
+  "grounding": {},
+  "facts": {},
+  "images": {},
+  "missingTools": []
+}

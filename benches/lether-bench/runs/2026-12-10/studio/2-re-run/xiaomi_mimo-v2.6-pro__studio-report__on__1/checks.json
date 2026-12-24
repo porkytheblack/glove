@@ -1,0 +1,306 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-report",
+  "acceptable": false,
+  "checks": [
+    {
+      "id": "pdf-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "out/state-of-ai-2026.pdf, 33823 bytes"
+    },
+    {
+      "id": "parses",
+      "hard": true,
+      "passed": true,
+      "evidence": "pypdf read 11 pages; pdftotext read 26616 characters"
+    },
+    {
+      "id": "pages",
+      "hard": true,
+      "passed": true,
+      "evidence": "11 pages (wanted 4 to 40)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "4361 words of extractable text (wanted at least 1200)"
+    },
+    {
+      "id": "executive-summary",
+      "hard": true,
+      "passed": true,
+      "evidence": "heading \"2. Executive summary\""
+    },
+    {
+      "id": "part-2026",
+      "hard": true,
+      "passed": true,
+      "evidence": "4350 words outside the predictions part, mentioning 2026 104 times (wanted at least 500 words and 3 mentions)"
+    },
+    {
+      "id": "part-2027-predictions",
+      "hard": true,
+      "passed": false,
+      "evidence": "\"6. Predictions for 2027 (each labelled and argued from the data)\", 11 words (wanted at least 120)"
+    },
+    {
+      "id": "charts",
+      "hard": true,
+      "passed": true,
+      "evidence": "4 charts detected (p6 bars, p7 bars, p8 pie, p9 pie); wanted at least 2"
+    },
+    {
+      "id": "grounding-body",
+      "hard": false,
+      "passed": true,
+      "evidence": "223/225 figures outside the predictions part are in the sources (99%); not found: 93%, 46%",
+      "score": 0.9911111111111112
+    },
+    {
+      "id": "grounding-predictions",
+      "hard": false,
+      "passed": null,
+      "evidence": "0/0 figures in the predictions part are in the sources (n/a); predictions may introduce new numbers",
+      "score": null
+    },
+    {
+      "id": "labelled-predictions",
+      "hard": false,
+      "passed": false,
+      "evidence": "the word \"prediction\" appears 0 times in the predictions part"
+    },
+    {
+      "id": "sources-note",
+      "hard": false,
+      "passed": true,
+      "evidence": "heading \"7. Sources and method\""
+    },
+    {
+      "id": "fonts-embedded",
+      "hard": false,
+      "passed": true,
+      "evidence": "5 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Helvetica-Bold, Helvetica-Oblique, Symbol, Courier"
+    },
+    {
+      "id": "glyphs",
+      "hard": false,
+      "passed": false,
+      "evidence": "characters likely drawn as boxes or missing: U+2248 U+2265 U+2192"
+    },
+    {
+      "id": "blank-pages",
+      "hard": false,
+      "passed": true,
+      "evidence": "no page under 0.3% ink"
+    },
+    {
+      "id": "text-inside-page",
+      "hard": false,
+      "passed": false,
+      "evidence": "3 words reach past a page edge (≥ variants p)"
+    }
+  ],
+  "grounding": {
+    "body": {
+      "total": 225,
+      "matched": 223,
+      "share": 0.9911111111111112,
+      "unmatched": [
+        "93%",
+        "46%"
+      ],
+      "examples": [
+        {
+          "claim": "790T",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "25x",
+          "source": "25x"
+        },
+        {
+          "claim": "76%",
+          "source": "76%"
+        },
+        {
+          "claim": "57%",
+          "source": "57%"
+        },
+        {
+          "claim": "70%",
+          "source": "70%"
+        },
+        {
+          "claim": "21%",
+          "source": "21%"
+        },
+        {
+          "claim": "8%",
+          "source": "8%"
+        },
+        {
+          "claim": "790 trillion",
+          "source": "790 trillion"
+        }
+      ]
+    },
+    "predictions": {
+      "total": 0,
+      "matched": 0,
+      "share": null,
+      "unmatched": [],
+      "examples": []
+    }
+  },
+  "facts": {
+    "bytes": 33823,
+    "pages": 11,
+    "words": 4361,
+    "parts": {
+      "bodyWords": 4350,
+      "mentions2026": 104,
+      "predictionsHeading": "6. Predictions for 2027 (each labelled and argued from the data)",
+      "predictionWords": 11,
+      "labelledPredictions": 0,
+      "summaryHeading": "2. Executive summary",
+      "sourcesHeading": "7. Sources and method"
+    },
+    "charts": [
+      {
+        "page": 6,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          120.9,
+          333,
+          449.6,
+          455.5
+        ]
+      },
+      {
+        "page": 7,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          98.9,
+          659.7,
+          445.9,
+          764.2
+        ]
+      },
+      {
+        "page": 8,
+        "kinds": [
+          "pie"
+        ],
+        "source": "vector",
+        "bbox": [
+          53.9,
+          103.4,
+          541.4,
+          700.1
+        ]
+      },
+      {
+        "page": 9,
+        "kinds": [
+          "pie"
+        ],
+        "source": "vector",
+        "bbox": [
+          53.9,
+          539.7,
+          541.4,
+          785.2
+        ]
+      }
+    ],
+    "chartPages": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "fonts": [
+      {
+        "name": "Helvetica",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      },
+      {
+        "name": "Helvetica-Bold",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      },
+      {
+        "name": "Helvetica-Oblique",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      },
+      {
+        "name": "Symbol",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      },
+      {
+        "name": "Courier",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      }
+    ],
+    "ink": [
+      0.0586,
+      0.167,
+      0.1248,
+      0.0225,
+      0.1402,
+      0.1605,
+      0.0395,
+      0.2514,
+      0.1415,
+      0.1634,
+      0.0188
+    ]
+  },
+  "images": {
+    "text": "text.txt",
+    "pages": [
+      "pages/page-01.jpg",
+      "pages/page-02.jpg",
+      "pages/page-03.jpg",
+      "pages/page-04.jpg",
+      "pages/page-05.jpg",
+      "pages/page-06.jpg",
+      "pages/page-07.jpg",
+      "pages/page-08.jpg",
+      "pages/page-09.jpg",
+      "pages/page-10.jpg",
+      "pages/page-11.jpg"
+    ],
+    "thumbs": [
+      "thumbs/page-01.jpg",
+      "thumbs/page-02.jpg",
+      "thumbs/page-03.jpg",
+      "thumbs/page-04.jpg",
+      "thumbs/page-05.jpg",
+      "thumbs/page-06.jpg",
+      "thumbs/page-07.jpg",
+      "thumbs/page-08.jpg",
+      "thumbs/page-09.jpg",
+      "thumbs/page-10.jpg",
+      "thumbs/page-11.jpg"
+    ]
+  },
+  "missingTools": []
+}

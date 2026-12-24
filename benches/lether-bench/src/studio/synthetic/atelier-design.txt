@@ -1,0 +1,22 @@
+Source: (fictional) Atelier Index, "State of Imaginary Design 2026"
+Fetched: never: this document is made up for lether-bench's offline tests. None of it is true.
+
+# State of Imaginary Design 2026 (FICTIONAL)
+
+The Atelier Index is an imaginary survey of 120k designers. Every number below is invented so the bench's checks can be tested without the real sources.
+
+## Adoption
+
+58% of designers use AI tools every week. Adoption is 61.2% among juniors and 54.8% among seniors.
+
+By discipline: web design 72%, product design 66%, brand design 51%, motion 47%.
+
+## Work and pay
+
+Designers who use AI make 2.1x as many drafts per brief. Their earnings rose 14% in 2026, and the median rate is $85 per hour.
+
+## Barriers
+
+Cost is the top barrier (41%), then output quality (37%) and privacy (22%).
+
+The most used tool reaches 33% of respondents.

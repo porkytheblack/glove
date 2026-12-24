@@ -1,0 +1,304 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-site",
+  "model": "openrouter/z-ai/glm-5.3-flash",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "startedAt": "2026-12-10T16:45:13.407Z",
+  "trace": "../z-ai_glm-5.3-flash__everything__studio-site__1.json",
+  "solved": false,
+  "acceptable": false,
+  "checkFailures": [
+    "visualisations: 0 at 1440px (wanted at least 2)"
+  ],
+  "wallMs": 263397,
+  "modelCalls": 21,
+  "toolCalls": 31,
+  "tokens": {
+    "input": 693245,
+    "output": 51085,
+    "cacheRead": 616576
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-site",
+    "acceptable": false,
+    "checks": [
+      {
+        "id": "index-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "site/index.html, 28903 bytes"
+      },
+      {
+        "id": "loads",
+        "hard": true,
+        "passed": true,
+        "evidence": "opened at 1440x900 and 390x844"
+      },
+      {
+        "id": "no-console-errors",
+        "hard": true,
+        "passed": true,
+        "evidence": "no console errors or uncaught exceptions at either width"
+      },
+      {
+        "id": "no-failed-local-requests",
+        "hard": true,
+        "passed": true,
+        "evidence": "every local request succeeded"
+      },
+      {
+        "id": "no-external-requests",
+        "hard": true,
+        "passed": true,
+        "evidence": "no request left the local server"
+      },
+      {
+        "id": "no-overflow-desktop",
+        "hard": true,
+        "passed": true,
+        "evidence": "no horizontal overflow at 1440px"
+      },
+      {
+        "id": "no-overflow-mobile",
+        "hard": true,
+        "passed": true,
+        "evidence": "no horizontal overflow at 390px"
+      },
+      {
+        "id": "one-h1",
+        "hard": true,
+        "passed": true,
+        "evidence": "1 h1 element (1 visible)"
+      },
+      {
+        "id": "sections",
+        "hard": true,
+        "passed": true,
+        "evidence": "6 section/article elements with a heading, 6 visible h2 (wanted at least 4)"
+      },
+      {
+        "id": "visualisations",
+        "hard": true,
+        "passed": false,
+        "evidence": "0 at 1440px (wanted at least 2)"
+      },
+      {
+        "id": "words",
+        "hard": true,
+        "passed": true,
+        "evidence": "1766 words of body text (wanted at least 400)"
+      },
+      {
+        "id": "grounding",
+        "hard": false,
+        "passed": true,
+        "evidence": "81/82 figures on the page are in the sources (99%); not found: 75%",
+        "score": 0.9878048780487805
+      },
+      {
+        "id": "alt-text",
+        "hard": false,
+        "passed": true,
+        "evidence": "no img elements",
+        "score": null
+      },
+      {
+        "id": "contrast",
+        "hard": false,
+        "passed": true,
+        "evidence": "186/186 sampled text elements meet WCAG AA (100%); lowest: \"Not printed:\" 5.09:1, \"Not printed:\" 5.09:1, \"Contra Labs · Creative Intelligence Repo\" 5.61:1, \"Contra Labs surveyed\" 5.61:1",
+        "score": 1
+      },
+      {
+        "id": "links",
+        "hard": false,
+        "passed": true,
+        "evidence": "0 local links and every in-page anchor resolve"
+      },
+      {
+        "id": "weight",
+        "hard": false,
+        "passed": true,
+        "evidence": "1 files, 28 KB"
+      },
+      {
+        "id": "screenshots",
+        "hard": false,
+        "passed": true,
+        "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+      }
+    ],
+    "grounding": {
+      "site": {
+        "total": 82,
+        "matched": 81,
+        "share": 0.9878048780487805,
+        "unmatched": [
+          "75%"
+        ],
+        "examples": [
+          {
+            "claim": "150k",
+            "source": "150k"
+          },
+          {
+            "claim": "2M",
+            "source": "2M"
+          },
+          {
+            "claim": "70%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "71.1%",
+            "source": "71.1%"
+          },
+          {
+            "claim": "70.7%",
+            "source": "70.7%"
+          },
+          {
+            "claim": "69.8%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "76%",
+            "source": "76%"
+          },
+          {
+            "claim": "73%",
+            "source": "73%"
+          }
+        ]
+      }
+    },
+    "facts": {
+      "files": 1,
+      "bytes": 28903,
+      "views": [
+        {
+          "width": 1440,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedLocal": [],
+          "external": [],
+          "overflow": 0,
+          "wide": [],
+          "height": 6760
+        },
+        {
+          "width": 390,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedLocal": [],
+          "external": [],
+          "overflow": 0,
+          "wide": [],
+          "height": 9388
+        }
+      ],
+      "externalRequests": [],
+      "externalReferences": [],
+      "visualisations": [],
+      "words": 1766,
+      "mobileVisualisations": 0,
+      "contrast": {
+        "sampled": 186,
+        "passing": 186,
+        "unknown": 0,
+        "worst": [
+          {
+            "text": "Not printed:",
+            "ratio": 5.09,
+            "needed": 4.5
+          },
+          {
+            "text": "Not printed:",
+            "ratio": 5.09,
+            "needed": 4.5
+          },
+          {
+            "text": "Contra Labs · Creative Intelligence Repo",
+            "ratio": 5.61,
+            "needed": 4.5
+          },
+          {
+            "text": "Contra Labs surveyed",
+            "ratio": 5.61,
+            "needed": 4.5
+          }
+        ]
+      }
+    },
+    "images": {
+      "desktopFull": "screens/desktop-full.jpg",
+      "mobileFull": "screens/mobile-full.jpg",
+      "desktop": "screens/desktop.jpg",
+      "mobile": "screens/mobile.jpg",
+      "parts": [
+        "screens/desktop-part-1.jpg",
+        "screens/desktop-part-2.jpg",
+        "screens/desktop-part-3.jpg",
+        "screens/desktop-part-4.jpg",
+        "screens/desktop-part-5.jpg",
+        "screens/mobile-part-1.jpg",
+        "screens/mobile-part-2.jpg",
+        "screens/mobile-part-3.jpg",
+        "screens/mobile-part-4.jpg",
+        "screens/mobile-part-5.jpg"
+      ],
+      "text": "text.txt"
+    },
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [
+        "frontend-design"
+      ],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "tool"
+    },
+    "interpreters": {
+      "node": 8
+    },
+    "tooling": [
+      "playwright",
+      "svg"
+    ],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 0,
+      "any": false
+    },
+    "builds": 4,
+    "cutOff": 0,
+    "refused": [
+      "shell node scripts/site-check.js && cat > /tmp/viewcheck.js <<'EOF'\nconst { chromium } = require('playwright');\n(async () => {\n  const browser = await chromium.launch();\n  const problems = [];\n  for ("
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 7,
+    "tasksAdded": 2,
+    "completed": 1
+  },
+  "verify": {
+    "calls": 3,
+    "passed": 5
+  },
+  "deliverable": [
+    "deliverable/site/index.html"
+  ]
+}

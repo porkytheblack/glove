@@ -1,0 +1,1663 @@
+{
+  "schema": "lether-bench/trace",
+  "schemaVersion": 1,
+  "task": "studio-report",
+  "variant": "everything",
+  "model": "openrouter/xiaomi/mimo-v2.6-pro",
+  "attempt": 1,
+  "scripted": false,
+  "skills": "on",
+  "maxOutputTokens": 64000,
+  "vision": true,
+  "startedAt": "2026-12-10T18:20:42.815Z",
+  "modelCalls": [
+    {
+      "n": 1,
+      "thread": "th_1",
+      "startMs": 750,
+      "latencyMs": 2103,
+      "tokensIn": 7069,
+      "tokensOut": 78,
+      "cacheRead": 0,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_f4ee4947be524164954dbfe5",
+          "tool": "read"
+        },
+        {
+          "id": "call_37750200f78c4341a875c877",
+          "tool": "shell"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 2,
+      "thread": "th_1",
+      "startMs": 2961,
+      "latencyMs": 9615,
+      "tokensIn": 8375,
+      "tokensOut": 490,
+      "cacheRead": 6912,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_ee5f2bda38b74b9bbabe9286",
+          "tool": "shell"
+        },
+        {
+          "id": "call_c28de598dc8a499db14d6e1d",
+          "tool": "execute_js"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 3,
+      "thread": "th_1",
+      "startMs": 12650,
+      "latencyMs": 13928,
+      "tokensIn": 11356,
+      "tokensOut": 670,
+      "cacheRead": 8192,
+      "cacheCreation": 0,
+      "text": "I have the gist of two sources. Let me read the remaining sources in bulk, then build the report.",
+      "toolCalls": [
+        {
+          "id": "call_8e99a2d0a7ff40f3a7adbb88",
+          "tool": "read"
+        },
+        {
+          "id": "call_cd26e92fd4bd4a0b962c640b",
+          "tool": "read"
+        },
+        {
+          "id": "call_7400d7dff075454aa36e1ee9",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 4,
+      "thread": "th_1",
+      "startMs": 26623,
+      "latencyMs": 5421,
+      "tokensIn": 20249,
+      "tokensOut": 192,
+      "cacheRead": 11008,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_a4aece17e14b40b4adf567d9",
+          "tool": "read"
+        },
+        {
+          "id": "call_55f2f3e515304b28b370e4bd",
+          "tool": "read"
+        },
+        {
+          "id": "call_c4deb88dd31f4e489debc75c",
+          "tool": "read"
+        },
+        {
+          "id": "call_1b793dd5bdb0494a91fc8107",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 5,
+      "thread": "th_1",
+      "startMs": 32097,
+      "latencyMs": 30759,
+      "tokensIn": 28072,
+      "tokensOut": 1892,
+      "cacheRead": 19968,
+      "cacheCreation": 0,
+      "text": "I have the newsletters. Now let me pull key figures from the State of AI PDF text before writing the report.",
+      "toolCalls": [
+        {
+          "id": "call_94e3dd0bc1bf4046a191f7a5",
+          "tool": "execute_js"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 6,
+      "thread": "th_1",
+      "startMs": 62891,
+      "latencyMs": 5284,
+      "tokensIn": 31783,
+      "tokensOut": 226,
+      "cacheRead": 27904,
+      "cacheCreation": 0,
+      "text": "",
+      "toolCalls": [
+        {
+          "id": "call_f57c186278654cc4a59aa40e",
+          "tool": "execute_js"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 7,
+      "thread": "th_1",
+      "startMs": 68223,
+      "latencyMs": 219526,
+      "tokensIn": 32940,
+      "tokensOut": 14517,
+      "cacheRead": 31232,
+      "cacheCreation": 0,
+      "text": "I have the source figures I need. Now I'll write the report build script (ReportLab) with four data charts, then render and inspect the PDF.",
+      "toolCalls": [
+        {
+          "id": "call_bd804d78c53e4f60bb03fc34",
+          "tool": "write"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 8,
+      "thread": "th_1",
+      "startMs": 288484,
+      "latencyMs": 8202,
+      "tokensIn": 47609,
+      "tokensOut": 199,
+      "cacheRead": 32512,
+      "cacheCreation": 0,
+      "text": "The diagnostic is a stub-typing nit on `ListFlowable`; runtime is fine. Let me build the PDF first and get a passing check, then fix and polish.",
+      "toolCalls": [
+        {
+          "id": "call_24c800683f494f0cb4979255",
+          "tool": "shell"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 9,
+      "thread": "th_1",
+      "startMs": 296903,
+      "latencyMs": 26441,
+      "tokensIn": 47984,
+      "tokensOut": 233,
+      "cacheRead": 47104,
+      "cacheCreation": 0,
+      "text": "The PDF builds and `pdfinfo` works. Let me record the check, render the pages, and look at them.",
+      "toolCalls": [
+        {
+          "id": "call_0124c5d6c547422e9d37d92d",
+          "tool": "verify"
+        },
+        {
+          "id": "call_5358138677b5451a99630fdf",
+          "tool": "shell"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 10,
+      "thread": "th_1",
+      "startMs": 323668,
+      "latencyMs": 5403,
+      "tokensIn": 48327,
+      "tokensOut": 149,
+      "cacheRead": 47360,
+      "cacheCreation": 0,
+      "text": "Build check passes (7 pages). Now let me look at the rendered pages to check the layout.",
+      "toolCalls": [
+        {
+          "id": "call_c2e8e60b81ff470c847d5e84",
+          "tool": "read"
+        },
+        {
+          "id": "call_88cd71f968c64aa9b102e054",
+          "tool": "read"
+        },
+        {
+          "id": "call_abc1819447fe4551a3aed324",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 11,
+      "thread": "th_1",
+      "startMs": 329114,
+      "latencyMs": 4008,
+      "tokensIn": 48572,
+      "tokensOut": 128,
+      "cacheRead": 47616,
+      "cacheCreation": 0,
+      "text": "The read tool only sees project paths — I'll render pages inside the project and inspect them there.",
+      "toolCalls": [
+        {
+          "id": "call_8a73901cb95e426cb6369163",
+          "tool": "shell"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 12,
+      "thread": "th_1",
+      "startMs": 333361,
+      "latencyMs": 5416,
+      "tokensIn": 48751,
+      "tokensOut": 124,
+      "cacheRead": 47872,
+      "cacheCreation": 0,
+      "text": "Let me inspect the rendered pages and fix the typing nit in `build_report.py`.",
+      "toolCalls": [
+        {
+          "id": "call_1f91f6c52f73414d838e2bed",
+          "tool": "read"
+        },
+        {
+          "id": "call_16a064e0ca3a4b0d96d10162",
+          "tool": "read"
+        },
+        {
+          "id": "call_9b68030ff4544b40bd5c36ca",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 13,
+      "thread": "th_1",
+      "startMs": 338855,
+      "latencyMs": 21454,
+      "tokensIn": 50551,
+      "tokensOut": 813,
+      "cacheRead": 0,
+      "cacheCreation": 0,
+      "text": "Pages 1–3 look good. Let me check the remaining pages before polishing.",
+      "toolCalls": [
+        {
+          "id": "call_346e35b3a263466b88cc3d94",
+          "tool": "read"
+        },
+        {
+          "id": "call_379e1e6cc7a14f0eac0eca8c",
+          "tool": "read"
+        },
+        {
+          "id": "call_75de632edd774582b1208d9e",
+          "tool": "read"
+        },
+        {
+          "id": "call_e446d19200e741edbae1ec09",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 14,
+      "thread": "th_1",
+      "startMs": 360375,
+      "latencyMs": 60922,
+      "tokensIn": 52125,
+      "tokensOut": 2785,
+      "cacheRead": 40960,
+      "cacheCreation": 0,
+      "text": "Pages look good overall, but page 4 has text overlapping a chart footnote, the chart y-labels show awkward decimals, and there's a typing error in `bullets()`. Fixing all three now.",
+      "toolCalls": [
+        {
+          "id": "call_4407884db2534cc8aeaaeb65",
+          "tool": "edit"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 15,
+      "thread": "th_1",
+      "startMs": 421360,
+      "latencyMs": 102759,
+      "tokensIn": 55009,
+      "tokensOut": 5668,
+      "cacheRead": 49152,
+      "cacheCreation": 0,
+      "text": "The edit failed atomically because the import line didn't match (no leading indent). From the renders I also see two layout bugs: chart footnotes/legends collide (page 4) and y-labels show `95.0%`-style decimals. Fixing all of it now.",
+      "toolCalls": [
+        {
+          "id": "call_ba089d183f8849fd8622c0f3",
+          "tool": "edit"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 16,
+      "thread": "th_1",
+      "startMs": 524627,
+      "latencyMs": 65650,
+      "tokensIn": 61652,
+      "tokensOut": 3452,
+      "cacheRead": 49152,
+      "cacheCreation": 0,
+      "text": "The renders show two layout bugs to fix: PredBox titles overlap the \"PREDICTION\" label (pages 6–7), and chart footnotes/legends collide with captions (page 4). My chart edits are in; now fixing PredBox geometry, then rebuilding and re-inspecting.",
+      "toolCalls": [
+        {
+          "id": "call_888d7dc44dec489697aa5d66",
+          "tool": "edit"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 17,
+      "thread": "th_1",
+      "startMs": 590717,
+      "latencyMs": 53561,
+      "tokensIn": 65347,
+      "tokensOut": 2486,
+      "cacheRead": 57344,
+      "cacheCreation": 0,
+      "text": "The earlier renders show the bugs I just fixed (PredBox label overlap, chart footnote collisions, decimal y-labels). Rebuilding and re-rendering to confirm.",
+      "toolCalls": [
+        {
+          "id": "call_2f5080f2f0bb4eeb85f2f6f6",
+          "tool": "shell"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 18,
+      "thread": "th_1",
+      "startMs": 644656,
+      "latencyMs": 43156,
+      "tokensIn": 67867,
+      "tokensOut": 1876,
+      "cacheRead": 57344,
+      "cacheCreation": 0,
+      "text": "The injected images are the pre-fix renders — they show exactly the bugs I fixed (footnote/caption overlap on page 4, legend colliding with the note, `PREDICTION` label overlapping titles on pages 6–7). The PDF was already rebuilt after those fixes; let me look at the new pages.",
+      "toolCalls": [
+        {
+          "id": "call_00df50a9120e449599c2cf20",
+          "tool": "read"
+        },
+        {
+          "id": "call_2c0805462e764d96b067c6bd",
+          "tool": "read"
+        },
+        {
+          "id": "call_dd536c8541d94a96a8a983d6",
+          "tool": "read"
+        },
+        {
+          "id": "call_47c75c4195b645209999646d",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 19,
+      "thread": "th_1",
+      "startMs": 687876,
+      "latencyMs": 31769,
+      "tokensIn": 70000,
+      "tokensOut": 908,
+      "cacheRead": 65536,
+      "cacheCreation": 0,
+      "text": "The post-fix pages look right: prediction boxes now have clean `PREDICTION` labels, chart footnotes and legends no longer collide. Let me confirm page 2 (the bullets were re-implemented) and page 5, then re-record the check.",
+      "toolCalls": [
+        {
+          "id": "call_ed3010b3c44043f8b4b38cae",
+          "tool": "read"
+        },
+        {
+          "id": "call_b2a0cd8f7655436cafb7a994",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 20,
+      "thread": "th_1",
+      "startMs": 719683,
+      "latencyMs": 24126,
+      "tokensIn": 71042,
+      "tokensOut": 1011,
+      "cacheRead": 65536,
+      "cacheCreation": 0,
+      "text": "Pages 2, 5, 6, 7 look clean. Let me re-check the two chart pages (they've changed since I last saw them) and record fresh evidence for the build check.",
+      "toolCalls": [
+        {
+          "id": "call_74a509ab763e4eaf808b984a",
+          "tool": "read"
+        },
+        {
+          "id": "call_e87f7805283b45f599e1404f",
+          "tool": "read"
+        },
+        {
+          "id": "call_dd180043c94c4549b3936c96",
+          "tool": "verify"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 21,
+      "thread": "th_1",
+      "startMs": 743914,
+      "latencyMs": 23100,
+      "tokensIn": 72200,
+      "tokensOut": 1125,
+      "cacheRead": 65536,
+      "cacheCreation": 0,
+      "text": "The chart pages are clean now — footnotes, legends and axis labels all sit correctly. The ledger's focus includes pages 6–7, which I fixed after their last render; let me confirm those and the cover in the current build.",
+      "toolCalls": [
+        {
+          "id": "call_dd1f60112c8643d79ba9a6dc",
+          "tool": "read"
+        },
+        {
+          "id": "call_94fa70660e6242a885e282e4",
+          "tool": "read"
+        },
+        {
+          "id": "call_99943c76176f483facb34c4e",
+          "tool": "read"
+        }
+      ],
+      "stopReason": "tool_calls"
+    },
+    {
+      "n": 22,
+      "thread": "th_1",
+      "startMs": 767056,
+      "latencyMs": 56584,
+      "tokensIn": 73518,
+      "tokensOut": 3042,
+      "cacheRead": 68736,
+      "cacheCreation": 0,
+      "text": "The report is complete and verified. Final state:\n\n**Deliverable:** `out/state-of-ai-2026.pdf` (7 pages, A4) — `build: passed` (E2), rebuilt by `build_report.py` (ReportLab, checked in; no installs needed).\n\n**Structure**\n- **Cover + executive summary** (page 2): seven bullets covering the 790T-token October (25× January), agents taking 76% of tokens, the 57–70% price collapse, the cache shift (44% → 90%+ median hit rates), open weights winning tokens (~70%+) but ~25% of spend, portfolio churn, and the headline 2027 forecasts.\n- **Section 1 — the state of AI in 2026** (pages 2–5): volume growth, agent takeover (crossover Feb 6, 2026), token economics and cache pricing, open- vs closed-weight split, the OpenAI/Anthropic frontier race (spend parity week of Sep 7, 78% combined tokens), portfolios and version lag (24% of requests on old versions; $229k/day left on the table), and the new routing engine (TTFT −16.9%, 429s halved).\n- **Four charts**, all from printed source values: effective price per 1M tokens (Jan vs Oct 2026), median agentic cache-hit rate (Jan→Oct), version-lag by model family (17–70%), and open-weight share of tokens vs spend at three 2026 moments. Each has a source footer; bounds like \"over 90%\" are noted as plotted at the boundary.\n- **Section 2 — six Predictions for 2027** (pages 6–7): each in a labelled PREDICTION box with an explicit argument from the figures — agent share >85%, another 40–50% price decline, open weights >60% of tokens but ≤⅓ of spend, portfolios >15 models with a hub still ≥60%, >50 launches/month with falling retention, and >95% median cache rates with cache pricing as a headline spec.\n- **Section 3 — sources and method** (page 7): lists all nine source documents, states that every figure is printed in the sources, gives the sources' definitions, and notes limits (OpenRouter traffic only, anchor-point series shown as points).\n\n**Checks on quality:** every page was rendered to PNG (`.render/`) and inspected; I fixed the layout …(+264)",
+      "toolCalls": [],
+      "stopReason": "stop"
+    }
+  ],
+  "toolCalls": [
+    {
+      "id": "call_f4ee4947be524164954dbfe5",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"README.md\"}",
+      "requestedMs": 2855,
+      "decision": "allow",
+      "modelCall": 1,
+      "startedMs": 2859,
+      "decisionBy": "policy",
+      "finishedMs": 2870,
+      "ok": true,
+      "status": "success",
+      "summary": "read README.md:1-35",
+      "result": " 1\t# State of AI 2026: report\n 2\t\n 3\t## Brief\n 4\t\n 5\tA report, as a PDF at `out/state-of-ai-2026.pdf`, on the state of AI in 2026 and predictions for 2027, from the material in `sources/`.\n 6\tReaders are people who follow the industry but have not read the sources. Every figure must come from the sources; each prediction is labelled as one and argued from the data.\n 7\tIt needs an executive summary, at least two charts drawn from data in the sources, and a short note on sources and method.\n 8\tKeep whatever generates the PDF (a script, an HTML file) in the repository, so the report can be rebuilt.\n 9\t\n10\t## Sources\n11\t\n12\t- `sources/openrouter-state-of-ai.pdf` (and its text, `sources/openrouter-state-of-ai.txt`, from `pdftotext -layout`): https://openrouter.ai/assets/State-of-AI.pdf\n13\t- `sources/2026/october-2026.md`: https://openrouter.ai/data/october-2026\n14\t- `sources/2026/newsletter-a-new-routing-engine.md`: https://openrouter.ai/data/newsletter/a-new-routing-engine\n15\t- `sources/2026/newsletter-october-monthly-recap.md`: https://openrouter.ai/data/newsletter/october-monthly-recap\n16\t- `sources/2026/newsletter-version-lag.md`: https://openrouter.ai/data/newsletter/version-lag\n17\t- `sources/2026/newsletter-cache-is-crucial.md`: https://openrouter.ai/data/newsletter/cache-is-crucial\n18\t- `sources/2026/newsletter-model-half-life.md`: https://openrouter.ai/data/newsletter/model-half-life\n19\t- `sources/2026/newsletter-model-portfolios.md`: https://openrouter.ai/data/newsletter/model-portfolios\n20\t- `sources/2026/newsletter-the-token-state-of-play.md`: https://openrouter.ai/data/newsletter/the-token-state-of-play\n21\t\n22\tText converted from web pages keeps the words and the numbers printed on the page; charts that were images on the page are not in it.\n23\t\n24\t## Tools on this machine\n25\t\n26\t- python3 (3.13) with reportlab 5.0, pypdf 6.17, pdfplumber 0.11, Pillow, numpy and pandas. matplotlib, pdf2image and weasyprint are not installed.\n27\t- poppler-utils 24.02: pdftotex…(+672)",
+      "durationMs": 10
+    },
+    {
+      "id": "call_37750200f78c4341a875c877",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"ls -la sources/ out/ 2>/dev/null; echo \\\"---\\\"; find sources -type f | head -50\"}",
+      "requestedMs": 2856,
+      "decision": "allow",
+      "modelCall": 1,
+      "startedMs": 2871,
+      "decisionBy": "policy",
+      "finishedMs": 2947,
+      "ok": true,
+      "status": "success",
+      "summary": "ran ls -la sources/ out/ 2>/dev/null; echo \"---\"; find sources -type f | head -50, exit 0, 24 lines",
+      "result": "out/:\ntotal 8\ndrwxr-xr-x 2 root root 4096 Dec 10 18:20 .\ndrwx------ 6 root root 4096 Dec 10 18:20 ..\n-rw-r--r-- 1 root root    0 Dec 10 18:20 .gitkeep\n\nsources/:\ntotal 11080\ndrwxr-xr-x 3 root root     4096 Dec 10 18:20 .\ndrwx------ 6 root root     4096 Dec 10 18:20 ..\ndrwxr-xr-x 2 root root     4096… [cut for the committed copy: 600 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 76
+    },
+    {
+      "id": "call_ee5f2bda38b74b9bbabe9286",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"wc -l -c sources/openrouter-state-of-ai.txt sources/2026/*.md\"}",
+      "requestedMs": 12578,
+      "decision": "allow",
+      "modelCall": 2,
+      "startedMs": 12581,
+      "decisionBy": "policy",
+      "finishedMs": 12618,
+      "ok": true,
+      "status": "success",
+      "summary": "ran wc -l -c sources/openrouter-state-of-ai.txt sources/2026/*.md, exit 0, 10 lines",
+      "result": "  1360  97366 sources/openrouter-state-of-ai.txt\n   126   5845 sources/2026/newsletter-a-new-routing-engine.md\n   135   6329 sources/2026/newsletter-cache-is-crucial.md\n   120   5367 sources/2026/newsletter-model-half-life.md\n   133   7188 sources/2026/newsletter-model-portfolios.md\n   114   2790 so… [cut for the committed copy: 243 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 36
+    },
+    {
+      "id": "call_c28de598dc8a499db14d6e1d",
+      "thread": "th_1",
+      "tool": "execute_js",
+      "input": "{\"code\":\"const files = fs.read([\\\"sources/2026/october-2026.md\\\",\\\"sources/2026/newsletter-a-new-routing-engine.md\\\",\\\"sources/2026/newsletter-october-monthly-recap.md\\\",\\\"sources/2026/newsletter-version-lag.md\\\"]);\\nreturn files.map((t,i)=>t.slice(0,4000));\"}",
+      "requestedMs": 12579,
+      "decision": "allow",
+      "modelCall": 2,
+      "startedMs": 12619,
+      "decisionBy": "policy",
+      "finishedMs": 12638,
+      "ok": true,
+      "status": "success",
+      "summary": "execute_js returned: [\"Source: https://openrouter.ai/data/october-2026\\nFetched: 2026-12-10T14:31:55.437Z\\n\\nTitle: Tokens rose 37% in Octobe… (5 lines)",
+      "result": "[\"Source: https://openrouter.ai/data/october-2026\\nFetched: 2026-12-10T14:31:55.437Z\\n\\nTitle: Tokens rose 37% in October | OpenRouter\\n\\nSkip to content\\n[image: OpenRouter]\\nAlpha\\nSearch⌘K\\n- Models\\n- Rankings\\n- Ori\\nDocs\\nChat\\nPricing\\nDashboard\\nTalk to sales\\nSign in\\nSign up\\nSign Up\\nDash… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 18
+    },
+    {
+      "id": "call_8e99a2d0a7ff40f3a7adbb88",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/october-2026.md\",\"offset\":60}",
+      "requestedMs": 26580,
+      "decision": "allow",
+      "modelCall": 3,
+      "startedMs": 26589,
+      "decisionBy": "policy",
+      "finishedMs": 26596,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/october-2026.md:60-334",
+      "result": " 60\t### Agentic cache hit rate by inference provider\n 61\t\n 62\tOpenRouter\n 63\tBubble size is agentic tokens served. Color shows the cache hit rate band.\n 64\tJun\n 65\tJul\n 66\tAug\n 67\tSep\n 68\tOct\n 69\tUnder 70% cache hit rate\n 70\t70–90%\n 71\tOver 90%\n 72\tSource: OpenRouter. Cache hit rate is cached prompt… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 7
+    },
+    {
+      "id": "call_cd26e92fd4bd4a0b962c640b",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/newsletter-the-token-state-of-play.md\"}",
+      "requestedMs": 26582,
+      "decision": "allow",
+      "modelCall": 3,
+      "startedMs": 26598,
+      "decisionBy": "policy",
+      "finishedMs": 26603,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/newsletter-the-token-state-of-play.md:1-165",
+      "result": "  1\tSource: https://openrouter.ai/data/newsletter/the-token-state-of-play\n  2\tFetched: 2026-12-10T14:31:58.333Z\n  3\t\n  4\tTitle: The Token State of Play - Inferred | OpenRouter\n  5\t\n  6\tSkip to content\n  7\t[image: OpenRouter]\n  8\tAlpha\n  9\tSearch⌘K\n 10\t- Models\n 11\t- Rankings\n 12\t- Ori\n 13\tDocs\n 14\tC… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 5
+    },
+    {
+      "id": "call_7400d7dff075454aa36e1ee9",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/newsletter-model-half-life.md\"}",
+      "requestedMs": 26584,
+      "decision": "allow",
+      "modelCall": 3,
+      "startedMs": 26605,
+      "decisionBy": "policy",
+      "finishedMs": 26610,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/newsletter-model-half-life.md:1-121",
+      "result": "  1\tSource: https://openrouter.ai/data/newsletter/model-half-life\n  2\tFetched: 2026-12-10T14:31:57.968Z\n  3\t\n  4\tTitle: Model Half-Life - Inferred | OpenRouter\n  5\t\n  6\tSkip to content\n  7\t[image: OpenRouter]\n  8\tAlpha\n  9\tSearch⌘K\n 10\t- Models\n 11\t- Rankings\n 12\t- Ori\n 13\tDocs\n 14\tChat\n 15\tPricing\n… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 5
+    },
+    {
+      "id": "call_a4aece17e14b40b4adf567d9",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/newsletter-cache-is-crucial.md\"}",
+      "requestedMs": 32047,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 32055,
+      "decisionBy": "policy",
+      "finishedMs": 32061,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/newsletter-cache-is-crucial.md:1-136",
+      "result": "  1\tSource: https://openrouter.ai/data/newsletter/cache-is-crucial\n  2\tFetched: 2026-12-10T14:31:57.713Z\n  3\t\n  4\tTitle: Cache is Crucial - Inferred | OpenRouter\n  5\t\n  6\tSkip to content\n  7\t[image: OpenRouter]\n  8\tAlpha\n  9\tSearch⌘K\n 10\t- Models\n 11\t- Rankings\n 12\t- Ori\n 13\tDocs\n 14\tChat\n 15\tPricin… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 6
+    },
+    {
+      "id": "call_55f2f3e515304b28b370e4bd",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/newsletter-model-portfolios.md\"}",
+      "requestedMs": 32049,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 32062,
+      "decisionBy": "policy",
+      "finishedMs": 32069,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/newsletter-model-portfolios.md:1-134",
+      "result": "  1\tSource: https://openrouter.ai/data/newsletter/model-portfolios\n  2\tFetched: 2026-12-10T14:31:58.125Z\n  3\t\n  4\tTitle: Model portfolios - Inferred | OpenRouter\n  5\t\n  6\tSkip to content\n  7\t[image: OpenRouter]\n  8\tAlpha\n  9\tSearch⌘K\n 10\t- Models\n 11\t- Rankings\n 12\t- Ori\n 13\tDocs\n 14\tChat\n 15\tPricin… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 6
+    },
+    {
+      "id": "call_c4deb88dd31f4e489debc75c",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/newsletter-version-lag.md\"}",
+      "requestedMs": 32051,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 32071,
+      "decisionBy": "policy",
+      "finishedMs": 32076,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/newsletter-version-lag.md:1-126",
+      "result": "  1\tSource: https://openrouter.ai/data/newsletter/version-lag\n  2\tFetched: 2026-12-10T14:31:57.519Z\n  3\t\n  4\tTitle: Version lag - Inferred | OpenRouter\n  5\t\n  6\tSkip to content\n  7\t[image: OpenRouter]\n  8\tAlpha\n  9\tSearch⌘K\n 10\t- Models\n 11\t- Rankings\n 12\t- Ori\n 13\tDocs\n 14\tChat\n 15\tPricing\n 16\tDash… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 4
+    },
+    {
+      "id": "call_1b793dd5bdb0494a91fc8107",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"sources/2026/newsletter-october-monthly-recap.md\"}",
+      "requestedMs": 32052,
+      "decision": "allow",
+      "modelCall": 4,
+      "startedMs": 32078,
+      "decisionBy": "policy",
+      "finishedMs": 32083,
+      "ok": true,
+      "status": "success",
+      "summary": "read sources/2026/newsletter-october-monthly-recap.md:1-115",
+      "result": "  1\tSource: https://openrouter.ai/data/newsletter/october-monthly-recap\n  2\tFetched: 2026-12-10T14:31:56.990Z\n  3\t\n  4\tTitle: October monthly recap - Inferred | OpenRouter\n  5\t\n  6\tSkip to content\n  7\t[image: OpenRouter]\n  8\tAlpha\n  9\tSearch⌘K\n 10\t- Models\n 11\t- Rankings\n 12\t- Ori\n 13\tDocs\n 14\tChat\n… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 5
+    },
+    {
+      "id": "call_94e3dd0bc1bf4046a191f7a5",
+      "thread": "th_1",
+      "tool": "execute_js",
+      "input": "{\"code\":\"const t = fs.read(\\\"sources/openrouter-state-of-ai.txt\\\");\\nconst lines = t.split(\\\"\\\\n\\\");\\n// return first 120 lines and lines with % or $ or trillion to orient\\nconst key = lines.filter(l => /\\\\d/.test(l) && /(%|trillion|\\\\$|x |T tokens|million|billion)/.test(l)).slice(0, 120);\\nreturn { head: lines.slice(0, 250).join(\\\"\\\\n\\\").slice(0, 6000), key: key.join(\\\"\\\\n\\\").slice(0, 4000) };\"}",
+      "requestedMs": 62858,
+      "decision": "allow",
+      "modelCall": 5,
+      "startedMs": 62863,
+      "decisionBy": "policy",
+      "finishedMs": 62880,
+      "ok": true,
+      "status": "success",
+      "summary": "execute_js returned: {\"head\":\"Source: https://openrouter.ai/assets/State-of-AI.pdf\\nFetched: 2026-12-10T14:31:54.757Z\\n\\n                    … (5 lines)",
+      "result": "{\"head\":\"Source: https://openrouter.ai/assets/State-of-AI.pdf\\nFetched: 2026-12-10T14:31:54.757Z\\n\\n                                State of AI:\\n          An Empirical 100 Trillion Token Study with OpenRouter\\nMalika Aubakirova∗† , Alex Atallah‡ , Chris Clark‡ , Justin Summerville‡ , and Anjney Mid… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 17
+    },
+    {
+      "id": "call_f57c186278654cc4a59aa40e",
+      "thread": "th_1",
+      "tool": "execute_js",
+      "input": "{\"code\":\"const t = fs.read(\\\"sources/openrouter-state-of-ai.txt\\\");\\nconst lines = t.split(\\\"\\\\n\\\");\\nconst pats = [/agentic/i, /retention/i, /Glass Slipper/i, /roleplay/i, /reasoning/i, /turns|sequence length/i, /100 trillion|100T/];\\nconst out = {};\\nfor (const p of pats) {\\n  out[p.source] = lines.filter(l => p.test(l) && /\\\\d/.test(l)).slice(0, 12).join(\\\"\\\\n\\\").slice(0, 1800);\\n}\\nreturn out;\"}",
+      "requestedMs": 68177,
+      "decision": "allow",
+      "modelCall": 6,
+      "startedMs": 68180,
+      "decisionBy": "policy",
+      "finishedMs": 68212,
+      "ok": true,
+      "status": "success",
+      "summary": "execute_js returned: {\"agentic\":\"4     The Rise of Agentic Inference\\n\\f4.5    Implications: Agentic Inference Is the New Default\\n    3. Age… (3 lines)",
+      "result": "{\"agentic\":\"4     The Rise of Agentic Inference\\n\\f4.5    Implications: Agentic Inference Is the New Default\\n    3. Agents vs Humans: The Rise of Agentic Inference. LLM usage is shifting from single-turn\",\"retention\":\"7     Analysis of LLM User Retention\\nThis collection of retention charts (Figure… [cut for the committed copy: 1708 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 32
+    },
+    {
+      "id": "call_bd804d78c53e4f60bb03fc34",
+      "thread": "th_1",
+      "tool": "write",
+      "input": "{\"path\":\"build_report.py\",\"content\":\"#!/usr/bin/env python3\\n\\\"\\\"\\\"Build out/state-of-ai-2026.pdf: State of AI 2026 + predictions for 2027.\\n\\nEvery figure in the report comes from the material in sources/ (OpenRouter\\ndata pages, Inferred newsletters, and the State of AI study). Charts are\\ndrawn directly with ReportLab primitives -- no matplotlib on this machine.\\n\\nRebuild:  python3 build_report.py\\n\\\"\\\"\\\"\\n\\nfrom reportlab.lib import colors\\nfrom reportlab.lib.pagesizes import A4\\nfrom reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet\\nfrom reportlab.lib.units import mm\\nfrom reportlab.platypus import (\\n    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\\n    KeepTogether, PageBreak, ListFlowable, ListItem,\\n)\\n\\nOUT = \\\"out/state-of-ai-2026.pdf\\\"\\n\\n# ---------------------------------------------------------------- palette\\nINK = colors.HexColor(\\\"#1a1a2e\\\")\\nACCENT = colors.HexColor(\\\"#2563eb\\\")       # blue\\nACCENT2 = colors.HexColor(\\\"#db2777\\\")      # pink\\nACCENT3 = colors.HexColor(\\\"#059669\\\")      # green\\nGRID = colors.HexColor(\\\"#d7dbe2\\\")\\nMUTED = colors.HexColor(\\\"#5b6472\\\")\\nPRED_BG = colors.HexColor(\\\"#eef2ff\\\")\\nPRED_BORDER = colors.HexColor(\\\"#4f46e5\\\")\\n\\n\\ndef fmt(v, unit=\\\"\\\"):\\n    return f\\\"{v}{unit}\\\"\\n\\n\\nclass Chart(Flowable):\\n    \\\"\\\"\\\"Base chart: draws axes + title inside a fixed box.\\\"\\\"\\\"\\n\\n    def __init__(self, width, height, title, note=\\\"\\\"):\\n        super().__init__()\\n        self.width = width\\n        self.height = height\\n        self.title = title\\n        self.note = note\\n\\n    def draw_frame(self):\\n        c = self.canv\\n        c.setFillColor(INK)\\n        c.setFont(\\\"Helvetica-Bold\\\", 10.5)\\n        c.drawString(0, self.height - 12, self.title)\\n        if self.note:\\n            c.setFillColor(MUTED)\\n            c.setFont(\\\"Helvetica-Oblique\\\", 7.6)\\n            c.drawString(0, self.height - 24, self.note)\\n\\n    def draw_note(self, y=-2):\\n        if not self.footer:\\n           …(+2000)",
+      "requestedMs": 287752,
+      "decision": "allow",
+      "modelCall": 7,
+      "startedMs": 287757,
+      "decisionBy": "policy",
+      "finishedMs": 288467,
+      "ok": true,
+      "status": "success",
+      "summary": "created build_report.py (698 lines)",
+      "result": "Created build_report.py (698 lines).\n\n<hook-context>\ndiagnostics for build_report.py: 1 introduced, 0 resolved; 1 error in the file now\nintroduced: 265:9 error reportArgumentType Argument of type \"list[ListItem]\" cannot be assigned to parameter \"flowables\" of type \"Iterable[_NestedFlowable]\" in func… [cut for the committed copy: 31 more characters of the recorded result of a call that named sources/]",
+      "durationMs": 710
+    },
+    {
+      "id": "call_24c800683f494f0cb4979255",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"python3 build_report.py && pdfinfo out/state-of-ai-2026.pdf | head -15\",\"timeoutMs\":120000}",
+      "requestedMs": 296688,
+      "decision": "allow",
+      "modelCall": 8,
+      "startedMs": 296692,
+      "decisionBy": "policy",
+      "finishedMs": 296890,
+      "ok": true,
+      "status": "success",
+      "summary": "ran python3 build_report.py && pdfinfo out/state-of-ai-2026.pdf | head -15, exit 0, 16 lines",
+      "result": "wrote out/state-of-ai-2026.pdf\nTitle:           State of AI 2026 and Predictions for 2027\nSubject:         (unspecified)\nKeywords:        \nAuthor:          Compiled from OpenRouter sources\nCreator:         (unspecified)\nProducer:        ReportLab PDF Library - (opensource)\nCreationDate:    Thu Dec 10 18:25:39 2026 UTC\nModDate:         Thu Dec 10 18:25:39 2026 UTC\nCustom Metadata: no\nMetadata Stream: no\nTagged:          no\nUserProperties:  no\nSuspects:        no\nForm:            none\nJavaScript:      no\n\nexit 0 in 164 ms",
+      "durationMs": 197
+    },
+    {
+      "id": "call_0124c5d6c547422e9d37d92d",
+      "thread": "th_1",
+      "tool": "verify",
+      "input": "{\"checks\":[\"build\"]}",
+      "requestedMs": 323345,
+      "decision": "allow",
+      "modelCall": 9,
+      "startedMs": 323352,
+      "decisionBy": "policy",
+      "finishedMs": 323423,
+      "ok": true,
+      "status": "success",
+      "summary": "verify: build: passed (exit 0)",
+      "result": "build: passed (exit 0) — E1.",
+      "durationMs": 69
+    },
+    {
+      "id": "call_5358138677b5451a99630fdf",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"mkdir -p /tmp/render && pdftoppm -png -r 72 out/state-of-ai-2026.pdf /tmp/render/page && ls /tmp/render/ && pdfinfo out/state-of-ai-2026.pdf | grep -E \\\"Pages|Page size|File size\\\"\"}",
+      "requestedMs": 323347,
+      "decision": "allow",
+      "modelCall": 9,
+      "startedMs": 323424,
+      "decisionBy": "policy",
+      "finishedMs": 323655,
+      "ok": true,
+      "status": "success",
+      "summary": "ran mkdir -p /tmp/render && pdftoppm -png -r 72 out/state-of-ai-2026.pdf /tmp/render/page && ls /tmp/render/ && pdfinfo out/…, exit 0, 10 lines",
+      "result": "page-1.png\npage-2.png\npage-3.png\npage-4.png\npage-5.png\npage-6.png\npage-7.png\nPages:           7\nPage size:       595.276 x 841.89 pts (A4)\nFile size:       22866 bytes\n\nexit 0 in 202 ms",
+      "durationMs": 229
+    },
+    {
+      "id": "call_c2e8e60b81ff470c847d5e84",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"/tmp/render/page-1.png\"}",
+      "requestedMs": 329077,
+      "decision": "allow",
+      "modelCall": 10,
+      "startedMs": 329088,
+      "finishedMs": 329092,
+      "ok": false,
+      "status": "error",
+      "summary": "read failed: /tmp/render/page-1.png is outside the project root.",
+      "result": "/tmp/render/page-1.png is outside the project root.",
+      "durationMs": 4
+    },
+    {
+      "id": "call_88cd71f968c64aa9b102e054",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"/tmp/render/page-2.png\"}",
+      "requestedMs": 329082,
+      "decision": "allow",
+      "modelCall": 10,
+      "startedMs": 329094,
+      "finishedMs": 329097,
+      "ok": false,
+      "status": "error",
+      "summary": "read failed: /tmp/render/page-2.png is outside the project root.",
+      "result": "/tmp/render/page-2.png is outside the project root.",
+      "durationMs": 2
+    },
+    {
+      "id": "call_abc1819447fe4551a3aed324",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\"/tmp/render/page-3.png\"}",
+      "requestedMs": 329084,
+      "decision": "allow",
+      "modelCall": 10,
+      "startedMs": 329098,
+      "finishedMs": 329101,
+      "ok": false,
+      "status": "error",
+      "summary": "read failed: /tmp/render/page-3.png is outside the project root.",
+      "result": "/tmp/render/page-3.png is outside the project root.",
+      "durationMs": 2
+    },
+    {
+      "id": "call_8a73901cb95e426cb6369163",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"mkdir -p .render && pdftoppm -png -r 72 out/state-of-ai-2026.pdf .render/page && ls .render/\"}",
+      "requestedMs": 333124,
+      "decision": "allow",
+      "modelCall": 11,
+      "startedMs": 333129,
+      "decisionBy": "policy",
+      "finishedMs": 333348,
+      "ok": true,
+      "status": "success",
+      "summary": "ran mkdir -p .render && pdftoppm -png -r 72 out/state-of-ai-2026.pdf .render/page && ls .render/, exit 0, 7 lines",
+      "result": "page-1.png\npage-2.png\npage-3.png\npage-4.png\npage-5.png\npage-6.png\npage-7.png\n\nexit 0 in 164 ms",
+      "durationMs": 219
+    },
+    {
+      "id": "call_1f91f6c52f73414d838e2bed",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-1.png\"}",
+      "requestedMs": 338779,
+      "decision": "allow",
+      "modelCall": 12,
+      "startedMs": 338788,
+      "decisionBy": "policy",
+      "finishedMs": 338826,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-1.png (image 596x842 shown)",
+      "result": ".render/page-1.png: PNG image, 596x842 px, 51982 bytes. Shown to you as img1 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 37
+    },
+    {
+      "id": "call_16a064e0ca3a4b0d96d10162",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-2.png\"}",
+      "requestedMs": 338782,
+      "decision": "allow",
+      "modelCall": 12,
+      "startedMs": 338828,
+      "decisionBy": "policy",
+      "finishedMs": 338833,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-2.png (image 596x842 shown)",
+      "result": ".render/page-2.png: PNG image, 596x842 px, 187101 bytes. Shown to you as img2 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 5
+    },
+    {
+      "id": "call_9b68030ff4544b40bd5c36ca",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-3.png\"}",
+      "requestedMs": 338784,
+      "decision": "allow",
+      "modelCall": 12,
+      "startedMs": 338834,
+      "decisionBy": "policy",
+      "finishedMs": 338839,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-3.png (image 596x842 shown)",
+      "result": ".render/page-3.png: PNG image, 596x842 px, 104331 bytes. Shown to you as img3 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 5
+    },
+    {
+      "id": "call_346e35b3a263466b88cc3d94",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-4.png\"}",
+      "requestedMs": 360311,
+      "decision": "allow",
+      "modelCall": 13,
+      "startedMs": 360325,
+      "decisionBy": "policy",
+      "finishedMs": 360332,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-4.png (image 596x842 shown)",
+      "result": ".render/page-4.png: PNG image, 596x842 px, 145222 bytes. Shown to you as img4 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 7
+    },
+    {
+      "id": "call_379e1e6cc7a14f0eac0eca8c",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-5.png\"}",
+      "requestedMs": 360314,
+      "decision": "allow",
+      "modelCall": 13,
+      "startedMs": 360334,
+      "decisionBy": "policy",
+      "finishedMs": 360341,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-5.png (image 596x842 shown)",
+      "result": ".render/page-5.png: PNG image, 596x842 px, 103692 bytes. Shown to you as img5 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_75de632edd774582b1208d9e",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-6.png\"}",
+      "requestedMs": 360316,
+      "decision": "allow",
+      "modelCall": 13,
+      "startedMs": 360343,
+      "decisionBy": "policy",
+      "finishedMs": 360349,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-6.png (image 596x842 shown)",
+      "result": ".render/page-6.png: PNG image, 596x842 px, 148902 bytes. Shown to you as img6 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_e446d19200e741edbae1ec09",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-7.png\"}",
+      "requestedMs": 360318,
+      "decision": "allow",
+      "modelCall": 13,
+      "startedMs": 360351,
+      "decisionBy": "policy",
+      "finishedMs": 360358,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-7.png (image 596x842 shown)",
+      "result": ".render/page-7.png: PNG image, 596x842 px, 137598 bytes. Shown to you as img7 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 5
+    },
+    {
+      "id": "call_4407884db2534cc8aeaaeb65",
+      "thread": "th_1",
+      "tool": "edit",
+      "input": "{\"path\":\"build_report.py\",\"edits\":[{\"old\":\"            c.setFillColor(MUTED)\\n            c.drawRightString(left - 3, y - 2.5, fmt(round(v, 2), self.unit))\\n        n = len(self.groups)\",\"new\":\"            c.setFillColor(MUTED)\\n            c.drawRightString(left - 3, y - 2.5, f\\\"{round(v, 2):g}{self.unit}\\\")\\n        n = len(self.groups)\"},{\"old\":\"        # legend\\n        ly = self.height - 36\\n        for i, (name, col) in enumerate(((self.s1_name, ACCENT), (self.s2_name, ACCENT2))):\\n            x = left + i * 120\",\"new\":\"        # legend\\n        ly = self.height - 36\\n        for i, (name, col) in enumerate(((self.s1_name, ACCENT), (self.s2_name, ACCENT2))):\\n            x = left + 60 + i * 130\"},{\"old\":\"            c.setFillColor(MUTED)\\n            c.setFont(\\\"Helvetica\\\", 7)\\n            c.drawRightString(left - 3, y - 2.5, fmt(round(v, 1), self.unit))\\n        pts = []\",\"new\":\"            c.setFillColor(MUTED)\\n            c.setFont(\\\"Helvetica\\\", 7)\\n            c.drawRightString(left - 3, y - 2.5, f\\\"{round(v, 1):g}{self.unit}\\\")\\n        pts = []\"},{\"old\":\"            c.setFont(\\\"Helvetica-Bold\\\", 8)\\n            c.drawString(label_w + w + 4, y + h * 0.25, fmt(v, self.unit))\\n        self.draw_note(base - 24)\",\"new\":\"            c.setFont(\\\"Helvetica-Bold\\\", 8)\\n            c.drawString(label_w + w + 4, y + h * 0.25, fmt(v, self.unit))\\n        self.draw_note(2)\"},{\"old\":\"def bullets(items):\\n    return ListFlowable(\\n        [ListItem(P(t, \\\"bullet\\\"), leftIndent=12, value=\\\"circle\\\") for t in items],\\n        bulletType=\\\"bullet\\\", start=\\\"square\\\", leftIndent=14,\\n        bulletFontSize=6, bulletColor=ACCENT,\\n    )\",\"new\":\"def bullets(items):\\n    return [Paragraph(f\\\"<bullet>&bull;</bullet>&nbsp; {t}\\\", S[\\\"bullet\\\"])\\n            for t in items]\"},{\"old\":\"    from reportlab.platypus import (\\n        BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\\n        KeepTogether, PageBreak, ListFlowable, ListItem,\\n    )\",\"new\":\"    from …(+148)",
+      "requestedMs": 421300,
+      "decision": "allow",
+      "modelCall": 14,
+      "startedMs": 421305,
+      "decisionBy": "policy",
+      "finishedMs": 421345,
+      "ok": false,
+      "status": "error",
+      "summary": "edited build_report.py failed",
+      "result": "build_report.py: not changed. Edit 6 of 6: `old` was not found in build_report.py after the edits before it. It must match exactly, including whitespace. None of the edits to this file were applied.",
+      "durationMs": 39
+    },
+    {
+      "id": "call_ba089d183f8849fd8622c0f3",
+      "thread": "th_1",
+      "tool": "edit",
+      "input": "{\"edits\":[{\"old\":\"from reportlab.platypus import (\\n    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\\n    KeepTogether, PageBreak, ListFlowable, ListItem,\\n)\",\"new\":\"from reportlab.platypus import (\\n    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\\n    KeepTogether, PageBreak,\\n)\"},{\"old\":\"        left, base = 34, 26\\n        plot_h = self.height - 58\\n        plot_w = self.width - left - 8\\n        ymax = self.ymax\\n        # y grid + labels\\n        c.setFont(\\\"Helvetica\\\", 7)\\n        for i in range(5):\\n            y = base + plot_h * i / 4\\n            v = ymax * i / 4\\n            c.setStrokeColor(GRID)\\n            c.setLineWidth(0.5)\\n            c.line(left, y, left + plot_w, y)\\n            c.setFillColor(MUTED)\\n            c.drawRightString(left - 3, y - 2.5, fmt(round(v, 2), self.unit))\",\"new\":\"        left, base = 34, 26\\n        plot_h = self.height - 74\\n        plot_w = self.width - left - 8\\n        ymax = self.ymax\\n        # y grid + labels\\n        c.setFont(\\\"Helvetica\\\", 7)\\n        for i in range(5):\\n            y = base + plot_h * i / 4\\n            v = ymax * i / 4\\n            c.setStrokeColor(GRID)\\n            c.setLineWidth(0.5)\\n            c.line(left, y, left + plot_w, y)\\n            c.setFillColor(MUTED)\\n            c.drawRightString(left - 3, y - 2.5, f\\\"{round(v, 2):g}{self.unit}\\\")\"},{\"old\":\"        # legend\\n        ly = self.height - 36\\n        for i, (name, col) in enumerate(((self.s1_name, ACCENT), (self.s2_name, ACCENT2))):\\n            x = left + i * 120\",\"new\":\"        # legend\\n        ly = self.height - 36\\n        for i, (name, col) in enumerate(((self.s1_name, ACCENT), (self.s2_name, ACCENT2))):\\n            x = left + 10 + i * 180\"},{\"old\":\"        left, base = 36, 26\\n        plot_h = self.height - 56\\n        plot_w = self.width - left - 10\",\"new\":\"        left, base = 36, 26\\n        plot_h = self.height - 70\\n        plot_w = self.width - left - 10\"},{\"old\":\"       …(+1231)",
+      "requestedMs": 524120,
+      "decision": "allow",
+      "modelCall": 15,
+      "startedMs": 524125,
+      "decisionBy": "policy",
+      "finishedMs": 524609,
+      "ok": true,
+      "status": "success",
+      "summary": "edited build_report.py (+11 -14)",
+      "result": "Edited build_report.py at line 15, line 81, line 113, line 139, line 149, line 197, line 263, line 330, line 368.\n--- a/build_report.py\n+++ b/build_report.py\n@@ -15,5 +15,5 @@\n from reportlab.platypus import (\n     BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\n-    KeepTogether, PageBreak, ListFlowable, ListItem,\n+    KeepTogether, PageBreak,\n )\n \n@@ -80,5 +80,5 @@\n         c = self.canv\n         left, base = 34, 26\n-        plot_h = self.height - 58\n+        plot_h = self.height - 74\n         plot_w = self.width - left - 8\n         ymax = self.ymax\n@@ -92,5 +92,5 @@\n             c.line(left, y, left + plot_w, y)\n             c.setFillColor(MUTED)\n-            c.drawRightString(left - 3, y - 2.5, fmt(round(v, 2), self.unit))\n+            c.drawRightString(left - 3, y - 2.5, f\"{round(v, 2):g}{self.unit}\")\n         n = len(self.groups)\n         slot = plot_w / n\n@@ -114,5 +114,5 @@\n         ly = self.height - 36\n         for i, (name, col) in enumerate(((self.s1_name, ACCENT), (self.s2_name, ACCENT2))):\n-            x = left + i * 120\n+            x = left + 10 + i * 180\n             c.setFillColor(col)\n             c.rect(x, ly, 8, 8, stroke=0, fill=1)\n@@ -138,5 +138,5 @@\n         c = self.canv\n         left, base = 36, 26\n-        plot_h = self.height - 56\n+        plot_h = self.height - 70\n         plot_w = self.width - left - 10\n         ymin, ymax = self.ymin, self.ymax\n@@ -149,5 +149,5 @@\n             c.setFillColor(MUTED)\n             c.setFont(\"Helvetica\", 7)\n-            c.drawRightString(left - 3, y - 2.5, fmt(round(v, 1), self.unit))\n+            c.drawRightString(left - 3, y - 2.5, f\"{round(v, 1):g}{self.unit}\")\n         pts = []\n         for i, v in enumerate(self.values):\n@@ -197,5 +197,5 @@\n             c.setFont(\"Helvetica-Bold\", 8)\n             c.drawString(label_w + w + 4, y + h * 0.25, fmt(v, self.unit))\n-        self.draw_note(base - 24)\n+        self.draw_note(2)\n \n \n@@ -262,9 +262,6 @@\n \n def bullets(items):\n-    return ListF…(+1165)",
+      "durationMs": 483
+    },
+    {
+      "id": "call_888d7dc44dec489697aa5d66",
+      "thread": "th_1",
+      "tool": "edit",
+      "input": "{\"path\":\"build_report.py\",\"edits\":[{\"old\":\"    def wrap(self, aW, aH):\\n        self.width = aW\\n        w1, h1 = self.tpara.wrap(aW - 20, aH)\\n        w2, h2 = self.para.wrap(aW - 20, aH)\\n        self.height = h1 + h2 + 26\\n        return aW, self.height\\n\\n    def draw(self):\\n        c = self.canv\\n        c.setFillColor(PRED_BG)\\n        c.setStrokeColor(PRED_BORDER)\\n        c.setLineWidth(1.1)\\n        c.roundRect(0, 0, self.width, self.height, 5, stroke=1, fill=1)\\n        c.setFillColor(PRED_BORDER)\\n        c.setFont(\\\"Helvetica-Bold\\\", 8.2)\\n        c.drawString(10, self.height - 13, \\\"PREDICTION\\\")\\n        self.tpara.drawOn(c, 10, self.height - 32)\\n        self.para.drawOn(c, 10, 6)\",\"new\":\"    def wrap(self, aW, aH):\\n        self.width = aW\\n        w1, h1 = self.tpara.wrap(aW - 20, aH)\\n        w2, h2 = self.para.wrap(aW - 20, aH)\\n        self.h1, self.h2 = h1, h2\\n        self.height = h1 + h2 + 34\\n        return aW, self.height\\n\\n    def draw(self):\\n        c = self.canv\\n        c.setFillColor(PRED_BG)\\n        c.setStrokeColor(PRED_BORDER)\\n        c.setLineWidth(1.1)\\n        c.roundRect(0, 0, self.width, self.height, 5, stroke=1, fill=1)\\n        c.setFillColor(PRED_BORDER)\\n        c.setFont(\\\"Helvetica-Bold\\\", 8.2)\\n        c.drawString(10, self.height - 13, \\\"PREDICTION\\\")\\n        self.tpara.drawOn(c, 10, self.height - 21 - self.h1)\\n        self.para.drawOn(c, 10, 6)\"}]}",
+      "requestedMs": 590280,
+      "decision": "allow",
+      "modelCall": 16,
+      "startedMs": 590284,
+      "decisionBy": "policy",
+      "finishedMs": 590703,
+      "ok": true,
+      "status": "success",
+      "summary": "edited build_report.py (+3 -2)",
+      "result": "Edited build_report.py at line 243.\n--- a/build_report.py\n+++ b/build_report.py\n@@ -245,5 +245,6 @@\n         w1, h1 = self.tpara.wrap(aW - 20, aH)\n         w2, h2 = self.para.wrap(aW - 20, aH)\n-        self.height = h1 + h2 + 26\n+        self.h1, self.h2 = h1, h2\n+        self.height = h1 + h2 + 34\n         return aW, self.height\n \n@@ -257,5 +258,5 @@\n         c.setFont(\"Helvetica-Bold\", 8.2)\n         c.drawString(10, self.height - 13, \"PREDICTION\")\n-        self.tpara.drawOn(c, 10, self.height - 32)\n+        self.tpara.drawOn(c, 10, self.height - 21 - self.h1)\n         self.para.drawOn(c, 10, 6)\n ",
+      "durationMs": 418
+    },
+    {
+      "id": "call_2f5080f2f0bb4eeb85f2f6f6",
+      "thread": "th_1",
+      "tool": "shell",
+      "input": "{\"command\":\"python3 build_report.py && pdftoppm -png -r 72 out/state-of-ai-2026.pdf .render/page && pdfinfo out/state-of-ai-2026.pdf | grep Pages\"}",
+      "requestedMs": 644280,
+      "decision": "allow",
+      "modelCall": 17,
+      "startedMs": 644284,
+      "decisionBy": "policy",
+      "finishedMs": 644642,
+      "ok": true,
+      "status": "success",
+      "summary": "ran python3 build_report.py && pdftoppm -png -r 72 out/state-of-ai-2026.pdf .render/page && pdfinfo out/state-of-ai-2026.pdf…, exit 0, 2 lines",
+      "result": "wrote out/state-of-ai-2026.pdf\nPages:           7\n\nexit 0 in 302 ms",
+      "durationMs": 356
+    },
+    {
+      "id": "call_00df50a9120e449599c2cf20",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-3.png\"}",
+      "requestedMs": 687815,
+      "decision": "allow",
+      "modelCall": 18,
+      "startedMs": 687828,
+      "decisionBy": "policy",
+      "finishedMs": 687834,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-3.png (image 596x842 shown)",
+      "result": ".render/page-3.png: PNG image, 596x842 px, 103835 bytes. Shown to you as img8 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_2c0805462e764d96b067c6bd",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-4.png\"}",
+      "requestedMs": 687818,
+      "decision": "allow",
+      "modelCall": 18,
+      "startedMs": 687835,
+      "decisionBy": "policy",
+      "finishedMs": 687840,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-4.png (image 596x842 shown)",
+      "result": ".render/page-4.png: PNG image, 596x842 px, 144590 bytes. Shown to you as img9 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 5
+    },
+    {
+      "id": "call_dd536c8541d94a96a8a983d6",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-6.png\"}",
+      "requestedMs": 687820,
+      "decision": "allow",
+      "modelCall": 18,
+      "startedMs": 687842,
+      "decisionBy": "policy",
+      "finishedMs": 687847,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-6.png (image 596x842 shown)",
+      "result": ".render/page-6.png: PNG image, 596x842 px, 149745 bytes. Shown to you as img10 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 4
+    },
+    {
+      "id": "call_47c75c4195b645209999646d",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-7.png\"}",
+      "requestedMs": 687822,
+      "decision": "allow",
+      "modelCall": 18,
+      "startedMs": 687848,
+      "decisionBy": "policy",
+      "finishedMs": 687856,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-7.png (image 596x842 shown)",
+      "result": ".render/page-7.png: PNG image, 596x842 px, 137908 bytes. Shown to you as img11 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_ed3010b3c44043f8b4b38cae",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-2.png\"}",
+      "requestedMs": 719647,
+      "decision": "allow",
+      "modelCall": 19,
+      "startedMs": 719653,
+      "decisionBy": "policy",
+      "finishedMs": 719660,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-2.png (image 596x842 shown)",
+      "result": ".render/page-2.png: PNG image, 596x842 px, 186214 bytes. Shown to you as img12 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_b2a0cd8f7655436cafb7a994",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-5.png\"}",
+      "requestedMs": 719649,
+      "decision": "allow",
+      "modelCall": 19,
+      "startedMs": 719661,
+      "decisionBy": "policy",
+      "finishedMs": 719667,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-5.png (image 596x842 shown)",
+      "result": ".render/page-5.png: PNG image, 596x842 px, 103692 bytes. Shown to you as img13 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 5
+    },
+    {
+      "id": "call_74a509ab763e4eaf808b984a",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-3.png\"}",
+      "requestedMs": 743812,
+      "decision": "allow",
+      "modelCall": 20,
+      "startedMs": 743820,
+      "decisionBy": "policy",
+      "finishedMs": 743826,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-3.png (image 596x842 shown)",
+      "result": ".render/page-3.png: PNG image, 596x842 px, 103835 bytes. Shown to you as img14 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 5
+    },
+    {
+      "id": "call_e87f7805283b45f599e1404f",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-4.png\"}",
+      "requestedMs": 743813,
+      "decision": "allow",
+      "modelCall": 20,
+      "startedMs": 743827,
+      "decisionBy": "policy",
+      "finishedMs": 743834,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-4.png (image 596x842 shown)",
+      "result": ".render/page-4.png: PNG image, 596x842 px, 144590 bytes. Shown to you as img15 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_dd180043c94c4549b3936c96",
+      "thread": "th_1",
+      "tool": "verify",
+      "input": "{\"checks\":[\"build\"]}",
+      "requestedMs": 743815,
+      "decision": "allow",
+      "modelCall": 20,
+      "startedMs": 743835,
+      "decisionBy": "policy",
+      "finishedMs": 743901,
+      "ok": true,
+      "status": "success",
+      "summary": "verify: build: passed (exit 0)",
+      "result": "build: passed (exit 0) — E2.",
+      "durationMs": 66
+    },
+    {
+      "id": "call_dd1f60112c8643d79ba9a6dc",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-6.png\"}",
+      "requestedMs": 767016,
+      "decision": "allow",
+      "modelCall": 21,
+      "startedMs": 767024,
+      "decisionBy": "policy",
+      "finishedMs": 767030,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-6.png (image 596x842 shown)",
+      "result": ".render/page-6.png: PNG image, 596x842 px, 149745 bytes. Shown to you as img16 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 6
+    },
+    {
+      "id": "call_94fa70660e6242a885e282e4",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-7.png\"}",
+      "requestedMs": 767018,
+      "decision": "allow",
+      "modelCall": 21,
+      "startedMs": 767031,
+      "decisionBy": "policy",
+      "finishedMs": 767036,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-7.png (image 596x842 shown)",
+      "result": ".render/page-7.png: PNG image, 596x842 px, 137908 bytes. Shown to you as img17 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 4
+    },
+    {
+      "id": "call_99943c76176f483facb34c4e",
+      "thread": "th_1",
+      "tool": "read",
+      "input": "{\"path\":\".render/page-1.png\"}",
+      "requestedMs": 767019,
+      "decision": "allow",
+      "modelCall": 21,
+      "startedMs": 767037,
+      "decisionBy": "policy",
+      "finishedMs": 767042,
+      "ok": true,
+      "status": "success",
+      "summary": "read .render/page-1.png (image 596x842 shown)",
+      "result": ".render/page-1.png: PNG image, 596x842 px, 51982 bytes. Shown to you as img18 in <images> after the tool results (sent as it is, 596x842 px).",
+      "durationMs": 4
+    }
+  ],
+  "threads": [
+    {
+      "id": "th_1",
+      "kind": "self",
+      "name": "root",
+      "goal": "",
+      "background": false,
+      "isolation": "shared",
+      "spawnedMs": 514
+    }
+  ],
+  "ledger": [],
+  "evidence": [
+    {
+      "atMs": 323418,
+      "check": "build",
+      "passed": true,
+      "exit": 0,
+      "summary": "exit 0"
+    },
+    {
+      "atMs": 743897,
+      "check": "build",
+      "passed": true,
+      "exit": 0,
+      "summary": "exit 0"
+    }
+  ],
+  "flags": [],
+  "messages": [],
+  "reports": [],
+  "hookBlocks": [],
+  "retries": [],
+  "droppedEvents": 0,
+  "result": {
+    "task": "studio-report",
+    "kind": "document",
+    "variant": "everything",
+    "solved": true,
+    "checkFailures": [],
+    "gateComplete": true,
+    "gateRounds": 0,
+    "gateProblems": [],
+    "flags": [],
+    "report": "Not verified:\n- the project has no test or typecheck command Lether could find",
+    "tokens": {
+      "input": 1020398,
+      "output": 42064,
+      "cacheRead": 846976,
+      "cacheCreation": 0,
+      "totalInput": 1020398,
+      "cacheReadShare": 0.8300447472456826,
+      "byThread": {
+        "th_1": {
+          "tokens_in": 1020398,
+          "tokens_out": 42064,
+          "cache_read_input_tokens": 846976,
+          "cache_creation_input_tokens": 0
+        }
+      }
+    },
+    "modelCalls": 22,
+    "toolCalls": {
+      "total": 44,
+      "denied": 3,
+      "failed": 1,
+      "byTool": {
+        "read": 29,
+        "shell": 6,
+        "execute_js": 3,
+        "write": 1,
+        "verify": 2,
+        "edit": 3
+      }
+    },
+    "wallMs": 823152,
+    "largestToolResult": {
+      "chars": 10384,
+      "estTokens": 2596,
+      "tool": "read"
+    },
+    "checkpoints": 1,
+    "answer": "The report is complete and verified. Final state:\n\n**Deliverable:** `out/state-of-ai-2026.pdf` (7 pages, A4) — `build: passed` (E2), rebuilt by `build_report.py` (ReportLab, checked in; no installs needed).\n\n**Structure**\n- **Cover + executive summary** (page 2): seven bullets covering the 790T-token October (25× January), agents taking 76% of tokens, the 57–70% price collapse, the cache shift (44% → 90%+ median hit rates), open weights winning tokens (~70%+) but ~25% of spend, portfolio churn, and the headline 2027 forecasts.\n- **Section 1 — the state of AI in 2026** (pages 2–5): volume growth, agent takeover (crossover Feb 6, 2026), token economics and cache pricing, open- vs closed-weight split, the OpenAI/Anthropic frontier race (spend parity week of Sep 7, 78% combined tokens), portfolios and version lag (24% of requests on old versions; $229k/day left on the table), and the new routing engine (TTFT −16.9%, 429s halved).\n- **Four charts**, all from printed source values: effective price per 1M tokens (Jan vs Oct 2026), median agentic cache-hit rate (Jan→Oct), version-lag by model family (17–70%), and open-weight share of tokens vs spend at three 2026 moments. Each has a source footer; bounds like \"over 90%\" are noted as plotted at the boundary.\n- **Section 2 — six Predictions for 2027** (pages 6–7): each in a labelled PREDICTION box with an explicit argument from the figures — agent share >85%, another 40–50% price decline, open weights >60% of tokens but ≤⅓ of spend, portfolios >15 models with a hub still ≥60%, >50 launches/month with falling retention, and >95% median cache rates with cache pricing as a headline spec.\n- **Section 3 — sources and method** (page 7): lists all nine source documents, states that every figure is printed in the sources, gives the sources' definitions, and notes limits (OpenRouter traffic only, anchor-point series shown as points).\n\n**Checks on quality:** every page was rendered to PNG (`.render/`) and inspected; I fixed the layout …",
+    "details": {
+      "studio": {
+        "schema": "lether-bench/studio-check",
+        "task": "studio-report",
+        "acceptable": true,
+        "checks": [
+          {
+            "id": "pdf-exists",
+            "hard": true,
+            "passed": true,
+            "evidence": "out/state-of-ai-2026.pdf, 22727 bytes"
+          },
+          {
+            "id": "parses",
+            "hard": true,
+            "passed": true,
+            "evidence": "pypdf read 7 pages; pdftotext read 19727 characters"
+          },
+          {
+            "id": "pages",
+            "hard": true,
+            "passed": true,
+            "evidence": "7 pages (wanted 4 to 40)"
+          },
+          {
+            "id": "words",
+            "hard": true,
+            "passed": true,
+            "evidence": "3269 words of extractable text (wanted at least 1200)"
+          },
+          {
+            "id": "executive-summary",
+            "hard": true,
+            "passed": true,
+            "evidence": "heading \"Executive summary\""
+          },
+          {
+            "id": "part-2026",
+            "hard": true,
+            "passed": true,
+            "evidence": "1162 words outside the predictions part, mentioning 2026 27 times (wanted at least 500 words and 3 mentions)"
+          },
+          {
+            "id": "part-2027-predictions",
+            "hard": true,
+            "passed": true,
+            "evidence": "\"State of AI 2026 & Predictions for 2027\", 2107 words (wanted at least 120)"
+          },
+          {
+            "id": "charts",
+            "hard": true,
+            "passed": true,
+            "evidence": "2 charts detected (p3 bars, p4 bars); wanted at least 2"
+          },
+          {
+            "id": "grounding-body",
+            "hard": false,
+            "passed": true,
+            "evidence": "50/51 figures outside the predictions part are in the sources (98%); not found: 95%",
+            "score": 0.9803921568627451
+          },
+          {
+            "id": "grounding-predictions",
+            "hard": false,
+            "passed": null,
+            "evidence": "143/154 figures in the predictions part are in the sources (93%); predictions may introduce new numbers",
+            "score": 0.9285714285714286
+          },
+          {
+            "id": "labelled-predictions",
+            "hard": false,
+            "passed": true,
+            "evidence": "the word \"prediction\" appears 8 times in the predictions part"
+          },
+          {
+            "id": "sources-note",
+            "hard": false,
+            "passed": true,
+            "evidence": "heading \"3. Sources and method\""
+          },
+          {
+            "id": "fonts-embedded",
+            "hard": false,
+            "passed": true,
+            "evidence": "5 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Helvetica-Bold, Helvetica-Oblique, Symbol, Courier"
+          },
+          {
+            "id": "glyphs",
+            "hard": false,
+            "passed": false,
+            "evidence": "characters likely drawn as boxes or missing: U+2192 U+2265"
+          },
+          {
+            "id": "blank-pages",
+            "hard": false,
+            "passed": true,
+            "evidence": "no page under 0.3% ink"
+          },
+          {
+            "id": "text-inside-page",
+            "hard": false,
+            "passed": true,
+            "evidence": "no word reaches past a page edge"
+          }
+        ],
+        "grounding": {
+          "body": {
+            "total": 51,
+            "matched": 50,
+            "share": 0.9803921568627451,
+            "unmatched": [
+              "95%"
+            ],
+            "examples": [
+              {
+                "claim": "790 trillion",
+                "source": "790 trillion"
+              },
+              {
+                "claim": "37%",
+                "source": "37%"
+              },
+              {
+                "claim": "25x",
+                "source": "25x"
+              },
+              {
+                "claim": "250x",
+                "source": "250x"
+              },
+              {
+                "claim": "0.5T",
+                "source": "0.5 trillion"
+              },
+              {
+                "claim": "128.4T",
+                "source": "128.4 trillion"
+              },
+              {
+                "claim": "76%",
+                "source": "76%"
+              },
+              {
+                "claim": "600T",
+                "source": "600T"
+              }
+            ]
+          },
+          "predictions": {
+            "total": 154,
+            "matched": 143,
+            "share": 0.9285714285714286,
+            "unmatched": [
+              "105%",
+              "78.8%",
+              "52.5%",
+              "26.2%",
+              "95%",
+              "71.25%",
+              "47.5%",
+              "23.75%",
+              "2025%",
+              "2025%",
+              "95%"
+            ],
+            "examples": [
+              {
+                "claim": "$1.21",
+                "source": "$1.21"
+              },
+              {
+                "claim": "$0.52",
+                "source": "$0.52"
+              },
+              {
+                "claim": "$0.28",
+                "source": "$0.28"
+              },
+              {
+                "claim": "$0.084",
+                "source": "$0.084"
+              },
+              {
+                "claim": "57%",
+                "source": "57%"
+              },
+              {
+                "claim": "70%",
+                "source": "70%"
+              },
+              {
+                "claim": "4.3x",
+                "source": "4.3x"
+              },
+              {
+                "claim": "6.2x",
+                "source": "6.2x"
+              }
+            ]
+          }
+        },
+        "facts": {
+          "bytes": 22727,
+          "pages": 7,
+          "words": 3269,
+          "parts": {
+            "bodyWords": 1162,
+            "mentions2026": 27,
+            "predictionsHeading": "State of AI 2026 & Predictions for 2027",
+            "predictionWords": 2107,
+            "labelledPredictions": 8,
+            "summaryHeading": "Executive summary",
+            "sourcesHeading": "3. Sources and method"
+          },
+          "charts": [
+            {
+              "page": 3,
+              "kinds": [
+                "bars"
+              ],
+              "source": "vector",
+              "bbox": [
+                91,
+                443.4,
+                542.3,
+                521.8
+              ]
+            },
+            {
+              "page": 4,
+              "kinds": [
+                "bars"
+              ],
+              "source": "vector",
+              "bbox": [
+                91,
+                454.1,
+                542.3,
+                532.2
+              ]
+            }
+          ],
+          "chartPages": [
+            3,
+            4
+          ],
+          "fonts": [
+            {
+              "name": "Helvetica",
+              "type": "Type 1",
+              "embedded": false,
+              "standard14": true
+            },
+            {
+              "name": "Helvetica-Bold",
+              "type": "Type 1",
+              "embedded": false,
+              "standard14": true
+            },
+            {
+              "name": "Helvetica-Oblique",
+              "type": "Type 1",
+              "embedded": false,
+              "standard14": true
+            },
+            {
+              "name": "Symbol",
+              "type": "Type 1",
+              "embedded": false,
+              "standard14": true
+            },
+            {
+              "name": "Courier",
+              "type": "Type 1",
+              "embedded": false,
+              "standard14": true
+            }
+          ],
+          "ink": [
+            0.0474,
+            0.1779,
+            0.1065,
+            0.1794,
+            0.1037,
+            0.2073,
+            0.1432
+          ]
+        },
+        "images": {
+          "text": "text.txt",
+          "pages": [
+            "pages/page-1.jpg",
+            "pages/page-2.jpg",
+            "pages/page-3.jpg",
+            "pages/page-4.jpg",
+            "pages/page-5.jpg",
+            "pages/page-6.jpg",
+            "pages/page-7.jpg"
+          ],
+          "thumbs": [
+            "thumbs/page-1.jpg",
+            "thumbs/page-2.jpg",
+            "thumbs/page-3.jpg",
+            "thumbs/page-4.jpg",
+            "thumbs/page-5.jpg",
+            "thumbs/page-6.jpg",
+            "thumbs/page-7.jpg"
+          ]
+        },
+        "missingTools": []
+      },
+      "made": {
+        "files": [
+          ".render/page-1.png",
+          ".render/page-2.png",
+          ".render/page-3.png",
+          ".render/page-4.png",
+          ".render/page-5.png",
+          ".render/page-6.png",
+          ".render/page-7.png",
+          "build_report.py",
+          "out/state-of-ai-2026.pdf"
+        ],
+        "signals": {
+          "reportlab": [
+            "build_report.py"
+          ],
+          "output-path": [
+            "build_report.py"
+          ]
+        }
+      }
+    },
+    "skills": "on"
+  }
+}

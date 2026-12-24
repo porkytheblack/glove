@@ -1,0 +1,589 @@
+/* Creative Intelligence 2026 — a reading of Contra Labs' Creative Intelligence Report.
+   Self-contained: system typefaces only, no remote assets. */
+
+/* ---------------------------------------------------------------- tokens */
+:root {
+  --stock: #e9e7e1;        /* pale cool grey paper */
+  --stock-deep: #dedbd3;   /* table headers, track fill */
+  --ink: #14161a;
+  --ink-soft: #4a4f57;
+  --rule: #c3c0b7;
+  --rule-strong: #8e8b83;
+
+  /* one hue per meaning, kept stable for the whole page:
+     d1 = people / the base, d2 = the machine's share, d3 = change over time */
+  --d1: #1e4fd8;
+  --d2: #d8451c;
+  --d3: #0f7a66;
+
+  --display: "Inter Display", "Inter", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --body: Georgia, "Iowan Old Style", Charter, "Liberation Serif", "Times New Roman", serif;
+
+  --measure: 34rem;
+  --gutter: clamp(1.15rem, 4vw, 3.5rem);
+  --block: clamp(3.5rem, 8vw, 7rem);
+  --radius: 2px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  background: var(--stock);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
+  line-height: 1.62;
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  text-rendering: optimizeLegibility;
+}
+
+img, svg { max-width: 100%; }
+
+:focus-visible { outline: 2px solid var(--d1); outline-offset: 3px; border-radius: var(--radius); }
+
+::selection { background: var(--ink); color: var(--stock); }
+
+/* ---------------------------------------------------------------- shell */
+.wrap {
+  width: min(100% - (2 * var(--gutter)), 74rem);
+  margin-inline: auto;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+  top: 0;
+  padding: 0.6rem 1rem;
+  background: var(--ink);
+  color: var(--stock);
+  font-family: var(--display);
+  z-index: 20;
+}
+.skip:focus { left: 0; }
+
+/* ---------------------------------------------------------------- type */
+h1, h2, h3, h4, .display {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.03;
+  margin: 0;
+  text-wrap: balance;
+}
+
+/* The headline is set in viewport units with no rem floor: at a 200% text
+   size a rem floor would grow "Intelligence" past the viewport, and a single
+   word cannot wrap. Content is never clipped; the display size simply stops
+   following the text-size preference. */
+h1 {
+  font-size: min(11vw, 7.5rem);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.88;
+}
+
+h2 { font-size: clamp(1.9rem, 4.6vw, 3.15rem); letter-spacing: -0.035em; }
+h3 { font-size: clamp(1.3rem, 2.4vw, 1.65rem); letter-spacing: -0.02em; line-height: 1.15; }
+h4 { font-size: 1.06rem; letter-spacing: -0.01em; line-height: 1.25; }
+
+p { margin: 0 0 1rem; max-width: var(--measure); }
+p.lede { font-size: 1.16em; line-height: 1.5; color: var(--ink); }
+
+a { color: inherit; text-decoration-color: var(--rule-strong); text-underline-offset: 0.22em; }
+a:hover { text-decoration-color: var(--d1); color: var(--d1); }
+
+.kicker {
+  font-family: var(--display);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+/* numbers always read as data, never as prose */
+.num {
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  letter-spacing: -0.02em;
+}
+
+em.term { font-style: italic; }
+
+/* ---------------------------------------------------------------- masthead */
+.masthead { padding-block: clamp(1.4rem, 3vw, 2.2rem) clamp(2rem, 5vw, 3.5rem); }
+
+.masthead__top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.masthead__title { margin-block: clamp(1.6rem, 4vw, 2.6rem) 0; }
+.masthead__title .line2 { display: block; color: var(--ink-soft); font-weight: 600; }
+
+.masthead__deck {
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  margin-top: clamp(1.5rem, 4vw, 2.25rem);
+  align-items: start;
+}
+@media (min-width: 62rem) {
+  .masthead__deck { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  .masthead__deck .lede { font-size: 1.28rem; }
+}
+
+.tally {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+.tally div { padding: 0.85rem 1rem 0.9rem 0; }
+.tally dt { font-family: var(--display); font-size: 0.78rem; color: var(--ink-soft); margin-bottom: 0.3rem; }
+.tally dd {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(1.5rem, 3.2vw, 2.1rem);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.03em;
+}
+.tally dd span { font-size: 0.6em; font-weight: 600; letter-spacing: 0; color: var(--ink-soft); }
+
+/* ---------------------------------------------------------------- contents rail */
+.rail {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--stock);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.rail ol {
+  display: flex;
+  gap: 0 1.15rem;
+  margin: 0;
+  padding: 0.15rem 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.rail ol::-webkit-scrollbar { display: none; }
+.rail a {
+  display: inline-block;
+  padding-block: 0.45rem;
+  font-family: var(--display);
+  font-size: 0.85rem;
+  text-decoration: none;
+  color: var(--ink-soft);
+}
+.rail a:hover, .rail a:focus-visible { color: var(--ink); }
+.rail a b { font-weight: 600; color: var(--ink); margin-right: 0.35em; }
+
+/* ---------------------------------------------------------------- sections */
+section { padding-block: var(--block); border-top: 1px solid var(--rule); }
+section:first-of-type { border-top: 1px solid var(--ink); }
+/* the contents rail is sticky, so an in-page jump must stop below it or the
+   section kicker lands underneath the rail */
+section[id], footer[id] { scroll-margin-top: 3.25rem; }
+
+.sect-head { display: grid; gap: 0.7rem; margin-bottom: clamp(1.75rem, 4vw, 3rem); }
+@media (min-width: 62rem) {
+  .sect-head { grid-template-columns: 4.5rem minmax(0, 1fr); align-items: start; gap: 1.5rem; }
+  .sect-head > .kicker { padding-top: 0.5rem; }
+}
+.sect-head h2 { max-width: 26ch; }
+
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.5rem, 4vw, 3.25rem);
+  align-items: start;
+}
+/* grid items must be allowed to shrink, or a wide child (a table) sets the page width */
+.cols > *, .stack > *, figure, details, .panel { min-width: 0; }
+@media (min-width: 62rem) {
+  .cols { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .cols > .main { grid-column: 1 / span 7; }
+  .cols > .side { grid-column: 9 / span 4; }
+  .cols > .wide { grid-column: 1 / -1; }
+  .cols > .half { grid-column: span 6; }
+}
+
+.stack > * + * { margin-top: 1rem; }
+
+/* ---------------------------------------------------------------- figures */
+figure { margin: 0; }
+.fig {
+  border-top: 1px solid var(--ink);
+  padding-top: 0.9rem;
+  margin: 0;
+}
+.fig + .fig { margin-top: clamp(1.75rem, 4vw, 2.75rem); }
+.fig__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 1.1rem;
+}
+.fig__head h3, .fig__head h4 { max-width: 34ch; }
+.fig__head .unit {
+  font-family: var(--display);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  text-align: right;
+}
+.fig figcaption {
+  margin-top: 1.1rem;
+  font-family: var(--display);
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  max-width: 46rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.7rem;
+}
+.fig figcaption b { color: var(--ink); font-weight: 500; }
+
+/* bar lists ------------------------------------------------------ */
+.bars { margin: 0; padding: 0; list-style: none; }
+.bars li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "name val" "track track";
+  gap: 0.25rem 0.75rem;
+  padding: 0.55rem 0;
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+}
+.bars li:first-child { border-top: 1px solid var(--rule); }
+.bars .name { grid-area: name; font-family: var(--display); font-size: 0.95rem; letter-spacing: -0.01em; }
+.bars .val {
+  grid-area: val;
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+.bars .val .none { font-weight: 400; color: var(--ink-soft); font-size: 0.85rem; }
+.bars .track {
+  grid-area: track;
+  position: relative;
+  height: 0.62rem;
+  background: var(--stock-deep);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.bars .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--v, 0%);
+  background: var(--c, var(--d1));
+  border-radius: var(--radius);
+}
+.bars .lead .name { font-weight: 700; }
+.bars .note-row { font-family: var(--body); font-size: 0.82rem; color: var(--ink-soft); }
+
+@media (min-width: 40rem) {
+  .bars li {
+    grid-template-columns: minmax(0, 13.5rem) minmax(0, 1fr) 4.5rem;
+    grid-template-areas: "name track val";
+    gap: 0 0.9rem;
+    padding: 0.4rem 0;
+  }
+  .bars .val { text-align: right; }
+  .bars .name { padding-right: 0.4rem; }
+}
+.bars.compact li { padding-block: 0.3rem; }
+.bars.compact .name, .bars.compact .val { font-size: 0.88rem; }
+
+/* unit grids: 100 squares, one square = one percent ------------------ */
+.gap { display: grid; gap: 1.6rem; }
+.gap__row { display: grid; gap: 0.5rem; }
+.gap__top { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; align-items: baseline; justify-content: space-between; }
+.gap__label { font-family: var(--display); font-size: 0.98rem; margin: 0; }
+.gap__label b { font-weight: 700; }
+.gap__value {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.7rem, 5.2vw, 2.4rem);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+.gap__value small { font-size: 0.45em; font-weight: 600; letter-spacing: 0; color: var(--ink-soft); }
+
+.unitgrid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 3px;
+}
+.unitgrid i {
+  display: block;
+  aspect-ratio: 1;
+  background: var(--stock-deep);
+  box-shadow: inset 0 0 0 1px rgba(20, 22, 26, 0.07);
+  border-radius: 1px;
+}
+.unitgrid i.on { background: var(--d1); box-shadow: none; }
+.unitgrid i.on.hatch {
+  background: repeating-linear-gradient(135deg, var(--d2) 0 4px, color-mix(in srgb, var(--d2) 30%, var(--stock)) 4px 8px);
+}
+/* on narrow screens the squares keep their shape; the grid is never allowed
+   to push the page wider than the viewport */
+
+/* stat strip ----------------------------------------------------- */
+.stats {
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border-block: 1px solid var(--rule);
+}
+@media (min-width: 46rem) { .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.stats > div { background: var(--stock); padding: 1.05rem 1.1rem 1.15rem 0; }
+.stats dt { font-family: var(--display); font-size: 0.8rem; color: var(--ink-soft); margin-bottom: 0.35rem; }
+.stats dd { margin: 0; font-family: var(--display); font-weight: 700; font-size: 1.75rem; letter-spacing: -0.03em; font-variant-numeric: tabular-nums lining-nums; }
+.stats dd small { display: block; font-size: 0.72rem; font-weight: 400; letter-spacing: 0; color: var(--ink-soft); margin-top: 0.3rem; }
+
+/* workflow phase diagram ---------------------------------------- */
+.phases { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: phase; }
+.phases li {
+  counter-increment: phase;
+  display: grid;
+  gap: 0.5rem 1.25rem;
+  padding: 1.15rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.phases li:first-child { border-top: 1px solid var(--rule); }
+.phases .ph__num {
+  font-family: var(--display);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.phases .ph__num::before { content: "Phase " counter(phase); }
+.phases .ph__name { font-family: var(--display); font-size: 1.35rem; font-weight: 700; letter-spacing: -0.025em; }
+.phases .ph__track { position: relative; height: 2.1rem; background: var(--stock-deep); border-radius: var(--radius); overflow: hidden; }
+.phases .ph__fill {
+  position: absolute; inset: 0 auto 0 0;
+  width: var(--v);
+  background: var(--c);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 0.6rem;
+  border-radius: var(--radius);
+}
+.phases .ph__fill span {
+  font-family: var(--display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: #fff;
+}
+.phases .ph__desc { font-size: 0.95rem; color: var(--ink-soft); max-width: 34rem; margin: 0; }
+@media (min-width: 52rem) {
+  .phases li { grid-template-columns: 5.5rem 9rem minmax(0, 1fr); align-items: center; }
+  .phases .ph__desc { grid-column: 3; }
+}
+
+/* model matrix --------------------------------------------------- */
+.table-scroll { overflow-x: auto; min-width: 0; max-width: 100%; }
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-family: var(--display);
+  font-size: 0.92rem;
+  min-width: 34rem;
+}
+caption { caption-side: bottom; text-align: left; }
+th, td { padding: 0.6rem 0.7rem; text-align: right; border-bottom: 1px solid var(--rule); }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+thead th { border-bottom: 1px solid var(--ink); font-size: 0.82rem; font-weight: 600; color: var(--ink-soft); vertical-align: bottom; }
+thead th.rowhead, thead th:first-child { color: var(--ink); }
+tbody th { font-weight: 600; }
+td .cell {
+  display: inline-block;
+  min-width: 3.1rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: var(--radius);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--c) calc(var(--i, 0) * 1%), var(--stock));
+}
+td .cell.best { outline: 1.5px solid var(--ink); }
+td .cell.miss { background: none; color: var(--ink-soft); font-weight: 400; }
+tfoot td, tfoot th { border-bottom: none; border-top: 1px solid var(--ink); font-weight: 600; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; font-family: var(--display); font-size: 0.8rem; color: var(--ink-soft); margin-top: 0.9rem; }
+.legend-row i { display: inline-block; width: 0.85rem; height: 0.85rem; border-radius: var(--radius); margin-right: 0.4rem; vertical-align: -0.08em; }
+
+/* scatter -------------------------------------------------------- */
+/* Two drawings of the same data, swapped by width: the label solver in
+   .audit/gen-plot.mjs reserves room using the font sizes set here, so the two
+   must be changed together or labels will collide with circles. */
+.plot__wrap { margin: 0; }
+.plot__narrow { display: block; }
+.plot__wide { display: none; }
+@media (min-width: 52rem) {
+  .plot__narrow { display: none; }
+  .plot__wide { display: block; }
+}
+.scatter svg { width: 100%; height: auto; display: block; }
+.plot__narrow svg { max-width: 26rem; margin-inline: auto; }
+.plot__wide svg { max-width: 52rem; }
+.scatter .grid { stroke: var(--rule); stroke-width: 1; }
+.scatter .axis { stroke: var(--rule-strong); stroke-width: 1; }
+/* Type sizes are in the drawing's own user units, and are the sizes the label
+   solver in .audit/gen-plot.mjs reserved room for. The block below is written by
+   that script, so the two cannot drift: change the spec, rerun the generator. */
+.scatter .tick { font-family: var(--display); fill: var(--ink-soft); }
+.scatter .axis-title { font-family: var(--display); fill: var(--ink-soft); }
+.scatter .dot { fill: var(--d1); fill-opacity: 0.16; stroke: var(--d1); stroke-width: 1.4; }
+.scatter .dot.lead { fill: var(--d1); fill-opacity: 0.34; stroke-width: 1.8; }
+.scatter .lbl { font-family: var(--display); fill: var(--ink); }
+.scatter .lbl.lead { font-weight: 700; }
+/* plot:type:start */
+/* wide drawing: viewBox 840 × 562, label 14px, ticks 13px */
+.scatter .tick { font-size: 13px; }
+.scatter .axis-title { font-size: 13px; }
+.scatter .lbl { font-size: 14px; }
+/* narrow drawing: viewBox 360 × 480, label 12px, ticks 11px */
+.plot__narrow .lbl { font-size: 12px; }
+.plot__narrow .tick, .plot__narrow .axis-title { font-size: 11px; }
+/* plot:type:end */
+
+.plot__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--display);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.plot__key .swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.45rem;
+  vertical-align: -0.05em;
+  border-radius: 50%;
+  border: 1px solid var(--d1);
+  background: color-mix(in srgb, var(--d1) 16%, var(--stock));
+}
+.plot__key .swatch--big {
+  width: 0.95rem;
+  height: 0.95rem;
+  background: color-mix(in srgb, var(--d1) 34%, var(--stock));
+}
+
+/* quadrant ------------------------------------------------------- */
+.quad {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+}
+@media (min-width: 46rem) {
+  .quad { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr 1fr auto; }
+}
+.quad > * { background: var(--stock); padding: 0.9rem 0.85rem; }
+.quad .q-axis-y {
+  font-family: var(--display); font-size: 0.78rem; color: var(--ink-soft);
+  display: flex; align-items: center; justify-content: center;
+}
+.quad .q-axis-x { font-family: var(--display); font-size: 0.78rem; color: var(--ink-soft); }
+@media (min-width: 46rem) {
+  .quad .q-axis-y { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; grid-row: 1 / span 2; }
+  .quad .q-axis-x { grid-column: 2 / span 2; text-align: center; }
+}
+.quad .q-cell h4 { margin-bottom: 0.35rem; }
+.quad .q-cell p { font-size: 0.9rem; margin: 0; color: var(--ink-soft); }
+.quad .q-cell.tint { background: color-mix(in srgb, var(--d3) 10%, var(--stock)); }
+
+/* quotes --------------------------------------------------------- */
+.quotes { display: grid; gap: 1px; background: var(--rule); border-block: 1px solid var(--rule); margin: 0; }
+@media (min-width: 46rem) { .quotes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.quotes figure { background: var(--stock); padding: 1.15rem 1.25rem 1.25rem 0; margin: 0; }
+.quotes blockquote { margin: 0 0 0.7rem; font-size: 0.98rem; line-height: 1.5; max-width: 34rem; }
+.quotes figcaption { font-family: var(--display); font-size: 0.78rem; color: var(--ink-soft); }
+
+/* misc blocks ---------------------------------------------------- */
+.panel { border: 1px solid var(--rule); padding: 1.1rem 1.15rem 1.2rem; border-radius: var(--radius); background: color-mix(in srgb, var(--stock-deep) 45%, var(--stock)); }
+.panel h3, .panel h4 { margin-bottom: 0.6rem; }
+.panel h3 { font-size: 1.06rem; letter-spacing: -0.01em; line-height: 1.25; }
+.panel p { font-size: 0.92rem; }
+.panel ul { margin: 0; padding-left: 1.05rem; font-size: 0.92rem; color: var(--ink-soft); }
+.panel li { margin-bottom: 0.3rem; }
+
+.finds { margin: 0; padding: 0; list-style: none; counter-reset: find; }
+.finds li { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: 0.6rem; padding: 0.7rem 0; border-bottom: 1px solid var(--rule); font-size: 0.98rem; }
+.finds li:first-child { border-top: 1px solid var(--rule); }
+.finds li::before { counter-increment: find; content: counter(find, decimal-leading-zero); font-family: var(--display); font-size: 0.78rem; color: var(--ink-soft); padding-top: 0.25rem; }
+
+details { border-top: 1px solid var(--rule); padding-top: 0.6rem; margin-top: 0.9rem; font-family: var(--display); font-size: 0.85rem; }
+details summary { cursor: pointer; color: var(--ink-soft); padding-block: 0.2rem; }
+details summary:hover { color: var(--ink); }
+details[open] summary { margin-bottom: 0.7rem; }
+details table { min-width: 0; font-size: 0.82rem; }
+
+.tag {
+  display: inline-block;
+  font-family: var(--display);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.12rem 0.4rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  vertical-align: 0.1em;
+}
+.missing { font-family: var(--display); font-size: 0.85rem; color: var(--ink-soft); }
+.missing::before { content: "— "; }
+
+.colophon { padding-block: clamp(2rem, 5vw, 3.5rem) 3rem; border-top: 1px solid var(--ink); font-size: 0.88rem; color: var(--ink-soft); }
+.colophon .cols { gap: 1.5rem 2rem; }
+.colophon h3 { font-size: 0.95rem; color: var(--ink); margin-bottom: 0.5rem; }
+.colophon ul { margin: 0; padding-left: 1.05rem; }
+.colophon li { margin-bottom: 0.35rem; }
+
+.sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px;
+  padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* one orchestrated reveal, and only where the browser can scroll-drive it */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .bars .fill, .phases .ph__fill, .gap__fill {
+      animation: fill-in 700ms cubic-bezier(0.22, 0.7, 0.2, 1) both;
+      animation-timeline: view();
+      animation-range: entry 15% cover 42%;
+    }
+    .scatter .dot, .scatter .lbl {
+      animation: dot-in 500ms ease-out both;
+      animation-timeline: view();
+      animation-range: entry 12% cover 38%;
+    }
+  }
+}
+@keyframes fill-in { from { width: 0; } to { width: var(--v, 0%); } }
+@keyframes dot-in { from { opacity: 0; } to { opacity: 1; } }

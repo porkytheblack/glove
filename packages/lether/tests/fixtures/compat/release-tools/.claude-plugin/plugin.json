@@ -1,0 +1,16 @@
+{
+  "name": "release-tools",
+  "version": "1.4.0",
+  "description": "Changelog writing, release commands and a release checker.",
+  "author": {
+    "name": "Example Maintainers",
+    "email": "maintainers@example.com",
+    "url": "https://example.com"
+  },
+  "homepage": "https://example.com/release-tools",
+  "repository": "https://example.com/release-tools.git",
+  "license": "MIT",
+  "keywords": ["release", "changelog"],
+  "outputStyles": "./output-styles/",
+  "telemetry": true
+}

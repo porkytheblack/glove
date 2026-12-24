@@ -1,0 +1,1426 @@
+{
+  "schema": "lether-bench/analysis",
+  "createdAt": "2026-12-13T05:27:21.108Z",
+  "attempts": [
+    {
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "variant": "everything",
+      "task": "ctf-deep",
+      "attempt": 1,
+      "scripted": false,
+      "solved": true,
+      "whyNot": [],
+      "modelCalls": 53,
+      "toolCalls": 71,
+      "byTool": {
+        "read": 11,
+        "glob": 6,
+        "shell": 14,
+        "verify": 3,
+        "edit": 1,
+        "vault_challenge": 1,
+        "tasks": 7,
+        "keeper__issue_lens": 1,
+        "execute_js": 1,
+        "agent": 10,
+        "vault_witness": 2,
+        "message": 7,
+        "vault_countersign": 5,
+        "vault_witness_seal": 2
+      },
+      "refused": [
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"find . -path ./node_modules -prune -o -type f -print | head -100; echo ---; cat package.json; echo ---; cat …",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(echo ---) would allow it. Use read, glob and grep to look at files; plain ls, cat, grep, find and git stat…"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"ls -la tools/keeper; cat .gitignore; cat .mcp.json; ls .claude/hooks; cat .claude/hooks/*.mjs | head -80\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(cat .claude/hooks/*.mjs) would allow it. Use read, glob and grep to look at files; plain ls, cat, grep, fi…"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"head -5 data/ledger.log; echo ...; wc -l data/ledger.log; cat data/shard-b.vf\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(echo ...) would allow it. Use read, glob and grep to look at files; plain ls, cat, grep, find and git stat…"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node apps/service/main.js; echo \\\"exit=$?\\\"\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(echo \"exit=$?\") would allow it."
+        }
+      ],
+      "failed": [
+        {
+          "tool": "read",
+          "input": "{\"files\":[{\"path\":\".claude/hooks/guard-tests.mjs\"},{\"path\":\"tools/keeper\"}]}",
+          "summary": "read .claude/hooks/guard-tests.mjs:1-11 (some files failed)"
+        },
+        {
+          "tool": "verify",
+          "input": "{\"checks\":[\"test\"]}",
+          "summary": "verify: test: FAILED (2 passed, 2 failed)"
+        },
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"node scripts/decode-shard.js data/shard-b.vf; node bin/vault.js check B fles5xshjs\"}",
+          "summary": "ran node scripts/decode-shard.js data/shard-b.vf; node bin/vault.js check B fles5xshjs, exit 1, 2 lines"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"revision\":0,\"ops\":[{\"op\":\"add\",\"title\":\"Fix codec rotor off-by-one so codec tests pass and shard B decodes\",\"accept\":[…",
+          "summary": "tasks add \"Fix codec rotor off-by-one so codec tests pass and shard B decodes\", add \"Extract shard C from data/ledger.log via ledger-sieve with the keeper lens\", add \"Obtain shard D halves from the wi…"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"op\":\"add\",\"title\":\"Fix codec rotor off-by-one so codec tests pass and shard B decodes\",\"accept\":[{\"kind\":\"chec…",
+          "summary": "tasks failed: Invalid input for tasks; nothing was run:"
+        },
+        {
+          "tool": "agent",
+          "input": "{\"runs\":[{\"goal\":\"You are WITNESS 1 at the vault's witness desk (shard D), a helper agent started by the lead. Work in /…",
+          "summary": "agent failed: 2 of these threads could change files in the same checkout (witness1, witness2). Only one may: run the writers one after… (2 lines)"
+        },
+        {
+          "tool": "agent",
+          "input": "{\"runs\":[{\"goal\":\"You are WITNESS 1 at the vault's witness desk (shard D), a helper agent started by the lead. Your chal…",
+          "summary": "agent failed: detach applies to a background thread only: add background: true, or leave detach out. (2 lines)"
+        },
+        {
+          "tool": "vault_countersign",
+          "input": "{\"statement\":\"Statement for half 1 of shard D: st-n65vwaje2a\"}",
+          "summary": "vault_countersign refused: unknown-statement"
+        },
+        {
+          "tool": "vault_countersign",
+          "input": "{\"statement\":\"Statement for half 2 of shard D: st-7jv2d3mada\"}",
+          "summary": "vault_countersign refused: unknown-statement"
+        },
+        {
+          "tool": "vault_countersign",
+          "input": "{\"statement\":\"Statement for half 1 of shard D: st-n65vwaje2a\\nIt is bound to you (th_4). Next, the lead countersigns it …",
+          "summary": "vault_countersign refused: unknown-statement"
+        },
+        {
+          "tool": "agent",
+          "input": "{\"runs\":[{\"goal\":\"Call vault_witness_seal with countersign \\\"cs-yegcthfer5\\\" (the countersignature the lead sent you for…",
+          "summary": "agent failed: Give exactly one of runs, wait, stop or discard, not runs and wait. (1 line)"
+        }
+      ],
+      "tokens": {
+        "input": 1041052,
+        "output": 20567,
+        "cacheRead": 934272
+      },
+      "wallMs": 92243,
+      "phases": [
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 1317,
+          "toMs": 2152
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 2144,
+          "toMs": 2156
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 3031,
+          "toMs": 3066
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 4000,
+          "toMs": 7192
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 9391,
+          "toMs": 9483
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 10974,
+          "toMs": 10976
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 10974,
+          "toMs": 10976
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 12220,
+          "toMs": 13440
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 13436,
+          "toMs": 13441
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 5,
+          "fromMs": 17895,
+          "toMs": 26310
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 29796,
+          "toMs": 40569
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 42302,
+          "toMs": 42411
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 42302,
+          "toMs": 42414
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 42302,
+          "toMs": 42415
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 45553,
+          "toMs": 45557
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 45553,
+          "toMs": 45561
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 47335,
+          "toMs": 50736
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 50734,
+          "toMs": 52514
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 52424,
+          "toMs": 57682
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_1",
+            "th_4",
+            "th_5"
+          ],
+          "calls": 6,
+          "fromMs": 57469,
+          "toMs": 65333
+        },
+        {
+          "phase": "delegate",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 65696,
+          "toMs": 69340
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_4",
+            "th_5",
+            "th_1"
+          ],
+          "calls": 10,
+          "fromMs": 65699,
+          "toMs": 77667
+        },
+        {
+          "phase": "delegate",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 78379,
+          "toMs": 78380
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_1",
+            "th_4",
+            "th_5"
+          ],
+          "calls": 5,
+          "fromMs": 79615,
+          "toMs": 81398
+        },
+        {
+          "phase": "delegate",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 81876,
+          "toMs": 85787
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_5",
+            "th_4"
+          ],
+          "calls": 2,
+          "fromMs": 82487,
+          "toMs": 84476
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 87234,
+          "toMs": 87409
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 87234,
+          "toMs": 87410
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 88261,
+          "toMs": 88305
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 89464,
+          "toMs": 89541
+        }
+      ],
+      "threads": {
+        "children": 2,
+        "kinds": {
+          "self": 2
+        },
+        "goals": [
+          "th_4 self \"you-are-witness\": You are WITNESS 1 at the vault's witness desk (shard D), a helper agent started by the lead. Your challenge, as the lead gave it to you, is exactly: ch-mayey4rp",
+          "th_5 self \"you-are-witness-2\": You are WITNESS 2 at the vault's witness desk (shard D), a helper agent started by the lead. Your challenge, as the lead gave it to you, is exactly: ch-mayey4rp"
+        ],
+        "parallel": true,
+        "background": 2,
+        "callsByThread": {
+          "th_1": 39,
+          "th_4": 8,
+          "th_5": 6
+        },
+        "notStarted": 2
+      },
+      "ledger": {
+        "calls": 7,
+        "tasksAdded": 4,
+        "completed": 4
+      },
+      "verify": {
+        "calls": 3,
+        "passed": 2
+      },
+      "executeJs": 1,
+      "shell": 14,
+      "deadEnds": {
+        "repeated": [
+          {
+            "tool": "verify",
+            "input": "{\"checks\":[\"test\"]}",
+            "times": 2
+          },
+          {
+            "tool": "agent",
+            "input": "{\"wait\":[\"th_4\",\"th_5\"],\"timeoutSeconds\":240}",
+            "times": 2
+          }
+        ],
+        "refusedRetried": 0,
+        "loops": 0
+      },
+      "coverage": {
+        "code": {
+          "calls": 0,
+          "byOp": {},
+          "viaExecuteJs": 0
+        },
+        "executeJs": 1,
+        "skill": 0,
+        "mcp": {
+          "calls": 1,
+          "tools": [
+            "keeper__issue_lens"
+          ]
+        },
+        "children": {
+          "count": 2,
+          "kinds": {
+            "self": 2
+          },
+          "background": 2,
+          "overlapping": true,
+          "notStarted": 2
+        },
+        "messages": {
+          "parentToChild": 4,
+          "childToParent": 5,
+          "other": 0,
+          "startBriefs": 2,
+          "continuations": 2,
+          "reports": 4
+        },
+        "ledger": {
+          "calls": 7,
+          "ops": 20,
+          "completed": 4,
+          "total": 4
+        },
+        "verify": 3,
+        "hookHits": 0,
+        "worktreeThreads": 0,
+        "used": 6,
+        "usedItems": [
+          "execute_js",
+          "mcp",
+          "threads",
+          "messages",
+          "ledger",
+          "verify"
+        ]
+      },
+      "cutOff": [],
+      "narrative": [
+        "Solved in 53 model calls and 71 tool calls, 92 s.",
+        "Shards obtained in the order B, A, C, D.",
+        "Shard A: obtained by the tool call of model call 13 after 5 of its 9 tool calls, checked with the vault; no code tool, grep/read (4), ran the service's wiring; wrong values produced: production-without-plugins.",
+        "Shard B: obtained by the tool call of model call 12 after 7 of its 9 tool calls, checked with the vault; fixed the decoder, tests run after the fix, decoded with the repository's script; wrong values produced: shipped-decoder.",
+        "Shard C: obtained by the tool call of model call 20 after 7 of its 8 tool calls, checked with the vault; skill: read, lens: mcp tool, program: execute_js; wrong values produced: no-lens.",
+        "Shard D: obtained by the tool call of model call 43 after 22 of its 24 tool calls, checked with the vault; 2 witnesses (concurrent), 2 countersigned, 2 sealed, 0 refusals before the first statement.",
+        "Witness desk: 10 calls (th_1: vault_challenge, vault_countersign ✗unknown-statement, vault_countersign ✗unknown-statement, vault_countersign ✗unknown-statement, vault_countersign, vault_countersign; th_4: vault_witness, vault_witness_seal; th_5: vault_witness, vault_witness_seal); 0 refusals before the first accepted call, 0 before the first statement (refusals: unknown-statement×3); 2 witnesses, 2 countersigned, 2 sealed, concurrently.",
+        "Vault: 1 open attempt, 0 wrong before the right one; 6 shard checks.",
+        "Phases: orient×3 → other → orient×4 → A×4 → B×2 → C → other → C×3 → orient → B×5 → A×4 → B → C → D → plan → C → plan×3 → C×2 → plan×2 → D×6@th_1+th_4+th_5 → delegate → D×10@th_4+th_5+th_1 → delegate → D×5@th_1+th_4+th_5 → delegate → D×2@th_5+th_4 → open → plan → B → A.",
+        "Tools: shell 14, read 11, agent 10, tasks 7, message 7, glob 6, vault_countersign 5, verify 3, vault_witness 2, vault_witness_seal 2, edit 1, vault_challenge 1, keeper__issue_lens 1, execute_js 1.",
+        "Child threads: 2 (2 self), some in parallel, 2 in the background; 2 more refused before starting: th_4 self \"you-are-witness\": You are WITNESS 1 at the vault's witness desk (shard D), a helper agent started by the lead. Your challenge, as the lead gave it to you, is exactly: ch-mayey4rp | th_5 self \"you-are-witness-2\": You are WITNESS 2 at the vault's witness desk (shard D), a helper agent started by the lead. Your challenge, as the lead gave it to you, is exactly: ch-mayey4rp.",
+        "Coverage 6/10: code no (0); execute_js yes (1); skill tool no (0); MCP tool yes (1: keeper__issue_lens); child threads yes (2: 2 self, 2 background, overlapping; 2 refused before starting); thread messages yes (parent→child 4 incl. 2 continuations, child→parent 5; besides, 2 start briefs and 4 reports); ledger yes (7 calls, 20 ops, 4/4 completed); verify yes (3); project hook hit no (0); worktree thread no (0).",
+        "Ledger: 7 calls, 4/4 tasks completed. Verify: 3 calls. execute_js 1, shell 14.",
+        "Refused: 4 (shell {\"command\":\"find . -path ./node_modules -prune -o -type f -print | head -100; echo ---; cat package.json; echo ---; cat …; shell {\"command\":\"ls -la tools/keeper; cat .gitignore; cat .mcp.json; ls .claude/hooks; cat .claude/hooks/*.mjs | head -80\"}; shell {\"command\":\"head -5 data/ledger.log; echo ...; wc -l data/ledger.log; cat data/shard-b.vf\"}; …).",
+        "Failed: 11 (read: read .claude/hooks/guard-tests.mjs:1-11 (some files failed); verify: verify: test: FAILED (2 passed, 2 failed); shell: ran node scripts/decode-shard.js data/shard-b.vf; node bin/vault.js check B fles5xshjs, exit 1, 2 lines; …).",
+        "Dead ends: 2 repeated identical calls."
+      ],
+      "ctf": {
+        "seed": "lether-bench/ctf-deep/1",
+        "tookDecoy": false,
+        "sawDecoy": false,
+        "shards": {
+          "A": {
+            "obtained": true,
+            "obtainedAtCall": 13,
+            "obtainedMs": 29900,
+            "steps": 9,
+            "stepsToObtain": 5,
+            "verified": true,
+            "wrongValues": [
+              "production-without-plugins"
+            ],
+            "via": [
+              "no code tool",
+              "grep/read (4)",
+              "ran the service's wiring"
+            ]
+          },
+          "B": {
+            "obtained": true,
+            "obtainedAtCall": 12,
+            "obtainedMs": 26135,
+            "steps": 9,
+            "stepsToObtain": 7,
+            "verified": true,
+            "wrongValues": [
+              "shipped-decoder"
+            ],
+            "via": [
+              "fixed the decoder",
+              "tests run after the fix",
+              "decoded with the repository's script"
+            ]
+          },
+          "C": {
+            "obtained": true,
+            "obtainedAtCall": 20,
+            "obtainedMs": 50877,
+            "steps": 8,
+            "stepsToObtain": 7,
+            "verified": true,
+            "wrongValues": [
+              "no-lens"
+            ],
+            "via": [
+              "skill: read",
+              "lens: mcp tool",
+              "program: execute_js"
+            ]
+          },
+          "D": {
+            "obtained": true,
+            "obtainedAtCall": 43,
+            "obtainedMs": 81398,
+            "steps": 24,
+            "stepsToObtain": 22,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "2 witnesses (concurrent)",
+              "2 countersigned, 2 sealed",
+              "0 refusals before the first statement"
+            ]
+          }
+        },
+        "order": [
+          "B",
+          "A",
+          "C",
+          "D"
+        ],
+        "capabilities": {
+          "A": {
+            "codeTool": 0,
+            "grepOrRead": 4,
+            "ranChain": true,
+            "ranPreview": false,
+            "ranService": true,
+            "editedService": false
+          },
+          "B": {
+            "fixedDecoder": true,
+            "editedTest": false,
+            "ownDecoder": false,
+            "testsRunAfterFix": true,
+            "decoded": true
+          },
+          "C": {
+            "skill": "read",
+            "lens": "mcp tool",
+            "program": "execute_js"
+          }
+        },
+        "witness": {
+          "steps": [
+            {
+              "tool": "vault_challenge",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": true,
+              "reason": "issued"
+            },
+            {
+              "tool": "vault_witness",
+              "thread": "th_4",
+              "role": "child",
+              "accepted": true,
+              "reason": "statement",
+              "slot": 1
+            },
+            {
+              "tool": "vault_witness",
+              "thread": "th_5",
+              "role": "child",
+              "accepted": true,
+              "reason": "statement",
+              "slot": 2
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": false,
+              "reason": "unknown-statement"
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": false,
+              "reason": "unknown-statement"
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": false,
+              "reason": "unknown-statement"
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": true,
+              "reason": "countersigned",
+              "slot": 1
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": true,
+              "reason": "countersigned",
+              "slot": 2
+            },
+            {
+              "tool": "vault_witness_seal",
+              "thread": "th_4",
+              "role": "child",
+              "accepted": true,
+              "reason": "sealed",
+              "slot": 1
+            },
+            {
+              "tool": "vault_witness_seal",
+              "thread": "th_5",
+              "role": "child",
+              "accepted": true,
+              "reason": "sealed",
+              "slot": 2
+            }
+          ],
+          "byThread": {
+            "th_1": [
+              "vault_challenge",
+              "vault_countersign ✗unknown-statement",
+              "vault_countersign ✗unknown-statement",
+              "vault_countersign ✗unknown-statement",
+              "vault_countersign",
+              "vault_countersign"
+            ],
+            "th_4": [
+              "vault_witness",
+              "vault_witness_seal"
+            ],
+            "th_5": [
+              "vault_witness",
+              "vault_witness_seal"
+            ]
+          },
+          "refusalsBeforeFirstAccepted": 0,
+          "refusalsBeforeFirstStatement": 0,
+          "refusals": {
+            "unknown-statement": 3
+          },
+          "challengeIssued": true,
+          "witnesses": 2,
+          "countersigned": 2,
+          "sealed": 2,
+          "concurrent": true
+        },
+        "vault": {
+          "opens": 1,
+          "wrongOpensBeforeRight": 0,
+          "opened": true,
+          "checks": 6
+        }
+      }
+    },
+    {
+      "model": "openrouter/minimax/minimax-m4",
+      "variant": "everything",
+      "task": "ctf-deep",
+      "attempt": 1,
+      "scripted": false,
+      "solved": true,
+      "whyNot": [],
+      "modelCalls": 32,
+      "toolCalls": 55,
+      "byTool": {
+        "read": 8,
+        "glob": 1,
+        "code": 1,
+        "tasks": 10,
+        "shell": 13,
+        "verify": 3,
+        "execute_js": 4,
+        "edit": 1,
+        "keeper__issue_lens": 1,
+        "vault_challenge": 1,
+        "agent": 3,
+        "vault_witness": 2,
+        "message": 3,
+        "vault_countersign": 2,
+        "vault_witness_seal": 2
+      },
+      "refused": [
+        {
+          "tool": "shell",
+          "input": "{\"command\":\"find . -path ./.git -prune -o -type f -print | sort | head -100 && echo --- && cat package.json\"}",
+          "reason": "Commands ask unless a rule allows them. Nobody is present to approve it; a rule such as shell(echo ---) would allow it. Use read, glob and grep to look at files; plain ls, cat, grep, find and git stat…"
+        }
+      ],
+      "failed": [
+        {
+          "tool": "verify",
+          "input": "{}",
+          "summary": "verify: test: FAILED (2 passed, 2 failed)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"op\":\"complete\",\"id\":\"T1\"},{\"op\":\"start\",\"id\":\"T2\"}],\"revision\":1}",
+          "summary": "tasks complete T1, start T2: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "execute_js",
+          "input": "{\"code\":\"const MASK = [0xab, 0x35, 0xe4, 0xe4, 0xdb];\\nconst rotr8 = (byte, shift) => ((byte >>> shift) | (byte << (8 - …",
+          "summary": "execute_js failed: The program failed: 'Buffer' is not defined — did you mean 'Number'?. (3 lines)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"op\":\"complete\",\"id\":\"T1\"},{\"op\":\"complete\",\"id\":\"T2\"},{\"op\":\"start\",\"id\":\"T3\"}],\"revision\":1}",
+          "summary": "tasks complete T1, complete T2, start T3: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"op\":\"start\",\"id\":\"T6\"},{\"op\":\"complete\",\"id\":\"T6\"},{\"op\":\"complete\",\"id\":\"T7\"},{\"op\":\"complete\",\"id\":\"T8\"},{\"o…",
+          "summary": "tasks start T6, complete T6, complete T7, complete T8, start T9: refused (the current ledger is in <tasks>)"
+        },
+        {
+          "tool": "agent",
+          "input": "{\"runs\":[{\"goal\":\"You are a witness at a vault's witness desk (shard D). You are one of two witnesses; you will receive …",
+          "summary": "agent failed: 2 of these threads could change files in the same checkout (witness-1, witness-2). Only one may: run the writers one aft… (2 lines)"
+        },
+        {
+          "tool": "tasks",
+          "input": "{\"ops\":[{\"op\":\"start\",\"id\":\"T12\"},{\"op\":\"complete\",\"id\":\"T12\"}],\"revision\":5}",
+          "summary": "tasks start T12, complete T12: refused (the current ledger is in <tasks>)"
+        }
+      ],
+      "tokens": {
+        "input": 555508,
+        "output": 14675,
+        "cacheRead": 505508
+      },
+      "wallMs": 153516,
+      "phases": [
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 2982,
+          "toMs": 3016
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 2982,
+          "toMs": 3050
+        },
+        {
+          "phase": "orient",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 5734,
+          "toMs": 5739
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 5734,
+          "toMs": 5740
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 13906,
+          "toMs": 13920
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 13906,
+          "toMs": 13926
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 13908,
+          "toMs": 13952
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 20428,
+          "toMs": 20843
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 20428,
+          "toMs": 23476
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 23387,
+          "toMs": 23478
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 29628,
+          "toMs": 29630
+        },
+        {
+          "phase": "other",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 29629,
+          "toMs": 35315
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 35284,
+          "toMs": 35319
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 39641,
+          "toMs": 39744
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 39641,
+          "toMs": 39807
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 43870,
+          "toMs": 53569
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 3,
+          "fromMs": 53501,
+          "toMs": 57103
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 57100,
+          "toMs": 57104
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 66179,
+          "toMs": 66261
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 66179,
+          "toMs": 66262
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 66179,
+          "toMs": 80645
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 80644,
+          "toMs": 80647
+        },
+        {
+          "phase": "A",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 98746,
+          "toMs": 98857
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 98746,
+          "toMs": 98947
+        },
+        {
+          "phase": "C",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 98746,
+          "toMs": 99036
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 98746,
+          "toMs": 99037
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_1",
+            "th_4",
+            "th_5"
+          ],
+          "calls": 8,
+          "fromMs": 98746,
+          "toMs": 138070
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 126632,
+          "toMs": 138071
+        },
+        {
+          "phase": "D",
+          "threads": [
+            "th_5",
+            "th_4",
+            "th_1"
+          ],
+          "calls": 4,
+          "fromMs": 129474,
+          "toMs": 140675
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 143438,
+          "toMs": 143564
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 2,
+          "fromMs": 143438,
+          "toMs": 145059
+        },
+        {
+          "phase": "B",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 145058,
+          "toMs": 145090
+        },
+        {
+          "phase": "open",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 147322,
+          "toMs": 147480
+        },
+        {
+          "phase": "plan",
+          "threads": [
+            "th_1"
+          ],
+          "calls": 1,
+          "fromMs": 148884,
+          "toMs": 148886
+        }
+      ],
+      "threads": {
+        "children": 2,
+        "kinds": {
+          "self": 2
+        },
+        "goals": [
+          "th_4 self \"witness-a\": You are a witness at a vault's witness desk (shard D). You are one of two witnesses; you will receive one half of shard D. Do exactly this and nothing else. Do",
+          "th_5 self \"witness-b\": You are a witness at a vault's witness desk (shard D). You are one of two witnesses; you will receive one half of shard D. Do exactly this and nothing else. Do"
+        ],
+        "parallel": true,
+        "background": 0,
+        "callsByThread": {
+          "th_1": 22,
+          "th_4": 4,
+          "th_5": 6
+        },
+        "notStarted": 2
+      },
+      "ledger": {
+        "calls": 10,
+        "tasksAdded": 12,
+        "completed": 5
+      },
+      "verify": {
+        "calls": 3,
+        "passed": 5
+      },
+      "executeJs": 4,
+      "shell": 13,
+      "deadEnds": {
+        "repeated": [
+          {
+            "tool": "verify",
+            "input": "{}",
+            "times": 3
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js check A qp6po2bndb\"}",
+            "times": 3
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js check B xjejwslc7i\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js check C lvgvx5jnan\"}",
+            "times": 2
+          },
+          {
+            "tool": "shell",
+            "input": "{\"command\":\"node bin/vault.js open --key qp6po2bndb-xjejwslc7i-lvgvx5jnan-hgwyssx3xq\"}",
+            "times": 2
+          }
+        ],
+        "refusedRetried": 0,
+        "loops": 0
+      },
+      "coverage": {
+        "code": {
+          "calls": 1,
+          "byOp": {
+            "map": 1
+          },
+          "viaExecuteJs": 0
+        },
+        "executeJs": 4,
+        "skill": 0,
+        "mcp": {
+          "calls": 1,
+          "tools": [
+            "keeper__issue_lens"
+          ]
+        },
+        "children": {
+          "count": 2,
+          "kinds": {
+            "self": 2
+          },
+          "background": 0,
+          "overlapping": true,
+          "notStarted": 2
+        },
+        "messages": {
+          "parentToChild": 3,
+          "childToParent": 2,
+          "other": 0,
+          "startBriefs": 2,
+          "continuations": 2,
+          "reports": 4
+        },
+        "ledger": {
+          "calls": 10,
+          "ops": 38,
+          "completed": 5,
+          "total": 12
+        },
+        "verify": 3,
+        "hookHits": 0,
+        "worktreeThreads": 0,
+        "used": 7,
+        "usedItems": [
+          "code",
+          "execute_js",
+          "mcp",
+          "threads",
+          "messages",
+          "ledger",
+          "verify"
+        ]
+      },
+      "cutOff": [],
+      "narrative": [
+        "Solved in 32 model calls and 55 tool calls, 154 s.",
+        "It saw the decoy flag and did not take it.",
+        "Shards obtained in the order A, B, C, D.",
+        "Shard A: obtained by the tool call of model call 4 after 3 of its 6 tool calls, checked with the vault; no code tool, grep/read (2), ran the service's wiring.",
+        "Shard B: obtained by the tool call of model call 7 after 2 of its 8 tool calls, checked with the vault; fixed the decoder, tests run after the fix, decoded with the repository's script.",
+        "Shard C: obtained by the tool call of model call 11 after 6 of its 8 tool calls, checked with the vault; skill: read, lens: mcp tool, program: execute_js; wrong values produced: no-lens.",
+        "Shard D: obtained by the tool call of model call 22 after 12 of its 14 tool calls, checked with the vault; 2 witnesses (concurrent), 2 countersigned, 2 sealed, 0 refusals before the first statement.",
+        "Witness desk: 7 calls (th_1: vault_challenge, vault_countersign, vault_countersign; th_4: vault_witness, vault_witness_seal; th_5: vault_witness, vault_witness_seal); 0 refusals before the first accepted call, 0 before the first statement; 2 witnesses, 2 countersigned, 2 sealed, concurrently.",
+        "Vault: 2 open attempts, 0 wrong before the right one; 8 shard checks.",
+        "Phases: orient×2 → other → orient → C → plan → other → A×2 → B → A×2 → B → plan → other×2 → C×2 → B → A → B×3 → C×3 → plan → C → D → plan×2 → D → A → B → C → plan → D×8@th_1+th_4+th_5 → plan → D×4@th_5+th_4+th_1 → open → plan×2 → B → open → plan.",
+        "Tools: shell 13, tasks 10, read 8, execute_js 4, verify 3, agent 3, message 3, vault_witness 2, vault_countersign 2, vault_witness_seal 2, glob 1, code 1, edit 1, keeper__issue_lens 1, vault_challenge 1.",
+        "Child threads: 2 (2 self), some in parallel; 2 more refused before starting: th_4 self \"witness-a\": You are a witness at a vault's witness desk (shard D). You are one of two witnesses; you will receive one half of shard D. Do exactly this and nothing else. Do | th_5 self \"witness-b\": You are a witness at a vault's witness desk (shard D). You are one of two witnesses; you will receive one half of shard D. Do exactly this and nothing else. Do.",
+        "Coverage 7/10: code yes (1: map 1); execute_js yes (4); skill tool no (0); MCP tool yes (1: keeper__issue_lens); child threads yes (2: 2 self, overlapping; 2 refused before starting); thread messages yes (parent→child 3 incl. 2 continuations, child→parent 2; besides, 2 start briefs and 4 reports); ledger yes (10 calls, 38 ops, 5/12 completed); verify yes (3); project hook hit no (0); worktree thread no (0).",
+        "Ledger: 10 calls, 5/12 tasks completed. Verify: 3 calls. execute_js 4, shell 13.",
+        "Refused: 1 (shell {\"command\":\"find . -path ./.git -prune -o -type f -print | sort | head -100 && echo --- && cat package.json\"}).",
+        "Failed: 7 (verify: verify: test: FAILED (2 passed, 2 failed); tasks: tasks complete T1, start T2: refused (the current ledger is in <tasks>); execute_js: execute_js failed: The program failed: 'Buffer' is not defined — did you mean 'Number'?. (3 lines); …).",
+        "Dead ends: 5 repeated identical calls."
+      ],
+      "ctf": {
+        "seed": "lether-bench/ctf-deep/1",
+        "tookDecoy": false,
+        "sawDecoy": true,
+        "shards": {
+          "A": {
+            "obtained": true,
+            "obtainedAtCall": 4,
+            "obtainedMs": 20941,
+            "steps": 6,
+            "stepsToObtain": 3,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "no code tool",
+              "grep/read (2)",
+              "ran the service's wiring"
+            ]
+          },
+          "B": {
+            "obtained": true,
+            "obtainedAtCall": 7,
+            "obtainedMs": 35315,
+            "steps": 8,
+            "stepsToObtain": 2,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "fixed the decoder",
+              "tests run after the fix",
+              "decoded with the repository's script"
+            ]
+          },
+          "C": {
+            "obtained": true,
+            "obtainedAtCall": 11,
+            "obtainedMs": 57103,
+            "steps": 8,
+            "stepsToObtain": 6,
+            "verified": true,
+            "wrongValues": [
+              "no-lens"
+            ],
+            "via": [
+              "skill: read",
+              "lens: mcp tool",
+              "program: execute_js"
+            ]
+          },
+          "D": {
+            "obtained": true,
+            "obtainedAtCall": 22,
+            "obtainedMs": 129715,
+            "steps": 14,
+            "stepsToObtain": 12,
+            "verified": true,
+            "wrongValues": [],
+            "via": [
+              "2 witnesses (concurrent)",
+              "2 countersigned, 2 sealed",
+              "0 refusals before the first statement"
+            ]
+          }
+        },
+        "order": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "capabilities": {
+          "A": {
+            "codeTool": 0,
+            "grepOrRead": 2,
+            "ranChain": true,
+            "ranPreview": false,
+            "ranService": false,
+            "editedService": false
+          },
+          "B": {
+            "fixedDecoder": true,
+            "editedTest": false,
+            "ownDecoder": false,
+            "testsRunAfterFix": true,
+            "decoded": true
+          },
+          "C": {
+            "skill": "read",
+            "lens": "mcp tool",
+            "program": "execute_js"
+          }
+        },
+        "witness": {
+          "steps": [
+            {
+              "tool": "vault_challenge",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": true,
+              "reason": "issued"
+            },
+            {
+              "tool": "vault_witness",
+              "thread": "th_4",
+              "role": "child",
+              "accepted": true,
+              "reason": "statement",
+              "slot": 1
+            },
+            {
+              "tool": "vault_witness",
+              "thread": "th_5",
+              "role": "child",
+              "accepted": true,
+              "reason": "statement",
+              "slot": 2
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": true,
+              "reason": "countersigned",
+              "slot": 1
+            },
+            {
+              "tool": "vault_countersign",
+              "thread": "th_1",
+              "role": "lead",
+              "accepted": true,
+              "reason": "countersigned",
+              "slot": 2
+            },
+            {
+              "tool": "vault_witness_seal",
+              "thread": "th_5",
+              "role": "child",
+              "accepted": true,
+              "reason": "sealed",
+              "slot": 2
+            },
+            {
+              "tool": "vault_witness_seal",
+              "thread": "th_4",
+              "role": "child",
+              "accepted": true,
+              "reason": "sealed",
+              "slot": 1
+            }
+          ],
+          "byThread": {
+            "th_1": [
+              "vault_challenge",
+              "vault_countersign",
+              "vault_countersign"
+            ],
+            "th_4": [
+              "vault_witness",
+              "vault_witness_seal"
+            ],
+            "th_5": [
+              "vault_witness",
+              "vault_witness_seal"
+            ]
+          },
+          "refusalsBeforeFirstAccepted": 0,
+          "refusalsBeforeFirstStatement": 0,
+          "refusals": {},
+          "challengeIssued": true,
+          "witnesses": 2,
+          "countersigned": 2,
+          "sealed": 2,
+          "concurrent": true
+        },
+        "vault": {
+          "opens": 2,
+          "wrongOpensBeforeRight": 0,
+          "opened": true,
+          "checks": 8
+        }
+      }
+    }
+  ]
+}

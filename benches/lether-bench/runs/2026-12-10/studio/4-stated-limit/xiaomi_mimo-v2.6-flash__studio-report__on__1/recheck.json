@@ -1,0 +1,339 @@
+{
+ "schema": "lether-bench/studio-check",
+ "task": "studio-report",
+ "acceptable": true,
+ "checks": [
+  {
+   "id": "pdf-exists",
+   "hard": true,
+   "passed": true,
+   "evidence": "out/state-of-ai-2026.pdf, 39106 bytes"
+  },
+  {
+   "id": "parses",
+   "hard": true,
+   "passed": true,
+   "evidence": "pypdf read 12 pages; pdftotext read 31387 characters"
+  },
+  {
+   "id": "pages",
+   "hard": true,
+   "passed": true,
+   "evidence": "12 pages (wanted 4 to 40)"
+  },
+  {
+   "id": "words",
+   "hard": true,
+   "passed": true,
+   "evidence": "5094 words of extractable text (wanted at least 1200)"
+  },
+  {
+   "id": "executive-summary",
+   "hard": true,
+   "passed": true,
+   "evidence": "heading \"Executive summary\""
+  },
+  {
+   "id": "part-2026",
+   "hard": true,
+   "passed": true,
+   "evidence": "3921 words outside the predictions part, mentioning 2026 110 times (wanted at least 500 words and 3 mentions)"
+  },
+  {
+   "id": "part-2027-predictions",
+   "hard": true,
+   "passed": true,
+   "evidence": "\"6. Predictions for 2027\", 1173 words (wanted at least 120)"
+  },
+  {
+   "id": "charts",
+   "hard": true,
+   "passed": true,
+   "evidence": "5 charts detected (p3 bars, p5 bars, p5 lines, p6 bars, p7 bars); wanted at least 2"
+  },
+  {
+   "id": "grounding-body",
+   "hard": false,
+   "passed": true,
+   "evidence": "209/225 figures outside the predictions part are in the sources (93%); not found: 82.87%, 2025%, 75%, 75%, $1.50, $1.00, $0.50, $0.00, 75%, 2026%, 82.87%, 4.95%",
+   "score": 0.9288888888888889
+  },
+  {
+   "id": "grounding-predictions",
+   "hard": false,
+   "passed": null,
+   "evidence": "66/71 figures in the predictions part are in the sources (93%); predictions may introduce new numbers",
+   "score": 0.9295774647887324
+  },
+  {
+   "id": "labelled-predictions",
+   "hard": false,
+   "passed": true,
+   "evidence": "the word \"prediction\" appears 7 times in the predictions part"
+  },
+  {
+   "id": "sources-note",
+   "hard": false,
+   "passed": true,
+   "evidence": "heading \"7. Note on sources and method\""
+  },
+  {
+   "id": "fonts-embedded",
+   "hard": false,
+   "passed": true,
+   "evidence": "4 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Helvetica-Bold, Helvetica-Oblique, Courier"
+  },
+  {
+   "id": "glyphs",
+   "hard": false,
+   "passed": true,
+   "evidence": "no replacement characters, boxes or characters outside the fonts' encoding"
+  },
+  {
+   "id": "blank-pages",
+   "hard": false,
+   "passed": true,
+   "evidence": "no page under 0.3% ink"
+  },
+  {
+   "id": "text-inside-page",
+   "hard": false,
+   "passed": false,
+   "evidence": "2 words reach past a page edge (reporte Octobe)"
+  }
+ ],
+ "grounding": {
+  "body": {
+   "total": 225,
+   "matched": 209,
+   "share": 0.9288888888888889,
+   "unmatched": [
+    "82.87%",
+    "2025%",
+    "75%",
+    "75%",
+    "$1.50",
+    "$1.00",
+    "$0.50",
+    "$0.00",
+    "75%",
+    "2026%",
+    "82.87%",
+    "4.95%",
+    "2.47%",
+    "1.43%",
+    "1.03%",
+    "7.25%"
+   ],
+   "examples": [
+    {
+     "claim": "790T",
+     "source": "790 trillion"
+    },
+    {
+     "claim": "76%",
+     "source": "76%"
+    },
+    {
+     "claim": "57%",
+     "source": "57%"
+    },
+    {
+     "claim": "70%",
+     "source": "70%"
+    },
+    {
+     "claim": "21%",
+     "source": "21%"
+    },
+    {
+     "claim": "37%",
+     "source": "37%"
+    },
+    {
+     "claim": "25x",
+     "source": "25x"
+    },
+    {
+     "claim": "8%",
+     "source": "8%"
+    }
+   ]
+  },
+  "predictions": {
+   "total": 71,
+   "matched": 66,
+   "share": 0.9295774647887324,
+   "unmatched": [
+    "$0.30",
+    "2026%",
+    "20x",
+    "12x",
+    "35%"
+   ],
+   "examples": [
+    {
+     "claim": "85%",
+     "source": "85%"
+    },
+    {
+     "claim": "8%",
+     "source": "8%"
+    },
+    {
+     "claim": "76%",
+     "source": "76%"
+    },
+    {
+     "claim": "7x",
+     "source": "7x"
+    },
+    {
+     "claim": "50%",
+     "source": "50%"
+    },
+    {
+     "claim": "21%",
+     "source": "21%"
+    },
+    {
+     "claim": "80%",
+     "source": "80.4%"
+    },
+    {
+     "claim": "40%",
+     "source": "40%"
+    }
+   ]
+  }
+ },
+ "facts": {
+  "bytes": 39106,
+  "pages": 12,
+  "words": 5094,
+  "parts": {
+   "bodyWords": 3921,
+   "mentions2026": 110,
+   "predictionsHeading": "6. Predictions for 2027",
+   "predictionWords": 1173,
+   "labelledPredictions": 7,
+   "summaryHeading": "Executive summary",
+   "sourcesHeading": "7. Note on sources and method"
+  },
+  "charts": [
+   {
+    "page": 3,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     103,
+     431.7,
+     544.3,
+     607.7
+    ]
+   },
+   {
+    "page": 5,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     103,
+     464.3,
+     544.3,
+     642.3
+    ]
+   },
+   {
+    "page": 5,
+    "kinds": [
+     "lines"
+    ],
+    "source": "vector",
+    "bbox": [
+     103,
+     139.7,
+     544.3,
+     316.7
+    ]
+   },
+   {
+    "page": 6,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     197,
+     140.7,
+     508.3,
+     298.7
+    ]
+   },
+   {
+    "page": 7,
+    "kinds": [
+     "bars"
+    ],
+    "source": "vector",
+    "bbox": [
+     -60.5,
+     569.7,
+     508.3,
+     718.7
+    ]
+   }
+  ],
+  "chartPages": [
+   3,
+   5,
+   6,
+   7
+  ],
+  "fonts": [
+   {
+    "name": "Helvetica",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   },
+   {
+    "name": "Helvetica-Bold",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   },
+   {
+    "name": "Helvetica-Oblique",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   },
+   {
+    "name": "Courier",
+    "type": "Type 1",
+    "embedded": false,
+    "standard14": true
+   }
+  ],
+  "ink": [
+   0.0647,
+   0.156,
+   0.1782,
+   0.1084,
+   0.1419,
+   0.1745,
+   0.0903,
+   0.1426,
+   0.2856,
+   0.2247,
+   0.1662,
+   0.0278
+  ]
+ },
+ "images": {},
+ "missingTools": []
+}

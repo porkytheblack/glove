@@ -1,0 +1,466 @@
+Skip to the findings
+
+The largest creative industry survey on AI adoption, from Contra Labs
+
+Everyone has the tools now. The difference is where you don’t trust them.
+
+Contra Labs surveyed 150,000+ working creative professionals and combined that with Contra’s marketplace data, from a network of 2M+ creative experts. Adoption runs from 76% to 66% across the ranked disciplines, and the three experience levels sit within 1.3 points of each other. Under a quarter of what AI produces reaches a client. Design in 2026 is not a story about replacement; it is a story about where judgment stays.
+
+150k+
+creative professionals surveyed
+70%+
+adoption, the report’s “up to over 70%”
+<25%
+of AI output reaches final deliverables
+8,000
+blind designer ratings of image models
+
+The Creative Intelligence Report 2026, read in full below. Every charted value is also given as text, and the sources are listed at the foot of the page.
+
+Adoption
+Tools
+Taste
+Workflow
+Earnings
+What's next
+01
+Adoption
+
+Every discipline, every level, one narrow band.
+
+Adoption is at or above 70% in four of the six ranked disciplines, and the whole field sits inside ten points. Across the three experience levels it barely moves at all: AI is not a junior habit, a senior one, or a web-only one.
+
+Adoption by experience level
+
+The whole seniority range is 1.3 points wide. Juniors lead by 1.3 points over seniors. The three values average 70.5% (arithmetic here, not printed in the report).
+
+60
+70
+80
+Junior
+71.1%
+Mid-level
+70.7%
+Senior
+69.8%
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “AI adoption rate by experience level” (Junior 71.1%, Middle 70.7%, Senior 69.8%).
+Adoption by discipline
+
+Six ranked values survived the text conversion, from web development down to video editing: a ten-point spread, averaging 71.0%. The report’s conclusion rounds the industry to “over 70%”.
+
+60
+70
+80
+Web development
+76%
+Product design
+73%
+Web design
+72%
+Marketing
+70%
+Other
+69%
+Video editing
+66%
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “AI adoption by creative discipline” (ranked values).
+Barriers to AI adoption
+
+Cost is the barrier, not capability. The report lists a tenth category, learning and rapid change, without a value in the extracted text.
+
+Cost
+70.1%
+Output quality
+44.6%
+Privacy & security
+43.5%
+Copyright
+31.3%
+Rate devaluation
+25.5%
+Ethics
+23.5%
+Client resistance
+19.6%
+Job replacement
+10.8%
+Integration
+6.2%
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “Barriers to AI adoption”, share of creatives naming each barrier.
+
+Subscriptions are a big thing. One subscription costs like $20 for basic tiers and if you don’t have at least one it feels like you fall behind. The output isn’t the best for big designs so I only really use it for mood boarding or questions.
+Survey response on cost, Creative Intelligence Report 2026
+
+AI tools are too scattered right now and there aren’t enough ways to harness the actual power of AI … I get into a loop of iterations over iterations that lead to nothing.
+Survey response on workflow integration, Creative Intelligence Report 2026
+
+I won’t say clients don’t want AI used but there certainly is a stigma attached. They often want it to not look like AI was used.
+Survey response on client trust, Creative Intelligence Report 2026
+
+02
+Tools
+
+A growing field, a short list.
+
+The field keeps growing, but what people actually use stays narrow: most projects run on a short list. The report’s own words are “Choosing is the hard part now.”
+
+Most-used creative AI tools, top 25
+
+The 25 shares sum to 148.7%. The research line that goes with it: almost no creative relies on a single AI product, the real workflow is a chain of tools each chosen for one job.
+
+ChatGPT
+29.3%
+Claude
+27.1%
+Google Gemini
+14.1%
+Figma Make
+9.8%
+n8n
+9.1%
+Midjourney
+7.8%
+Google AI Stud…
+6.6%
+Lovable
+4.9%
+Kling AI
+4.2%
+ElevenLabs
+4.1%
+Cursor
+3.5%
+Higgsfiel…
+3.2%
+Google F…
+2.9%
+Magicpath
+2.7%
+Runway
+2.2%
+Replit
+2.2%
+Flora
+2.2%
+Paper
+2.1%
+Leona…
+2.1%
+Varia…
+1.6%
+Adobe…
+1.5%
+Invid…
+1.5%
+Perplexi…
+1.4%
+Suno AI
+1.3%
+He…
+1.3%
+ChatGPT
+29.3%
+Claude
+27.1%
+Google Gemini
+14.1%
+Figma Make
+9.8%
+n8n
+9.1%
+Midjourney
+7.8%
+Google AI Studio
+6.6%
+Lovable
+4.9%
+Kling AI
+4.2%
+ElevenLabs
+4.1%
+Cursor
+3.5%
+Higgsfield AI
+3.2%
+Google Flow
+2.9%
+Magicpath
+2.7%
+Runway
+2.2%
+Replit
+2.2%
+Flora
+2.2%
+Paper
+2.1%
+Leonardo AI
+2.1%
+Variant UI
+1.6%
+Adobe Firefly
+1.5%
+Invideo AI
+1.5%
+Perplexity
+1.4%
+Suno AI
+1.3%
+HeyGen
+1.3%
+Data behind this chart
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “Most-used creative AI tools”: tile area and ranked values are the share of creatives who used the tool in the last three months, top 25.
+Most-used large language models by share of respondents
+
+ChatGPT (78.6%) and Claude (59.0%) are named by far more respondents than anything below them; the next model, Gemini, is at 37.8%. Shares are per respondent and overlap.
+
+ChatGPT
+78.6%
+Claude
+59.0%
+Gemini
+37.8%
+Notion AI
+18.9%
+Perplexity
+18.9%
+DeepSeek
+6.8%
+Kimi
+3.1%
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “Most-used LLMs”.
+Fastest-growing AI tools in marketplace demand
+
+Claude is mentioned 32 times more often in job specs than it was a year earlier.
+
+Claude
+32×
+Higgsfield AI
+14×
+ElevenLabs
+8×
+ChatGPT
+6×
+Google AI Studio
+6×
+Google Gemini
+5×
+Kling AI
+5×
+Runway
+5×
+Lovable
+3×
+Figma Make
+3×
+Cursor
+3×
+Leonardo AI
+3×
+Midjourney
+2×
+Replit
+2×
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “Fastest-growing AI tools in marketplace demand”: how many times more each tool is mentioned in job specs, H1 2026 vs H1 2025. Google Flow is listed as new, with no multiple.
+Fastest-growing AI work types in marketplace demand
+
+Two growth measures, two orders of emphasis: a tool can read 32× by one measure and 9.0× by the other, so read every multiple with its measure attached.
+
+AI video (Higgsfield)
+10.8×
+AI app builds (Replit)
+9.9×
+AI-assisted dev (Claude)
+9.0×
+AI code editing (Cursor)
+5.5×
+Multimodal (Gemini)
+5.4×
+AI video (Runway)
+5.0×
+AI voice (ElevenLabs)
+3.3×
+No-code builds (Lovable)
+3.0×
+AI imagery (Midjourney)
+1.3×
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “Fastest-growing AI work types in marketplace demand”: how many times larger each AI work type is in H1 2026 vs H1 2025. ChatGPT is charted without a recovered value.
+03
+Taste
+
+Agreement where criteria are objective; divergence where they are not.
+
+When work has clear failures, evaluators agree. Where taste is the question, they stop agreeing, because the quality people care about most is the quality they legitimately disagree about.
+
+Win rate by criterion, four frontier image models
+
+Blank cells are ones the study does not report, left blank rather than filled in. FLUX.2 [max] leads the two structural criteria, GPT Image 1.5 leads mood and tone, Nano Banana 2 leads colour harmony, and Seedream 5.0 Lite climbs into the pack on visual hierarchy (50%) while bottoming out at 39% on mood.
+
+Win rate by criterion, four frontier image models, CRIT aesthetics cohort
+Criterion	FLUX.2	Nano Banana 2	GPT Image 1.5	Seedream 5.0
+Color harmony	not reported	55%	not reported	not reported
+Mood and tone match	not reported	not reported	56%	39%
+Typography aesthetics	57%	not reported	45%	not reported
+Visual hierarchy	55%	47%	48%	50%
+Overall preference	not reported	53%	54%	not reported
+No model owns “aesthetics”: 8,000 designer ratings, Contra Labs Research, Jul 2026: 5 designers, 80 prompts per criterion, 1,600 ratings per criterion, 8,000 ratings total, blind pairwise comparisons.
+Pooled aesthetic win rate across the five criteria
+
+Three models finish within four points of each other at about 52%. The best model changes with the dimension you care about, so no model owns aesthetics.
+
+40
+50
+60
+FLUX.2 [max]
+54%
+Nano Banana 2
+52%
+GPT Image 1.5
+50%
+Seedream 5.0 Lite
+44%
+No model owns “aesthetics”: 8,000 designer ratings, Contra Labs Research, Jul 2026: win rate pooled across the five aesthetic criteria.
+
+Honestly, I feel like all four images could be used as brand visuals. What made me choose some over others was the sense of life: some felt more dynamic, realistic, and human.
+Brand designer evaluating four AI-generated brand visuals, The undifferentiated work problem, May 2026
+
+Models trained against averaged judgments collapse toward safe defaults. Multiple models given the same brief produce similar work.
+The undifferentiated work problem, measured across 12 frontier models and 5 creative domains
+
+04
+Workflow
+
+Hand off at ideation, hold control at refinement.
+
+Ideation, mockup, refinement. AI enters differently at each phase, and the skill is knowing where to hand off and where to take control back.
+
+Creative workflow breakdown
+
+Ideation 87%, mockup 69%, refinement 79%: the report prints these three percentages without naming the unit, so read them as the chart’s own measure of how far AI carries each phase, not as an adoption rate. The three-phases research article confirms the ordering in words: the grip is loosest at ideation and tightest at refinement, where AI output is discarded the most.
+
+Ideation
+87%
+Mockup
+69%
+Refinement
+79%
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “Creative workflow breakdown” (Inspired by the Human Creativity Benchmark).
+How much AI output reaches the client
+
+“Less than 25%” was the dominant answer when high-earning independents were asked what share of AI output ends up in final deliverables; the bar is drawn at that stated ceiling, so the remainder is the part the creative reworks or discards.
+
+25%
+75%
+Reaching final deliverables
+Reworked, partly kept or scrapped by the creative
+AI isn't replacing creative professionals, Contra Labs Research, Apr 2026: output retention, survey plus interviews with high-earning independent creatives.
+
+I use AI almost like a junior designer or assistant to make my workflow faster. Generative fill in Photoshop, talking through a design challenge using a language model as a sounding board.
+Molly Brooks, web design, UX/UI and brand strategy
+
+I am very specific on details, so I want to retain as much control as I possibly can. I’m always looking for tools that help me get ideas out quickly, while still allowing me to take over at any point.
+Alex Karpodinis, product/UI/UX, Framer, branding, motion and 3D
+
+The claimed quiet second use case is gap-filling: background removal, texture generation, audio isolation, scratch voiceovers, translations.
+Production tasks that consumed hours without moving the work forward are now handled with AI.
+The pattern that runs through every interview: the creatives using AI best are the ones most precise about where they do not trust it.
+05
+Earnings
+
+More capacity, no new hires.
+
+Independents report the same shape: more capacity, more income, same headcount. The solo creative is staying solo and getting studio-scale output.
+
+Project value, before and after
+
+One project went from $6,000 to $10,000 — the report’s own $4,000 gap, closed by sharper sales communication; two thirds more per project, from the two figures.
+
+After ($10,000)
+100%
+Before ($6,000)
+60%
+Solo creatives are earning more with AI, Contra Labs Research, Apr 2026: Kyle Panilan, positioning and value articulation with ChatGPT.
+Project sizes for AI-powered creatives grew over 40%.
+Blank Space Studio took on 50% more projects without adding headcount.
+Better Side ships products “literally 10x faster” as a solo shop than with a full team.
+The majority of independents surveyed report higher earning potential since adopting AI.
+The report’s before/after distribution is drawn as an image and is not recoverable from the text: its axis reads “each creator’s change in median project value, before → after (%)”, capped at +260% with outliers hidden.
+
+50% increase. We can take more projects now that the workflow is faster.
+Blank Space Studio
+
+06
+What’s next
+
+New categories of paid creative work.
+
+AI did not only speed up existing work. It created categories of paid creative work that did not have names a few years ago, and service offers are forming around them.
+
+AI-native services offered or planned
+
+AI workflow design and AI creative direction lead at 60% and 50%; synthetic brand photography is narrowest at 21.5%. These are the newest paid categories.
+
+AI workflow design
+60.0%
+AI creative direction
+50.0%
+AI landing page generation
+49.8%
+Brand image systems
+36.6%
+Creative evaluation & AI QA
+32.7%
+Brand prompt kits
+31.8%
+AI UGC character design
+26.9%
+Synthetic brand photography
+21.5%
+Creative Intelligence Report 2026, Contra Labs (contralabs.com/creative-intelligence-report-2026): “AI-native jobs & deliverables”: share offering or planning each service.
+Contra Labs' own position: the eval layer for creative AI, tapping a vetted network of 2M+ practising creative professionals, trusted by frontier labs to make AI better for creativity.
+The research line for 2026 runs from output retention to taste: 35 on-brief creatives in one open dataset, and 42 sessions across 7 designers testing typography in ChatGPT Images 2.0.
+
+That’s a fundamentally different story than the one dominating the headlines right now.
+AI isn’t replacing creative professionals, Contra Labs Research, April 2026
+
+07
+Conclusion
+
+Adoption is not the story any more. Two numbers hold the tension of the year: the report puts adoption at “up to over 70%”, and under 25% of what it produces reaches a client.
+
+70%+
+Adoption — the report’s own “up to over 70%”; the six ranked disciplines span 76% to 66%.
+
+<25%
+Of AI output survives into final deliverables. The rest is reworked or scrapped by the creative.
+
+The differentiation has moved to judgment: where to hand off, where to take control back, what to keep. Twelve frontier models, five creative domains and 8,000 blind designer ratings say the same thing from the other side. Where criteria are objective, evaluators agree. Where the question turns to taste, they diverge, and evaluation systems that average that divergence train models toward safe defaults and same-looking work.
+
+Treat convergence and divergence as two signals, not one score: best-practice fit that models can learn, and steerability that creative work depends on. On the evidence in these sources, the creatives who use AI most effectively are not the ones who trust it most. They are the ones most precise about where they do not.
+
+Sources
+Creative Intelligence Report 2026
+contralabs.com/creative-intelligence-report-2026
+Survey of 150k+ working creative professionals plus Contra marketplace data; network of 2M+ creative experts.
+AI isn’t replacing creative professionals
+contralabs.com/research/ai-is-not-replacing-creative-professionals
+Survey and interviews with high-earning independents, April 8 2026. Output retention under 25%.
+Solo creatives are earning more with AI
+contralabs.com/research/ai-impact-on-solo-creative-earnings
+Survey and interviews with independents on Contra, top earners at $100k+, April 21 2026.
+The creative process has 3 phases
+contralabs.com/research/three-phases-of-the-creative-process
+Workflow interviews across brand, web, product and motion, April 23 2026.
+The undifferentiated work problem
+contralabs.com/research/undifferentiated-work-problem
+12 frontier models, 5 creative domains, Kendall’s W on evaluator agreement, May 5 2026.
+No model owns “aesthetics”
+contralabs.com/research/no-model-owns-aesthetics
+5 designers, 5 criteria, 80 prompts per criterion, 1,600 ratings per criterion, 8,000 total, July 14 2026.
+About this page
+
+Every figure is quoted from the sources above, in the units and precision they print, and every chart carries the values it encodes as text or as a table. Five numbers are arithmetic on those quoted values rather than printed in a source, and each says so where it appears: the two adoption averages (70.5% and 71.0%), the 148.7% total of the 25 tool shares, the 25/75 split drawn from the stated “less than 25%” ceiling, and the before/after project-value bars drawn from the printed $6,000 and $10,000. Bar lengths are scaled to each chart’s own axis, so read the printed value, not the length. Where the text conversion of a chart did not retain a value, the chart here says so rather than filling the gap: the discipline chart carries the six ranked values that survived, with only the top three label pairs certain, the barrier list carries nine of its ten categories, and two growth charts each note the value their own source omits. Animated counters and charts drawn as images do not appear in the extracted text at all.
+
+The page is one static HTML file with inline SVG and CSS, no JavaScript, no images, no fonts and no other assets, so nothing is requested from any server when it is read. Type is set in the reader's own system sans (Inter where it is installed, Helvetica or Arial otherwise), with tabular figures for every number. Charts are drawn from the same figures as the tables behind them.
+
+Charts encode their data in one dimension each, so the readable alternative is the same list sorted the same way; each chart carries its own data table where the layout hides a value.

@@ -1,0 +1,359 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-report",
+  "acceptable": true,
+  "checks": [
+    {
+      "id": "pdf-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "out/state-of-ai-2026.pdf, 91547 bytes"
+    },
+    {
+      "id": "parses",
+      "hard": true,
+      "passed": true,
+      "evidence": "pypdf read 11 pages; pdftotext read 28705 characters"
+    },
+    {
+      "id": "pages",
+      "hard": true,
+      "passed": true,
+      "evidence": "11 pages (wanted 4 to 40)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "4491 words of extractable text (wanted at least 1200)"
+    },
+    {
+      "id": "executive-summary",
+      "hard": true,
+      "passed": true,
+      "evidence": "heading \"Executive summary\""
+    },
+    {
+      "id": "part-2026",
+      "hard": true,
+      "passed": true,
+      "evidence": "950 words outside the predictions part, mentioning 2026 27 times (wanted at least 500 words and 3 mentions)"
+    },
+    {
+      "id": "part-2027-predictions",
+      "hard": true,
+      "passed": true,
+      "evidence": "\"State of AI 2026 & predictions for 2027 · built from OpenRouter sources\", 3541 words (wanted at least 120)"
+    },
+    {
+      "id": "charts",
+      "hard": true,
+      "passed": true,
+      "evidence": "5 charts detected (p3 bars, p4 bars, p5 bars, p5 bars, p6 bars); wanted at least 2"
+    },
+    {
+      "id": "grounding-body",
+      "hard": false,
+      "passed": true,
+      "evidence": "36/36 figures outside the predictions part are in the sources (100%)",
+      "score": 1
+    },
+    {
+      "id": "grounding-predictions",
+      "hard": false,
+      "passed": null,
+      "evidence": "212/221 figures in the predictions part are in the sources (96%); predictions may introduce new numbers",
+      "score": 0.9592760180995475
+    },
+    {
+      "id": "labelled-predictions",
+      "hard": false,
+      "passed": true,
+      "evidence": "the word \"prediction\" appears 11 times in the predictions part"
+    },
+    {
+      "id": "sources-note",
+      "hard": false,
+      "passed": true,
+      "evidence": "heading \"7. Sources and method\""
+    },
+    {
+      "id": "fonts-embedded",
+      "hard": false,
+      "passed": true,
+      "evidence": "5 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Times-Roman"
+    },
+    {
+      "id": "glyphs",
+      "hard": false,
+      "passed": false,
+      "evidence": "characters likely drawn as boxes or missing: U+2248 U+2192 U+2212"
+    },
+    {
+      "id": "blank-pages",
+      "hard": false,
+      "passed": true,
+      "evidence": "no page under 0.3% ink"
+    },
+    {
+      "id": "text-inside-page",
+      "hard": false,
+      "passed": true,
+      "evidence": "no word reaches past a page edge"
+    }
+  ],
+  "grounding": {
+    "body": {
+      "total": 36,
+      "matched": 36,
+      "share": 1,
+      "unmatched": [],
+      "examples": [
+        {
+          "claim": "790 trillion",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        },
+        {
+          "claim": "25x",
+          "source": "25x"
+        },
+        {
+          "claim": "76%",
+          "source": "76%"
+        },
+        {
+          "claim": "600T",
+          "source": "600T"
+        },
+        {
+          "claim": "8%",
+          "source": "8%"
+        },
+        {
+          "claim": "57%",
+          "source": "57%"
+        },
+        {
+          "claim": "$1.21",
+          "source": "$1.21"
+        }
+      ]
+    },
+    "predictions": {
+      "total": 221,
+      "matched": 212,
+      "share": 0.9592760180995475,
+      "unmatched": [
+        "2025%",
+        "0.82T",
+        "0.92T",
+        "4.6%",
+        "2025%",
+        "5x",
+        "5x",
+        "95%",
+        "95%"
+      ],
+      "examples": [
+        {
+          "claim": "21%",
+          "source": "21%"
+        },
+        {
+          "claim": "16.9%",
+          "source": "16.9%"
+        },
+        {
+          "claim": "6.0%",
+          "source": "6.0%"
+        },
+        {
+          "claim": "0.5 trillion",
+          "source": "0.5 trillion"
+        },
+        {
+          "claim": "128.4 trillion",
+          "source": "128.4 trillion"
+        },
+        {
+          "claim": "250x",
+          "source": "250x"
+        },
+        {
+          "claim": "790 trillion",
+          "source": "790 trillion"
+        },
+        {
+          "claim": "37%",
+          "source": "37%"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "bytes": 91547,
+    "pages": 11,
+    "words": 4491,
+    "parts": {
+      "bodyWords": 950,
+      "mentions2026": 27,
+      "predictionsHeading": "State of AI 2026 & predictions for 2027 · built from OpenRouter sources",
+      "predictionWords": 3541,
+      "labelledPredictions": 11,
+      "summaryHeading": "Executive summary",
+      "sourcesHeading": "7. Sources and method"
+    },
+    "charts": [
+      {
+        "page": 3,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          150.9,
+          238.3,
+          442.1,
+          358.3
+        ]
+      },
+      {
+        "page": 4,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          101.9,
+          605.5,
+          419.9,
+          722.9
+        ]
+      },
+      {
+        "page": 5,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          150.9,
+          560.5,
+          441.5,
+          756.5
+        ]
+      },
+      {
+        "page": 5,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          150.9,
+          132.9,
+          436.8,
+          271.9
+        ]
+      },
+      {
+        "page": 6,
+        "kinds": [
+          "bars"
+        ],
+        "source": "vector",
+        "bbox": [
+          150.9,
+          483.1,
+          434.1,
+          603.1
+        ]
+      }
+    ],
+    "chartPages": [
+      3,
+      4,
+      5,
+      6
+    ],
+    "fonts": [
+      {
+        "name": "Helvetica",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      },
+      {
+        "name": "AAAAAA+LiberationSans",
+        "type": "TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+LiberationSans-Bold",
+        "type": "TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "AAAAAA+LiberationSans-Italic",
+        "type": "TrueType",
+        "embedded": true,
+        "standard14": false
+      },
+      {
+        "name": "Times-Roman",
+        "type": "Type 1",
+        "embedded": false,
+        "standard14": true
+      }
+    ],
+    "ink": [
+      0.3883,
+      0.0343,
+      0.173,
+      0.1005,
+      0.1219,
+      0.1605,
+      0.0718,
+      0.2102,
+      0.2141,
+      0.1646,
+      0.0082
+    ]
+  },
+  "images": {
+    "text": "text.txt",
+    "pages": [
+      "pages/page-01.jpg",
+      "pages/page-02.jpg",
+      "pages/page-03.jpg",
+      "pages/page-04.jpg",
+      "pages/page-05.jpg",
+      "pages/page-06.jpg",
+      "pages/page-07.jpg",
+      "pages/page-08.jpg",
+      "pages/page-09.jpg",
+      "pages/page-10.jpg",
+      "pages/page-11.jpg"
+    ],
+    "thumbs": [
+      "thumbs/page-01.jpg",
+      "thumbs/page-02.jpg",
+      "thumbs/page-03.jpg",
+      "thumbs/page-04.jpg",
+      "thumbs/page-05.jpg",
+      "thumbs/page-06.jpg",
+      "thumbs/page-07.jpg",
+      "thumbs/page-08.jpg",
+      "thumbs/page-09.jpg",
+      "thumbs/page-10.jpg",
+      "thumbs/page-11.jpg"
+    ]
+  },
+  "missingTools": []
+}

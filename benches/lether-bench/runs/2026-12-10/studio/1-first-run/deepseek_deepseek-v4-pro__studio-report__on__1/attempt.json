@@ -1,0 +1,405 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-report",
+  "model": "openrouter/deepseek/deepseek-v4-pro",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "startedAt": "2026-12-10T16:05:11.438Z",
+  "trace": "../deepseek_deepseek-v4-pro__everything__studio-report__1.json",
+  "solved": true,
+  "acceptable": true,
+  "checkFailures": [],
+  "wallMs": 580721,
+  "modelCalls": 57,
+  "toolCalls": 77,
+  "tokens": {
+    "input": 3315157,
+    "output": 42375,
+    "cacheRead": 3024640
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-report",
+    "acceptable": true,
+    "checks": [
+      {
+        "id": "pdf-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "out/state-of-ai-2026.pdf, 27456 bytes"
+      },
+      {
+        "id": "parses",
+        "hard": true,
+        "passed": true,
+        "evidence": "pypdf read 11 pages; pdftotext read 19600 characters"
+      },
+      {
+        "id": "pages",
+        "hard": true,
+        "passed": true,
+        "evidence": "11 pages (wanted 4 to 40)"
+      },
+      {
+        "id": "words",
+        "hard": true,
+        "passed": true,
+        "evidence": "3117 words of extractable text (wanted at least 1200)"
+      },
+      {
+        "id": "executive-summary",
+        "hard": true,
+        "passed": true,
+        "evidence": "heading \"Executive Summary\""
+      },
+      {
+        "id": "part-2026",
+        "hard": true,
+        "passed": true,
+        "evidence": "2291 words outside the predictions part, mentioning 2026 39 times (wanted at least 500 words and 3 mentions)"
+      },
+      {
+        "id": "part-2027-predictions",
+        "hard": true,
+        "passed": true,
+        "evidence": "\"5 Predictions for 2027\", 826 words (wanted at least 120)"
+      },
+      {
+        "id": "charts",
+        "hard": true,
+        "passed": true,
+        "evidence": "3 charts detected (p3 bars, p4 bars, p6 lines); wanted at least 2"
+      },
+      {
+        "id": "grounding-body",
+        "hard": false,
+        "passed": true,
+        "evidence": "103/110 figures outside the predictions part are in the sources (94%); not found: 32\ntrillion, 577T, $1.20, $1.00, $0.80, $0.60, $0.00",
+        "score": 0.9363636363636364
+      },
+      {
+        "id": "grounding-predictions",
+        "hard": false,
+        "passed": null,
+        "evidence": "29/31 figures in the predictions part are in the sources (94%); predictions may introduce new numbers",
+        "score": 0.9354838709677419
+      },
+      {
+        "id": "labelled-predictions",
+        "hard": false,
+        "passed": true,
+        "evidence": "the word \"prediction\" appears 7 times in the predictions part"
+      },
+      {
+        "id": "sources-note",
+        "hard": false,
+        "passed": true,
+        "evidence": "heading \"7 Note on Sources and Method\""
+      },
+      {
+        "id": "fonts-embedded",
+        "hard": false,
+        "passed": true,
+        "evidence": "6 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Helvetica-Bold, Helvetica-Oblique, Times-Roman, Symbol, Helvetica-BoldOblique"
+      },
+      {
+        "id": "glyphs",
+        "hard": false,
+        "passed": false,
+        "evidence": "characters likely drawn as boxes or missing: U+2248 U+2192 U+2212"
+      },
+      {
+        "id": "blank-pages",
+        "hard": false,
+        "passed": false,
+        "evidence": "near-blank pages (under 0.3% ink): 5"
+      },
+      {
+        "id": "text-inside-page",
+        "hard": false,
+        "passed": true,
+        "evidence": "no word reaches past a page edge"
+      }
+    ],
+    "grounding": {
+      "body": {
+        "total": 110,
+        "matched": 103,
+        "share": 0.9363636363636364,
+        "unmatched": [
+          "32\ntrillion",
+          "577T",
+          "$1.20",
+          "$1.00",
+          "$0.80",
+          "$0.60",
+          "$0.00"
+        ],
+        "examples": [
+          {
+            "claim": "100 trillion",
+            "source": "100 trillion"
+          },
+          {
+            "claim": "790 trillion",
+            "source": "790 trillion"
+          },
+          {
+            "claim": "76%",
+            "source": "76%"
+          },
+          {
+            "claim": "8%",
+            "source": "8%"
+          },
+          {
+            "claim": "7x",
+            "source": "7x"
+          },
+          {
+            "claim": "50%",
+            "source": "50%"
+          },
+          {
+            "claim": "79%",
+            "source": "79%"
+          },
+          {
+            "claim": "69%",
+            "source": "69%"
+          }
+        ]
+      },
+      "predictions": {
+        "total": 31,
+        "matched": 29,
+        "share": 0.9354838709677419,
+        "unmatched": [
+          "82.9%",
+          "1.4%"
+        ],
+        "examples": [
+          {
+            "claim": "90%",
+            "source": "90%"
+          },
+          {
+            "claim": "8%",
+            "source": "8%"
+          },
+          {
+            "claim": "76%",
+            "source": "76%"
+          },
+          {
+            "claim": "5\npercentage points",
+            "source": "5%"
+          },
+          {
+            "claim": "$0.05",
+            "source": "$0.052"
+          },
+          {
+            "claim": "70%",
+            "source": "70%"
+          },
+          {
+            "claim": "$0.28",
+            "source": "$0.28"
+          },
+          {
+            "claim": "$0.084",
+            "source": "$0.084"
+          }
+        ]
+      }
+    },
+    "facts": {
+      "bytes": 27456,
+      "pages": 11,
+      "words": 3117,
+      "parts": {
+        "bodyWords": 2291,
+        "mentions2026": 39,
+        "predictionsHeading": "5 Predictions for 2027",
+        "predictionWords": 826,
+        "labelledPredictions": 7,
+        "summaryHeading": "Executive Summary",
+        "sourcesHeading": "7 Note on Sources and Method"
+      },
+      "charts": [
+        {
+          "page": 3,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            107,
+            441.9,
+            522,
+            646.9
+          ]
+        },
+        {
+          "page": 4,
+          "kinds": [
+            "bars"
+          ],
+          "source": "vector",
+          "bbox": [
+            107,
+            441.9,
+            522,
+            646.9
+          ]
+        },
+        {
+          "page": 6,
+          "kinds": [
+            "lines"
+          ],
+          "source": "vector",
+          "bbox": [
+            107,
+            469.9,
+            524.5,
+            674.9
+          ]
+        }
+      ],
+      "chartPages": [
+        3,
+        4,
+        6
+      ],
+      "fonts": [
+        {
+          "name": "Helvetica",
+          "type": "Type 1",
+          "embedded": false,
+          "standard14": true
+        },
+        {
+          "name": "Helvetica-Bold",
+          "type": "Type 1",
+          "embedded": false,
+          "standard14": true
+        },
+        {
+          "name": "Helvetica-Oblique",
+          "type": "Type 1",
+          "embedded": false,
+          "standard14": true
+        },
+        {
+          "name": "Times-Roman",
+          "type": "Type 1",
+          "embedded": false,
+          "standard14": true
+        },
+        {
+          "name": "Symbol",
+          "type": "Type 1",
+          "embedded": false,
+          "standard14": true
+        },
+        {
+          "name": "Helvetica-BoldOblique",
+          "type": "Type 1",
+          "embedded": false,
+          "standard14": true
+        }
+      ],
+      "ink": [
+        0.0199,
+        0.0843,
+        0.1102,
+        0.2009,
+        0.0011,
+        0.1306,
+        0.1518,
+        0.2125,
+        0.0369,
+        0.0436,
+        0.1219
+      ]
+    },
+    "images": {
+      "text": "text.txt",
+      "pages": [
+        "pages/page-01.jpg",
+        "pages/page-02.jpg",
+        "pages/page-03.jpg",
+        "pages/page-04.jpg",
+        "pages/page-05.jpg",
+        "pages/page-06.jpg",
+        "pages/page-07.jpg",
+        "pages/page-08.jpg",
+        "pages/page-09.jpg",
+        "pages/page-10.jpg",
+        "pages/page-11.jpg"
+      ],
+      "thumbs": [
+        "thumbs/page-01.jpg",
+        "thumbs/page-02.jpg",
+        "thumbs/page-03.jpg",
+        "thumbs/page-04.jpg",
+        "thumbs/page-05.jpg",
+        "thumbs/page-06.jpg",
+        "thumbs/page-07.jpg",
+        "thumbs/page-08.jpg",
+        "thumbs/page-09.jpg",
+        "thumbs/page-10.jpg",
+        "thumbs/page-11.jpg"
+      ]
+    },
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "none"
+    },
+    "interpreters": {
+      "python3": 18
+    },
+    "tooling": [
+      "reportlab"
+    ],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 6,
+      "any": true
+    },
+    "builds": 1,
+    "cutOff": 0,
+    "refused": [
+      "shell pdftotext -layout out/state-of-ai-2026.pdf - | grep -n \"PREDICTION\\|Executive\\|Section\\|Note on Sources\\|Predictions for\\|The Scale\\|Agentic Revo\\|Economic Lan\\|Accelerating\\|Geography\\|Figure [",
+      "shell pdftotext -layout out/state-of-ai-2026.pdf - | grep -n \"Figure\\|PREDICTION\\|Executive\\|Scale of AI\\|Agentic\\|Economic\\|Accelerating\\|Predictions\\|Geography\\|Sources\""
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 2,
+    "tasksAdded": 1,
+    "completed": 1
+  },
+  "verify": {
+    "calls": 4,
+    "passed": 3
+  },
+  "deliverable": [
+    "deliverable/out/state-of-ai-2026.pdf"
+  ]
+}

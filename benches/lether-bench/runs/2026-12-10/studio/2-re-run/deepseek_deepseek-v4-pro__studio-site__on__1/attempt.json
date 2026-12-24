@@ -1,0 +1,316 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-site",
+  "model": "openrouter/deepseek/deepseek-v4-pro",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "vision": false,
+  "startedAt": "2026-12-10T16:47:35.874Z",
+  "trace": "../deepseek_deepseek-v4-pro__everything__studio-site__1.json",
+  "solved": true,
+  "acceptable": true,
+  "checkFailures": [],
+  "wallMs": 124234,
+  "modelCalls": 9,
+  "toolCalls": 14,
+  "tokens": {
+    "input": 233100,
+    "output": 16070,
+    "cacheRead": 170496
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-site",
+    "acceptable": true,
+    "checks": [
+      {
+        "id": "index-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "site/index.html, 33745 bytes"
+      },
+      {
+        "id": "loads",
+        "hard": true,
+        "passed": true,
+        "evidence": "opened at 1440x900 and 390x844"
+      },
+      {
+        "id": "no-console-errors",
+        "hard": true,
+        "passed": true,
+        "evidence": "no console errors or uncaught exceptions at either width"
+      },
+      {
+        "id": "no-failed-local-requests",
+        "hard": true,
+        "passed": true,
+        "evidence": "every local request succeeded"
+      },
+      {
+        "id": "no-external-requests",
+        "hard": true,
+        "passed": true,
+        "evidence": "no request left the local server"
+      },
+      {
+        "id": "no-overflow-desktop",
+        "hard": true,
+        "passed": true,
+        "evidence": "no horizontal overflow at 1440px"
+      },
+      {
+        "id": "no-overflow-mobile",
+        "hard": true,
+        "passed": true,
+        "evidence": "no horizontal overflow at 390px"
+      },
+      {
+        "id": "one-h1",
+        "hard": true,
+        "passed": true,
+        "evidence": "1 h1 element (1 visible)"
+      },
+      {
+        "id": "sections",
+        "hard": true,
+        "passed": true,
+        "evidence": "8 section/article elements with a heading, 8 visible h2 (wanted at least 4)"
+      },
+      {
+        "id": "visualisations",
+        "hard": true,
+        "passed": true,
+        "evidence": "4 at 1440px: svg svg 660x320; svg svg 660x370; svg svg 660x340; css tbody 918x453 (wanted at least 2)"
+      },
+      {
+        "id": "words",
+        "hard": true,
+        "passed": true,
+        "evidence": "1083 words of body text (wanted at least 400)"
+      },
+      {
+        "id": "grounding",
+        "hard": false,
+        "passed": true,
+        "evidence": "86/86 figures on the page are in the sources (100%)",
+        "score": 1
+      },
+      {
+        "id": "alt-text",
+        "hard": false,
+        "passed": true,
+        "evidence": "no img elements",
+        "score": null
+      },
+      {
+        "id": "contrast",
+        "hard": false,
+        "passed": true,
+        "evidence": "158/166 sampled text elements meet WCAG AA (95%); lowest: \"Section 1\" 3.32:1, \"Section 2\" 3.32:1, \"Section 3\" 3.32:1, \"Section 4\" 3.32:1",
+        "score": 0.9518072289156626
+      },
+      {
+        "id": "links",
+        "hard": false,
+        "passed": true,
+        "evidence": "0 local links and every in-page anchor resolve"
+      },
+      {
+        "id": "weight",
+        "hard": false,
+        "passed": true,
+        "evidence": "1 files, 33 KB"
+      },
+      {
+        "id": "screenshots",
+        "hard": false,
+        "passed": true,
+        "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+      }
+    ],
+    "grounding": {
+      "site": {
+        "total": 86,
+        "matched": 86,
+        "share": 1,
+        "unmatched": [],
+        "examples": [
+          {
+            "claim": "150k",
+            "source": "150k"
+          },
+          {
+            "claim": "2M",
+            "source": "2M"
+          },
+          {
+            "claim": "70%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "71.1%",
+            "source": "71.1%"
+          },
+          {
+            "claim": "70.7%",
+            "source": "70.7%"
+          },
+          {
+            "claim": "69.8%",
+            "source": "69.8%"
+          },
+          {
+            "claim": "25%",
+            "source": "25%"
+          },
+          {
+            "claim": "80%",
+            "source": "80%"
+          }
+        ]
+      }
+    },
+    "facts": {
+      "files": 1,
+      "bytes": 33745,
+      "views": [
+        {
+          "width": 1440,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedLocal": [],
+          "external": [],
+          "overflow": 0,
+          "wide": [],
+          "height": 8340
+        },
+        {
+          "width": 390,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedLocal": [],
+          "external": [],
+          "overflow": 0,
+          "wide": [],
+          "height": 12382
+        }
+      ],
+      "externalRequests": [],
+      "externalReferences": [],
+      "visualisations": [
+        {
+          "kind": "svg",
+          "element": "svg 660x320",
+          "detail": "12 shapes"
+        },
+        {
+          "kind": "svg",
+          "element": "svg 660x370",
+          "detail": "30 shapes"
+        },
+        {
+          "kind": "svg",
+          "element": "svg 660x340",
+          "detail": "15 shapes"
+        },
+        {
+          "kind": "css",
+          "element": "tbody 918x453",
+          "detail": "bars"
+        }
+      ],
+      "words": 1083,
+      "mobileVisualisations": 4,
+      "contrast": {
+        "sampled": 166,
+        "passing": 158,
+        "unknown": 0,
+        "worst": [
+          {
+            "text": "Section 1",
+            "ratio": 3.32,
+            "needed": 4.5
+          },
+          {
+            "text": "Section 2",
+            "ratio": 3.32,
+            "needed": 4.5
+          },
+          {
+            "text": "Section 3",
+            "ratio": 3.32,
+            "needed": 4.5
+          },
+          {
+            "text": "Section 4",
+            "ratio": 3.32,
+            "needed": 4.5
+          }
+        ]
+      }
+    },
+    "images": {
+      "desktopFull": "screens/desktop-full.jpg",
+      "mobileFull": "screens/mobile-full.jpg",
+      "desktop": "screens/desktop.jpg",
+      "mobile": "screens/mobile.jpg",
+      "parts": [
+        "screens/desktop-part-1.jpg",
+        "screens/desktop-part-2.jpg",
+        "screens/desktop-part-3.jpg",
+        "screens/desktop-part-4.jpg",
+        "screens/desktop-part-5.jpg",
+        "screens/mobile-part-1.jpg",
+        "screens/mobile-part-2.jpg",
+        "screens/mobile-part-3.jpg",
+        "screens/mobile-part-4.jpg",
+        "screens/mobile-part-5.jpg"
+      ],
+      "text": "text.txt"
+    },
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [],
+      "readAsFiles": [],
+      "scriptsRun": [],
+      "use": "none"
+    },
+    "interpreters": {},
+    "tooling": [
+      "svg"
+    ],
+    "looked": {
+      "rendered": 0,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "imagesSeen": 0,
+      "textReadBack": 1,
+      "any": true
+    },
+    "builds": 1,
+    "cutOff": 0,
+    "refused": []
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 2,
+    "tasksAdded": 1,
+    "completed": 1
+  },
+  "verify": {
+    "calls": 1,
+    "passed": 1
+  },
+  "deliverable": [
+    "deliverable/site/index.html"
+  ]
+}

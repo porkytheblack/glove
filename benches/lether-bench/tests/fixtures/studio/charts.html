@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Three charts (fictional)</title>
+<style>
+  body { font-family: sans-serif; margin: 40px; color: #222; }
+  figure { margin: 24px 0; }
+  .card { border-radius: 12px; background: #f3f0ea; padding: 16px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<h1>Three charts, all made up</h1>
+<p class="card">An SVG bar chart with rounded bars, an SVG line chart and a canvas chart. Every number is fictional.</p>
+<figure>
+  <svg width="480" height="240" viewBox="0 0 480 240" role="img" aria-label="Bars">
+    <line x1="40" y1="210" x2="460" y2="210" stroke="#333"/>
+    <rect x="60" y="130" width="50" height="80" rx="4" fill="#3366aa"/>
+    <rect x="140" y="70" width="50" height="140" rx="4" fill="#3366aa"/>
+    <rect x="220" y="100" width="50" height="110" rx="4" fill="#3366aa"/>
+    <rect x="300" y="40" width="50" height="170" rx="4" fill="#3366aa"/>
+    <rect x="380" y="150" width="50" height="60" rx="4" fill="#3366aa"/>
+    <text x="60" y="228" font-size="12">A</text><text x="140" y="228" font-size="12">B</text>
+  </svg>
+</figure>
+<figure>
+  <svg width="480" height="240" viewBox="0 0 480 240" role="img" aria-label="Line">
+    <line x1="40" y1="210" x2="460" y2="210" stroke="#333"/>
+    <line x1="40" y1="20" x2="40" y2="210" stroke="#333"/>
+    <polyline fill="none" stroke="#c33" stroke-width="3" points="40,180 110,120 180,150 250,70 320,90 390,40 460,60"/>
+  </svg>
+</figure>
+<figure>
+  <canvas id="c" width="480" height="240"></canvas>
+</figure>
+<script>
+  const ctx = document.getElementById("c").getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 480, 240);
+  ctx.fillStyle = "#2a9d8f";
+  [60, 150, 90, 190, 120].forEach((v, i) => ctx.fillRect(40 + i * 85, 220 - v, 60, v));
+</script>
+</body>
+</html>

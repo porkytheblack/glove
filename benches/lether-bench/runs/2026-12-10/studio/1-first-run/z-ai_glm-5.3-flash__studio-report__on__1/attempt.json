@@ -1,0 +1,96 @@
+{
+  "schema": "lether-bench/studio-attempt",
+  "task": "studio-report",
+  "model": "openrouter/z-ai/glm-5.3-flash",
+  "variant": "everything",
+  "skills": "on",
+  "attempt": 1,
+  "scripted": false,
+  "maxOutputTokens": 64000,
+  "startedAt": "2026-12-10T16:05:11.382Z",
+  "trace": "../z-ai_glm-5.3-flash__everything__studio-report__1.json",
+  "solved": false,
+  "acceptable": false,
+  "checkFailures": [
+    "the run failed: Operation aborted",
+    "parses: pypdf could not open it: startxref not found"
+  ],
+  "error": "Operation aborted",
+  "wallMs": 2400012,
+  "modelCalls": 53,
+  "toolCalls": 79,
+  "tokens": {
+    "input": 1728922,
+    "output": 449897,
+    "cacheRead": 1036224
+  },
+  "check": {
+    "schema": "lether-bench/studio-check",
+    "task": "studio-report",
+    "acceptable": false,
+    "checks": [
+      {
+        "id": "pdf-exists",
+        "hard": true,
+        "passed": true,
+        "evidence": "out/state-of-ai-2026.pdf, 5609 bytes"
+      },
+      {
+        "id": "parses",
+        "hard": true,
+        "passed": false,
+        "evidence": "pypdf could not open it: startxref not found"
+      }
+    ],
+    "grounding": {},
+    "facts": {
+      "bytes": 5609
+    },
+    "images": {},
+    "missingTools": []
+  },
+  "process": {
+    "skills": {
+      "viaTool": [],
+      "readAsFiles": [
+        ".claude/skills/pdf/SKILL.md"
+      ],
+      "scriptsRun": [],
+      "use": "file"
+    },
+    "interpreters": {},
+    "tooling": [
+      "reportlab"
+    ],
+    "looked": {
+      "rendered": 1,
+      "imageReads": 0,
+      "imageReadsRefused": 0,
+      "textReadBack": 0,
+      "any": false
+    },
+    "builds": 0,
+    "cutOff": 1,
+    "refused": [
+      "shell ls -la sources/2026/ && wc -l sources/openrouter-state-of-ai.txt sources/2026/*.md",
+      "shell python3.13 out/report_charts.py",
+      "shell /opt/node22/bin/node -e \"console.log(process.version)\""
+    ]
+  },
+  "threads": {
+    "children": 0,
+    "kinds": {}
+  },
+  "ledger": {
+    "calls": 7,
+    "tasksAdded": 3,
+    "completed": 1
+  },
+  "verify": {
+    "calls": 0,
+    "passed": 0
+  },
+  "deliverable": [
+    "deliverable/out/state-of-ai-2026.pdf"
+  ]
+}

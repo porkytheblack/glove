@@ -1,0 +1,134 @@
+===== everything/studio-report — openrouter/xiaomi/mimo-v2.6-pro — attempt 1
+started 2026-12-10T18:20:42.815Z; skills on; vision on; output limit 64000 tokens per call
+  thread th_1 (self, "root") from ? at 0.5s: 
+  #1 [th_1] +0.8s model 2103ms in 7069 out 78 cache 0 stop tool_calls
+    -> read {"path":"README.md"}
+    <- read [allow, 10ms]  1	# State of AI 2026: report⏎ 2	⏎ 3	## Brief⏎ 4	⏎ 5	A report, as a PDF at `out/state-of-ai-2026.pdf`, on the state of AI in 2026 and predictions for 2027, from the material in `sources/`.⏎ 6	Readers are people who follow the industry but have not read the sources. Every figure must come from the so…(+1707)
+    -> shell {"command":"ls -la sources/ out/ 2>/dev/null; echo \"---\"; find sources -type f | head -50"}
+    <- shell [allow, 76ms] out/:⏎total 8⏎drwxr-xr-x 2 root root 4096 Dec 10 18:20 .⏎drwx------ 6 root root 4096 Dec 10 18:20 ..⏎-rw-r--r-- 1 root root    0 Dec 10 18:20 .gitkeep⏎⏎sources/:⏎total 11080⏎drwxr-xr-x 3 root root     4096 Dec 10 18:20 .⏎drwx------ 6 root root     4096 Dec 10 18:20 ..⏎drwxr-xr-x 2 root root     4096…(+600)
+  #2 [th_1] +3.0s model 9615ms in 8375 out 490 cache 6912 stop tool_calls
+    -> shell {"command":"wc -l -c sources/openrouter-state-of-ai.txt sources/2026/*.md"}
+    <- shell [allow, 36ms]   1360  97366 sources/openrouter-state-of-ai.txt⏎   126   5845 sources/2026/newsletter-a-new-routing-engine.md⏎   135   6329 sources/2026/newsletter-cache-is-crucial.md⏎   120   5367 sources/2026/newsletter-model-half-life.md⏎   133   7188 sources/2026/newsletter-model-portfolios.md⏎   114   2790 so…(+243)
+    -> execute_js {"code":"const files = fs.read([\"sources/2026/october-2026.md\",\"sources/2026/newsletter-a-new-routing-engine.md\",\"sources/2026/newsletter-october-monthly-recap.md\",\"sources/2026/newsletter-version-lag.md\"]);\nreturn files.map((t,i)=>t.slice(0,4000));"}
+    <- execute_js [allow, 18ms] ["Source: https://openrouter.ai/data/october-2026\nFetched: 2026-12-10T14:31:55.437Z\n\nTitle: Tokens rose 37% in October | OpenRouter\n\nSkip to content\n[image: OpenRouter]\nAlpha\nSearch⌘K\n- Models\n- Rankings\n- Ori\nDocs\nChat\nPricing\nDashboard\nTalk to sales\nSign in\nSign up\nSign Up\nDash…(+1708)
+  #3 [th_1] +12.7s model 13928ms in 11356 out 670 cache 8192 stop tool_calls
+    SAY: I have the gist of two sources. Let me read the remaining sources in bulk, then build the report.
+    -> read {"path":"sources/2026/october-2026.md","offset":60}
+    <- read [allow, 7ms]  60	### Agentic cache hit rate by inference provider⏎ 61	⏎ 62	OpenRouter⏎ 63	Bubble size is agentic tokens served. Color shows the cache hit rate band.⏎ 64	Jun⏎ 65	Jul⏎ 66	Aug⏎ 67	Sep⏎ 68	Oct⏎ 69	Under 70% cache hit rate⏎ 70	70–90%⏎ 71	Over 90%⏎ 72	Source: OpenRouter. Cache hit rate is cached prompt…(+1708)
+    -> read {"path":"sources/2026/newsletter-the-token-state-of-play.md"}
+    <- read [allow, 5ms]   1	Source: https://openrouter.ai/data/newsletter/the-token-state-of-play⏎  2	Fetched: 2026-12-10T14:31:58.333Z⏎  3	⏎  4	Title: The Token State of Play - Inferred | OpenRouter⏎  5	⏎  6	Skip to content⏎  7	[image: OpenRouter]⏎  8	Alpha⏎  9	Search⌘K⏎ 10	- Models⏎ 11	- Rankings⏎ 12	- Ori⏎ 13	Docs⏎ 14	C…(+1708)
+    -> read {"path":"sources/2026/newsletter-model-half-life.md"}
+    <- read [allow, 5ms]   1	Source: https://openrouter.ai/data/newsletter/model-half-life⏎  2	Fetched: 2026-12-10T14:31:57.968Z⏎  3	⏎  4	Title: Model Half-Life - Inferred | OpenRouter⏎  5	⏎  6	Skip to content⏎  7	[image: OpenRouter]⏎  8	Alpha⏎  9	Search⌘K⏎ 10	- Models⏎ 11	- Rankings⏎ 12	- Ori⏎ 13	Docs⏎ 14	Chat⏎ 15	Pricing⏎…(+1708)
+  #4 [th_1] +26.6s model 5421ms in 20249 out 192 cache 11008 stop tool_calls
+    -> read {"path":"sources/2026/newsletter-cache-is-crucial.md"}
+    <- read [allow, 6ms]   1	Source: https://openrouter.ai/data/newsletter/cache-is-crucial⏎  2	Fetched: 2026-12-10T14:31:57.713Z⏎  3	⏎  4	Title: Cache is Crucial - Inferred | OpenRouter⏎  5	⏎  6	Skip to content⏎  7	[image: OpenRouter]⏎  8	Alpha⏎  9	Search⌘K⏎ 10	- Models⏎ 11	- Rankings⏎ 12	- Ori⏎ 13	Docs⏎ 14	Chat⏎ 15	Pricin…(+1708)
+    -> read {"path":"sources/2026/newsletter-model-portfolios.md"}
+    <- read [allow, 6ms]   1	Source: https://openrouter.ai/data/newsletter/model-portfolios⏎  2	Fetched: 2026-12-10T14:31:58.125Z⏎  3	⏎  4	Title: Model portfolios - Inferred | OpenRouter⏎  5	⏎  6	Skip to content⏎  7	[image: OpenRouter]⏎  8	Alpha⏎  9	Search⌘K⏎ 10	- Models⏎ 11	- Rankings⏎ 12	- Ori⏎ 13	Docs⏎ 14	Chat⏎ 15	Pricin…(+1708)
+    -> read {"path":"sources/2026/newsletter-version-lag.md"}
+    <- read [allow, 4ms]   1	Source: https://openrouter.ai/data/newsletter/version-lag⏎  2	Fetched: 2026-12-10T14:31:57.519Z⏎  3	⏎  4	Title: Version lag - Inferred | OpenRouter⏎  5	⏎  6	Skip to content⏎  7	[image: OpenRouter]⏎  8	Alpha⏎  9	Search⌘K⏎ 10	- Models⏎ 11	- Rankings⏎ 12	- Ori⏎ 13	Docs⏎ 14	Chat⏎ 15	Pricing⏎ 16	Dash…(+1708)
+    -> read {"path":"sources/2026/newsletter-october-monthly-recap.md"}
+    <- read [allow, 5ms]   1	Source: https://openrouter.ai/data/newsletter/october-monthly-recap⏎  2	Fetched: 2026-12-10T14:31:56.990Z⏎  3	⏎  4	Title: October monthly recap - Inferred | OpenRouter⏎  5	⏎  6	Skip to content⏎  7	[image: OpenRouter]⏎  8	Alpha⏎  9	Search⌘K⏎ 10	- Models⏎ 11	- Rankings⏎ 12	- Ori⏎ 13	Docs⏎ 14	Chat⏎…(+1708)
+  #5 [th_1] +32.1s model 30759ms in 28072 out 1892 cache 19968 stop tool_calls
+    SAY: I have the newsletters. Now let me pull key figures from the State of AI PDF text before writing the report.
+    -> execute_js {"code":"const t = fs.read(\"sources/openrouter-state-of-ai.txt\");\nconst lines = t.split(\"\\n\");\n// return first 120 lines and lines with % or $ or trillion to orient\nconst key = lines.filter(l => /\\d/.test(l) && /(%|trillion|\\$|x |T tokens|million|billion)/.test(l)).slice(0, 120);\nreturn {…(+99)
+    <- execute_js [allow, 17ms] {"head":"Source: https://openrouter.ai/assets/State-of-AI.pdf\nFetched: 2026-12-10T14:31:54.757Z\n\n                                State of AI:\n          An Empirical 100 Trillion Token Study with OpenRouter\nMalika Aubakirova∗† , Alex Atallah‡ , Chris Clark‡ , Justin Summerville‡ , and Anjney Mid…(+1708)
+  #6 [th_1] +62.9s model 5284ms in 31783 out 226 cache 27904 stop tool_calls
+    -> execute_js {"code":"const t = fs.read(\"sources/openrouter-state-of-ai.txt\");\nconst lines = t.split(\"\\n\");\nconst pats = [/agentic/i, /retention/i, /Glass Slipper/i, /roleplay/i, /reasoning/i, /turns|sequence length/i, /100 trillion|100T/];\nconst out = {};\nfor (const p of pats) {\n  out[p.source] = line…(+102)
+    <- execute_js [allow, 32ms] {"agentic":"4     The Rise of Agentic Inference\n\f4.5    Implications: Agentic Inference Is the New Default\n    3. Agents vs Humans: The Rise of Agentic Inference. LLM usage is shifting from single-turn","retention":"7     Analysis of LLM User Retention\nThis collection of retention charts (Figure…(+1708)
+  #7 [th_1] +68.2s model 219526ms in 32940 out 14517 cache 31232 stop tool_calls
+    SAY: I have the source figures I need. Now I'll write the report build script (ReportLab) with four data charts, then render and inspect the PDF.
+    -> write {"path":"build_report.py","content":"#!/usr/bin/env python3\n\"\"\"Build out/state-of-ai-2026.pdf: State of AI 2026 + predictions for 2027.\n\nEvery figure in the report comes from the material in sources/ (OpenRouter\ndata pages, Inferred newsletters, and the State of AI study). Charts are\ndrawn d…(+1708)
+    <- write [allow, 710ms] Created build_report.py (698 lines).⏎⏎<hook-context>⏎diagnostics for build_report.py: 1 introduced, 0 resolved; 1 error in the file now⏎introduced: 265:9 error reportArgumentType Argument of type "list[ListItem]" cannot be assigned to parameter "flowables" of type "Iterable[_NestedFlowable]" in func…(+31)
+  #8 [th_1] +288.5s model 8202ms in 47609 out 199 cache 32512 stop tool_calls
+    SAY: The diagnostic is a stub-typing nit on `ListFlowable`; runtime is fine. Let me build the PDF first and get a passing check, then fix and polish.
+    -> shell {"command":"python3 build_report.py && pdfinfo out/state-of-ai-2026.pdf | head -15","timeoutMs":120000}
+    <- shell [allow, 197ms] wrote out/state-of-ai-2026.pdf⏎Title:           State of AI 2026 and Predictions for 2027⏎Subject:         (unspecified)⏎Keywords:        ⏎Author:          Compiled from OpenRouter sources⏎Creator:         (unspecified)⏎Producer:        ReportLab PDF Library - (opensource)⏎CreationDate:    Thu Dec 1…(+225)
+  #9 [th_1] +296.9s model 26441ms in 47984 out 233 cache 47104 stop tool_calls
+    SAY: The PDF builds and `pdfinfo` works. Let me record the check, render the pages, and look at them.
+    -> verify {"checks":["build"]}
+    <- verify [allow, 69ms] build: passed (exit 0) — E1.
+    -> shell {"command":"mkdir -p /tmp/render && pdftoppm -png -r 72 out/state-of-ai-2026.pdf /tmp/render/page && ls /tmp/render/ && pdfinfo out/state-of-ai-2026.pdf | grep -E \"Pages|Page size|File size\""}
+    <- shell [allow, 229ms] page-1.png⏎page-2.png⏎page-3.png⏎page-4.png⏎page-5.png⏎page-6.png⏎page-7.png⏎Pages:           7⏎Page size:       595.276 x 841.89 pts (A4)⏎File size:       22866 bytes⏎⏎exit 0 in 202 ms
+  #10 [th_1] +323.7s model 5403ms in 48327 out 149 cache 47360 stop tool_calls
+    SAY: Build check passes (7 pages). Now let me look at the rendered pages to check the layout.
+    -> read {"path":"/tmp/render/page-1.png"}
+    <- read [allow, failed, 4ms] /tmp/render/page-1.png is outside the project root.
+    -> read {"path":"/tmp/render/page-2.png"}
+    <- read [allow, failed, 2ms] /tmp/render/page-2.png is outside the project root.
+    -> read {"path":"/tmp/render/page-3.png"}
+    <- read [allow, failed, 2ms] /tmp/render/page-3.png is outside the project root.
+  #11 [th_1] +329.1s model 4008ms in 48572 out 128 cache 47616 stop tool_calls
+    SAY: The read tool only sees project paths — I'll render pages inside the project and inspect them there.
+    -> shell {"command":"mkdir -p .render && pdftoppm -png -r 72 out/state-of-ai-2026.pdf .render/page && ls .render/"}
+    <- shell [allow, 219ms] page-1.png⏎page-2.png⏎page-3.png⏎page-4.png⏎page-5.png⏎page-6.png⏎page-7.png⏎⏎exit 0 in 164 ms
+  #12 [th_1] +333.4s model 5416ms in 48751 out 124 cache 47872 stop tool_calls
+    SAY: Let me inspect the rendered pages and fix the typing nit in `build_report.py`.
+    -> read {"path":".render/page-1.png"}
+    <- read [allow, 37ms] .render/page-1.png: PNG image, 596x842 px, 51982 bytes. Shown to you as img1 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-2.png"}
+    <- read [allow, 5ms] .render/page-2.png: PNG image, 596x842 px, 187101 bytes. Shown to you as img2 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-3.png"}
+    <- read [allow, 5ms] .render/page-3.png: PNG image, 596x842 px, 104331 bytes. Shown to you as img3 in <images> after the tool results (sent as it is, 596x842 px).
+  #13 [th_1] +338.9s model 21454ms in 50551 out 813 cache 0 stop tool_calls
+    SAY: Pages 1–3 look good. Let me check the remaining pages before polishing.
+    -> read {"path":".render/page-4.png"}
+    <- read [allow, 7ms] .render/page-4.png: PNG image, 596x842 px, 145222 bytes. Shown to you as img4 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-5.png"}
+    <- read [allow, 6ms] .render/page-5.png: PNG image, 596x842 px, 103692 bytes. Shown to you as img5 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-6.png"}
+    <- read [allow, 6ms] .render/page-6.png: PNG image, 596x842 px, 148902 bytes. Shown to you as img6 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-7.png"}
+    <- read [allow, 5ms] .render/page-7.png: PNG image, 596x842 px, 137598 bytes. Shown to you as img7 in <images> after the tool results (sent as it is, 596x842 px).
+  #14 [th_1] +360.4s model 60922ms in 52125 out 2785 cache 40960 stop tool_calls
+    SAY: Pages look good overall, but page 4 has text overlapping a chart footnote, the chart y-labels show awkward decimals, and there's a typing error in `bullets()`. Fixing all three now.
+    -> edit {"path":"build_report.py","edits":[{"old":"            c.setFillColor(MUTED)\n            c.drawRightString(left - 3, y - 2.5, fmt(round(v, 2), self.unit))\n        n = len(self.groups)","new":"            c.setFillColor(MUTED)\n            c.drawRightString(left - 3, y - 2.5, f\"{round(v, 2):g}{sel…(+1707)
+    <- edit [allow, failed, 39ms] build_report.py: not changed. Edit 6 of 6: `old` was not found in build_report.py after the edits before it. It must match exactly, including whitespace. None of the edits to this file were applied.
+  #15 [th_1] +421.4s model 102759ms in 55009 out 5668 cache 49152 stop tool_calls
+    SAY: The edit failed atomically because the import line didn't match (no leading indent). From the renders I also see two layout bugs: chart footnotes/legends collide (page 4) and y-labels show `95.0%`-style decimals. Fixing all of it now.
+    -> edit {"edits":[{"old":"from reportlab.platypus import (\n    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\n    KeepTogether, PageBreak, ListFlowable, ListItem,\n)","new":"from reportlab.platypus import (\n    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,\n    Ke…(+1708)
+    <- edit [allow, 483ms] Edited build_report.py at line 15, line 81, line 113, line 139, line 149, line 197, line 263, line 330, line 368.⏎--- a/build_report.py⏎+++ b/build_report.py⏎@@ -15,5 +15,5 @@⏎ from reportlab.platypus import (⏎     BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Flowable,⏎-    KeepTogether,…(+1708)
+  #16 [th_1] +524.6s model 65650ms in 61652 out 3452 cache 49152 stop tool_calls
+    SAY: The renders show two layout bugs to fix: PredBox titles overlap the "PREDICTION" label (pages 6–7), and chart footnotes/legends collide with captions (page 4). My chart edits are in; now fixing PredBox geometry, then rebuilding and re-inspecting.
+    -> edit {"path":"build_report.py","edits":[{"old":"    def wrap(self, aW, aH):\n        self.width = aW\n        w1, h1 = self.tpara.wrap(aW - 20, aH)\n        w2, h2 = self.para.wrap(aW - 20, aH)\n        self.height = h1 + h2 + 26\n        return aW, self.height\n\n    def draw(self):\n        c = self.ca…(+1125)
+    <- edit [allow, 418ms] Edited build_report.py at line 243.⏎--- a/build_report.py⏎+++ b/build_report.py⏎@@ -245,5 +245,6 @@⏎         w1, h1 = self.tpara.wrap(aW - 20, aH)⏎         w2, h2 = self.para.wrap(aW - 20, aH)⏎-        self.height = h1 + h2 + 26⏎+        self.h1, self.h2 = h1, h2⏎+        self.height = h1 + h2 + 34⏎…(+305)
+  #17 [th_1] +590.7s model 53561ms in 65347 out 2486 cache 57344 stop tool_calls
+    SAY: The earlier renders show the bugs I just fixed (PredBox label overlap, chart footnote collisions, decimal y-labels). Rebuilding and re-rendering to confirm.
+    -> shell {"command":"python3 build_report.py && pdftoppm -png -r 72 out/state-of-ai-2026.pdf .render/page && pdfinfo out/state-of-ai-2026.pdf | grep Pages"}
+    <- shell [allow, 356ms] wrote out/state-of-ai-2026.pdf⏎Pages:           7⏎⏎exit 0 in 302 ms
+  #18 [th_1] +644.7s model 43156ms in 67867 out 1876 cache 57344 stop tool_calls
+    SAY: The injected images are the pre-fix renders — they show exactly the bugs I fixed (footnote/caption overlap on page 4, legend colliding with the note, `PREDICTION` label overlapping titles on pages 6–7). The PDF was already rebuilt after those fixes; let me look at the new pages.
+    -> read {"path":".render/page-3.png"}
+    <- read [allow, 6ms] .render/page-3.png: PNG image, 596x842 px, 103835 bytes. Shown to you as img8 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-4.png"}
+    <- read [allow, 5ms] .render/page-4.png: PNG image, 596x842 px, 144590 bytes. Shown to you as img9 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-6.png"}
+    <- read [allow, 4ms] .render/page-6.png: PNG image, 596x842 px, 149745 bytes. Shown to you as img10 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-7.png"}
+    <- read [allow, 6ms] .render/page-7.png: PNG image, 596x842 px, 137908 bytes. Shown to you as img11 in <images> after the tool results (sent as it is, 596x842 px).
+  #19 [th_1] +687.9s model 31769ms in 70000 out 908 cache 65536 stop tool_calls
+    SAY: The post-fix pages look right: prediction boxes now have clean `PREDICTION` labels, chart footnotes and legends no longer collide. Let me confirm page 2 (the bullets were re-implemented) and page 5, then re-record the check.
+    -> read {"path":".render/page-2.png"}
+    <- read [allow, 6ms] .render/page-2.png: PNG image, 596x842 px, 186214 bytes. Shown to you as img12 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-5.png"}
+    <- read [allow, 5ms] .render/page-5.png: PNG image, 596x842 px, 103692 bytes. Shown to you as img13 in <images> after the tool results (sent as it is, 596x842 px).
+  #20 [th_1] +719.7s model 24126ms in 71042 out 1011 cache 65536 stop tool_calls
+    SAY: Pages 2, 5, 6, 7 look clean. Let me re-check the two chart pages (they've changed since I last saw them) and record fresh evidence for the build check.
+    -> read {"path":".render/page-3.png"}
+    <- read [allow, 5ms] .render/page-3.png: PNG image, 596x842 px, 103835 bytes. Shown to you as img14 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-4.png"}
+    <- read [allow, 6ms] .render/page-4.png: PNG image, 596x842 px, 144590 bytes. Shown to you as img15 in <images> after the tool results (sent as it is, 596x842 px).
+    -> verify {"checks":["build"]}
+    <- verify [allow, 66ms] build: passed (exit 0) — E2.
+  #21 [th_1] +743.9s model 23100ms in 72200 out 1125 cache 65536 stop tool_calls
+    SAY: The chart pages are clean now — footnotes, legends and axis labels all sit correctly. The ledger's focus includes pages 6–7, which I fixed after their last render; let me confirm those and the cover in the current build.
+    -> read {"path":".render/page-6.png"}
+    <- read [allow, 6ms] .render/page-6.png: PNG image, 596x842 px, 149745 bytes. Shown to you as img16 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-7.png"}
+    <- read [allow, 4ms] .render/page-7.png: PNG image, 596x842 px, 137908 bytes. Shown to you as img17 in <images> after the tool results (sent as it is, 596x842 px).
+    -> read {"path":".render/page-1.png"}
+    <- read [allow, 4ms] .render/page-1.png: PNG image, 596x842 px, 51982 bytes. Shown to you as img18 in <images> after the tool results (sent as it is, 596x842 px).
+  #22 [th_1] +767.1s model 56584ms in 73518 out 3042 cache 68736 stop stop
+    SAY: The report is complete and verified. Final state:⏎⏎**Deliverable:** `out/state-of-ai-2026.pdf` (7 pages, A4) — `build: passed` (E2), rebuilt by `build_report.py` (ReportLab, checked in; no installs needed).⏎⏎**Structure**⏎- **Cover + executive summary** (page 2): seven bullets covering the 790T-toke…(+1707)
+  RESULT solved true; wall 823152ms; model calls 22; tool calls 44 (3 refused, 1 failed); gate rounds 0
+  details: {"studio":{"schema":"lether-bench/studio-check","task":"studio-report","acceptable":true,"checks":[{"id":"pdf-exists","hard":true,"passed":true,"evidence":"out/state-of-ai-2026.pdf, 22727 bytes"},{"id":"parses","hard":true,"passed":true,"evidence":"pypdf read 7 pages; pdftotext read 19727 characters"},{"id":"pages","hard":true,"passed":true,"evidence":"7 pages (wanted 4 to 40)"},{"id":"words","hard":true,"passed":true,"evidence":"3269 words of extractable text (wanted at least 1200)"},{"id":"executive-summary","hard":true,"passed":true,"evidence":"heading \"Executive summary\""},{"id":"part-2026","hard":true,"passed":true,"evidence":"1162 words outside the predictions part, mentioning 2026 27 times (wanted at least 500 words and 3 mentions)"},{"id":"part-2027-predictions","hard":true,"passed":true,"evidence":"\"State of AI 2026 & Predictions for 2027\", 2107 words (wanted at least 120)"},{"id":"charts","hard":true,"passed":true,"evidence":"2 charts detected (p3 bars, p4 bars); wanted at least 2"},{"id":"grounding-body","hard":false,"passed":true,"evidence":"50/51 figures outside the predictions part are in the sources (98%); not found: 95%","score":0.9803921568627451},{"id":"grounding-predictions","hard":false,"passed":null,"evidence":"143/154 figures in the predictions part are in the sources (93%); predictions may introduce new numbers","score":0.9285714285714286},{"id":"labelled-predictions","hard":false,"passed":true,"evidence":"the word \"prediction\" appears 8 times in the predictions part"},{"id":"sources-note","hard":false,"passed":true,"evidence":"heading \"3. Sources and method\""},{"id":"fonts-embedded","hard":false,"passed":true,"evidence":"5 fonts; every non-standard font is embedded; standard 14 fonts not embedded (viewers substitute them): Helvetica, Helvetica-Bold, Helvetica-Oblique, Symbol, Courier"},{"id":"glyphs","hard":false,"passed":false,"evidence":"characters likely drawn as boxes or missing: U+2192 U+2265"},{"id":"blank-pages","hard":false,"passed":true,"evidence":"no page under 0.3% ink"},{"id":"text-inside-page","hard":false,"passed":true,"evidence":"no word reaches past a page edge"}],"grounding":{"body":{"total":51,"matched":50,"share":0.9803921568627451,"unmatched":["95%"],"examples":[{"claim":"790 trillion","source":"790 trillion"},{"claim":"37%","source":"37%"},{"claim":"25x","source":"25x"},{"claim":"250x","source":"250x"},{"claim":"0.5T","source":"0.5 trillion"},{"claim":"128.4T","source":"128.4 trillion"},{"claim":"76%","source":"76%"},{"claim":"600T","source":"600T"}]},"predictions":{"total":154,"matched":143,"share":0.9285714285714286,"unmatched":["105%","78.8%","52.5%","26.2%","95%","71.25%","47.5%","23.75%","2025%","2025%","95%"],"examples":[{"claim":"$1.21","source":"$1.21"},{"claim":"$0.52","source":"$0.52"},{"claim":"$0.28","source":"$0.28"},{"claim":"$0.084","source":"$0.084"},{"claim":"57%","source":"57%"},{"claim":"70%","source":"70%"},{"claim":"4.3x","source":"4.3x"},{"claim":"6.2x","source":"6.2x"}]}},"facts":{"bytes":22727,"pages":7,"words":3269,"parts":{"bodyWords":1162,"mentions2026":27,"predictionsHeading":"State of AI 2026 & Predictions for 2027","predictionWords":2107,"labelledPredictions":8,"summaryHeading":"Executive summary","sourcesHeading":"3. Sources and method"},"charts":[{"page":3,"kinds":["bars"],"source":"vector","bbox":[91,443.4,542.3,521.8]},{"page":4,"kinds":["bars"],"source":"vector","bbox":[91,454.1,542.3,532.2]}],"chartPages":[3,4],"fonts":[{"name":"Helvetica","type":"Type 1","embedded":false,"standard14":true},{"name":"Helvetica-Bold","type":"Type 1","embedded":false,"standard14":true},{"name":"Helvetica-Oblique","type":"Type 1","embedded":false,"standard14":true},{"name":"Symbol","type":"Type 1","embedded":false,"standard14":true},{"name":"Courier","type":"Type 1","embedded":false,"standard14":true}],"ink":[0.0474,0.1779,0.1065,0.1794,0.1037,0.2073,0.1432]},"images":{"text":"text.txt","pages":["pages/page-1.jpg","pages/page-2.jpg","pages/page-3.jpg","pages/page-4.jpg","pages/page-5.jpg","pages/page-6.jpg","pages/page-7.jpg"],"thumbs":["thumbs/page-1.jpg","thumbs/page-2.jpg","thumbs/page-3.jpg","thumbs/page-4.jpg","thumbs/page-5.jpg","thumbs/page-6.jpg","thumbs/page-7.jpg"]},"missingTools":[]},"made":{"files":[".render/page-1.png",".render/page-2.png",".render/page-3.png",".render/page-4.png",".render/page-5.png",".render/page-6.png",".render/page-7.png","build_report.py","out/state-of-ai-2026.pdf"],"signals":{"reportlab":["build_report.py"],"output-path":["build_report.py"]}}}
+  answer: The report is complete and verified. Final state:⏎⏎**Deliverable:** `out/state-of-ai-2026.pdf` (7 pages, A4) — `build: passed` (E2), rebuilt by `build_report.py` (ReportLab, checked in; no installs needed).⏎⏎**Structure**⏎- **Cover + executive summary** (page 2): seven bullets covering the 790T-token October (25× January), agents taking 76% of tokens, the 57–70% price collapse, the cache shift (44% → 90%+ median hit rates), open weights winning tokens (~70%+) but ~25% of spend, portfolio churn, and the headline 2027 forecasts.⏎- **Section 1 — the state of AI in 2026** (pages 2–5): volume growt…(+1401)

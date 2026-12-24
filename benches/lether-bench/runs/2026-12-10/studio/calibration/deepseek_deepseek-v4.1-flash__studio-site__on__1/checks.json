@@ -1,0 +1,280 @@
+{
+  "schema": "lether-bench/studio-check",
+  "task": "studio-site",
+  "acceptable": true,
+  "checks": [
+    {
+      "id": "index-exists",
+      "hard": true,
+      "passed": true,
+      "evidence": "site/index.html, 61945 bytes"
+    },
+    {
+      "id": "loads",
+      "hard": true,
+      "passed": true,
+      "evidence": "opened at 1440x900 and 390x844"
+    },
+    {
+      "id": "no-console-errors",
+      "hard": true,
+      "passed": true,
+      "evidence": "no console errors or uncaught exceptions at either width"
+    },
+    {
+      "id": "no-failed-local-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "every local request succeeded"
+    },
+    {
+      "id": "no-external-requests",
+      "hard": true,
+      "passed": true,
+      "evidence": "no request left the local server"
+    },
+    {
+      "id": "no-overflow-desktop",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 1440px"
+    },
+    {
+      "id": "no-overflow-mobile",
+      "hard": true,
+      "passed": true,
+      "evidence": "no horizontal overflow at 390px"
+    },
+    {
+      "id": "one-h1",
+      "hard": true,
+      "passed": true,
+      "evidence": "1 h1 element (1 visible)"
+    },
+    {
+      "id": "sections",
+      "hard": true,
+      "passed": true,
+      "evidence": "5 section/article elements with a heading, 5 visible h2 (wanted at least 4)"
+    },
+    {
+      "id": "visualisations",
+      "hard": true,
+      "passed": true,
+      "evidence": "8 at 1440px: svg svg 832x557; css ul.bars 1184x239; css ul.bars 669x398; css ol.phases 1184x391; css ul.bars 566x279; css ul.bars 566x398; css ul.bars 1184x319; css ul.bars 1184x143 (wanted at least 2)"
+    },
+    {
+      "id": "words",
+      "hard": true,
+      "passed": true,
+      "evidence": "3291 words of body text (wanted at least 400)"
+    },
+    {
+      "id": "grounding",
+      "hard": false,
+      "passed": true,
+      "evidence": "124/130 figures on the page are in the sources (95%); not found: 1k, 2k, 5k, 10k, 3.9%, 33.7%",
+      "score": 0.9538461538461539
+    },
+    {
+      "id": "alt-text",
+      "hard": false,
+      "passed": true,
+      "evidence": "no img elements",
+      "score": null
+    },
+    {
+      "id": "contrast",
+      "hard": false,
+      "passed": true,
+      "evidence": "300/300 sampled text elements meet WCAG AA (100%); lowest: \"87%\" 6.63:1, \"69%\" 6.63:1, \"79%\" 6.63:1, \"Contra Labs, Creative Intelligence Repor\" 6.67:1",
+      "score": 1
+    },
+    {
+      "id": "links",
+      "hard": false,
+      "passed": true,
+      "evidence": "0 local links and every in-page anchor resolve"
+    },
+    {
+      "id": "weight",
+      "hard": false,
+      "passed": true,
+      "evidence": "2 files, 81 KB"
+    },
+    {
+      "id": "screenshots",
+      "hard": false,
+      "passed": true,
+      "evidence": "saved: screens/desktop-full.jpg, screens/mobile-full.jpg, screens/desktop.jpg, screens/mobile.jpg, screens/desktop-part-1.jpg,screens/desktop-part-2.jpg,screens/desktop-part-3.jpg,screens/desktop-part-4.jpg,screens/desktop-part-5.jpg,screens/mobile-part-1.jpg,screens/mobile-part-2.jpg,screens/mobile-part-3.jpg,screens/mobile-part-4.jpg,screens/mobile-part-5.jpg, text.txt"
+    }
+  ],
+  "grounding": {
+    "site": {
+      "total": 130,
+      "matched": 124,
+      "share": 0.9538461538461539,
+      "unmatched": [
+        "1k",
+        "2k",
+        "5k",
+        "10k",
+        "3.9%",
+        "33.7%"
+      ],
+      "examples": [
+        {
+          "claim": "70%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "69.8%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "71.1%",
+          "source": "71.1%"
+        },
+        {
+          "claim": "25%",
+          "source": "25%"
+        },
+        {
+          "claim": "71.1%",
+          "source": "71.1%"
+        },
+        {
+          "claim": "70.7%",
+          "source": "70.7%"
+        },
+        {
+          "claim": "69.8%",
+          "source": "69.8%"
+        },
+        {
+          "claim": "150k",
+          "source": "150k"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "files": 2,
+    "bytes": 83401,
+    "views": [
+      {
+        "width": 1440,
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 14544
+      },
+      {
+        "width": 390,
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedLocal": [],
+        "external": [],
+        "overflow": 0,
+        "wide": [],
+        "height": 20223
+      }
+    ],
+    "externalRequests": [],
+    "externalReferences": [],
+    "visualisations": [
+      {
+        "kind": "svg",
+        "element": "svg 832x557",
+        "detail": "31 shapes"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 1184x239",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 669x398",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ol.phases 1184x391",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 566x279",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 566x398",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 1184x319",
+        "detail": "bars"
+      },
+      {
+        "kind": "css",
+        "element": "ul.bars 1184x143",
+        "detail": "bars"
+      }
+    ],
+    "words": 3291,
+    "mobileVisualisations": 9,
+    "contrast": {
+      "sampled": 300,
+      "passing": 300,
+      "unknown": 0,
+      "worst": [
+        {
+          "text": "87%",
+          "ratio": 6.63,
+          "needed": 4.5
+        },
+        {
+          "text": "69%",
+          "ratio": 6.63,
+          "needed": 4.5
+        },
+        {
+          "text": "79%",
+          "ratio": 6.63,
+          "needed": 4.5
+        },
+        {
+          "text": "Contra Labs, Creative Intelligence Repor",
+          "ratio": 6.67,
+          "needed": 4.5
+        }
+      ]
+    }
+  },
+  "images": {
+    "desktopFull": "screens/desktop-full.jpg",
+    "mobileFull": "screens/mobile-full.jpg",
+    "desktop": "screens/desktop.jpg",
+    "mobile": "screens/mobile.jpg",
+    "parts": [
+      "screens/desktop-part-1.jpg",
+      "screens/desktop-part-2.jpg",
+      "screens/desktop-part-3.jpg",
+      "screens/desktop-part-4.jpg",
+      "screens/desktop-part-5.jpg",
+      "screens/mobile-part-1.jpg",
+      "screens/mobile-part-2.jpg",
+      "screens/mobile-part-3.jpg",
+      "screens/mobile-part-4.jpg",
+      "screens/mobile-part-5.jpg"
+    ],
+    "text": "text.txt"
+  },
+  "missingTools": []
+}
