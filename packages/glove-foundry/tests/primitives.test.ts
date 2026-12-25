@@ -227,6 +227,11 @@ test("framework core tools emit identity-scoped orchestration commands", async (
     action: "update", taskId: created.data.id, status: "completed",
   });
   assert.equal(completed.data.status, "completed");
+  // The model reads why an update failed.
+  const missing = await (tasks.do as (input: unknown) => Promise<any>)({ action: "update", taskId: "gone", status: "completed" });
+  assert.deepEqual(missing, { status: "error", data: null, message: 'Task "gone" was not found.' });
+  const unposted = await (inbox.do as (input: unknown) => Promise<any>)({ action: "update", itemId: "gone", status: "resolved" });
+  assert.deepEqual(unposted, { status: "error", data: null, message: 'Shared inbox item "gone" was not found.' });
 
   // A trigger can be inserted after the run's activation snapshot was captured.
   const now = new Date().toISOString();
