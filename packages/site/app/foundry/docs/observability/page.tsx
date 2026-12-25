@@ -371,9 +371,9 @@ assert.equal((started?.data as { to: string }).to, "coder");`} />
       <table>
         <thead><tr><th>Category</th><th>Typical types</th></tr></thead>
         <tbody>
-          <tr><td><code>run</code></td><td><code>run.dispatched</code>, <code>run.started</code>, <code>run.completed</code>, <code>run.failed</code>, <code>run.cancelled</code>, <code>run.retry</code>, <code>run.timeout</code></td></tr>
-          <tr><td><code>model</code></td><td><code>agent.model_request</code>, <code>agent.model_request_end</code>, <code>agent.text_delta</code>, <code>agent.model_response</code>, <code>agent.model_response_complete</code>, <code>agent.token_consumption</code></td></tr>
-          <tr><td><code>tool</code></td><td><code>agent.tool_use</code>, <code>agent.tool_use_result</code></td></tr>
+          <tr><td><code>run</code></td><td><code>run.dispatched</code>, <code>run.started</code>, <code>run.completed</code>, <code>run.failed</code>, <code>run.cancelled</code>, <code>run.retry</code>, <code>run.timeout</code>. Their <code>data</code> names the run&apos;s <code>agentId</code> and <code>conversationId</code></td></tr>
+          <tr><td><code>model</code></td><td><code>agent.model_request</code>, <code>agent.model_request_end</code>, <code>agent.model_request_retry</code>, <code>agent.model_response_incomplete</code>, <code>agent.text_delta</code>, <code>agent.model_response</code>, <code>agent.model_response_complete</code>, <code>agent.token_consumption</code></td></tr>
+          <tr><td><code>tool</code></td><td><code>agent.tool_use</code>, <code>agent.tool_use_result</code>, <code>agent.tool_use_refused</code></td></tr>
           <tr><td><code>agent</code></td><td><code>agent.instance.created</code>, <code>agent.instance.configured</code>, <code>conversation.created</code>, <code>conversation.updated</code></td></tr>
           <tr><td><code>application</code></td><td><code>installation.installed</code>, <code>transmission.dispatched</code>, <code>transmission.outbound.delivered</code>, playbook subscription changes</td></tr>
           <tr><td><code>activation</code></td><td><code>scheduled-action.created</code>, <code>…paused</code>, <code>…resumed</code>, <code>…cancelled</code></td></tr>

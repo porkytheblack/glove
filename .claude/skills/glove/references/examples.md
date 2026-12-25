@@ -1301,12 +1301,12 @@ await planner.processRequest("Find a worker and ask them to summarise the latest
 // → resolved InboxItem in worker's store (tag: mesh:from:planner)
 
 await worker.processRequest("Check your inbox and respond to any waiting messages.");
-// worker sees the [Inbox: 1 item(s) resolved] banner with the message body
+// worker sees an <inbox status="resolved" count="1"> block with the message body
 // → calls glove_mesh_send_message({ to: "planner", content: "...", in_reply_to: <id> })
 //   (reply implies ack, so planner's pending item resolves)
 
 await planner.processRequest("Continue.");
-// planner sees the resolved [Inbox: ...] banner with worker's reply
+// planner sees the resolved <inbox> block with worker's reply
 ```
 
 **Key contract points:**

@@ -125,7 +125,7 @@ subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
 function), subscribers, layers, calls, schedules, playbooks, mesh,
 workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
 spawn(agent, ctx, message), run(agent, ctx), delegates, durableSubagents,
-answerWaitMs, eventDelivery, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
+answerWaitMs, eventDelivery, eventFormatter, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
 accountSessions.
 Resolvers run once per run; resolve model / maxTurns / compactionLimit /
 compactionInstructions to a sync function to decide per model request
@@ -146,7 +146,8 @@ eventTurn, onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
 goals/facts/forms handles — but not activations, store or controls (use ctx.emit
 instead of controls.emit there). A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
-normal loop.
+normal loop. ctx.defaultRun(note, { from: "host" }) sends the agent back with a note
+of your own, such as failing checks: it is not taken for the person's words.
 
 ## 5. Catalogue vs installation (most common mistake)
 

@@ -481,6 +481,7 @@ const handle = await foundry.send(support.id, conversation.id, [
         <code>server.messageBodyBytes</code> in <code>foundry.config.ts</code> (an integer from
         1 048 576 to 134 217 728) to accept larger base64 media. The raised limit applies only
         to message-bearing endpoints: <code>POST /api/conversations/:id/messages</code>,{" "}
+        <code>POST /api/events</code>,{" "}
         <code>/api/runs/:id/steer</code>, <code>/v1/chat/completions</code>,{" "}
         <code>/v1/responses</code>, <code>/v1/runs</code> and <code>/v1/runs/:id/steer</code>.
         Everything else, including <code>/api/agents/:route/runs</code>, stays at 1 MB.
@@ -566,6 +567,13 @@ await runtime.stop();`} />
         separate managed execution daemon, not in this process; see{" "}
         <Link href="/foundry/docs/browser-and-sandbox">Browser &amp; sandbox</Link> for the
         execution model.
+      </p>
+      <p>
+        To mount Foundry inside an HTTP server you already run, skip <code>listen()</code> and
+        pass each request to <code>server.handleRequest(request, response)</code>;{" "}
+        <code>server.close()</code> still ends the event streams it opened. The check in{" "}
+        <code>listen()</code> does not run there, so set <code>requestAuthorization</code> or
+        guard the route yourself.
       </p>
     </article>
   );

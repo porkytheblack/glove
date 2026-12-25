@@ -246,7 +246,7 @@ curl -s -X POST http://127.0.0.1:4141/v1/approvals/APPROVAL_ID \\
   },
 });`} />
       <ol>
-        <li><strong>The run waits</strong> <code>waitMs</code>. A decision in that time works as above.</li>
+        <li><strong>The run waits</strong> <code>waitMs</code>. A decision in that time works as above. The wait also ends shortly before the run&apos;s own time limit (<code>runTimeoutMs</code>), so a run close to it suspends instead of timing out.</li>
         <li><strong>The run suspends.</strong> The turn stops at the waiting call. Calls the model made before it in the same step keep their results; no result is recorded for the waiting call or any after it. The run ends with <code>status: &quot;suspended&quot;</code> and <code>{'suspension: { kind: "approval", approvalId, toolName }'}</code>, and the conversation is free for new messages.</li>
         <li><strong>The approval waits</strong> until it is decided or <code>expiresAfterMs</code> passes. A restart changes nothing.</li>
         <li><strong>The decision resumes it.</strong> Foundry hands the decision to the conversation as a durable event, and the run that takes it carries on from the waiting call: approved, the call runs and its real result is saved; denied, it is refused. Then the turn continues as if it had never stopped. The approval records <code>resumedAt</code> and <code>resumeRunId</code>.</li>

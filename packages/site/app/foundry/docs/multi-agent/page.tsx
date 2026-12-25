@@ -305,7 +305,7 @@ export default defineAgent({
           <tr><td><code>durable</code></td><td><code>false</code>: a fresh child store per invocation via the parent store&apos;s <code>createSubAgentStore</code>. <code>true</code>: the same child store for that name, so history carries over between invocations.</td></tr>
           <tr><td><code>serverMode</code></td><td>The parent&apos;s.</td></tr>
           <tr><td><code>compactionInstructions</code></td><td>&ldquo;Preserve the &lt;name&gt; subagent&apos;s findings and unresolved work.&rdquo;</td></tr>
-          <tr><td><code>maxRetries</code>, <code>maxConsecutiveErrors</code>, <code>compactionLimit</code>, <code>maxTurns</code>, <code>enableToolResultSummary</code></td><td>Glove defaults.</td></tr>
+          <tr><td><code>maxRetries</code>, <code>maxConsecutiveErrors</code>, <code>compactionLimit</code>, <code>maxTurns</code>, <code>enableToolResultSummary</code></td><td>Glove defaults. Glove does not read <code>maxConsecutiveErrors</code> today.</td></tr>
           <tr><td><code>hooks</code>, <code>skills</code>, <code>subagents</code></td><td>Mounted on the child.</td></tr>
           <tr><td><code>layers</code>, <code>subscribers</code></td><td>Mounted on the child when it is invoked (layers accept <code>configureLayer(layer, config)</code>) and disposed when its request ends. They get the same synthetic context as <code>configure</code>.</td></tr>
           <tr><td><code>configure(context)</code></td><td>Runs after the child is built and its layers and subscribers are mounted. Its context is synthetic: <code>conversationId</code> and <code>runId</code> are <code>subagent:&lt;name&gt;</code>, <code>workspaceId</code> is <code>&quot;subagent&quot;</code>, <code>emit</code> is a no-op.</td></tr>

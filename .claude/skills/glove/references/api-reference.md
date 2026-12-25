@@ -32,11 +32,15 @@ const agent = new Glove({
   systemPrompt: string,                   // Required — system instructions
   serverMode?: boolean,                   // Canonical "I am headless" flag — drives default permission gating + MCP discovery policy. Default: false.
   maxRetries?: number,                    // Tool retry limit (default: 3)
-  maxConsecutiveErrors?: number,          // Reserved
+  modelRetries?: number | { retries?, delayMs? }, // Resend a model request that failed on a transient error (dropped connection
+                                          // or stream, 408, 429, 5xx). Default 2, after 1 s then 2 s; 0 = off. → model_request_retry
+  maxContinuations?: number,              // Send the model back when its reply hit the output token limit or was empty.
+                                          // Default 2 per request; 0 = end the turn with it. → model_response_incomplete
+  maxConsecutiveErrors?: number,          // Accepted, never read: no effect
   compaction_config: {                    // Required — or a sync function returning this, read each time a setting is used
     compaction_instructions: string,      // Summarization prompt
     max_turns?: number,                   // Turn limit (default: 120)
-    compaction_context_limit?: number,    // Token threshold (default: 100k)
+    compaction_context_limit?: number,    // How full the context may get: the latest request's prompt + reply (default: 100k)
   },
   toolCallIds?: ToolCallIdAdapter,        // Where tool call uids come from (else store.newToolCallUid, else random)
   actor?: ToolCallActor | ((call) => ToolCallActor | undefined), // Who each call runs for → call.actor (multiplayer)
@@ -66,6 +70,9 @@ const agent = new Glove({
                                 // (used by subagent factories that derive a store via parentStore.createSubAgentStore).
 
 await agent.processRequest("Hello", abortSignal?);  // Also accepts ContentPart[]. Turns queue: one runs at a time.
+await agent.processRequest(note, abortSignal?, { from: "host" }); // Your app's own request (e.g. "the checks failed: …"), not the person's:
+                                                    // the model reads it, compaction and approval reviewers don't take it for what
+                                                    // the person asked, and its text runs no /hook or /skill
 agent.addContextProvider(provider, { delivery?, key? }); // "iteration" (default) | "request" | "history" (needs key)
 await agent.getRuntimeContext(signal?, delivery?);       // resolve snapshots without saving (voice, tracing)
 await agent.emitEvent({ id, source, kind?, content, whenIdle?, expiresAt?, metadata? }); // → "queued" | "woke" | "deferred" | "dropped" | "duplicate"
@@ -215,11 +222,14 @@ interface StoreAdapter {
   identifier: string;
   getMessages(): Promise<Message[]>;
   appendMessages(msgs: Message[]): Promise<void>;
-  getTokenCount(): Promise<number>;                 // Returns a single sum of in + out
+  getTokenCount(): Promise<number>;                 // Tokens spent: a single sum of in + out. For billing, not compaction
   addTokens(args: TokenConsumptionCounter): Promise<void>;  // Takes the split counter
   getTurnCount(): Promise<number>;
   incrementTurn(): Promise<void>;
   resetCounters(): Promise<void>;  // Reset token/turn counts without deleting messages
+  // Optional — how full the context was at the latest request, so a new process knows before its first one:
+  getContextTokens?(): Promise<number | undefined>;
+  setContextTokens?(tokens: number): Promise<void>;
   // Optional — enables built-in task tool when present:
   getTasks?(): Promise<Task[]>;
   addTasks?(tasks: Task[]): Promise<void>;
@@ -398,12 +408,15 @@ type SubscriberEvent =
   | { type: "turn_end"; turn_id: string; trigger: "request" | "events" | "resume"; status: "success" | "error" | "aborted" | "suspended"; duration_ms: number; error?: string }
   // Streamed events carry the request_id of their model request (>= 4.8)
   | { type: "text_delta"; text: string; request_id?: string }
+  | { type: "model_request_retry"; request_id: string; attempt: number; max_retries: number; delay_ms: number; error: string; discarded_text: string; discarded_tool_calls: Array<{ id: string; uid?: string; name: string }> }
+  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty"; continued: boolean; call_uid?: string }
   | { type: "tool_use"; id: string; name: string; input: unknown; request_id?: string }
   | { type: "model_response"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
-  | { type: "tool_use_start"; id?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number; actor?: ToolCallActor }
   | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
-  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
+  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number; actor?: ToolCallActor; redacted?: boolean }
+  | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown; reason: "permission" | "access" | "unavailable" | "tool"; message: string; actor?: ToolCallActor }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number; summary_message: Message }
   | { type: "token_consumption"; consumption: TokenConsumptionCounter }
@@ -442,7 +455,9 @@ interface SubscriberAdapter {
 | `tool_use` | Adapter (streaming) | `{ id, name, input, request_id? }` | The model asked for a call (often mid-stream, before it runs). Core adds `request_id` |
 | `model_response` | Adapter (non-streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Complete non-streaming response |
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |
-| `tool_use_start` | Core (Executor) | `{ id?, name, input, waited_ms }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
+| `model_request_retry` | Core (PromptMachine) | `{ request_id, attempt, max_retries, delay_ms, error, discarded_text, discarded_tool_calls }` | A request failed on a transient error and is sent again under a new `request_id`. Drop what you collected for this one (`discarded_text`) and the `discarded_tool_calls`: they never run and get no result |
+| `model_response_incomplete` | Core (Agent) | `{ request_id?, reason, continued, call_uid? }` | The reply stopped at the output token limit (`output_limit`) or was `empty`. `continued`: the model was sent back to go on. `call_uid`: the cut fell inside that tool call, which does not run and gets an error result |
+| `tool_use_start` | Core (Executor) | `{ id?, uid?, name, input, waited_ms, actor? }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
 | `tool_use_deferred` | Core (Executor) | `{ id?, name, input }` | A call to a `deferred` tool was checked and queued. Its `tool_use_start` and `tool_use_result` arrive when it runs: after the final response, before `turn_end` |
 | `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms?, actor?, redacted? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
 | `tool_use_refused` | Core (Executor) | `{ id?, uid, name, input, reason, message, actor? }` | A call did not run, or its tool refused it. `reason`: `permission` (gate said no), `access` (actor's dials), `unavailable` (not offered to this request), `tool` (threw `ToolCallRefused`). Feed it to a host to tell the owner |
@@ -464,7 +479,7 @@ interface SubscriberAdapter {
 - Non-streaming: emit `model_response` once per prompt call
 - Streaming: emit `text_delta` per chunk, `tool_use` per tool call, `model_response_complete` once at end
 - Use `?? undefined` to coerce null `stop_reason` from provider SDKs
-- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `tool_use_refused`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
+- Never emit `model_request`, `model_request_end`, `model_request_retry`, `model_response_incomplete`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `tool_use_refused`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
 - Don't set `request_id` yourself: core tags what the adapter streams with the request it belongs to
 
 #### Subagent bracket symmetry
@@ -702,7 +717,7 @@ function parseTokens(text: string, registries: ExtensionRegistries): ParsedToken
 function formatSkillMessage(name: string, injection: string | ContentPart[]): Message;
 ```
 
-The regex is `(^|\s)\/([A-Za-z][\w-]*)(?=\s|$)`. Only `/name` directives are parsed. A token only binds when its name appears in the hook or skill registry; unbound tokens are left in `replaced`. Bound directives are **substituted with placeholders** (`[invoked_extension__hook_<name>]` / `[invoked_extension__skill_<name>]`) — the placeholder is non-triggerable, so a future re-parse of the same text doesn't re-fire the extension. `@mention` tokens are intentionally NOT parsed — they reach the model verbatim and route through the `glove_invoke_subagent` tool. `formatSkillMessage` produces the synthetic user message used by `processRequest` and sets `is_skill_injection: true`.
+The regex is `(^|\s)\/([A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?)(?=\s|$)`. Only `/name` directives are parsed; a name may carry one namespace (`/plugin:name`, for a skill or hook registered as `plugin:name`). A token only binds when its name appears in the hook or skill registry; unbound tokens are left in `replaced`. Bound directives are **substituted with placeholders** (`[invoked_extension__hook_<name>]` / `[invoked_extension__skill_<name>]`) — the placeholder is non-triggerable, so a future re-parse of the same text doesn't re-fire the extension. `@mention` tokens are intentionally NOT parsed — they reach the model verbatim and route through the `glove_invoke_subagent` tool. `formatSkillMessage` produces the synthetic user message used by `processRequest` and sets `is_skill_injection: true`.
 
 #### Subagent dispatch tool name
 
@@ -767,7 +782,7 @@ The dispatcher invokes the registered factory with `{ name, prompt, parentStore,
 
 - `Observer.runCompactionNow()` — same body as `tryCompaction()` minus the token-threshold guard. Called by `AgentControls.forceCompaction`.
 - `Observer.ESCAPE_COMPACTION_THRESHOLD` (default `90`, percent) — controls when `Agent.ask` runs an early compaction to keep `tool_use` / `tool_result` pairs from being split across the boundary. Configurable via the `Observer` constructor's 7th argument.
-- `Observer.isCompactionImminent()` — `true` when current token consumption is at or above `(CONTEXT_COMPACTION_LIMIT * ESCAPE_COMPACTION_THRESHOLD) / 100`. `Agent.ask` checks this before each turn and pre-emptively compacts when the model produced tool calls so pairs stay together.
+- `Observer.isCompactionImminent()` — `true` when the context (the latest request's prompt and reply, `Observer.getContextTokens()`) is at or above `(CONTEXT_COMPACTION_LIMIT * ESCAPE_COMPACTION_THRESHOLD) / 100`. `Agent.ask` checks this before each turn and pre-emptively compacts when the model produced tool calls so pairs stay together.
 - `Observer.addTokensConsumed(args: TokenConsumptionCounter)` — called per turn; persists via `store.addTokens(args)` and emits `token_consumption` to subscribers.
 
 #### Message fields added
@@ -2221,7 +2236,7 @@ class Glove implements IGloveBuilder, IGloveRunnable {
 }
 
 interface IGloveRunnable {
-  processRequest(request: string | ContentPart[], signal?: AbortSignal): Promise<ModelPromptResult | Message>;
+  processRequest(request: string | ContentPart[], signal?: AbortSignal, options?: { from?: "person" | "host" }): Promise<ModelPromptResult | Message>;
   setModel(model: ModelSource): void;    // ModelAdapter | (() => ModelAdapter)
   setSystemPrompt(prompt: string): void;
   getSystemPrompt(): string;
@@ -2330,7 +2345,9 @@ interface GloveConfig {
   systemPrompt: string;
   serverMode?: boolean;                  // new — canonical "I am headless" flag
   maxRetries?: number;
-  maxConsecutiveErrors?: number;
+  modelRetries?: number | ModelRetryOptions;
+  maxContinuations?: number;
+  maxConsecutiveErrors?: number;         // accepted, never read
   compaction_config: CompactionConfigSource; // CompactionConfig | (() => CompactionConfig)
   enableToolResultSummary?: boolean;     // opt-in older-tool-result compression. See "Tool result summaries".
 }

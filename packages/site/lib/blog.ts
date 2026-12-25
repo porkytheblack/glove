@@ -179,7 +179,7 @@ export const posts: BlogPost[] = [
   },
   {
     slug: "eight-new-packages",
-    title: "Eight new packages",
+    title: "Nine new packages",
     summary:
       "Realtime voice and avatars, agentic image generation, a working environment that can look at what it made, and memory that knows what to withhold.",
     date: "2026-08-07",

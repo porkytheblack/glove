@@ -639,7 +639,8 @@ export class FoundryServer {
   /**
    * Serves one request. For a host that mounts Foundry's API inside its own
    * HTTP server instead of calling listen(); close() still ends the event
-   * streams it opened.
+   * streams it opened. listen()'s check for a public host does not run here:
+   * set `requestAuthorization`, or guard the route.
    */
   handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
     return this.handle(request, response);

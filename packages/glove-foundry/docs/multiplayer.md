@@ -79,6 +79,8 @@ under a child can do more than the child:
   grants with `setChildAccess` lowers everything under it from its next run.
 - `call.actor.parents` lists the whole chain, nearest first:
   `["maya.sam", "maya"]` for a grandchild.
+- What reaches it came through the child, so its calls carry `outside: true`
+  as the child's own do.
 
 ### What the child's tools are told
 
@@ -204,7 +206,12 @@ that has pending reports in front of it runs with authority
 needs permission asks the owner again, whatever they granted before. A report
 carries outside words, so it informs and never authorizes. The owner's answer
 to that approval is a decision made for this run, so the resumed run carries the
-call out. Resolve the reports and the standing grants apply again.
+call out. The same decision delivered again is not a new answer. Resolve the
+reports and the standing grants apply again.
+
+An approval reviewer (`glove-classifier/approvals`) judges a call by what the
+person asked for, so it stays out of a turn that runs on outside words or on
+reports: the call asks as it would without a reviewer.
 
 ## Mesh link policy
 

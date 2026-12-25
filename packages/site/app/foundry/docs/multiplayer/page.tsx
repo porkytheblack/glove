@@ -60,6 +60,7 @@ export default function MultiplayerPage() {
       <li>It asks no one for approval: a call that needs permission and has no saved decision is denied and reported.</li>
       <li>The ancestors&apos; grants are read at the start of each run, so lowering a child&apos;s grants with <code>setChildAccess</code> lowers everything under it from its next run.</li>
       <li><code>call.actor.parents</code> lists the whole chain, nearest first: <code>[&quot;maya.sam&quot;, &quot;maya&quot;]</code> for a grandchild.</li>
+      <li>What reaches it came through the child, so its calls carry <code>outside: true</code> as the child&apos;s own do.</li>
     </ul>
 
     <h2 id="tools">Write tools that tell mine from others</h2>
@@ -138,7 +139,7 @@ export default defineApplication({
   item.payload.call;     // for a refusal: { tool, input, reason, message }
 }
 await runtime.updateSharedInbox(item.workspaceId, item.id, "resolved");`} />
-    <p>The parent&apos;s next run sees pending reports in a <code>&lt;reports&gt;</code> block. A run with pending reports in front of it runs with authority <code>{"{ kind: \"report\" }"}</code>, and its standing grants do not apply: anything that needs permission asks the owner again, whatever they granted before. A report carries outside words, so it informs and never authorizes. See <Link href="/foundry/docs/approvals">approvals</Link>.</p>
+    <p>The parent&apos;s next run sees pending reports in a <code>&lt;reports&gt;</code> block. A run with pending reports in front of it runs with authority <code>{"{ kind: \"report\" }"}</code>, and its standing grants do not apply: anything that needs permission asks the owner again, whatever they granted before. A report carries outside words, so it informs and never authorizes. An approval reviewer (<code>glove-classifier/approvals</code>) stays out of such a run, and of any turn that runs on outside words: the call asks as it would without one. See <Link href="/foundry/docs/approvals">approvals</Link>.</p>
 
     <h2 id="mesh">Limit what a peer can make an instance do</h2>
     <p>On the <Link href="/foundry/docs/multi-agent">mesh</Link>, the link between two instances can narrow what a peer&apos;s message can make an instance do. Decide it from data:</p>

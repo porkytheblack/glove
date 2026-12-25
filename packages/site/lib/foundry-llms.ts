@@ -165,8 +165,9 @@ Fields: description, tags, components, store, toolCallIds, model, systemPrompt,
 displayManager, serverMode, runTimeoutMs, maxConcurrentRuns, maxRetries,
 maxConsecutiveErrors, compactionLimit, compactionInstructions, maxTurns,
 enableToolResultSummary, filterTools, tools, hooks, skills, subagents, delegates,
-durableSubagents, eventDelivery, prepareEvent, builtins, answerWaitMs, memory,
-goals, facts, forms, contextProviders, inboxes (always a function), subscribers,
+durableSubagents, eventDelivery, eventFormatter, prepareEvent, builtins,
+answerWaitMs, memory, goals, facts, forms, contextProviders, inboxes (always a
+function), subscribers,
 layers, calls, schedules, playbooks, mesh, workingEnvironment, repl,
 configure(agent, ctx), build(agent, ctx), spawn(agent, ctx, message),
 run(agent, ctx), mcpAdapter, accountSessions. (id and handler are deprecated.)
@@ -205,7 +206,8 @@ there). onEvent takes addressed events (agent messages, transmissions) one at a
 time; only handled.ack() consumes one, and an unacknowledged event stays pending
 for a later run. A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
-normal loop.
+normal loop. ctx.defaultRun(note, { from: "host" }) sends the agent back with a note
+of your own, such as failing checks: it is not taken for the person's words.
 
 ## 5. Catalogue vs installation (most common mistake)
 

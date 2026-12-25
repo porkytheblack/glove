@@ -1220,7 +1220,7 @@ const askPreference = defineTool({
           [
             "compaction_context_limit?",
             "number",
-            "Maximum token count before compaction is triggered.",
+            "How full the context may get, in tokens, before compaction runs: the latest request's prompt and reply. Defaults to 100,000.",
           ],
         ]}
       />
