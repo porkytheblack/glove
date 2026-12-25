@@ -501,7 +501,8 @@ test("Foundry serves a typed run and a complete observable trace", async () => {
     assert.match(dashboard, /href="\/chat"/);
     assert.match(dashboard, /function renderChat\(\)/);
     assert.match(dashboard, /function liveAssistantMessage\(run\)/);
-    assert.match(dashboard, /agent\.text_delta/);
+    assert.match(dashboard, /function streamedText\(events\)/);
+    assert.match(dashboard, /streamedText\(eventsFor\(run\.id\)\)/);
     assert.match(dashboard, /function sendChat\(event,agent,conversation,activeRun\)/);
     assert.match(dashboard, /History comes from the agent's StoreAdapter/);
     assert.match(dashboard, /\/api\/conversations\//);
