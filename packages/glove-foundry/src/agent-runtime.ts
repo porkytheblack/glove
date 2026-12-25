@@ -126,6 +126,7 @@ import {
   withFoundryPermissions,
   type FoundryApproval,
 } from "./approval.js";
+import { runWaitDeadline, waitWithin } from "./run-deadline.js";
 import {
   FOUNDRY_CONVERSATION_LEASE_EVENT,
   FOUNDRY_CONVERSATION_LISTEN_EVENT,
@@ -421,6 +422,9 @@ async function executeDefinition(
   }
   let input = request;
   const runId = process.env.STATION_SIGNAL_RUN_ID ?? "unknown";
+  // Waits for a person or another agent end before the run's time limit, so
+  // the run suspends and resumes on the answer instead of being killed.
+  const waitDeadline = runWaitDeadline();
   const subscriber = executionSubscriber();
   const abortController = new AbortController();
   const onTerminate = (): void => abortController.abort();
@@ -554,6 +558,7 @@ async function executeDefinition(
             signal: abortController.signal,
             emit: controls.emit,
             policy: readApprovalPolicy(process.env[FOUNDRY_APPROVAL_POLICY_ENV]),
+            ...(waitDeadline !== undefined ? { deadline: waitDeadline } : {}),
           }),
         ),
         resolveOptional<PerRequest<number> | undefined>("compactionLimit", definition.compactionLimit, undefined),
@@ -761,6 +766,13 @@ async function executeDefinition(
     const consumed = (deliveries: ReadonlyArray<FoundryConversationDelivery>): void => {
       for (const delivery of deliveries) if (delivery.durable) consumedEventIds.add(delivery.durable.id);
     };
+    /** Whether the call a decision is about already has its result: the decision was carried out before. */
+    const decisionCarriedOut = async (decision: NonNullable<ReturnType<typeof approvalDecisionOf>>): Promise<boolean> => {
+      if (!runtimeStore || (!decision.toolCallId && !decision.toolCallUid)) return false;
+      const results = (await runtimeStore.getMessages()).flatMap((message) => message.tool_results ?? []);
+      // Glove's own id for the call decides; the provider's can repeat.
+      return results.some((result) => toolResultAnswers(result, { id: decision.toolCallId, uid: decision.toolCallUid }));
+    };
     // Addressed events handed to `onEvent` handlers and not acknowledged yet, by
     // journal id. Only a handler's `ack()` consumes one.
     const heldEvents = new Map<string, { readonly delivery: FoundryConversationDelivery; readonly initial: boolean }>();
@@ -782,6 +794,10 @@ async function executeDefinition(
         // A decision reaching a turn that moved on: the tool may be called again,
         // with that exact input, and the person's answer stands.
         const decision = approvalDecisionOf(delivery);
+        // Delivery is at least once: a run that resumed the call and then
+        // failed leaves the decision pending, though the call has its result.
+        // Told again, it would have the agent run the call a second time.
+        if (decision && await decisionCarriedOut(decision)) { consumed([delivery]); continue; }
         if (decision) await runtimeStore?.setPermission?.(decision.toolName, decision.status === "approved" ? "granted" : "denied", decision.toolInput);
         // The controller owns idle policy; seeding must not start a second,
         // unawaited wake on an independently built runnable's default policy.
@@ -915,7 +931,7 @@ async function executeDefinition(
       const answerWaitMs = definition.answerWaitMs ?? DEFAULT_ANSWER_WAIT_MS;
       const waitForReply = async (timeoutMs: number): Promise<FoundryDelegationReply | null> =>
         mailboxDirectory
-          ? mailbox().waitForReply(ownDelegation.id, timeoutMs, abortController.signal)
+          ? mailbox().waitForReply(ownDelegation.id, waitWithin(timeoutMs, waitDeadline), abortController.signal)
           : null;
       for (const tool of createWorkerTools(delegationTarget, ownDelegation, {
         answerWaitMs,
@@ -948,7 +964,7 @@ async function executeDefinition(
       const onAbort = (): void => stop.abort();
       abortController.signal.addEventListener("abort", onAbort, { once: true });
       const message = (mailboxDirectory
-        ? mailbox().waitForMesh(agentId, timeoutMs, stop.signal)
+        ? mailbox().waitForMesh(agentId, waitWithin(timeoutMs, waitDeadline), stop.signal)
         : Promise.resolve(null)
       ).finally(() => abortController.signal.removeEventListener("abort", onAbort));
       return { message, cancel: () => stop.abort() };
@@ -1308,15 +1324,10 @@ async function executeDefinition(
           const resumed = await glove.resumeToolCalls(abortController.signal);
           // Delivery is at least once: a decision whose call already has its
           // result was carried out before, so it starts no turn of its own.
-          const answered = resumed === undefined && runtimeStore
-            ? (await runtimeStore.getMessages()).flatMap((message) => message.tool_results ?? [])
-            : undefined;
-          const done = decisions.filter((delivery) => {
-            if (resumed !== undefined) return true;
-            // Glove's own id for the call decides; the provider's can repeat.
-            const decision = approvalDecisionOf(delivery)!;
-            return answered?.some((result) => toolResultAnswers(result, { id: decision.toolCallId, uid: decision.toolCallUid })) ?? false;
-          });
+          const done: FoundryConversationDelivery[] = [];
+          for (const delivery of decisions) {
+            if (resumed !== undefined || await decisionCarriedOut(approvalDecisionOf(delivery)!)) done.push(delivery);
+          }
           if (done.length) {
             consumed(done);
             const rest = initialDeliveries.filter((delivery) => !done.includes(delivery) && !routedInitial.has(delivery));
