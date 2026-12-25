@@ -173,14 +173,16 @@ export interface ExtensionRegistries {
   skills: ReadonlySet<string>;
 }
 
-const TOKEN_RE = /(^|\s)\/([A-Za-z][\w-]*)(?=\s|$)/g;
+// A name, or a namespaced one (`/plugin:command`), as Claude Code names a plugin's commands.
+const TOKEN_RE = /(^|\s)\/([A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?)(?=\s|$)/g;
 
 /**
  * Scan `text` for `/name` directive tokens. A token only "binds" if its
  * name appears in the hook or skill registry; otherwise it is left in
  * place (so paths like `/usr/local` survive untouched).
  *
- * `/name` binds to the hook registry first, otherwise to skills.
+ * `/name` binds to the hook registry first, otherwise to skills. A name may
+ * carry one namespace, `/plugin:name`.
  *
  * Bound directives are replaced — not removed — with a non-triggerable
  * placeholder of the form `[invoked_extension__<type>_<name>]` so the
