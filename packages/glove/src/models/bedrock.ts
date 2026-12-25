@@ -23,6 +23,7 @@ import type {
   ResolvedPromptCache,
 } from "../core";
 import { getToolJsonSchema, isOutputLimitStop, markRetriedByTransport, promptCacheAnchors, resolvePromptCache, wholePrompt } from "../core";
+import { isBlankAgentMessage } from "../utils";
 
 /**
  * The AWS SDK retries a request on its own (throttling, 5xx, dropped
@@ -261,7 +262,8 @@ function formatMessage(msg: Message): BedrockMessage[] {
   if (role === "assistant" && msg.tool_calls?.length) {
     const content: ContentBlock[] = [];
 
-    if (msg.text?.length) {
+    // Converse rejects a blank text block.
+    if (msg.text?.trim()) {
       content.push({ text: msg.text });
     }
 
@@ -292,9 +294,12 @@ function formatMessage(msg: Message): BedrockMessage[] {
 /**
  * Convert Glove messages to Bedrock Converse messages. With `cache` enabled,
  * conversation checkpoints follow the messages {@link promptCacheAnchors}
- * picks, never transient runtime context.
+ * picks, never transient runtime context. Converse rejects a blank assistant
+ * message, and a conversation saved by an earlier version can hold one: it is
+ * left out.
  */
 export function formatBedrockMessages(messages: Array<Message>, cache?: ResolvedPromptCache): BedrockMessage[] {
+  messages = messages.filter((msg) => !isBlankAgentMessage(msg));
   const result: BedrockMessage[] = [];
   const anchors = new Set(cache?.enabled ? promptCacheAnchors(messages) : []);
 

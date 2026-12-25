@@ -1440,8 +1440,9 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
   | { type: "model_request_retry"; request_id: string; attempt: number; max_retries: number;
       delay_ms: number; error: string; discarded_text: string;
       discarded_tool_calls: Array<{ id: string; uid?: string; name: string }> }
-  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty";
-      continued: boolean; call_uid?: string }
+  | { type: "model_response_incomplete"; request_id?: string;
+      reason: "output_limit" | "empty" | "declined";
+      continued: boolean; call_uid?: string; stop_reason?: string }
   | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown;
       waited_ms: number; actor?: ToolCallActor }
   | { type: "tool_use_deferred"; id?: string; uid?: string; name: string; input: unknown }
@@ -1524,7 +1525,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
           [
             "model_response_incomplete",
             "Agent",
-            'The reply stopped at the output token limit ("output_limit") or had no text and no tool calls ("empty"). continued says whether the model was sent back to go on. When the cut fell inside a tool call, call_uid names it: that call does not run, and its tool_use_result says why.',
+            'The reply stopped at the output token limit ("output_limit"), had no text and no tool calls ("empty"), or was declined by the model or a safety filter ("declined"). continued says whether the model was sent back to go on; it never is after a declined reply. When the cut fell inside a tool call, call_uid names it: that call does not run, and its tool_use_result says why. stop_reason is the provider\'s own word. See "Declined replies" under Supported Providers.',
           ],
           [
             "tool_use_start",
@@ -3273,6 +3274,28 @@ const total = await store.getTokenConsumption?.();`}
         tool result comes back the model no longer has the reasoning that led to
         the call, so long tool loops lose some quality. The Bedrock adapter
         works the same way.
+      </p>
+
+      <h3>Declined replies</h3>
+
+      <p>
+        A provider can decline a request without an error. The reply then ends
+        with <code>refusal</code> on Claude, <code>content_filter</code> on
+        OpenAI-compatible APIs, or <code>content_filtered</code> or{" "}
+        <code>guardrail_intervened</code> on Bedrock, often with no text. The
+        turn ends after that one request. None of the reply&apos;s tool calls
+        run, and nothing of it is kept in history, apart from the message a
+        Bedrock guardrail puts in its place. Subscribers get{" "}
+        <code>model_response_incomplete</code> with{" "}
+        <code>reason: &quot;declined&quot;</code>, so a UI can say so and drop
+        the text it streamed; the turn&apos;s result carries the{" "}
+        <code>stop_reason</code>.
+      </p>
+
+      <p>
+        The person&apos;s message stays in history, and Claude usually declines
+        again while the conversation still holds it. Offer a new conversation,
+        or another model with <code>setModel</code>.
       </p>
 
       <p>

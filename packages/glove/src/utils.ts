@@ -170,6 +170,11 @@ export class MemoryStore implements StoreAdapter {
   }
 }
 
+/** An assistant message with nothing in it: no text, no tool calls, no content. */
+export function isBlankAgentMessage(message: Message): boolean {
+  return message.sender === "agent" && !message.text?.trim() && !message.tool_calls?.length && !message.content?.length;
+}
+
 // Returns messages from the last compaction onward. The store keeps full history
 // for the frontend, while the model only sees the post-compaction context.
 export function splitAtLastCompaction(messages: Array<Message>) {

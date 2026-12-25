@@ -319,7 +319,7 @@ export const POST = createChatHandler({
         code={`type RemoteStreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "done"; message: Message; tokens_in: number; tokens_out: number };`}
+  | { type: "done"; message: Message; tokens_in: number; tokens_out: number; stop_reason?: string };`}
         language="typescript"
       />
 
@@ -338,8 +338,8 @@ export const POST = createChatHandler({
           ],
           [
             "done",
-            "message: Message, tokens_in: number, tokens_out: number",
-            "The stream is complete. Contains the final Message object and token usage counts.",
+            "message: Message, tokens_in: number, tokens_out: number, stop_reason?: string",
+            "The stream is complete. Contains the final Message object, token usage counts and the provider's own word for why the reply ended. With it the agent in the browser continues a reply cut off at maxTokens, and ends the turn when the model declined.",
           ],
         ]}
       />
@@ -355,7 +355,7 @@ data: {"type":"text_delta","text":", how"}
 
 data: {"type":"text_delta","text":" can I help?"}
 
-data: {"type":"done","message":{"sender":"agent","text":"Hello, how can I help?"},"tokens_in":42,"tokens_out":8}`}
+data: {"type":"done","message":{"sender":"agent","text":"Hello, how can I help?"},"tokens_in":42,"tokens_out":8,"stop_reason":"end_turn"}`}
         language="text"
       />
 

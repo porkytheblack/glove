@@ -33,6 +33,12 @@ export interface RemotePromptResponse {
   cache_creation_input_tokens?: number;
   /** Prompt-cache read tokens, if the backend reports them (for billing). */
   cache_read_input_tokens?: number;
+  /**
+   * Why the reply ended, as the provider said it (`end_turn`, `length`,
+   * `refusal`, …). Without it the agent can't tell a reply that was cut off
+   * or declined from a finished one.
+   */
+  stop_reason?: string;
 }
 
 /** Streaming events from the user's backend */
@@ -48,6 +54,8 @@ export type RemoteStreamEvent =
       cache_creation_input_tokens?: number;
       /** Prompt-cache read tokens, if reported (for billing). */
       cache_read_input_tokens?: number;
+      /** Why the reply ended, as the provider said it. See {@link RemotePromptResponse.stop_reason}. */
+      stop_reason?: string;
     };
 
 /**
@@ -139,6 +147,7 @@ export function createRemoteModel(
         let tokensOut = 0;
         let cacheCreate: number | undefined;
         let cacheRead: number | undefined;
+        let stopReason: string | undefined;
 
         for await (const event of actions.promptStream(remoteReq, signal)) {
           switch (event.type) {
@@ -158,6 +167,7 @@ export function createRemoteModel(
               tokensOut = event.tokens_out;
               cacheCreate = event.cache_creation_input_tokens;
               cacheRead = event.cache_read_input_tokens;
+              stopReason = event.stop_reason;
               break;
           }
         }
@@ -175,6 +185,7 @@ export function createRemoteModel(
           tokens_out: tokensOut,
           ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),
           ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
+          ...(stopReason && { stop_reason: stopReason }),
         });
 
         return {
@@ -183,6 +194,7 @@ export function createRemoteModel(
           tokens_out: tokensOut,
           ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),
           ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
+          ...(stopReason && { stop_reason: stopReason }),
         };
       }
 
@@ -201,6 +213,7 @@ export function createRemoteModel(
         ...(result.cache_read_input_tokens != null && {
           cache_read_input_tokens: result.cache_read_input_tokens,
         }),
+        ...(result.stop_reason && { stop_reason: result.stop_reason }),
       });
 
       return {
@@ -213,6 +226,7 @@ export function createRemoteModel(
         ...(result.cache_read_input_tokens != null && {
           cache_read_input_tokens: result.cache_read_input_tokens,
         }),
+        ...(result.stop_reason && { stop_reason: result.stop_reason }),
       };
     },
   };

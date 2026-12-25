@@ -203,6 +203,7 @@ function createOpenAIHandler(
       let tokensIn = 0;
       let tokensOut = 0;
       let cacheRead: number | undefined;
+      let stopReason: string | undefined;
 
       for await (const chunk of stream) {
         if (chunk.usage) {
@@ -213,6 +214,7 @@ function createOpenAIHandler(
 
         const choice = chunk.choices?.[0];
         if (!choice) continue;
+        if (choice.finish_reason) stopReason = choice.finish_reason;
 
         if (reasoning.enabled) {
           const reasoningDelta = readReasoningDelta(choice.delta);
@@ -275,6 +277,7 @@ function createOpenAIHandler(
         tokens_in: tokensIn,
         tokens_out: tokensOut,
         ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
+        ...(stopReason && { stop_reason: stopReason }),
       });
     });
 
@@ -387,6 +390,7 @@ function createAnthropicHandler(
         ...(finalMessage.usage.cache_creation_input_tokens != null && {
           cache_creation_input_tokens: finalMessage.usage.cache_creation_input_tokens,
         }),
+        ...(finalMessage.stop_reason && { stop_reason: finalMessage.stop_reason }),
       });
     });
 
@@ -469,6 +473,7 @@ function createMimoHandler(
       let tokensIn = 0;
       let tokensOut = 0;
       let cacheRead: number | undefined;
+      let stopReason: string | undefined;
 
       for await (const chunk of stream) {
         if (chunk.usage) {
@@ -479,6 +484,7 @@ function createMimoHandler(
 
         const choice = chunk.choices?.[0];
         if (!choice) continue;
+        if (choice.finish_reason) stopReason = choice.finish_reason;
 
         const delta = choice.delta as {
           content?: string | null;
@@ -542,6 +548,7 @@ function createMimoHandler(
         tokens_in: tokensIn,
         tokens_out: tokensOut,
         ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
+        ...(stopReason && { stop_reason: stopReason }),
       });
     });
 

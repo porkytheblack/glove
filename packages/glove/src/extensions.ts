@@ -12,7 +12,7 @@ import type {
   SubscriberAdapter,
   Tool,
 } from "./core";
-import { frameworkBlock, frameworkTag } from "./core";
+import { frameworkBlock, frameworkTag, isDeclinedStop } from "./core";
 import type { DisplayManagerAdapter } from "./display-manager";
 import type { IGloveRunnable } from "./glove";
 
@@ -411,6 +411,14 @@ export function createSubAgentInvokeTool(
       try {
         const result = await childGlove.processRequest(input.prompt, signal);
         const text = extractAgentText(result);
+        // Said plainly, or the parent takes an empty answer for a slip and asks again.
+        if ("messages" in result && isDeclinedStop(result.stop_reason)) {
+          return {
+            status: "error",
+            message: `Subagent "${input.name}" did not answer: its model declined the request (${result.stop_reason}). Asking the same again usually gets the same answer.`,
+            data: text ? { subagent: input.name, content: text } : null,
+          };
+        }
         return {
           status: "success",
           data: {

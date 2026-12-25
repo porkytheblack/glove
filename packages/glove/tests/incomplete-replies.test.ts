@@ -5,6 +5,9 @@ import {
   DisplayManager,
   Glove,
   MemoryStore,
+  formatAnthropicMessages,
+  formatBedrockMessages,
+  isDeclinedStop,
   isOutputLimitStop,
   type Message,
   type ModelAdapter,
@@ -42,6 +45,8 @@ function make(model: ModelAdapter, options: { maxContinuations?: number } = {}) 
   return { glove, store, events };
 }
 
+/** What Anthropic and Bedrock reject in a later request. */
+const blank = (messages: ReadonlyArray<Message>) => messages.filter((m) => m.sender === "agent" && !m.text.trim() && !m.tool_calls?.length);
 const notes = (messages: ReadonlyArray<Message>) => messages.filter((m) => m.framework_context === "event" && m.text.includes('source="glove"'));
 
 test("output-limit stop reasons are recognised for every provider's spelling", () => {
@@ -216,4 +221,158 @@ test("a cut-off tool call whose input parsed is still not run (partial JSON can 
   assert.deepEqual(ran, []);
   const call = (await store.getMessages()).find((m) => m.tool_calls?.length)!.tool_calls![0];
   assert.deepEqual(call.input_args, { path: "a.txt", content: "trunc" }, "an object input is kept as the model sent it");
+});
+
+test("a blank reply is not saved when the turn ends with it", async () => {
+  for (const [replies, options] of [[3, {}], [1, { maxContinuations: 0 }]] as const) {
+    const model = scripted(...Array.from({ length: replies }, () => say("", "end_turn")), say("Hello!"));
+    const { glove, store, events } = make(model, options);
+    const agent = glove.build();
+    const result = await agent.processRequest("Hi") as ModelPromptResult;
+
+    assert.equal(model.seen.length, replies, "the turn ends with the blank reply");
+    assert.equal(result.messages.at(-1)?.text, "");
+    assert.deepEqual(events.filter((e) => e.type === "model_response_incomplete").at(-1)?.data.continued, false);
+    assert.deepEqual(blank(await store.getMessages()), []);
+
+    await agent.processRequest("Are you there?");
+    assert.deepEqual(blank(model.seen.at(-1)!), [], "the next request holds no blank message either");
+  }
+});
+
+test("declined stop reasons are recognised for every provider's spelling", () => {
+  for (const reason of ["refusal", "content_filter", "content_filtered", "guardrail_intervened", "sensitive", "CONTENT_FILTER"]) assert.equal(isDeclinedStop(reason), true, reason);
+  for (const reason of [undefined, null, "", "stop", "end_turn", "tool_calls", "tool_use", "length", "max_tokens"]) assert.equal(isDeclinedStop(reason), false, String(reason));
+});
+
+test("a declined reply ends the turn at once: the same is not asked again", async () => {
+  for (const reason of ["refusal", "content_filter", "content_filtered", "sensitive"]) {
+    const model = scripted({ messages: [{ sender: "agent", text: "" }], stop_reason: reason }, say("Paris."));
+    const { glove, store, events } = make(model);
+    const agent = glove.build();
+    const result = await agent.processRequest("Something the model won't answer") as ModelPromptResult;
+
+    assert.equal(model.seen.length, 1, "one request, no more");
+    assert.equal(result.stop_reason, reason);
+    assert.equal(result.messages.at(-1)?.text, "");
+    const incomplete = events.filter((e) => e.type === "model_response_incomplete");
+    assert.equal(incomplete.length, 1);
+    const { request_id, ...rest } = incomplete[0].data;
+    assert.ok(request_id);
+    assert.deepEqual(rest, { reason: "declined", continued: false, stop_reason: reason });
+    assert.deepEqual((await store.getMessages()).map((m) => m.sender), ["user"], "no blank message, and no note to the model");
+
+    // The conversation goes on.
+    const next = await agent.processRequest("The capital of France?") as ModelPromptResult;
+    assert.equal(next.messages.at(-1)?.text, "Paris.");
+    assert.deepEqual(model.seen[1].map((m) => m.text), ["Something the model won't answer", "The capital of France?"]);
+  }
+});
+
+test("a reply declined partway keeps nothing, and its tool calls never run", async () => {
+  const ran: unknown[] = [];
+  const model = scripted(
+    async (notify) => {
+      await notify("text_delta", { text: "First, " });
+      await notify("tool_use", { id: "c1", name: "send", input: { to: "a" } });
+      // Anthropic can refuse after a complete tool call; the stop reason is all that says so.
+      const message: Message = { sender: "agent", text: "First, ", tool_calls: [{ id: "c1", tool_name: "send", input_args: { to: "a" } }] };
+      await notify("model_response_complete", { text: message.text, tool_calls: message.tool_calls, stop_reason: "refusal" });
+      return { messages: [message] };
+    },
+  );
+  const { glove, store, events } = make(model);
+  glove.fold({ name: "send", description: "Send", inputSchema: z.object({ to: z.string() }), do: async (input) => { ran.push(input); return { status: "success", data: "sent" }; } });
+  const agent = glove.build();
+  const result = await agent.processRequest("Send it") as ModelPromptResult;
+
+  assert.deepEqual(ran, []);
+  assert.equal(model.seen.length, 1);
+  assert.deepEqual(result.messages, [{ sender: "agent", text: "" }], "neither the text nor the call");
+  assert.deepEqual((await store.getMessages()).map((m) => m.text), ["Send it"]);
+  assert.equal(await agent.resumeToolCalls(), undefined, "nothing is left that a resume could run");
+  assert.deepEqual(ran, []);
+
+  // A UI that showed the call as running learns that it never will.
+  const announced = events.find((e) => e.type === "tool_use")!;
+  const settled = events.filter((e) => e.type === "tool_use_result");
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].data.uid, announced.data.uid);
+  assert.equal(settled[0].data.result.status, "error");
+  assert.match(settled[0].data.result.message, /did not run/);
+  assert.ok(!events.some((e) => e.type === "tool_use_start"));
+});
+
+test("a reply declined after a tool step leaves a conversation that can go on", async () => {
+  const model = scripted(
+    { messages: [{ sender: "agent", text: "", tool_calls: [{ id: "c1", tool_name: "look", input_args: {} }] }], stop_reason: "tool_use" },
+    { messages: [], stop_reason: "refusal" },
+    say("Hello."),
+  );
+  const { glove, store } = make(model);
+  glove.fold({ name: "look", description: "Look", inputSchema: z.object({}), do: async () => ({ status: "success", data: "found" }) });
+  const agent = glove.build();
+  await agent.processRequest("Look it up");
+  assert.deepEqual((await store.getMessages()).map((m) => m.sender), ["user", "agent", "user"]);
+
+  await agent.processRequest("Never mind. Hi!");
+  const sent = formatAnthropicMessages(model.seen[2]);
+  assert.deepEqual(sent.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.deepEqual((sent[2].content as Array<{ type: string }>).map((block) => block.type), ["tool_result", "text"], "the call has its result, then the new message");
+});
+
+test("a guardrail's own message is the reply; the calls beside it don't run", async () => {
+  const model = scripted({
+    messages: [{ sender: "agent", text: "I can't help with that here.", tool_calls: [{ id: "c1", tool_name: "send", input_args: {} }] }],
+    stop_reason: "guardrail_intervened",
+  });
+  const { glove, store, events } = make(model);
+  glove.fold({ name: "send", description: "Send", inputSchema: z.object({}), do: async () => { throw new Error("must not run"); } });
+  const result = await glove.build().processRequest("Send it") as ModelPromptResult;
+  assert.equal(result.messages.at(-1)?.text, "I can't help with that here.");
+  const history = await store.getMessages();
+  assert.deepEqual(history.map((m) => m.text), ["Send it", "I can't help with that here."]);
+  assert.ok(!history.some((m) => m.tool_calls));
+  assert.equal(events.find((e) => e.type === "model_response_incomplete")?.data.stop_reason, "guardrail_intervened");
+});
+
+test("a continuation that is declined returns the part that was already written", async () => {
+  const model = scripted(say("The first half", "length"), { messages: [], stop_reason: "refusal" });
+  const { glove, store, events } = make(model);
+  const result = await glove.build().processRequest("Write it all") as ModelPromptResult;
+  assert.equal(model.seen.length, 2);
+  assert.equal(result.messages.at(-1)?.text, "The first half");
+  assert.deepEqual(blank(await store.getMessages()), []);
+  assert.deepEqual(events.filter((e) => e.type === "model_response_incomplete").map((e) => e.data.reason), ["output_limit", "declined"]);
+});
+
+test("the parent of a declined subagent is told so, not handed an empty answer", async () => {
+  const model = scripted(
+    { messages: [{ sender: "agent", text: "", tool_calls: [{ id: "c1", tool_name: "glove_invoke_subagent", input_args: { name: "helper", prompt: "Do it" } }] }] },
+    { messages: [], stop_reason: "refusal" },
+    say("It declined."),
+  );
+  const { glove, store } = make(model);
+  glove.defineSubAgent({ name: "helper", description: "Helps", factory: () => make(model).glove.build() });
+  await glove.build().processRequest("Ask the helper");
+  assert.equal(model.seen.length, 3, "the subagent's model is asked once");
+  const [answer] = (await store.getMessages()).flatMap((m) => m.tool_results ?? []);
+  assert.equal(answer.result.status, "error");
+  assert.match(answer.result.message ?? "", /declined the request \(refusal\)/);
+});
+
+test("conversations saved with a blank reply can go on: Anthropic and Bedrock never see it", () => {
+  const saved: Message[] = [
+    { sender: "user", text: "Hi" },
+    { sender: "agent", text: "" },
+    { sender: "user", text: "Look it up" },
+    { sender: "agent", text: "\n\n", tool_calls: [{ id: "c1", tool_name: "look", input_args: {} }] },
+    { sender: "user", text: "tool results", tool_results: [{ tool_name: "look", call_id: "c1", result: { status: "success", data: "found" } }] },
+  ];
+  const anthropic = formatAnthropicMessages(saved);
+  assert.deepEqual(anthropic.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.deepEqual((anthropic[1].content as Array<{ type: string }>).map((block) => block.type), ["tool_use"], "no text block with only whitespace");
+  const bedrock = formatBedrockMessages(saved);
+  assert.deepEqual(bedrock.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.deepEqual(bedrock[1].content?.map((block) => Object.keys(block)[0]), ["toolUse"]);
 });

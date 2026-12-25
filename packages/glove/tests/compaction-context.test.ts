@@ -139,6 +139,18 @@ describe("A summary that doesn't come back whole", () => {
     assert.match(summary!.text, /What the agent last said:\nWorking on the footer\./);
     assert.equal((await store.getTokenConsumption()).tokens_out, 3 * 8192, "every attempt's output is counted");
   });
+
+  it("is not asked for again when the model declines, and a guardrail's message never replaces the conversation", async () => {
+    for (const [stop_reason, text] of [["refusal", ""], ["refusal", "The person asked"], ["guardrail_intervened", "Sorry, I can't answer that."]] as const) {
+      const { context, observer, asked, ready } = summarising([{ messages: [{ sender: "agent", text }], tokens_in: 10, tokens_out: 5, stop_reason }]);
+      await ready;
+      await observer.runCompactionNow();
+      const [summary] = await context.getMessages();
+      assert.equal(asked.length, 1);
+      if (text) assert.ok(!summary!.text.includes(text));
+      assert.match(summary!.text, /The person's latest requests, oldest first:\n- Build the page\./);
+    }
+  });
 });
 
 describe("A request from the host", () => {

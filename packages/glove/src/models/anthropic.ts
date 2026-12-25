@@ -13,6 +13,7 @@ import type {
   ResolvedPromptCache,
 } from "../core";
 import { getToolJsonSchema, isOutputLimitStop, markRetriedByTransport, promptCacheAnchors, resolvePromptCache, wholePrompt } from "../core";
+import { isBlankAgentMessage } from "../utils";
 
 /**
  * The Anthropic SDK retries a request that fails before its response starts
@@ -220,7 +221,8 @@ function formatMessage(msg: Message): AnthropicMessage {
       Anthropic.TextBlockParam | Anthropic.ToolUseBlockParam
     > = [];
 
-    if (msg.text?.length) {
+    // The API rejects a text block with nothing but whitespace.
+    if (msg.text?.trim()) {
       content.push({ type: "text" as const, text: msg.text });
     }
 
@@ -262,9 +264,11 @@ function withCacheControl(msg: AnthropicMessage, cache: ResolvedPromptCache): An
  * Convert Glove messages to Anthropic's format, merging consecutive same-role
  * messages. With `cache` enabled, conversation breakpoints go on the blocks
  * {@link promptCacheAnchors} picks: never on transient runtime context, whose
- * prefix no later request repeats.
+ * prefix no later request repeats. The API rejects a blank assistant message,
+ * and a conversation saved by an earlier version can hold one: it is left out.
  */
 export function formatAnthropicMessages(messages: Array<Message>, cache?: ResolvedPromptCache): Array<AnthropicMessage> {
+  messages = messages.filter((msg) => !isBlankAgentMessage(msg));
   // convert & merge consecutive same-role messages
   const merged: Array<AnthropicMessage> = [];
   const anchors = new Set(cache?.enabled ? promptCacheAnchors(messages) : []);

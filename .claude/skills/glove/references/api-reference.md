@@ -409,7 +409,7 @@ type SubscriberEvent =
   // Streamed events carry the request_id of their model request (>= 4.8)
   | { type: "text_delta"; text: string; request_id?: string }
   | { type: "model_request_retry"; request_id: string; attempt: number; max_retries: number; delay_ms: number; error: string; discarded_text: string; discarded_tool_calls: Array<{ id: string; uid?: string; name: string }> }
-  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty"; continued: boolean; call_uid?: string }
+  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty" | "declined"; continued: boolean; call_uid?: string; stop_reason?: string }
   | { type: "tool_use"; id: string; name: string; input: unknown; request_id?: string }
   | { type: "model_response"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
@@ -456,7 +456,7 @@ interface SubscriberAdapter {
 | `model_response` | Adapter (non-streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Complete non-streaming response |
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |
 | `model_request_retry` | Core (PromptMachine) | `{ request_id, attempt, max_retries, delay_ms, error, discarded_text, discarded_tool_calls }` | A request failed on a transient error and is sent again under a new `request_id`. Drop what you collected for this one (`discarded_text`) and the `discarded_tool_calls`: they never run and get no result |
-| `model_response_incomplete` | Core (Agent) | `{ request_id?, reason, continued, call_uid? }` | The reply stopped at the output token limit (`output_limit`) or was `empty`. `continued`: the model was sent back to go on. `call_uid`: the cut fell inside that tool call, which does not run and gets an error result |
+| `model_response_incomplete` | Core (Agent) | `{ request_id?, reason, continued, call_uid?, stop_reason? }` | The reply stopped at the output token limit (`output_limit`), was `empty`, or was `declined` by the model or a safety filter (`refusal`, `content_filter`, …). `continued`: the model was sent back to go on; never after a declined reply, of which nothing is kept and no tool call runs. `call_uid`: the cut fell inside that tool call, which does not run and gets an error result |
 | `tool_use_start` | Core (Executor) | `{ id?, uid?, name, input, waited_ms, actor? }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
 | `tool_use_deferred` | Core (Executor) | `{ id?, name, input }` | A call to a `deferred` tool was checked and queued. Its `tool_use_start` and `tool_use_result` arrive when it runs: after the final response, before `turn_end` |
 | `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms?, actor?, redacted? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
@@ -1164,7 +1164,7 @@ const store = createRemoteStore("session-id", {
 ```typescript
 import { createRemoteModel } from "glove-react";
 const model = createRemoteModel("custom", {
-  prompt: async (request, signal?) => { /* return { message, tokens_in, tokens_out } */ },
+  prompt: async (request, signal?) => { /* return { message, tokens_in, tokens_out, stop_reason? } */ },
   promptStream?: async function*(request, signal?) { /* yield RemoteStreamEvent */ },
 });
 ```
@@ -1208,7 +1208,8 @@ Returns `(req: Request) => Promise<Response>` — compatible with Next.js App Ro
 type RemoteStreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "done"; message: Message; tokens_in: number; tokens_out: number };
+  | { type: "done"; message: Message; tokens_in: number; tokens_out: number;
+      stop_reason?: string }; // send it from your own backend too: without it a cut-off or declined reply looks finished
 ```
 
 ---

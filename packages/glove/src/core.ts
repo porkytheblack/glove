@@ -1,6 +1,6 @@
 import { Effect, Either } from "effect";
 import z from "zod";
-import { splitAtLastCompaction, abortablePromise } from "./utils";
+import { splitAtLastCompaction, abortablePromise, isBlankAgentMessage } from "./utils";
 import { defaultEventFormatter, escapeXml } from "./events";
 import {
   createdRecordClaims,
@@ -49,7 +49,8 @@ import {
  *   error and is sent again; what its failed attempt streamed (by `request_id`)
  *   is discarded
  * - `model_response_incomplete` — (emitted by Glove) A reply stopped at the
- *   output token limit or was empty, and whether the model was sent back
+ *   output token limit, was empty or was declined, and whether the model was
+ *   sent back
  *
  * **Executor events** (emitted during tool execution):
  * - `tool_use_deferred` — A call to a `deferred` tool was queued until the turn ends
@@ -165,13 +166,20 @@ export type SubscriberEvent =
     }
   /**
    * The model's reply was incomplete: it stopped at the output token limit
-   * (`output_limit`) or had no text and no tool calls (`empty`). `continued`
-   * says Glove sent the model back to go on; false means the request's
-   * budget for that is used up and the turn ends with this reply. When the
-   * reply was cut off inside a tool call, `call_uid` names it: the call does
-   * not run, its result tells the model why, and the turn goes on.
+   * (`output_limit`), had no text and no tool calls (`empty`), or the model
+   * or a safety filter declined to answer (`declined`). `continued` says
+   * Glove sent the model back to go on; false means the turn ends with this
+   * reply: the request's budget for that is used up, or the reply was
+   * declined, since asking the same again usually gets the same answer. When
+   * the reply was cut off inside a tool call, `call_uid` names it: the call
+   * does not run, its result tells the model why, and the turn goes on.
+   *
+   * Nothing of a declined reply enters history, apart from the text a Bedrock
+   * guardrail puts in the reply's place: a UI drops what it streamed. Its
+   * tool calls do not run, and each gets an error `tool_use_result`.
+   * `stop_reason` is the provider's own word for why the reply ended.
    */
-  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty"; continued: boolean; call_uid?: string }
+  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty" | "declined"; continued: boolean; call_uid?: string; stop_reason?: string }
   /**
    * A tool began running. `tool_use` fires when the model asks for a call,
    * often while it is still streaming; this fires when the call actually
@@ -830,6 +838,19 @@ export function isOutputLimitStop(stop_reason: string | null | undefined): boole
   if (!stop_reason) return false;
   const reason = stop_reason.toLowerCase();
   return reason === "length" || reason === "max_tokens" || reason === "max_output_tokens";
+}
+
+/**
+ * True for a stop reason that means the model, or the provider's safety
+ * filter, declined to answer: `refusal` (Anthropic), `content_filter`
+ * (OpenAI-compatible APIs), `content_filtered` and `guardrail_intervened`
+ * (Bedrock) and `sensitive` (GLM). An adapter whose provider spells this some
+ * other way reports `refusal`.
+ */
+export function isDeclinedStop(stop_reason: string | null | undefined): boolean {
+  if (!stop_reason) return false;
+  const reason = stop_reason.toLowerCase();
+  return reason === "refusal" || reason.startsWith("content_filter") || reason === "guardrail_intervened" || reason === "sensitive";
 }
 
 /** Whether `result` stopped at the output token limit: the adapter's flag, else its stop reason. */
@@ -2482,8 +2503,9 @@ export class Observer {
   /**
    * Asks the model for the summary. A summary cut off at the output limit is
    * continued, and an empty one (a reasoning model can spend the whole limit
-   * thinking) is asked for again, briefly. Returns the text, empty when no
-   * attempt wrote one, and the usage of every request added up.
+   * thinking) is asked for again, briefly. A declined one is not: the answer
+   * would be the same, and its text is no summary. Returns the text, empty
+   * when no attempt wrote one, and the usage of every request added up.
    */
   private async writeSummary(history: Array<Message>): Promise<{ text: string; result: ModelPromptResult }> {
     const request: Message = { sender: "user", text: this.COMPACTION_INSTRUCTIONS, is_compaction_request: true };
@@ -2493,6 +2515,7 @@ export class Observer {
     for (let attempt = 0; attempt < SUMMARY_ATTEMPTS; attempt++) {
       const result = await this.prompt.run(messages);
       total = addUsage(total, result);
+      if (isDeclinedStop(result.stop_reason)) break;
       const text = result.messages.filter((m) => m.sender == "agent").map((m) => m.text).join("\n").trim();
       if (text) parts.push(text);
       const cut = outputLimitReached(result);
@@ -2718,14 +2741,22 @@ function latestTrigger(messages: ReadonlyArray<Message>): Message | undefined {
     m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request);
 }
 
-/** An assistant message with nothing in it: no text, no tool calls, no content. */
-function isBlankAgentMessage(message: Message): boolean {
-  return message.sender === "agent" && !message.text?.trim() && !message.tool_calls?.length && !message.content?.length;
-}
-
 /** A reply with no text and no tool calls, including one with no message at all. */
 function isEmptyReply(messages: ReadonlyArray<Message>): boolean {
   return !messages.some((m) => m.sender === "agent" && !isBlankAgentMessage(m));
+}
+
+/**
+ * A declined reply as the turn keeps it: without its tool calls, which must
+ * not run (Anthropic can refuse after a complete one), and without the text
+ * written before the refusal, which is incomplete and would go back to a
+ * model that declined it. A Bedrock guardrail's text stays: it is the message
+ * the guardrail puts in the reply's place.
+ */
+function declinedReply(result: ModelPromptResult): ModelPromptResult {
+  const replaced = result.stop_reason?.toLowerCase() === "guardrail_intervened";
+  const text = replaced ? result.messages.filter((m) => m.sender === "agent").map((m) => m.text).join("") : "";
+  return { ...result, messages: [{ sender: "agent", text }] };
 }
 
 const CONTINUATION_NOTES = {
@@ -3020,6 +3051,11 @@ export class Agent {
         await this.observer.recordContext(results)
         let should_compact = await this.observer.isCompactionImminent()
 
+        // The model or a safety filter declined: the turn ends here.
+        const declined = isDeclinedStop(results.stop_reason);
+        const declinedCalls = declined ? results.messages.flatMap((m) => m.tool_calls ?? []) : [];
+        if (declined) results = declinedReply(results);
+
         const messages_with_tool_calls = results.messages.filter(
           (m) => (m.tool_calls?.length ?? 0) > 0,
         );
@@ -3033,17 +3069,22 @@ export class Agent {
         cutOff = limited ? messages_with_tool_calls.at(-1)?.tool_calls?.at(-1) : undefined;
         // Unparsed JSON would go back to the provider as the call's input, and some reject it.
         if (cutOff && typeof cutOff.input_args === "string") cutOff.input_args = {};
-        const incomplete = has_tool_calls ? undefined : limited ? "output_limit" as const : isEmptyReply(results.messages) ? "empty" as const : undefined;
-        const continuing = incomplete !== undefined && continuations < Math.max(0, this.maxContinuations);
+        const incomplete = declined ? "declined" as const
+          : has_tool_calls ? undefined
+          : limited ? "output_limit" as const
+          : isEmptyReply(results.messages) ? "empty" as const : undefined;
+        // Not after a declined reply: asking the same again usually gets the same answer.
+        const continuing = incomplete !== undefined && incomplete !== "declined" && continuations < Math.max(0, this.maxContinuations);
         // A blank assistant message gives the model nothing to go on from, and
-        // Anthropic and Bedrock reject one in a later request.
-        const saved = continuing ? results.messages.filter((m) => !isBlankAgentMessage(m)) : results.messages;
+        // Anthropic and Bedrock reject one in a later request, also when the
+        // turn ends with it.
+        const saved = results.messages.filter((m) => !isBlankAgentMessage(m));
 
         if (should_compact && has_tool_calls) {
           // so that model results with tool calls are fully resolved, and the model has the full information to make decisions
           await this.observer.runCompactionNow(trigger)
         }
-        await this.context.appendMessages(saved);
+        if (saved.length) await this.context.appendMessages(saved);
         await this.observer.addTokensConsumed({
           tokens_in: results.tokens_in ?? 0,
           tokens_out: results.tokens_out ?? 0,
@@ -3063,7 +3104,12 @@ export class Agent {
               ...(results.request_id ? { request_id: results.request_id } : {}),
               reason: incomplete,
               continued: continuing,
+              ...(results.stop_reason ? { stop_reason: results.stop_reason } : {}),
             });
+          }
+          // Subscribers were told of these calls while the reply streamed.
+          for (const call of declinedCalls) {
+            await this.answerUnrunCall(call, `This call to ${call.tool_name} did not run: the reply that made it was declined (${results.stop_reason}).`);
           }
           if (continuing) {
             // Send the model back with a note that says what happened. It is
@@ -3085,6 +3131,7 @@ export class Agent {
             reason: "output_limit",
             continued: true,
             ...(cutOff.uid ? { call_uid: cutOff.uid } : {}),
+            ...(results.stop_reason ? { stop_reason: results.stop_reason } : {}),
           });
         }
         for (const message of messages_with_tool_calls) {
@@ -3098,7 +3145,10 @@ export class Agent {
       offered ??= await this.selectTools(await this.context.getMessages(), signal);
 
       // Answered at once, so a turn that suspends below does not leave it to be run on resume.
-      const cutOffResults = cutOff ? [await this.answerCutOffCall(cutOff)] : [];
+      const cutOffResults = cutOff ? [await this.answerUnrunCall(cutOff,
+        `This call to ${cutOff.tool_name} was cut off at the output token limit before its input was complete, so it did not run. ` +
+          "Send large content in smaller parts: split it over several calls (for example, write a file in sections or append to it), each well under the limit.",
+      )] : [];
       let tool_results: Array<ToolResult>;
       try {
         tool_results = [
@@ -3143,20 +3193,16 @@ export class Agent {
   }
 
   /**
-   * The result of a call the reply was cut off in. It never runs: its input
-   * may be incomplete even when it parsed. Reported like any other result.
+   * The result of a call that never runs: the one a reply was cut off in,
+   * whose input may be incomplete even when it parsed, or one in a declined
+   * reply. Reported to subscribers like any other result.
    */
-  private async answerCutOffCall(call: ToolCall): Promise<ToolResult> {
+  private async answerUnrunCall(call: ToolCall, message: string): Promise<ToolResult> {
     const result: ToolResult = {
       tool_name: call.tool_name,
       call_id: call.id,
       call_uid: call.uid,
-      result: {
-        status: "error",
-        data: null,
-        message: `This call to ${call.tool_name} was cut off at the output token limit before its input was complete, so it did not run. ` +
-          "Send large content in smaller parts: split it over several calls (for example, write a file in sections or append to it), each well under the limit.",
-      },
+      result: { status: "error", data: null, message },
       duration_ms: 0,
     };
     const actor = call.uid === undefined ? undefined : await resolveToolCallActor(this.executor.actor, {

@@ -280,6 +280,8 @@ const storeActions: RemoteStoreActions = {
 
 **Limit:** the Anthropic and Bedrock adapters don't send thinking blocks back. Nothing fails, but the reasoning between tool calls is lost, which costs some quality in long tool loops.
 
+**Declined replies:** when the model or a safety filter declines (`stop_reason` `refusal`, `content_filter`, …; HTTP 200, often no text), the turn ends after that one request, nothing of the reply is kept and its tool calls don't run. Subscribers get `model_response_incomplete` with `reason: "declined"`; `isDeclinedStop(result.stop_reason)` tells it from the turn's result. Claude usually declines again while the message is in history: offer a new conversation, or another model with `setModel`.
+
 ### Reasoning Models
 
 The OpenAI-compat adapter captures provider-emitted reasoning traces

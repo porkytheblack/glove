@@ -43,8 +43,10 @@ Each SSE line contains a `RemoteStreamEvent`:
 type RemoteStreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "done"; message: Message; tokens_in: number; tokens_out: number };
+  | { type: "done"; message: Message; tokens_in: number; tokens_out: number; stop_reason?: string };
 ```
+
+`stop_reason` is the provider's own word for why the reply ended. With it the agent in the browser continues a reply that was cut off at `maxTokens`, and ends the turn when the model declined.
 
 ## Supported providers
 

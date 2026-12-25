@@ -144,6 +144,8 @@ jobs:
         run: >-
           pnpm
           --filter glove-core
+          --filter glove-next
+          --filter glove-react
           --filter glove-foundry
           --filter glove-mcp
           --filter glove-voice

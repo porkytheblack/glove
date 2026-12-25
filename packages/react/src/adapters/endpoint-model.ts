@@ -72,6 +72,7 @@ export function createEndpointModel(endpoint: string): ModelAdapter {
       let finalMessage: Message | null = null;
       let tokensIn = 0;
       let tokensOut = 0;
+      let stopReason: string | undefined;
 
       for await (const event of parseSSEStream(response)) {
         switch (event.type) {
@@ -89,6 +90,7 @@ export function createEndpointModel(endpoint: string): ModelAdapter {
             finalMessage = event.message;
             tokensIn = event.tokens_in;
             tokensOut = event.tokens_out;
+            stopReason = event.stop_reason;
             break;
         }
       }
@@ -100,12 +102,14 @@ export function createEndpointModel(endpoint: string): ModelAdapter {
       await notify("model_response_complete", {
         text: finalMessage.text,
         tool_calls: finalMessage.tool_calls,
+        ...(stopReason && { stop_reason: stopReason }),
       });
 
       return {
         messages: [finalMessage],
         tokens_in: tokensIn,
         tokens_out: tokensOut,
+        ...(stopReason && { stop_reason: stopReason }),
       };
     },
   };
