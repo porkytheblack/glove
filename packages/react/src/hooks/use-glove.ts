@@ -154,6 +154,8 @@ export class ReactSubscriber implements SubscriberAdapter {
   private streamBuffer = "";
   /** What the last model request's reply put on the timeline, in case it has to be taken back. */
   private reply: { request_id?: string; entries: TimelineEntry[] } = { entries: [] };
+  /** The model is writing a compaction summary, which is no reply to the person. */
+  private compacting = false;
   private toolIdCounter = 0;
   private setState: Dispatch<SetStateAction<GloveState>>;
   private _currentToolCall: { id: string; name: string } | null = null;
@@ -212,6 +214,7 @@ export class ReactSubscriber implements SubscriberAdapter {
     switch (event_type) {
       case "text_delta": {
         const e = d as SubscriberEventDataMap["text_delta"];
+        if (this.compacting) break;
         this.replyTo(e.request_id);
         this.streamBuffer += e.text;
         this.setState((s) => ({
@@ -275,6 +278,8 @@ export class ReactSubscriber implements SubscriberAdapter {
             entry.kind === "tool" && answers(entry)
               ? {
                   ...entry,
+                  // An entry from a whole reply gets it here: a later call may reuse the provider's id.
+                  ...(e.call_uid ? { uid: e.call_uid } : {}),
                   status: (e.result.status as "success" | "error" | "aborted"),
                   output:
                     e.result.data != null
@@ -309,7 +314,23 @@ export class ReactSubscriber implements SubscriberAdapter {
         // event woke has no sendMessage, and its answer would otherwise stay
         // in streamingText and run into the next turn's text.
         const e = d as SubscriberEventDataMap["model_response_complete"];
-        if (!e.tool_calls?.length) this.flushStreamToTimeline();
+        if (!this.compacting) {
+          this.replyTo(e.request_id);
+          if (event_type === "model_response" && !this.streamBuffer && !this.reply.entries.length) {
+            // A model that answers whole streamed nothing: its reply is all here.
+            this.streamBuffer = e.text;
+            this.flushStreamToTimeline();
+            this.addToTimeline(...(e.tool_calls ?? []).map((call) => ({
+              kind: "tool" as const,
+              id: call.id ?? `tool_${++this.toolIdCounter}`,
+              ...(call.uid ? { uid: call.uid } : {}),
+              name: call.tool_name,
+              input: call.input_args,
+              status: "running" as const,
+            })));
+          }
+          if (!e.tool_calls?.length) this.flushStreamToTimeline();
+        }
         // Count the turn here; token + cache totals come from the canonical
         // `token_consumption` event below so they aren't double-counted.
         this.setState((s) => ({
@@ -340,10 +361,14 @@ export class ReactSubscriber implements SubscriberAdapter {
       }
 
       case "compaction_start":
+        this.compacting = true;
         this.setState((s) => ({ ...s, isCompacting: true }));
         break;
 
+      // A compaction that failed or was aborted has no end of its own.
+      case "turn_end":
       case "compaction_end":
+        this.compacting = false;
         this.setState((s) => ({ ...s, isCompacting: false }));
         break;
     }
@@ -362,7 +387,7 @@ const SAVED_CONTEXT = /^<context key="[^"]*">\n[\s\S]*\n<\/context>$|^<context k
  */
 function isFrameworkInput(msg: Message): boolean {
   if (msg.framework_context === "runtime" || msg.framework_context === "event") return true;
-  if (isDeferredToolResultsMessage(msg)) return true;
+  if (isDeferredToolResultsMessage(msg) || msg.is_compaction || msg.is_skill_injection) return true;
   if (msg.framework_context) return false;
   return SAVED_CONTEXT.test(msg.text) || (msg.text.startsWith(`${EVENTS_OPEN}\n`) && msg.text.endsWith("\n</events>"));
 }
@@ -370,9 +395,9 @@ function isFrameworkInput(msg: Message): boolean {
 /**
  * Converts stored messages into timeline entries for hydrating the UI on reload.
  * Matches tool_calls with their tool_results to reconstruct completed tool entries
- * (including `renderData` for post-renderers).
+ * (including `renderData` for post-renderers). Exported for the tests.
  */
-function messagesToTimeline(messages: Message[]): TimelineEntry[] {
+export function messagesToTimeline(messages: Message[]): TimelineEntry[] {
   // Results by Glove's id for the call, which is unique. History stored
   // before calls had one is matched by the provider's id, as before.
   type Shown = { status: string; data: unknown; message?: string; renderData?: unknown };
