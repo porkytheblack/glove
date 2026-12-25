@@ -22,7 +22,7 @@
  * The host's own floors (credentials, protected paths) escalate before any
  * model is asked.
  */
-import type { GloveFoldArgs, Message, StoreAdapter, ToolCallContext } from "glove-core";
+import type { GloveFoldArgs, Message, StoreAdapter, ToolCallAuthority, ToolCallContext } from "glove-core";
 import { choice, noul } from "./questions";
 import type { ClassifierAdapter, Entry } from "./types";
 
@@ -140,10 +140,18 @@ function inputText(input: unknown): string {
   }
 }
 
-/** Whether a stored message is the person's own words, not a tool result, an event or a framework note. */
+/**
+ * What started the turn a message opened, when no person sent it. Foundry
+ * notes it on the stored request of a schedule, a wake, a spawn or a
+ * background task, which is otherwise stored like a message from the person.
+ */
+const startedBy = (message: Message): unknown => message.provider_options?.["glove-foundry"]?.startedBy;
+
+/** Whether a stored message is the person's own words, not a tool result, an event, a framework note or a schedule's message. */
 function isPersonMessage(message: Message): boolean {
   return (
     message.sender === "user" &&
+    startedBy(message) === undefined &&
     !message.framework_context &&
     !message.tool_results?.length &&
     !message.is_compaction &&
@@ -326,15 +334,37 @@ function message(error: unknown): string {
 
 // ── Mounting it on tools ───────────────────────────────────────────────────
 
-/** Whether the turn a call runs in started from words that are not the person's own. */
-function onOutsideWords(context: ToolCallContext | undefined): boolean {
-  const authority = context?.actor?.authority;
-  return authority !== undefined && (authority.outside === true || authority.kind === "report");
+/** Whether the latest message that started or joined a turn is the person's. */
+function latestWordsAreThePersons(messages: ReadonlyArray<Message>): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (isPersonMessage(message)) return true;
+    if (message.framework_context === "event" || startedBy(message) !== undefined) return false;
+  }
+  return false;
+}
+
+/** Whether a turn runs on the person's own words, going by who its calls say asked for it. */
+function onThePersonsWords(authority: ToolCallAuthority | undefined, messages: ReadonlyArray<Message>): boolean {
+  // A host that doesn't say who asked has only the person to ask.
+  if (!authority) return true;
+  if (authority.outside) return false;
+  if (authority.kind === "person") return true;
+  // A turn resumed by a late approval, or started by an event, counts as
+  // another agent's. The message it works on says whether it is the person's
+  // after all.
+  if (authority.kind === "instance") return latestWordsAreThePersons(messages);
+  // A child's report, or a turn that started on its own. The actor can't say
+  // whether a schedule is the person's or one the agent set itself.
+  return false;
 }
 
 export interface ReviewedToolOptions {
   readonly reviewer: ApprovalReviewer;
-  /** The conversation at the moment of the call. */
+  /**
+   * The conversation at the moment of the call, as Glove stored it. A
+   * message's own fields say whether the person wrote it, so pass them all.
+   */
   readonly messages: () => ReadonlyArray<Message> | Promise<ReadonlyArray<Message>>;
   /** Why the host would ask, for the stages to read. */
   readonly why?: (name: string, input: unknown) => string | undefined;
@@ -355,11 +385,13 @@ export interface ReviewedToolOptions {
  * would not ask about is never reviewed, and neither is one the person
  * already decided (pass `store`).
  *
- * The reviewer stands in for the person on the strength of what they said.
- * When the call's actor says the turn runs on someone else's words (from
- * outside their trust boundary, or a report that carries them), there is
- * nothing of theirs to go on: the call is not reviewed and asks as it would
- * without a reviewer.
+ * The reviewer stands in for the person on the strength of what they said. A
+ * turn that doesn't run on their words gives it nothing to go on, so its calls
+ * are not reviewed and ask as they would without a reviewer. By the call's
+ * actor, that is a turn on words from outside their trust boundary, on a
+ * child's report, on another agent's message or an event, and one that
+ * started on its own: a schedule, a wake, a spawn or a background task. The
+ * agent can set a schedule itself, so its message is never the person's word.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tools of any input
 export function reviewedTool<T extends GloveFoldArgs<any>>(tool: T, options: ReviewedToolOptions): T {
@@ -370,12 +402,13 @@ export function reviewedTool<T extends GloveFoldArgs<any>>(tool: T, options: Rev
     async requiresPermission(input: unknown, context?: ToolCallContext) {
       const asks = typeof gate === "function" ? Boolean(await gate(input as never, context)) : Boolean(gate);
       if (!asks) return false;
-      if (onOutsideWords(context)) return true;
+      const messages = await options.messages();
+      if (!onThePersonsWords(context?.actor?.authority, messages)) return true;
       const decided = await options.store?.getPermission?.(tool.name, input);
       if (decided === "granted" || decided === "denied") return true;
       const why = options.why?.(tool.name, input);
       const call: ToolCallForReview = { name: tool.name, input, ...(why ? { why } : {}) };
-      const review = await options.reviewer.review({ call, messages: await options.messages(), ...(options.signal ? { signal: options.signal } : {}) });
+      const review = await options.reviewer.review({ call, messages, ...(options.signal ? { signal: options.signal } : {}) });
       options.onReview?.(review, { ...call, ...(context?.uid ? { uid: context.uid } : {}) });
       return review.verdict === "escalate";
     },

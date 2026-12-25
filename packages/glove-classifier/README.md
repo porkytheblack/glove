@@ -352,7 +352,15 @@ const tools = reviewedTools(myTools, {
 
 `reviewedTool()` wraps the function form of `requiresPermission`. A call the tool would not ask about is never reviewed, and an escalation reaches the person through the agent's normal approval path (in Foundry, a stored approval). Pass `store` so a call the person already decided keeps their decision: Foundry writes it there before a resumed run retries the call. Each `ApprovalReview` carries the `verdict`, the `stage` that settled it, a one-line `reason` for the person, and the `risk`, `fits`, `proceed` and `kinds` probabilities behind it.
 
-A turn that runs on someone else's words is never reviewed. When `call.actor` says they came from outside the person's trust boundary (a child instance's conversation, an inbound channel), or from a child's report, the call asks as it would without a reviewer.
+A call is reviewed only in a turn that runs on the person's own words. Going by `call.actor`, these turns don't, and their calls ask as they would without a reviewer:
+
+- one that runs on words from outside the person's trust boundary (a child instance's conversation, an inbound channel), or on a child's report;
+- one that another agent's message or an event started;
+- one that started on its own: a schedule, a wake after a sleep, a spawn, a background task. The person can have set a schedule, or the agent's definition, or the agent itself, which then wrote the message too. The actor doesn't say which, so all of them ask.
+
+A run that resumes after a late approval, or that an event started, goes by the latest message it works on: if that is the person's, its calls are reviewed.
+
+The digest leaves those messages out in later turns as well. Glove marks events, and Foundry notes on the stored request of a run that started on its own what started it (requests stored by earlier versions carry no note). So give `messages` what your store returns, from a store that keeps every field of a message. In a host of your own that starts turns itself, name the `authority` in `actor`, and run such a request with `processRequest(text, signal, { from: "host" })`. Without an authority, every user message counts as the person's.
 
 ## Foundry: triaging inbound transmissions
 

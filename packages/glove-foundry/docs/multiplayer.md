@@ -210,8 +210,14 @@ call out. The same decision delivered again is not a new answer. Resolve the
 reports and the standing grants apply again.
 
 An approval reviewer (`glove-classifier/approvals`) judges a call by what the
-person asked for, so it stays out of a turn that runs on outside words or on
-reports: the call asks as it would without a reviewer.
+person asked for, so it only acts in a turn that runs on their own words. On
+outside words, on reports, on another agent's message, and in a run that
+started on its own (a schedule, a wake, a spawn, a background task), the call
+asks as it would without a reviewer. The agent can set a schedule itself, and
+`call.actor` doesn't say who set it, so that goes for every schedule, the
+person's and the definition's too. Foundry also notes on the stored request
+what started such a run, and the reviewer never counts it as the person's in a
+later turn.
 
 ## Mesh link policy
 

@@ -78,6 +78,7 @@ import {
   hostedMeshOptions,
   isMeshTransport,
 } from "./definition.js";
+import { noteRequests } from "./request-note.js";
 import { FOUNDRY_MODEL_REQUESTS_ENV, requestTracer } from "./request-trace.js";
 import {
   FOUNDRY_CORE_COMMAND_DIRECTORY_ENV,
@@ -502,9 +503,15 @@ async function executeDefinition(
   const memoryAllowed = allowedMemory(childGrant, limits);
   let actingOnReports = false;
   const permissionStore = store ? withFoundryPermissions(store) : null;
-  const runtimeStore = permissionStore
+  const guardedStore = permissionStore
     ? restricted ? childPermissions(permissionStore) : reportPermissions(permissionStore, () => actingOnReports)
     : null;
+  // Nobody sent the request of a run that started on its own: that is kept with it.
+  const starter = authorityOf({ request }, restricted);
+  const requests = guardedStore && starter.kind === "system"
+    ? noteRequests(guardedStore, starter.via ?? "system")
+    : undefined;
+  const runtimeStore = requests?.store ?? guardedStore;
   // Without a conversation store a child still must not ask for approvals.
   const gloveStore = runtimeStore ?? (restricted ? childPermissions(new MemoryStore(request.conversationId)) : null);
   const toolCallIdsFactory = definition.toolCallIds ?? application.toolCallIds;
@@ -1463,18 +1470,17 @@ async function executeDefinition(
         await forwardDeliveries(initialDeliveries.filter((delivery) => !routedInitial.has(delivery)));
         return extractOutput(await glove.processEvents(abortController.signal));
       }
-      return extractOutput(await glove.processRequest(toGloveRequestInput(messageInput), abortController.signal, options));
+      const turn = () => glove.processRequest(toGloveRequestInput(messageInput), abortController.signal, options);
+      return extractOutput(await (requests && options.from !== "host" ? requests.request(turn) : turn()));
     };
     const spawn = async (
       messageInput: FoundryMessageInput = assemblyContext.messageInput,
-    ): Promise<unknown> =>
-      definition.spawn
-        ? executeSpawned(
-            await resolveResolvable(definition.spawn(glove, runtimeContext, messageInput)),
-            messageInput,
-            abortController.signal,
-          )
-        : defaultRun(messageInput);
+    ): Promise<unknown> => {
+      if (!definition.spawn) return defaultRun(messageInput);
+      const spawned = await resolveResolvable(definition.spawn(glove, runtimeContext, messageInput));
+      const turn = () => executeSpawned(spawned, messageInput, abortController.signal);
+      return requests ? requests.request(turn) : turn();
+    };
     const handlerContext = {
       ...runtimeContext,
       defaultRun,
