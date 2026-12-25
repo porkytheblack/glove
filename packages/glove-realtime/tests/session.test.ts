@@ -220,7 +220,7 @@ test("resolved inbox items are announced once and consumed; blocking ones join t
   await settle();
   const texts = adapter.injected.map((i) => i.text);
   assert.ok(texts.some((t) => /resolved/.test(t) && /covered/.test(t)));
-  assert.ok(texts.some((t) => /blocking item/.test(t) && /manager ok/.test(t)));
+  assert.ok(texts.some((t) => /<inbox status="pending" blocking="1"/.test(t) && /manager ok/.test(t)));
   assert.equal((await store.getInboxItems()).find((i) => i.id === "i1")!.status, "consumed");
   await session.refreshContext(true);
   assert.equal(adapter.injected.filter((i) => /covered/.test(i.text)).length, 1);

@@ -104,7 +104,7 @@ framework persists the whole model turn), but the room may have heard less:
   heard none of the line. Re-say what matters at a natural opening.
 - **`<worker-result>…</worker-result>`** — the §5 wakeup itself: the worker
   finished a delegated request (findings arrive alongside via the framework's
-  `[Inbox: N item(s) resolved]` injection). Relay out loud.
+  `<inbox status="resolved">` injection). Relay out loud.
 - **`<worker-trouble>…</worker-trouble>`** — the §8 failure path: a delegation
   errored or the worker finished **without replying**. The orchestrator clears
   the stale `mesh:waiting` reminders (the notice supersedes them) and Nova
@@ -462,7 +462,7 @@ with the `session_config` record saying exactly which models produced it.
    The orchestrator then queues a **relay** turn — the paper's §5 wakeup —
    behind whatever front turn is in flight, with both of the paper's rules:
    - **Coalescing** — replies that arrive while a relay is queued share one
-     relay turn (`[Inbox: N item(s) resolved]` batches naturally).
+     relay turn (`<inbox status="resolved">` batches naturally).
    - **User turn wins** — if a user utterance got there first and consumed the
      result (Nova weaves it into that answer), the queued relay finds nothing
      resolved and is skipped entirely.

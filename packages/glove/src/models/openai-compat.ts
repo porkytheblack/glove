@@ -13,7 +13,18 @@ import type {
   PromptCacheConfig,
   ResolvedPromptCache,
 } from "../core";
-import { getToolJsonSchema, latestTurnIsPersisted, resolvePromptCache } from "../core";
+import { getToolJsonSchema, isOutputLimitStop, latestTurnIsPersisted, markRetriedByTransport, resolvePromptCache } from "../core";
+
+/**
+ * The OpenAI SDK retries a request that fails before its response starts
+ * (connection errors, 408, 409, 429, 5xx) on its own. Errors it raises there
+ * are marked, so Glove does not retry them a second time; a stream that
+ * breaks later is Glove's to retry.
+ */
+function retriedBySdk(error: unknown): never {
+  throw error instanceof OpenAI.APIError ? markRetriedByTransport(error) : error;
+}
+
 
 // ─── Reasoning config ─────────────────────────────────────────────────────────
 
@@ -676,7 +687,7 @@ export class OpenAICompatAdapter implements ModelAdapter {
     const response = await this.client.chat.completions.create({
       ...params,
       stream: false,
-    }, signal ? { signal } : undefined);
+    }, signal ? { signal } : undefined).catch(retriedBySdk);
 
     const choice = response.choices[0];
     if (!choice) {
@@ -697,6 +708,8 @@ export class OpenAICompatAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: response.usage?.prompt_tokens ?? 0,
+      stop_reason: choice.finish_reason ?? undefined,
+      output_limit_reached: isOutputLimitStop(choice.finish_reason),
       tokens_out: response.usage?.completion_tokens ?? 0,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
     };
@@ -711,7 +724,7 @@ export class OpenAICompatAdapter implements ModelAdapter {
       ...params,
       stream: true,
       stream_options: { include_usage: true },
-    }, signal ? { signal } : undefined);
+    }, signal ? { signal } : undefined).catch(retriedBySdk);
 
     let fullText = "";
     let reasoningText = "";
@@ -824,6 +837,8 @@ export class OpenAICompatAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: tokensIn,
+      stop_reason: finishReason ?? undefined,
+      output_limit_reached: isOutputLimitStop(finishReason),
       tokens_out: tokensOut,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
     };

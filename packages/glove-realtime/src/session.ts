@@ -43,6 +43,7 @@
 
 import { EventEmitter } from "eventemitter3";
 import {
+  compactionSummaryText,
   AbortError,
   Context,
   deferredToolResultsMessage,
@@ -1438,7 +1439,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
 
       const summaryMessage: Message = {
         sender: "user",
-        text: `[Conversation summary from compaction]\n\n${summary}\n\n[End of summary - the conversation continues from here]`,
+        text: compactionSummaryText(summary),
         is_compaction: true,
       };
       if (this.cfg.persist !== false) this.write([summaryMessage]);

@@ -273,9 +273,9 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Same body as build(); chainable variant useful for swapping the store late.",
           ],
           [
-            "processRequest(request, signal?)",
+            "processRequest(request, signal?, options?)",
             "Promise<ModelPromptResult | Message>",
-            "Send a request string or ContentPart[] to the agent and receive the result. Available after build().",
+            "Send a request string or ContentPart[] to the agent and receive the result. Available after build(). With { from: \"host\" } the request is the application's own (a note that sends the agent back to work), stored with framework_context \"host\": the model reads it as usual, but compaction and approval reviewers don't take it for what the person asked, and its text runs no /hook or /skill.",
           ],
           [
             "resumeToolCalls(signal?)",
@@ -395,9 +395,9 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
         headers={["Member", "Type", "Description"]}
         rows={[
           [
-            "processRequest(request, signal?)",
-            "(request: string | ContentPart[], signal?: AbortSignal) => Promise<ModelPromptResult | Message>",
-            "Send a user request to the agent and get the response. Parses /hook and /skill directives; @mentions reach the model verbatim.",
+            "processRequest(request, signal?, options?)",
+            "(request: string | ContentPart[], signal?: AbortSignal, options?: RequestOptions) => Promise<ModelPromptResult | Message>",
+            "Send a user request to the agent and get the response. Parses /hook and /skill directives; @mentions reach the model verbatim. options.from: \"host\" sends the application's own request instead (see Glove.processRequest).",
           ],
           [
             "resumeToolCalls?(signal?)",
@@ -918,8 +918,11 @@ const results = await executor.executeToolStack();`}
       <h2 id="observer">Observer</h2>
 
       <p>
-        Monitors the context window size and triggers compaction when limits
-        are exceeded. Tracks turn counts and token consumption. Compaction
+        Monitors how full the context window is and triggers compaction when
+        it nears the limit. How full is the latest model request: its whole
+        prompt, cached or not, and its reply. The tokens spent across
+        requests are counted too, for billing, but don&apos;t decide
+        compaction. Compaction
         is history-preserving: messages are never deleted from the store.
         Instead, a compaction summary is appended with{" "}
         <code>is_compaction: true</code>, and{" "}
@@ -978,12 +981,12 @@ await observer.tryCompaction();`}
           [
             "CONTEXT_COMPACTION_LIMIT",
             "number",
-            "Token count above which compaction runs. Defaults to 100,000.",
+            "How full the context may get, in tokens, before compaction runs: the latest request's prompt and reply. Defaults to 100,000.",
           ],
           [
             "ESCAPE_COMPACTION_THRESHOLD",
             "number",
-            "Pre-emptive compaction percentage (0-100). Defaults to 90. When the current consumption is at or above this fraction of CONTEXT_COMPACTION_LIMIT, Agent.ask runs compaction immediately after a model turn that contained tool_use calls — keeps tool_use / tool_result pairs from being split across a compaction boundary.",
+            "Pre-emptive compaction percentage (0-100). Defaults to 90. When the context is at or above this fraction of CONTEXT_COMPACTION_LIMIT, Agent.ask runs compaction immediately after a model turn that contained tool_use calls — keeps tool_use / tool_result pairs from being split across a compaction boundary.",
           ],
         ]}
       />
@@ -1006,7 +1009,7 @@ await observer.tryCompaction();`}
           [
             "setContextCompactionLimit(new_limit: number)",
             "void",
-            "Update the token consumption threshold.",
+            "Update how full the context may get before compaction.",
           ],
           [
             "turnComplete()",
@@ -1026,17 +1029,27 @@ await observer.tryCompaction();`}
           [
             "isCompactionImminent()",
             "Promise<boolean>",
-            "Returns true when current consumption has crossed the ESCAPE_COMPACTION_THRESHOLD fraction of CONTEXT_COMPACTION_LIMIT. Used by Agent.ask to compact pre-emptively after tool-call turns.",
+            "Returns true when the context has crossed the ESCAPE_COMPACTION_THRESHOLD fraction of CONTEXT_COMPACTION_LIMIT. Used by Agent.ask to compact pre-emptively after tool-call turns.",
+          ],
+          [
+            "recordContext(result)",
+            "Promise<void>",
+            "Note how full the context was at a model request: its prompt_tokens (else tokens_in) plus tokens_out. Agent.ask calls it after every request. A request with no usage leaves the reading as it was.",
+          ],
+          [
+            "getContextTokens()",
+            "Promise<number | undefined>",
+            "How full the context was at the latest model request, from the store when it keeps it (getContextTokens?), else from memory. What compaction decides on.",
           ],
           [
             "getCurrentTokenConsumption()",
             "Promise<number>",
-            "Get the current total token consumption from the store.",
+            "The tokens spent since the counters were last reset: every request's prompt and reply added up. For billing, not compaction.",
           ],
           [
             "tryCompaction()",
             "Promise<void>",
-            "Check if compaction is needed (turns or tokens exceeded) and perform it if so. Summarizes the conversation and appends the summary as a new message with is_compaction set to true. Calls resetCounters() to reset token and turn counts without deleting messages. The full message history is preserved in the store for frontend display, while Context.getMessages() uses splitAtLastCompaction to ensure the model only sees messages from the latest compaction onward.",
+            "Check if compaction is needed (the context past CONTEXT_COMPACTION_LIMIT) and perform it if so. Summarizes the conversation (a summary cut off at the output limit is continued, an empty one asked for again, and after three empty attempts the summary keeps the person's latest requests instead) and appends the summary as a new message with is_compaction set to true. Calls resetCounters() to reset token and turn counts without deleting messages. The full message history is preserved in the store for frontend display, while Context.getMessages() uses splitAtLastCompaction to ensure the model only sees messages from the latest compaction onward.",
           ],
           [
             "runCompactionNow()",
@@ -1684,6 +1697,9 @@ await notify("model_response_complete", {
   getTurnCount(): Promise<number>;
   incrementTurn(): Promise<void>;
   resetCounters(): Promise<void>;
+  // Optional — how full the context was at the latest request:
+  getContextTokens?(): Promise<number | undefined>;
+  setContextTokens?(tokens: number): Promise<void>;
   // Optional — tasks:
   getTasks?(): Promise<Task[]>;
   addTasks?(tasks: Task[]): Promise<void>;
@@ -1754,6 +1770,11 @@ interface TokenConsumptionCounter {
             "resetCounters()",
             "Promise<void>",
             "Reset token and turn counts to zero without deleting messages. Called during compaction to reset thresholds while preserving the full message history in the store.",
+          ],
+          [
+            "getContextTokens?() / setContextTokens?(tokens)",
+            "Promise<number | undefined> / Promise<void>",
+            "How full the context was at the latest model request. Optional: a store that keeps it lets a new process (a Foundry run) decide on compaction before its first request. MemoryStore implements both.",
           ],
           [
             "getTasks?()",

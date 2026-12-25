@@ -10,7 +10,7 @@ The package does not change `glove-core`; it builds on two of its primitives. By
 |---|---|---|
 | Recipient is working | joins at the next tool step | joins at the next tool step |
 | Recipient is idle | wakes it (or waits for the user's next message, per the Glove's event policy and `whenIdle`) | waits for its next request |
-| What the model sees | escaped `<event id source="mesh:<from>" kind>` XML, marked as outside information | an `[Inbox: … resolved]` summary |
+| What the model sees | escaped `<event id source="mesh:<from>" kind>` XML, marked as outside information | an `<inbox status="resolved">` summary |
 | Duplicate deliveries | dropped by message id | stored again |
 | Blocking sends | an in-memory wait shown as `<mesh_waiting>` runtime context until the ack or reply | a pending blocking inbox item |
 | Store requirements | none | the four inbox methods |
@@ -167,7 +167,7 @@ In event mode a blocking send records an in-memory wait. The model sees every op
 | `glove_mesh_broadcast({ blocking: true })` | Yes, tagged `mesh:waiting:<msg_id>` | The first ack received from any peer. Later acks are not delivered. |
 | `glove_mesh_acknowledge` (this agent acking an inbound) | No | n/a — itself. |
 
-The pending blocking inbox item synthesises a transient reminder each turn via `Agent.buildPendingBlockingMessage` (built into glove-core's agent loop) until it resolves. When the ack/reply arrives, the resolved item shows up in the model's view via the standard `[Inbox: N item(s) resolved]` injection.
+The pending blocking inbox item synthesises a transient reminder each turn via `Agent.buildPendingBlockingMessage` (built into glove-core's agent loop) until it resolves. When the ack/reply arrives, the resolved item shows up in the model's view via the standard `<inbox status="resolved">` injection.
 
 ## Inbox tag convention
 

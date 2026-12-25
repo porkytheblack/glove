@@ -232,7 +232,7 @@ try {
   await runtime.send("maya-inbox", inboxChat.id, "/monday-signups");
   const ran = await until(() => said(inboxChat.id, /^Running monday-signups/), "the skill");
   const transcript = await runtime.conversationTranscript("maya-inbox", inboxChat.id, { limit: 500 });
-  assert.ok(transcript.messages.some((message) => message.text.startsWith("[Skill: monday-signups]")), "the skill's steps reached the bot");
+  assert.ok(transcript.messages.some((message) => message.text.startsWith('<skill name="monday-signups">')), "the skill's steps reached the bot");
   console.log(`11. /monday-signups, saved by Sales Outbound, in Inbox Manager's chat: ${reply(ran)}`);
 
   // 12. A duplicate gets the job, style, routines and apps; memory and chats stay with the original.

@@ -34,11 +34,13 @@ describe("built-in task tool", () => {
       ...model,
       async prompt(request) {
         assert.equal(request.tools?.filter((tool) => tool.name === "glove_update_tasks").length, 1);
+        const first = calls++ === 0;
         return {
           messages: [{
             sender: "agent",
-            text: "",
-            ...(calls++ === 0 ? { tool_calls: [{ id: "tasks", tool_name: "glove_update_tasks", input_args: { todos: [todo] } }] } : {}),
+            // An empty final reply would be sent back to the model (see incomplete-replies.test.ts).
+            text: first ? "" : "Tracked.",
+            ...(first ? { tool_calls: [{ id: "tasks", tool_name: "glove_update_tasks", input_args: { todos: [todo] } }] } : {}),
           }],
           tokens_in: 0,
           tokens_out: 0,

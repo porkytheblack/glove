@@ -72,7 +72,7 @@ export function frameSpeechFailure(detail?: string): string {
 /**
  * The §5 wakeup notice: the worker finished a delegated request. In the
  * mesh-connected example the findings arrive separately via the framework's
- * `[Inbox: N item(s) resolved]` injection; here the worker ran in another
+ * `<inbox status="resolved">` injection; here the worker ran in another
  * process, so the notice carries the findings itself.
  */
 export function frameWorkerResult(findings: string): string {

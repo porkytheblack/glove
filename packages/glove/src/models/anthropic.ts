@@ -12,7 +12,18 @@ import type {
   PromptCacheConfig,
   ResolvedPromptCache,
 } from "../core";
-import { getToolJsonSchema, promptCacheAnchors, resolvePromptCache } from "../core";
+import { getToolJsonSchema, isOutputLimitStop, markRetriedByTransport, promptCacheAnchors, resolvePromptCache, wholePrompt } from "../core";
+
+/**
+ * The Anthropic SDK retries a request that fails before its response starts
+ * (connection errors, 408, 409, 429, 5xx) on its own. Errors it raises there
+ * are marked, so Glove does not retry them a second time; a stream that
+ * breaks later is Glove's to retry.
+ */
+function retriedByAnthropicSdk(error: unknown): never {
+  throw error instanceof Anthropic.APIError ? markRetriedByTransport(error) : error;
+}
+
 import { isString } from "effect/String";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -433,7 +444,7 @@ export class AnthropicAdapter implements ModelAdapter {
     const response = await this.client.messages.create({
       ...params,
       stream: false,
-    }, signal ? { signal } : undefined);
+    }, signal ? { signal } : undefined).catch(retriedByAnthropicSdk);
 
     const message = parseResponse(response.content);
 
@@ -451,6 +462,10 @@ export class AnthropicAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: response.usage.input_tokens,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(response.usage.input_tokens, cacheRead, cacheCreate),
+      stop_reason: response.stop_reason ?? undefined,
+      output_limit_reached: isOutputLimitStop(response.stop_reason),
       tokens_out: response.usage.output_tokens,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),
@@ -482,7 +497,14 @@ export class AnthropicAdapter implements ModelAdapter {
       }
     });
 
-    const finalMessage = await stream.finalMessage();
+    // Until the response arrives, a failure is one the SDK already retried.
+    let connected = false;
+    stream.on("connect", () => { connected = true; });
+
+    const finalMessage = await stream.finalMessage().catch((error: unknown) => {
+      if (connected) throw error;
+      return retriedByAnthropicSdk(error);
+    });
     const message = parseResponse(finalMessage.content);
 
     const cacheRead = finalMessage.usage.cache_read_input_tokens ?? undefined;
@@ -500,6 +522,10 @@ export class AnthropicAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: finalMessage.usage.input_tokens,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(finalMessage.usage.input_tokens, cacheRead, cacheCreate),
+      stop_reason: finalMessage.stop_reason ?? undefined,
+      output_limit_reached: isOutputLimitStop(finalMessage.stop_reason),
       tokens_out: finalMessage.usage.output_tokens,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),

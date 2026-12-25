@@ -22,7 +22,17 @@ import type {
   PromptCacheTTL,
   ResolvedPromptCache,
 } from "../core";
-import { getToolJsonSchema, promptCacheAnchors, resolvePromptCache } from "../core";
+import { getToolJsonSchema, isOutputLimitStop, markRetriedByTransport, promptCacheAnchors, resolvePromptCache, wholePrompt } from "../core";
+
+/**
+ * The AWS SDK retries a request on its own (throttling, 5xx, dropped
+ * connections) until the response arrives. What `send` throws has had those
+ * retries, so it is marked and Glove does not retry it again; a stream that
+ * breaks after it started is Glove's to retry.
+ */
+function retriedBySdk(error: unknown): never {
+  throw markRetriedByTransport(error);
+}
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -472,7 +482,7 @@ export class BedrockAdapter implements ModelAdapter {
     const command = new ConverseCommand(params);
     const response = await this.client.send(command, {
       abortSignal: signal,
-    });
+    }).catch(retriedBySdk);
 
     const content = response.output?.message?.content ?? [];
     const message = parseResponse(content);
@@ -491,6 +501,10 @@ export class BedrockAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: response.usage?.inputTokens ?? 0,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(response.usage?.inputTokens ?? 0, cacheRead, cacheCreate),
+      stop_reason: response.stopReason,
+      output_limit_reached: isOutputLimitStop(response.stopReason),
       tokens_out: response.usage?.outputTokens ?? 0,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),
@@ -505,7 +519,7 @@ export class BedrockAdapter implements ModelAdapter {
     const command = new ConverseStreamCommand(params);
     const response = await this.client.send(command, {
       abortSignal: signal,
-    });
+    }).catch(retriedBySdk);
 
     let fullText = "";
     const toolCallAccumulator = new Map<
@@ -602,6 +616,10 @@ export class BedrockAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: tokensIn,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(tokensIn, cacheRead, cacheCreate),
+      stop_reason: stopReason,
+      output_limit_reached: isOutputLimitStop(stopReason),
       tokens_out: tokensOut,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),

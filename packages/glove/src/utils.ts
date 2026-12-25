@@ -52,6 +52,7 @@ export class MemoryStore implements StoreAdapter {
   private cacheReadInputTokens = 0;
   private turnCount = 0;
   private tasks: Array<Task> = [];
+  private contextTokens: number | undefined;
   private permissions = new Map<string, PermissionStatus>();
   private inboxItems: Array<InboxItem> = [];
   private durableSubStores = new Map<string, MemoryStore>();
@@ -94,6 +95,14 @@ export class MemoryStore implements StoreAdapter {
 
   async incrementTurn() {
     this.turnCount++;
+  }
+
+  async getContextTokens() {
+    return this.contextTokens;
+  }
+
+  async setContextTokens(tokens: number) {
+    this.contextTokens = tokens;
   }
 
   async resetCounters() {

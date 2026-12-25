@@ -2,6 +2,8 @@
 
 import {
   getToolJsonSchema,
+  pendingBlockingInboxText,
+  resolvedInboxText as coreResolvedInboxText,
   type ContentPart,
   type InboxItem,
   type Message,
@@ -134,11 +136,9 @@ export function runtimeImages(messages: ReadonlyArray<Message>): ContentPart[] {
 
 /** Same rendering glove-core's Agent uses, so text and voice turns read alike. */
 export function resolvedInboxText(items: ReadonlyArray<InboxItem>): string {
-  return `[Inbox: ${items.length} item(s) resolved]\n` +
-    items.map((item) => `- [${item.tag}] Request: "${item.request}" -> Response: "${item.response}" (resolved ${item.resolved_at})`).join("\n");
+  return coreResolvedInboxText(items);
 }
 
 export function pendingBlockingText(items: ReadonlyArray<InboxItem>): string {
-  return `[Inbox: ${items.length} blocking item(s) still pending — you cannot proceed with actions that depend on these results]\n` +
-    items.map((item) => `- [${item.tag}] ${item.request} (posted ${item.created_at})`).join("\n");
+  return pendingBlockingInboxText(items);
 }

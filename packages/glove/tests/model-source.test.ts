@@ -149,7 +149,8 @@ describe("compaction config as a function", () => {
     await glove.processRequest("One");
     assert.ok(!model.requests.some((r) => r.last === "Not yet"));
 
-    config = { compaction_instructions: "Summarize briefly", compaction_context_limit: 1_500 };
+    // Each request's prompt is 1,000 tokens: a limit below that is reached at the next step.
+    config = { compaction_instructions: "Summarize briefly", compaction_context_limit: 900 };
     await glove.processRequest("Two");
     assert.ok(model.requests.some((r) => r.last === "Summarize briefly"));
   });

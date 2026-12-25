@@ -12,6 +12,7 @@ import type {
   SubscriberAdapter,
   Tool,
 } from "./core";
+import { frameworkBlock, frameworkTag } from "./core";
 import type { DisplayManagerAdapter } from "./display-manager";
 import type { IGloveRunnable } from "./glove";
 
@@ -467,7 +468,7 @@ export function formatSkillMessage(
   if (typeof injection === "string") {
     return {
       sender: "user",
-      text: `[Skill: ${name}]\n${injection}`,
+      text: frameworkBlock("skill", injection, { name }),
       is_skill_injection: true,
     };
   }
@@ -477,10 +478,11 @@ export function formatSkillMessage(
     .join("\n");
   return {
     sender: "user",
-    text: `[Skill: ${name}]\n${textPart || "[multimodal skill content]"}`,
+    text: frameworkBlock("skill", textPart || "[multimodal skill content]", { name }),
     content: [
-      { type: "text", text: `[Skill: ${name}]` },
+      { type: "text", text: frameworkTag("skill", { name }) },
       ...injection,
+      { type: "text", text: "</skill>" },
     ],
     is_skill_injection: true,
   };

@@ -40,7 +40,8 @@ export function defaultIncoming(text: string): string | null {
   return transmission ? `${transmission[1]} · ${transmission[2]}` : null;
 }
 
-const framework = (text: string) => /^<[a-z][\w-]*[\s>]/i.test(text.trimStart()) || /^\[Skill: /.test(text);
+// Everything Glove writes into a conversation itself opens with a tag (`<skill name="…">`, `<inbox …>`).
+const framework = (text: string) => /^<[a-z][\w-]*[\s>]/i.test(text.trimStart());
 
 /**
  * What a Glove event message carries: the body of each <event>, unescaped.

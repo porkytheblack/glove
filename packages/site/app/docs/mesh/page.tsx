@@ -103,7 +103,7 @@ export default async function MeshPage() {
         <tbody>
           <tr><td>B is working</td><td>joins at the next tool step</td><td>joins at the next tool step</td></tr>
           <tr><td>B is idle</td><td>wakes B, or waits for its user&apos;s next message (B&apos;s event policy and <code>whenIdle</code>)</td><td>waits for B&apos;s next request</td></tr>
-          <tr><td>What B&apos;s model sees</td><td>escaped <code>&lt;event source=&quot;mesh:a&quot;&gt;</code> XML, marked as outside information</td><td>an <code>[Inbox: … resolved]</code> summary</td></tr>
+          <tr><td>What B&apos;s model sees</td><td>escaped <code>&lt;event source=&quot;mesh:a&quot;&gt;</code> XML, marked as outside information</td><td>an <code>&lt;inbox status=&quot;resolved&quot;&gt;</code> summary</td></tr>
           <tr><td>Duplicate deliveries</td><td>dropped by message id</td><td>stored again</td></tr>
           <tr><td>Blocking sends</td><td>an in-memory wait shown as <code>&lt;mesh_waiting&gt;</code> runtime context</td><td>a pending blocking inbox item</td></tr>
           <tr><td>Store</td><td>no requirements</td><td>the four inbox methods</td></tr>
@@ -315,7 +315,7 @@ interface IncomingMeshMessage extends MeshMessage {
         framework inserts a pending blocking <code>InboxItem</code> tagged{" "}
         <code>mesh:waiting:{"<msg_id>"}</code>; when the ack/reply lands, that
         item flips to <code>resolved</code> and shows up via the standard{" "}
-        <code>[Inbox: N item(s) resolved]</code> injection.
+        <code>&lt;inbox status=&quot;resolved&quot;&gt;</code> injection.
       </p>
 
       <table className="pattern-table">
