@@ -793,7 +793,7 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
         ).trim();
       }
 
-      if (!location) return "No location provided.";
+      if (!location) return { status: "error", data: null, message: "No location provided." };
 
       await display.pushAndForget({
         renderer: "loading",
@@ -807,11 +807,13 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
         input: weather,
       });
 
-      return (
-        `Weather in ${weather.location}: ${weather.temp}°C, ${weather.condition}. ` +
-        `Wind: ${weather.wind}. Humidity: ${weather.humidity}. ` +
-        `Feels like ${weather.feelsLike}°C.`
-      );
+      return {
+        status: "success",
+        data:
+          `Weather in ${weather.location}: ${weather.temp}°C, ${weather.condition}. ` +
+          `Wind: ${weather.wind}. Humidity: ${weather.humidity}. ` +
+          `Feels like ${weather.feelsLike}°C.`,
+      };
     },
   });
 
@@ -866,7 +868,7 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
         },
       });
 
-      return `User chose: ${choice}`;
+      return { status: "success", data: `User chose: ${choice}` };
     },
   });
 

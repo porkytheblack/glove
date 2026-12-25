@@ -114,7 +114,7 @@ class InMemoryMcpAdapter implements McpAdapter {
 // Notion catalogue (single entry)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-function notionEntries(): McpCatalogueEntry[] {
+function notionEntries(): Array<McpCatalogueEntry & { url: string }> {
   return [
     {
       id: "notion",
@@ -135,7 +135,7 @@ function notionEntries(): McpCatalogueEntry[] {
 // Preflight: verify the credentials work before dropping into the REPL
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-async function preflight(entry: McpCatalogueEntry, adapter: McpAdapter) {
+async function preflight(entry: McpCatalogueEntry & { url: string }, adapter: McpAdapter) {
   const conn = await connectMcp({
     namespace: entry.id,
     url: entry.url,
