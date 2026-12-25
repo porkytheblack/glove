@@ -65,8 +65,7 @@ async function withRuntime(work: (setup: Setup) => Promise<void>, extra: { reado
   } finally {
     await runtime.stop().catch(() => undefined);
     delete process.env.FOUNDRY_TEST_MULTIPLAYER_DIR;
-    // The last run's bookkeeping can still be writing here when `stop()` returns.
-    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 });
+    await rm(root, { recursive: true, force: true });
   }
 }
 
@@ -432,6 +431,6 @@ test("a child's worker is held to the child's grants, and what reaches it counts
     assert.equal(own.access, undefined);
   } finally {
     await runtime.stop().catch(() => undefined);
-    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 });
+    await rm(root, { recursive: true, force: true });
   }
 });

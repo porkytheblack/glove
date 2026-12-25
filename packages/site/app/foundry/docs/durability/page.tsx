@@ -116,6 +116,11 @@ export default function DurabilityPage() {
         </tbody>
       </table>
       <p>
+        A clean stop (<code>SIGTERM</code>, or <code>runtime.stop()</code>) gives running work a few
+        seconds. A run that finishes in that time is recorded before the process ends, so its event or
+        occurrence is not delivered again; what the stop cuts off is delivered again, as after a crash.
+      </p>
+      <p>
         These guarantees assume an acknowledged write is durable. If your database can lose writes it
         already confirmed (an unflushed Redis append-only file, an asynchronous replica that takes
         over), a crash can undo a claim or a journal entry and the guarantee goes with it.

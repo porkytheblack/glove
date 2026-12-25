@@ -667,6 +667,8 @@ telemetry or frontend code. Programmatic setup with a daemon adapter supplies
 applicationFilePath so the managed process can load the resource factory.
 Factories release partially acquired resources if they throw before returning;
 Foundry owns successfully returned providers through shutdown and startup failure.
+runtime.stop() lets runs finish for about 5 s, then waits up to 5 s for the data adapter
+to store what they left (else a runtime.stop.write-timeout event): await it before exiting.
 Omit daemon for jobs only, or return only browser or sandbox. Each runtime owns
 one local Station. Memory defaults to the agent conversation; cross-scope recall,
 checkpoint policy and eager/lazy resource acquisition belong to the application.

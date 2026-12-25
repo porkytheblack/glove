@@ -563,8 +563,9 @@ await runtime.stop();`} />
       <p>
         <code>FoundryServerOptions</code> is <code>{"{ host?, port?, branding?, messageBodyBytes? }"}</code>.{" "}
         <code>listen()</code> resolves <code>{"{ host, port, url }"}</code> and throws on a
-        non-loopback host without <code>requestAuthorization</code>. Agent turns always run in a
-        separate managed execution daemon, not in this process; see{" "}
+        non-loopback host without <code>requestAuthorization</code>. Await <code>runtime.stop()</code>{" "}
+        before the process exits: it resolves once what finished runs left to record is stored. Agent
+        turns always run in a separate managed execution daemon, not in this process; see{" "}
         <Link href="/foundry/docs/browser-and-sandbox">Browser &amp; sandbox</Link> for the
         execution model.
       </p>

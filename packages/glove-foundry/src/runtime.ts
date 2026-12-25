@@ -391,6 +391,19 @@ const RUN_PROCESS_RELEASE_TIMEOUT_MS = 10_000;
 const RUN_PROCESS_REPORT_GRACE_MS = 1_000;
 const RUN_PROCESS_RETENTION_MS = 60_000;
 
+/** Whether all of it settled before the time was up. */
+async function settledWithin(work: Iterable<Promise<unknown>>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Promise.race([
+    Promise.allSettled(work).then(() => true),
+    new Promise<boolean>((resolveTimeout) => {
+      timer = setTimeout(() => resolveTimeout(false), timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  return settled;
+}
+
 export class FoundryRuntime {
   readonly rootDir: string;
   readonly agents: readonly DiscoveredAgent[];
@@ -420,6 +433,10 @@ export class FoundryRuntime {
     unknown
   >;
   private readonly runnerLoops: Promise<void>[] = [];
+  /** Work the runtime started and nobody waits for, such as what a finished run leaves to record. `stop` waits for it. */
+  private readonly backgroundWork = new Set<Promise<void>>();
+  /** How long `stop` waits for that work, so a store that never answers can't hold up a shutdown. */
+  private readonly stopWriteTimeoutMs: number = 5_000;
   private readonly materializedActivations = new Set<string>();
   // Serialize host-owned activation transitions across asynchronous adapters and daemon IPC.
   private readonly activationTransitions = Effect.unsafeMakeSemaphore(1);
@@ -466,8 +483,8 @@ export class FoundryRuntime {
   /** One run at a time per conversation; the next starts once the one ahead has let go. */
   private readonly gate = new ConversationGate({
     idle: (conversationId) => {
-      void this.inConversation(conversationId, () => this.flushHeldDeliveries(conversationId))
-        .catch((cause) => this.reportDeliveryFailure(conversationId, cause));
+      this.inBackground(this.inConversation(conversationId, () => this.flushHeldDeliveries(conversationId)),
+        (cause) => this.reportDeliveryFailure(conversationId, cause));
     },
     failed: (conversationId, runId, cause) => {
       this.observability.append({
@@ -601,13 +618,13 @@ export class FoundryRuntime {
           const conversationId = this.toFoundryRun(event.run).conversationId;
           if (!conversationId) return;
           const runId = event.run.id;
-          void this.gate.claim(conversationId, runId)
-            .then(() => writeConversationLease(this.mailboxDirectory, runId))
-            .catch((cause) => this.reportDeliveryFailure(conversationId, cause));
+          // Waiting for the conversation is not work: only the lease is.
+          void this.gate.claim(conversationId, runId).then(() =>
+            this.inBackground(writeConversationLease(this.mailboxDirectory, runId), (cause) => this.reportDeliveryFailure(conversationId, cause)));
           return;
         }
         if (event.type === "foundry.approval.requested" || event.type === "foundry.approval.suspended" || event.type === "foundry.approval.settled") {
-          void this.recordApprovalEvent(event.type, event.data).catch((cause) => this.reportApprovalFailure(event.run.id, cause));
+          this.inBackground(this.recordApprovalEvent(event.type, event.data), (cause) => this.reportApprovalFailure(event.run.id, cause));
           return;
         }
         if (this.application.ledger && LEDGER_EVENTS.has(event.type)) {
@@ -630,12 +647,7 @@ export class FoundryRuntime {
           return;
         }
         if (event.type === FOUNDRY_CORE_COMMAND_EVENT) {
-          const refusal = this.withheldBuiltinRefusal(event.data as FoundryCoreCommand, event.run.id);
-          if (refusal) {
-            void this.refuseCoreCommand(event.data as FoundryCoreCommand, event.run.id, refusal, event.route);
-            return;
-          }
-          void this.executeCoreCommand(event.data as FoundryCoreCommand, event.run.id).catch((cause) => {
+          const commandFailed = (cause: unknown) => {
             this.observability.append({
               type: "core.command.failed",
               category: "system",
@@ -643,11 +655,17 @@ export class FoundryRuntime {
               runId: event.run.id,
               data: { error: cause instanceof Error ? cause.message : String(cause), command: event.data },
             });
-          });
+          };
+          const refusal = this.withheldBuiltinRefusal(event.data as FoundryCoreCommand, event.run.id);
+          if (refusal) {
+            this.inBackground(this.refuseCoreCommand(event.data as FoundryCoreCommand, event.run.id, refusal, event.route), commandFailed);
+            return;
+          }
+          this.inBackground(this.executeCoreCommand(event.data as FoundryCoreCommand, event.run.id), commandFailed);
         }
       },
       (settled) => {
-        void this.handleRunSettled(settled).catch((cause) => {
+        this.inBackground(this.handleRunSettled(settled), (cause) => {
           this.observability.append({
             type: "delegation.failed-to-report",
             category: "system",
@@ -812,9 +830,11 @@ export class FoundryRuntime {
         this.runInBackground("signal", this.signalRunner.start());
         await this.reconcileApplicationConnections();
         // Restore queued deliveries before repairing tasks that have no delivery record.
-        void this.redeliverInbound().then(() => this.redeliverDelegations()).then(() => this.redeliverThreads()).then(() => this.redeliverEvents())
-          .then(() => this.reconcileApprovals())
-          .catch((cause) => this.reportDeliveryFailure("startup", cause));
+        this.inBackground(
+          this.redeliverInbound().then(() => this.redeliverDelegations()).then(() => this.redeliverThreads()).then(() => this.redeliverEvents())
+            .then(() => this.reconcileApprovals()),
+          (cause) => this.reportDeliveryFailure("startup", cause),
+        );
       } catch (cause) {
         try {
           await this.stop();
@@ -857,6 +877,7 @@ export class FoundryRuntime {
       this.observability.append({ type: "runtime.stop.loops", category: "system", data: {} });
       await this.settleRunnerLoops(1_000);
       this.runnerLoops.length = 0;
+      await this.settleBackgroundWork(this.stopWriteTimeoutMs);
       await this.services.dispose();
       await Promise.all([
         rm(this.approvalDirectory, { recursive: true, force: true }),
@@ -1043,6 +1064,7 @@ export class FoundryRuntime {
       })
       .finally(() => this.ledgerWrites.delete(write));
     this.ledgerWrites.add(write);
+    this.inBackground(write, () => undefined);
   }
 
   /** Reports addressed to `agentId` from its children; pending ones unless `status` says otherwise. */
@@ -1608,8 +1630,9 @@ export class FoundryRuntime {
     options?: { pollMs?: number; timeoutMs?: number },
   ): Promise<FoundryRun<TOutput> | null> {
     // Time spent waiting for the conversation does not count against the
-    // wait: the timeout is for the run itself, which has not started yet.
-    while (this.gate.waiting(runId)) {
+    // wait: the timeout is for the run itself, which has not started yet. Once
+    // the runtime stops, it never will.
+    while (this.gate.waiting(runId) && !this.stopping) {
       await new Promise((resolveWait) => setTimeout(resolveWait, options?.pollMs ?? 100));
     }
     const run = await this.signalRunner.waitForRun(runId, options);
@@ -3096,20 +3119,32 @@ export class FoundryRuntime {
 
   private async settleRunnerLoops(timeoutMs: number): Promise<void> {
     if (this.runnerLoops.length === 0) return;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const settled = await Promise.race([
-      Promise.allSettled(this.runnerLoops).then(() => true),
-      new Promise<boolean>((resolveTimeout) => {
-        timeout = setTimeout(() => resolveTimeout(false), timeoutMs);
-      }),
-    ]);
-    if (timeout) clearTimeout(timeout);
-    if (!settled) {
+    if (await settledWithin(this.runnerLoops, timeoutMs)) return;
+    this.observability.append({
+      type: "runtime.stop.loop-drain-timeout",
+      category: "system",
+      data: { timeoutMs, loops: this.runnerLoops.length },
+    });
+  }
+
+  /** Start work nobody waits for, except `stop`. */
+  private inBackground(work: Promise<unknown>, failed: (cause: unknown) => void): void {
+    const tracked: Promise<void> = work.then(() => undefined, failed).finally(() => this.backgroundWork.delete(tracked));
+    this.backgroundWork.add(tracked);
+  }
+
+  /** Let the work in flight finish writing. One write can lead to the next, so this goes on until nothing is left or the time is up. */
+  private async settleBackgroundWork(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.backgroundWork.size > 0) {
+      const left = deadline - Date.now();
+      if (left > 0 && await settledWithin(this.backgroundWork, left)) continue;
       this.observability.append({
-        type: "runtime.stop.loop-drain-timeout",
+        type: "runtime.stop.write-timeout",
         category: "system",
-        data: { timeoutMs, loops: this.runnerLoops.length },
+        data: { timeoutMs, pending: this.backgroundWork.size },
       });
+      return;
     }
   }
 
@@ -3184,19 +3219,19 @@ export class FoundryRuntime {
     const runs = this.conversationRuns.get(conversationId);
     runs?.delete(runId);
     if (runs && runs.size === 0) this.conversationRuns.delete(conversationId);
-    void this.inConversation(conversationId, async () => {
+    this.inBackground(this.inConversation(conversationId, async () => {
       if (this.conversationListeners.get(conversationId) === runId) {
         this.conversationListeners.delete(conversationId);
         await this.reclaimMailbox(conversationId);
       }
       await this.flushHeldDeliveries(conversationId);
-    }).catch((cause) => this.reportDeliveryFailure(conversationId, cause));
+    }), (cause) => this.reportDeliveryFailure(conversationId, cause));
   }
 
   private trackConversationListener(run: Run, state: "on" | "off"): void {
     const conversationId = this.toFoundryRun(run).conversationId;
     if (!conversationId) return;
-    void this.inConversation(conversationId, async () => {
+    this.inBackground(this.inConversation(conversationId, async () => {
       if (state === "on") {
         this.conversationListeners.set(conversationId, run.id);
         // Anything held while the conversation was busy goes to the listener.
@@ -3214,7 +3249,7 @@ export class FoundryRuntime {
       this.conversationListeners.delete(conversationId);
       await this.reclaimMailbox(conversationId);
       await this.flushHeldDeliveries(conversationId);
-    }).catch((cause) => this.reportDeliveryFailure(conversationId, cause));
+    }), (cause) => this.reportDeliveryFailure(conversationId, cause));
   }
 
   /** Take back deliveries a listener did not read, to deliver as a run. */
@@ -3333,7 +3368,7 @@ export class FoundryRuntime {
       if (deadlines.length) {
         const timer = setTimeout(() => {
           this.eventTimers.delete(conversationId);
-          void this.inConversation(conversationId, () => this.flushHeldDeliveries(conversationId)).catch((cause) => this.reportDeliveryFailure(conversationId, cause));
+          this.inBackground(this.inConversation(conversationId, () => this.flushHeldDeliveries(conversationId)), (cause) => this.reportDeliveryFailure(conversationId, cause));
         }, Math.max(1, Math.min(2_147_483_647, Math.min(...deadlines) - now)));
         timer.unref(); this.eventTimers.set(conversationId, timer);
       }
@@ -3386,7 +3421,7 @@ export class FoundryRuntime {
       const delay = Math.min(1_000 * 2 ** (retry.attempts - 1), 300_000);
       retry.timer = setTimeout(() => {
         retry.timer = undefined;
-        void this.retryEvent(id).catch((cause) => this.reportDeliveryFailure("event-retry", cause));
+        this.inBackground(this.retryEvent(id), (cause) => this.reportDeliveryFailure("event-retry", cause));
       }, delay);
       retry.timer.unref?.();
       this.eventRetries.set(id, retry);
@@ -3404,18 +3439,18 @@ export class FoundryRuntime {
       [{ ...record.delivery, durable: { id: record.id, event: record.event, policy: record.policy } }], true);
   }
 
-  private async finishEvents(runId: string, consumed: ReadonlyArray<string>): Promise<void> {
-    if (!this.data.listEvents || !this.data.putEvent || this.stopping) return;
-    const run = await this.getRun(runId);
+  /** A run completed: the events it consumed are done with, also when the runtime is stopping, or the next start would deliver them again. */
+  private async finishEvents(run: Pick<FoundryRun, "id" | "agentId" | "conversationId">, consumed: ReadonlyArray<string>): Promise<void> {
+    if (!this.data.listEvents || !this.data.putEvent) return;
     const ids = new Set(consumed);
-    this.completedEventRuns.set(runId, ids);
+    this.completedEventRuns.set(run.id, ids);
     if (this.completedEventRuns.size > 1000) this.completedEventRuns.delete(this.completedEventRuns.keys().next().value!);
     for (const record of await Effect.runPromise(this.data.listEvents())) {
-      if (record.status !== "pending" || !ids.has(record.id) || record.target.agentId !== run?.agentId || record.target.conversationId !== run?.conversationId) continue;
+      if (record.status !== "pending" || !ids.has(record.id) || record.target.agentId !== run.agentId || record.target.conversationId !== run.conversationId) continue;
       const owner = await Effect.runPromise(this.data.getAgent(record.target.agentId));
       if (!owner) continue;
       try { await this.assertDurableActive(owner); } catch { continue; }
-      await Effect.runPromise(this.data.putEvent({ ...record, status: record.event.expiresAt && Date.parse(record.event.expiresAt) <= Date.now() ? "expired" : "acknowledged", runId }));
+      await Effect.runPromise(this.data.putEvent({ ...record, status: record.event.expiresAt && Date.parse(record.event.expiresAt) <= Date.now() ? "expired" : "acknowledged", runId: run.id }));
       const retry = this.eventRetries.get(record.id);
       if (retry?.timer) clearTimeout(retry.timer);
       this.eventRetries.delete(record.id);
@@ -3433,7 +3468,7 @@ export class FoundryRuntime {
         const run = await this.getRun(record.runId);
         if (run && !["completed", "failed", "cancelled"].includes(run.status)) continue;
         if (run?.status === "completed" && (run.output as FoundryResult | undefined)?.consumedEventIds?.includes(record.id)) {
-          await this.finishEvents(run.id, [record.id]); continue;
+          await this.finishEvents(run, [record.id]); continue;
         }
       }
       const owner = await Effect.runPromise(this.data.getAgent(record.target.agentId));
@@ -4022,11 +4057,11 @@ export class FoundryRuntime {
     if (delay === undefined || this.stopping) return;
     const timer = setTimeout(() => {
       if (this.stopping) return;
-      void this.flushOutbox(threadId).catch(async (cause) => {
+      this.inBackground(this.flushOutbox(threadId).catch(async (cause) => {
         const thread = await this.loadThread(threadId).catch(() => null);
         if (thread) this.reportMeshFailure(thread, cause);
         this.retryOutbox(threadId, attempt + 1);
-      });
+      }), () => undefined);
     }, delay);
     timer.unref?.();
   }
@@ -4700,12 +4735,12 @@ export class FoundryRuntime {
     readonly output?: string;
     readonly error?: string;
   }): Promise<void> {
-    void this.settleApprovalsOf(event.run.id).catch((cause) => this.reportApprovalFailure(event.run.id, cause));
+    this.inBackground(this.settleApprovalsOf(event.run.id), (cause) => this.reportApprovalFailure(event.run.id, cause));
     this.runBuiltins.delete(event.run.id);
     this.runLedgers.delete(event.run.id);
     this.recentlySettledRuns.set(event.run.id, event.status);
     if (this.recentlySettledRuns.size > 1_000) this.recentlySettledRuns.delete(this.recentlySettledRuns.keys().next().value!);
-    void this.settleOccurrence(event.run.id, event.status).catch((cause) => {
+    this.inBackground(this.settleOccurrence(event.run.id, event.status), (cause) => {
       this.observability.append({
         type: "activation.persistence.error",
         category: "activation",
@@ -4723,7 +4758,7 @@ export class FoundryRuntime {
       if (this.settledRuns.size > 1_000) this.settledRuns.delete(this.settledRuns.values().next().value!);
       if (event.status === "completed") {
         const result = parseJson(event.output) as FoundryResult | undefined;
-        await this.finishEvents(event.run.id, result?.consumedEventIds ?? []);
+        await this.finishEvents(this.toFoundryRun(event.run), result?.consumedEventIds ?? []);
         if (result?.retryEventIds?.length) this.scheduleEventRetries(result.retryEventIds);
       }
       await this.finishPendingInbound(event.run.id).catch((cause) =>
@@ -5065,7 +5100,16 @@ export class FoundryRuntime {
       data: { commandId: command.id, childRunId: runId, type: command.type },
     });
     if (command.type === "background" && command.reconvene) {
-      void this.waitForRun<FoundryResult>(runId).then(async (run) => {
+      const failed = (cause: unknown) => {
+        this.observability.append({
+          type: "core.command.failed",
+          category: "system",
+          agent: command.definitionId,
+          runId: parentRunId,
+          data: { error: cause instanceof Error ? cause.message : String(cause), command },
+        });
+      };
+      void this.waitForRun<FoundryResult>(runId).then((run) => {
         const now = new Date().toISOString();
         const item: SharedInboxItem = {
           id: foundryId("inbox"),
@@ -5078,7 +5122,10 @@ export class FoundryRuntime {
           createdAt: now,
           updatedAt: now,
         };
-        await Effect.runPromise(this.data.putInboxItem(item));
+        this.inBackground(Effect.runPromise(this.data.putInboxItem(item)), failed);
+      }, (cause) => {
+        // The runtime stopped before the run ended: there is no result to report.
+        if (!this.stopping) failed(cause);
       });
     }
   }
@@ -5482,7 +5529,7 @@ export class FoundryRuntime {
         return;
       }
       this.activationTimers.delete(id);
-      void this.fireActivation(id, revision, generation).then((next) => {
+      this.inBackground(this.fireActivation(id, revision, generation).then((next) => {
         failures = 0;
         dueAt = next;
         arm();
@@ -5499,7 +5546,7 @@ export class FoundryRuntime {
         });
         if (this.activationDispatches.get(id) !== generation) return;
         this.activationTimers.set(id, setTimeout(arm, Math.min(1_000 * 2 ** Math.min(failures - 1, 8), 300_000)));
-      });
+      }), () => undefined);
     };
     arm();
   }
@@ -5649,7 +5696,7 @@ export class FoundryRuntime {
     options: { readonly locked?: boolean } = {},
   ): Promise<void> {
     const occurrenceId = this.occurrenceRuns.get(runId);
-    if (!occurrenceId || this.stopping) return;
+    if (!occurrenceId || (this.stopping && status !== "completed")) return;
     const work = async (): Promise<void> => {
       const occurrence = await this.getOccurrence(occurrenceId);
       this.occurrenceRuns.delete(runId);
