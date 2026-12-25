@@ -38,6 +38,7 @@ export function baristaModel(): ModelAdapter {
     provider: choice.provider,
     ...(choice.model ? { model: choice.model } : {}),
     stream: true,
-    maxTokens: 1024,
+    // The barista's lines are short, but Claude and Gemini think first, and that counts too.
+    maxTokens: 4096,
   });
 }
