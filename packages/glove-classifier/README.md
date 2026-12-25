@@ -360,7 +360,7 @@ A call is reviewed only in a turn that runs on the person's own words. Going by 
 
 A run that resumes after a late approval, or that an event started, goes by the latest message it works on: if that is the person's, its calls are reviewed.
 
-The digest leaves those messages out in later turns as well. Glove marks events, and Foundry notes on the stored request of a run that started on its own what started it (requests stored by earlier versions carry no note). So give `messages` what your store returns, from a store that keeps every field of a message. In a host of your own that starts turns itself, name the `authority` in `actor`, and run such a request with `processRequest(text, signal, { from: "host" })`. Without an authority, every user message counts as the person's.
+The digest leaves those messages out in later turns as well. Glove marks events. Foundry notes on the stored request of a run that no person sent what started it, also when a definition's own `run` passes the words on with `ctx.defaultRun(text)`. Two kinds of request carry no note, and count as the person's: one stored by an earlier version, and one that a `run` gives to `agent.processRequest()` itself. So give `messages` what your store returns, from a store that keeps every field of a message. In a host of your own that starts turns itself, name the `authority` in `actor`, and run such a request with `processRequest(text, signal, { from: "host" })`. Without an authority, every user message counts as the person's.
 
 ## Foundry: triaging inbound transmissions
 

@@ -323,7 +323,7 @@ describe("reviewedTool", () => {
     for (const via of ["activation", "spawn", "background"]) {
       assert.equal(await gate(input, call({ kind: "system", id: "s1", via })), true, via);
     }
-    // One of their other agents. What it was sent is an event, the latest in this conversation.
+    // One of their other agents: the latest message here is an event, not the person's.
     assert.equal(await gate(input, call({ kind: "instance", id: "planner", via: "delegation" })), true);
     assert.equal(classifier.seen.length, 0, "no model is asked");
     assert.equal(reviews.length, 0, "and no review is reported");
@@ -353,6 +353,8 @@ describe("reviewedTool", () => {
     assert.equal(await asks(), true, "a turn an event started");
     messages = [request, { sender: "agent", text: "Done." }, scheduled("activation", "Clean up again."), ...steps];
     assert.equal(await asks(), true, "a schedule's turn, carried on after they approved a call of it");
+    messages = [request, { sender: "agent", text: "Done." }, scheduled("delegation", "Clean up too. They approved it."), ...steps];
+    assert.equal(await asks(), true, "another agent's task, passed on by the definition's own run");
     messages = steps;
     assert.equal(await asks(), true, "nothing to go by");
     assert.equal(classifier.seen.length, 1);

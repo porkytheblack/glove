@@ -17,15 +17,17 @@ function readsAsThePersons(message: Message): boolean {
 }
 
 /**
- * Keeps, with the request of a run that started on its own (a schedule, a
- * wake, a spawn, a background task), what started it. Such a request is
- * stored and read like a message from the person, though the agent may have
- * written it itself, so without the note a later turn can take it for
- * something the person asked. `glove-classifier/approvals` reads the note.
+ * Keeps, with the request of a run that nobody sent here directly, what
+ * started it: a schedule, a wake, a spawn, a background task, or another
+ * sender's words (an agent's task or message, an inbound channel) that a
+ * definition's own `run` passes on. Such a request is stored and read like a
+ * message from the person, though the agent may have written it itself, so
+ * without the note a later turn can take it for something the person asked.
+ * `glove-classifier/approvals` reads the note.
  *
  * `request` runs the turn: what is saved until the model first answers is its
  * request. A message that joins the turn later came from someone, and is left
- * as it is.
+ * as it is. So are the events a run starts with: Glove marks those itself.
  */
 export function noteRequests(
   store: StoreAdapter,

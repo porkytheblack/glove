@@ -506,10 +506,10 @@ async function executeDefinition(
   const guardedStore = permissionStore
     ? restricted ? childPermissions(permissionStore) : reportPermissions(permissionStore, () => actingOnReports)
     : null;
-  // Nobody sent the request of a run that started on its own: that is kept with it.
-  const starter = authorityOf({ request }, restricted);
-  const requests = guardedStore && starter.kind === "system"
-    ? noteRequests(guardedStore, starter.via ?? "system")
+  // A request that nobody sent here directly is kept with what started the run.
+  const startedBy = request.source?.kind;
+  const requests = guardedStore && startedBy && startedBy !== "direct"
+    ? noteRequests(guardedStore, startedBy)
     : undefined;
   const runtimeStore = requests?.store ?? guardedStore;
   // Without a conversation store a child still must not ask for approvals.

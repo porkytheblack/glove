@@ -143,7 +143,8 @@ function inputText(input: unknown): string {
 /**
  * What started the turn a message opened, when no person sent it. Foundry
  * notes it on the stored request of a schedule, a wake, a spawn or a
- * background task, which is otherwise stored like a message from the person.
+ * background task, and on another sender's words that a definition's own `run`
+ * passes on. Those are otherwise stored like a message from the person.
  */
 const startedBy = (message: Message): unknown => message.provider_options?.["glove-foundry"]?.startedBy;
 

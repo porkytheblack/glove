@@ -217,7 +217,9 @@ asks as it would without a reviewer. The agent can set a schedule itself, and
 `call.actor` doesn't say who set it, so that goes for every schedule, the
 person's and the definition's too. Foundry also notes on the stored request
 what started such a run, and the reviewer never counts it as the person's in a
-later turn.
+later turn. The same goes for a channel's or another agent's words that a
+definition's own `run` passes on with `ctx.defaultRun(text)`. Words that it
+gives to `agent.processRequest()` itself are stored as the person's.
 
 ## Mesh link policy
 

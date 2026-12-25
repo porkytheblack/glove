@@ -8,7 +8,7 @@ import { ScriptedModel } from "../../delegation-scripted.js";
 interface Saved { messages: Message[]; permissions: Record<string, PermissionStatus>; tokens: number; turns: number; issued?: number }
 
 /** Transcripts and permission decisions on disk, so a restarted runtime finds them. */
-class FileStore implements StoreAdapter {
+export class FileStore implements StoreAdapter {
   readonly identifier: string;
   private readonly file: string;
   constructor(conversationId: string) {
