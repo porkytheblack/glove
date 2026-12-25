@@ -280,8 +280,9 @@ async configure(agent, ctx) {
           instance.
         </li>
         <li>
-          <strong>The guard</strong> sees every request the browser makes while the run is
-          connected; <strong><code>handOff</code></strong> gives a person the live view for a sign-in
+          <strong>The guard</strong> sees every HTTP request the browser makes while the run is
+          connected, redirects and popups included (
+          <Link href="/docs/execution">what it can&apos;t see</Link>); <strong><code>handOff</code></strong> gives a person the live view for a sign-in
           or a CAPTCHA. <Link href="/foundry/docs/rebuilds/meta-muse">Meta Muse</Link> uses both.
         </li>
         <li>

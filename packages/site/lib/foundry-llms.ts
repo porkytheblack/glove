@@ -1020,8 +1020,8 @@ guards the browser, while app reads and sends go through Foundry's apps.
   instance keeps context.browser { profileId, sessionId }; Kuiper sessions
   belong to the project, so the next run reconnects by ID. execute_browser:
   browser.sessions/open/navigate/observe/interact/screenshot/handOff/close.
-- The Sentinel (agents/muse/sentinel.ts) is the browser's guard: every request
-  the browser makes while Muse is connected. Page loads and anything that
+- The Sentinel (agents/muse/sentinel.ts) is the browser's guard: every HTTP
+  request the browser makes while Muse is connected, redirects included. Page loads and anything that
   writes get a decision; a page's own files get quick checks. Rules in code
   first (blocked host; personal data in a URL to a host not allowed; allowed
   host), then its own model via glove-classifier llmClassifier with one choice

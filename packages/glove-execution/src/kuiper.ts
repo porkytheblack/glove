@@ -49,9 +49,9 @@ export interface KuiperBrowserOptions {
    */
   cleanup?: "release" | "hibernate" | "keep";
   /**
-   * Called for every request the browser makes while this scope is
-   * connected, before it leaves: pages, forms, scripts' fetches, WebSockets.
-   * Return false to block it. A guard that throws blocks.
+   * Called for every HTTP request the browser makes while this scope is
+   * connected, and for its pages' WebSockets, before they leave. Return false
+   * to block one. See `CdpBrowserOptions.guard` for what it covers.
    */
   guard?: (request: KuiperBrowserRequest) => boolean | Promise<boolean>;
   /** Adds `browser.handOff`: the host delivers the live view to the person. */

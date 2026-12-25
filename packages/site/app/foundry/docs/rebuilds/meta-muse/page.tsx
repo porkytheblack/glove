@@ -235,7 +235,7 @@ const page = browser.observe({ sessionId: b.id, mode: "text" });
 
       <h2 id="step-4">4. The Sentinel</h2>
       <p>
-        <code>glove-execution/kuiper</code> calls the guard for every request the browser makes
+        <code>glove-execution/kuiper</code> calls the guard for every HTTP request the browser makes
         while Muse is connected, outside the page and outside Muse&apos;s model, before it leaves.
         A page loading, and anything that could write, gets a decision; a page&apos;s images and
         scripts only get the quick checks. The Sentinel behind it is kept apart from Muse on
@@ -445,7 +445,7 @@ kuiper deploy --source . -u muse --wait
         <li>Meta gives each person a dedicated VM. Here everyone&apos;s Muse shares one Foundry unit and its <code>/data</code> disk, with memory and the log kept per person; only the browser and its profile are each person&apos;s own.</li>
         <li>Muse&apos;s VM is more than a browser. Here the browser is the whole computer; to run code too, add a Kuiper sandbox with <code>kuiperSandbox</code> from <code>glove-execution/kuiper</code>.</li>
         <li>In Muse, nothing reaches the internet unless the Sentinel approves. Here the Sentinel guards the browser only; app reads and sends go through Foundry&apos;s apps, held to the access she chose and to approvals.</li>
-        <li>The Sentinel sees what the browser sends while Muse is connected. Redirects follow the request it allowed, and while Rosa has the live view the browser is hers.</li>
+        <li>The Sentinel sees what the browser sends over HTTP while Muse is connected, each redirect included, and its pages&apos; WebSockets. Chrome gives it no say over a worker&apos;s WebSocket, a page&apos;s speculative prefetches or WebRTC. While Rosa has the live view the browser is hers.</li>
         <li>Meta&apos;s Sentinel is an agent on the same machine that asks you when needed. Here it judges one request at a time, and its question reaches you through Muse&apos;s <code>request_access</code>. Only your approval changes what is allowed.</li>
         <li>You can change an app&apos;s access or disconnect it at any time here (<code>setAccess</code>, <code>disconnect</code>); both are writes, not deploys.</li>
         <li>The checkout&apos;s card fields are found by their standard autocomplete names; a checkout that keeps them in its payment provider&apos;s frame needs that frame here.</li>

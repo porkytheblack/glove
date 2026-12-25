@@ -50,6 +50,131 @@ test("cdpBrowser offers hand-off only where its source can hand a browser over, 
   await assert.rejects(opener.close(), /unknown outcome\. Look in the daemon's list\./);
 });
 
+test("a browser the guard can't be put in place for isn't used, and says why", async () => {
+  let attach: () => Promise<never> = async () => { throw new Error("Protocol error (Target.attachToBrowserTarget): Not allowed\nCall log: …"); };
+  const touched: string[] = [];
+  let connections = 0, open = 0;
+  // Anything asked of the browser but the guard's own session is recorded.
+  const context = new Proxy({}, { get(_, name) { return () => { touched.push(String(name)); return []; }; } });
+  const connect = async () => {
+    connections++; open++;
+    let connected = true;
+    return {
+      contexts: () => [context], isConnected: () => connected, newBrowserCDPSession: () => attach(),
+      async close() { if (connected) open--; connected = false; },
+    } as never;
+  };
+  const sessions: CdpSessionSource = {
+    async open() { return { id: "b_1", websocketUrl: "ws://x" }; },
+    async get(id) { return { id, websocketUrl: "ws://x" }; },
+    async release() {},
+  };
+  const adapter = cdpBrowser({ sessions, connect, guard: () => true, actionTimeoutMs: 1000 });
+  const opened = await op(adapter, "open").execute({});
+  assert.equal(opened.error?.code, "unguarded");
+  assert.match(opened.error?.message ?? "", /can't be used: the host's guard could not be put in place \(Protocol error \(Target\.attachToBrowserTarget\): Not allowed\)/);
+  // Every later call tries again and stays out; no connection is left behind.
+  assert.equal((await op(adapter, "navigate").execute({ sessionId: "b_1", url: "https://example.com" })).error?.code, "unguarded");
+  assert.deepEqual((await op(adapter, "sessions").execute({})).data, [{ id: "b_1", connected: false }]);
+  // Nor does a browser that never answers leave the call hanging.
+  attach = () => new Promise<never>(() => {});
+  const silent = await op(adapter, "observe").execute({ sessionId: "b_1" });
+  assert.equal(silent.error?.code, "unguarded");
+  assert.match(silent.error?.message ?? "", /didn't answer within 1000 ms/);
+  assert.deepEqual({ connections, open, touched }, { connections: 3, open: 0, touched: [] });
+  await adapter.close();
+});
+
+test("the guard sees redirects, popups and workers in a real Chrome, also in a page that was open before", { skip: process.env.GLOVE_BROWSER_INTEGRATION !== "1" }, async () => {
+  // Two names for this computer: the guard lets 127.0.0.1 through and refuses localhost.
+  const received: string[] = [], refused: string[] = [], asked: string[] = [];
+  const listen = (server: ReturnType<typeof createServer>) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+  const away = createServer((request, response) => { refused.push(request.url!); response.setHeader("access-control-allow-origin", "*"); response.end("away"); });
+  const outside = `http://localhost:${await listen(away)}`;
+  const site = createServer((request, response) => {
+    const url = new URL(request.url!, "http://site");
+    received.push(url.pathname);
+    if (url.pathname === "/hop") return void response.writeHead(302, { location: `${outside}/${url.search.slice(1)}` }).end();
+    if (url.pathname.endsWith(".js")) {
+      response.setHeader("content-type", "text/javascript");
+      return void response.end(url.pathname === "/shared.js"
+        ? `fetch("/hop?shared-worker-redirect", { mode: "no-cors" }).catch(() => {}); fetch("${outside}/shared-worker", { mode: "no-cors" }).catch(() => {});`
+        : `self.addEventListener("install", () => self.skipWaiting()); self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+           self.addEventListener("fetch", (event) => event.respondWith(new Response("from the service worker")));`);
+    }
+    response.setHeader("content-type", "text/html");
+    response.end('<title>Site</title><a target="_blank" href="/hop?popup">Open</a>from the site');
+  });
+  const origin = `http://127.0.0.1:${await listen(site)}`;
+  const dir = await mkdtemp(join(tmpdir(), "glove-cdp-"));
+  const chrome = await chromium.launchPersistentContext(dir, { headless: true, executablePath: process.env.GLOVE_BROWSER_EXECUTABLE, args: ["--remote-debugging-port=0"] });
+  const [port, path] = (await readFile(join(dir, "DevToolsActivePort"), "utf8")).trim().split("\n");
+  await chrome.pages()[0]!.goto(`${origin}/before`);
+  const session = { id: "local_1", websocketUrl: `ws://127.0.0.1:${port}${path}` };
+  let attachable = false;
+  const adapter = cdpBrowser({
+    sessions: { async open() { return session; }, async get() { return session; }, async release() {} },
+    allowEvaluate: true,
+    async connect(url) {
+      const browser = await chromium.connectOverCDP(url);
+      if (!attachable) browser.newBrowserCDPSession = async () => { throw new Error("no session for you"); };
+      return browser;
+    },
+    guard: ({ url }) => { asked.push(`${url.hostname}${url.pathname}`); return url.hostname !== "localhost"; },
+  });
+  const run = (name: string, input: object = {}) => op(adapter, name).execute({ sessionId: "local_1", ...input });
+  /** Waits for the guard to be asked, then a little longer for a request that would leave anyway. */
+  const refuses = async (target: string) => {
+    for (let waited = 0; !asked.includes(`localhost/${target}`); waited += 50) {
+      assert.ok(waited < 5000, `the guard was never asked about ${target}; the refused host received ${JSON.stringify(refused)}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(refused, [], `${target} reached the refused host`);
+  };
+  const load = (path: string) => `fetch(${JSON.stringify(path)}, { mode: "no-cors" }).then(() => "loaded", () => "failed")`;
+  try {
+    // While the guard can't attach, nothing the model does reaches the page.
+    assert.equal((await op(adapter, "open").execute({})).error?.code, "unguarded");
+    assert.equal((await run("navigate", { url: `${origin}/unguarded` })).error?.code, "unguarded");
+    assert.deepEqual(received.filter((path) => path !== "/favicon.ico"), ["/before"]);
+
+    // Once it can, the page that was already open is under it too.
+    attachable = true;
+    assert.equal((await run("observe")).status, "success");
+    assert.equal((await run("evaluate", { expression: load("/hop?open-before") })).data, "failed");
+    await refuses("open-before");
+
+    const redirected = await run("navigate", { url: `${origin}/hop?page` });
+    assert.equal(redirected.error?.code, "blocked");
+    await refuses("page");
+
+    await run("navigate", { url: `${origin}/` });
+    await run("evaluate", { expression: "void new SharedWorker('/shared.js')" });
+    await refuses("shared-worker");
+    await refuses("shared-worker-redirect");
+
+    // The popup's very first load is a redirect.
+    await run("interact", { command: { op: "click", target: { by: "role", role: "link", name: "Open" } } });
+    await refuses("popup");
+
+    // A service worker doesn't answer for the page: the guard is asked about the page's own request.
+    await run("navigate", { url: `${origin}/` });
+    await run("evaluate", { expression: "navigator.serviceWorker.register('/service.js').then(() => navigator.serviceWorker.ready).then(() => true)" });
+    await run("navigate", { url: `${origin}/` });
+    assert.match(String((await run("evaluate", { expression: "fetch('/own').then((response) => response.text())" })).data), /from the site/);
+    assert.ok(asked.includes("127.0.0.1/own"));
+  } finally {
+    await adapter.close();
+    await chrome.close();
+    await rm(dir, { recursive: true, force: true });
+    for (const server of [site, away]) {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+});
+
 test("cdpBrowser drives a Chrome from any source, and its guard knows which page a navigation leaves", { skip: process.env.GLOVE_BROWSER_INTEGRATION !== "1" }, async () => {
   const site = createServer((request, response) => {
     response.setHeader("content-type", "text/html");

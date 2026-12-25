@@ -60,7 +60,7 @@ export interface BrowserRequest {
   readonly sessionId: string;
   readonly url: URL;
   readonly method: string;
-  /** As Playwright names it: document, script, stylesheet, image, xhr, fetch, websocket… */
+  /** document, script, stylesheet, image, xhr, fetch, websocket… A redirected `fetch` is an xhr, and a worker's script may be other. */
   readonly resourceType: string;
   /** A page or frame loading: a link, a form submission, a redirect, a navigation. */
   readonly navigation: boolean;
@@ -83,9 +83,15 @@ export interface CdpBrowserOptions {
   /** How many sessions the scope may hold. Default 1. */
   maxSessions?: number;
   /**
-   * Called for every request the browser makes while this scope is
-   * connected, before it leaves: pages, forms, scripts' fetches, WebSockets.
-   * Return false to block it. A guard that throws blocks.
+   * Called for every HTTP request the browser makes while this scope is
+   * connected, before it leaves: pages and popups, each redirect, forms,
+   * scripts' and workers' fetches; and for the WebSockets of the pages it
+   * loads. Return false to block it. A guard that throws blocks, and a
+   * browser the guard can't be put in place for can't be used.
+   *
+   * It sees what Chrome's DevTools can stop, which leaves out a worker's
+   * WebSocket, a page's speculative prefetches, WebRTC and WebTransport. A
+   * host that must stay out of reach needs a limit on the browser's network too.
    */
   guard?: (request: BrowserRequest) => boolean | Promise<boolean>;
   /** Adds `evaluate`: JavaScript inside the page. */
@@ -217,6 +223,21 @@ const safeUrl = (text: string): URL | undefined => {
   }
 };
 
+/** Only these leave the browser: not data:, blob: or about:. */
+const leaves = (url: string) => /^(https?|wss?):/i.test(url);
+
+/** Keeps the newest entries of a map that would otherwise grow with the browser's traffic. */
+const trim = (map: Map<string, unknown>, max = 2048) => { if (map.size > max) map.delete(map.keys().next().value!); };
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`the browser didn't answer within ${ms} ms`)), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A failure the source didn't classify may have happened anyway. */
 const unclear = (error: unknown, what: string) =>
   error instanceof ExecutionError ? error : new ExecutionError("unavailable", `${what} ended without a clear outcome: ${error instanceof Error ? error.message : String(error)}`, "unknown");
@@ -237,17 +258,72 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
   let closed = false, opening = 0, uncertain = 0;
   let closing: Promise<void> | undefined;
 
-  async function guard(sessionId: string, live: Live, context: BrowserContext) {
+  /**
+   * Puts the browser's requests to the host's guard. Playwright's route asks
+   * first, because it knows the frame a request belongs to. It misses where a
+   * server redirects a request to and what a shared worker loads, so one
+   * DevTools session on the browser itself, the last stop before the network,
+   * asks about everything the route didn't. Pages have no say in when that
+   * session starts, so a popup's first load is under it too. A failure must
+   * reach the caller: without both, the browser isn't guarded.
+   */
+  async function guard(sessionId: string, live: Live, browser: Browser, context: BrowserContext) {
     const decide = async (raw: string, method: string, resourceType: string, navigation: boolean, from?: URL) => {
-      let url: URL;
-      try { url = new URL(raw); } catch { return false; }
-      // data:, blob: and about: never leave the browser.
-      if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) return true;
-      try { return (await options.guard!({ sessionId, url, method, resourceType, navigation, ...(from ? { from } : {}) })) === true; } catch { return false; }
+      if (!leaves(raw)) return true;
+      try {
+        return (await options.guard!({ sessionId, url: new URL(raw), method, resourceType, navigation, ...(from ? { from } : {}) })) === true;
+      } catch {
+        return false;
+      }
     };
+    /** What the route let through and the browser's session hasn't seen yet, counted: one answer lets one request out. */
+    const passed = new Map<string, number>();
+    const key = (navigation: boolean, method: string, url: string) => `${navigation} ${method} ${url.split("#")[0]}`;
+    const asked = (request: string) => {
+      const count = passed.get(request);
+      if (count === 1) passed.delete(request);
+      else if (count) passed.set(request, count - 1);
+      return Boolean(count);
+    };
+
+    // This session before the route: it covers the connections made from here
+    // on, and setting up the route renews those of the pages already open.
+    const cdp = await browser.newBrowserCDPSession();
+    // Should Chrome end it, let go of the browser: the next call connects again, guarded or not at all.
+    cdp.on("close", () => {
+      if (live.browser === browser) live.context = undefined;
+      void browser.close().catch(() => undefined);
+    });
+    const isPage = (frameId: string) => cdp.send("Target.getTargetInfo", { targetId: frameId }).then(({ targetInfo }) => targetInfo.type === "page", () => false);
+    /** Recent requests by interception id, for the URL a redirect leaves. */
+    const urls = new Map<string, string>();
+    cdp.on("Fetch.requestPaused", ({ requestId, redirectedRequestId, resourceType, frameId, request: { url, method } }) => {
+      void (async () => {
+        const navigation = resourceType === "Document";
+        if (leaves(url)) {
+          urls.set(requestId, url);
+          trim(urls);
+        }
+        const from = redirectedRequestId ? safeUrl(urls.get(redirectedRequestId) ?? "") : undefined;
+        if ((!redirectedRequestId && asked(key(navigation, method, url))) || await decide(url, method, resourceType.toLowerCase(), navigation, from)) {
+          return cdp.send("Fetch.continueRequest", { requestId });
+        }
+        live.blocked.push({ method, target: hostPath(url), navigation: navigation && await isPage(frameId) });
+        return cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+      })().catch(() => undefined);
+    });
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+
     await context.route("**/*", async (route, request) => {
       const navigation = request.isNavigationRequest();
-      if (await decide(request.url(), request.method(), request.resourceType(), navigation, navigation ? leaving(request) : undefined)) return route.continue().catch(() => undefined);
+      if (await decide(request.url(), request.method(), request.resourceType(), navigation, navigation ? leaving(request) : undefined)) {
+        if (leaves(request.url())) {
+          const allowed = key(navigation, request.method(), request.url());
+          passed.set(allowed, (passed.get(allowed) ?? 0) + 1);
+          trim(passed);
+        }
+        return route.continue().catch(() => undefined);
+      }
       live.blocked.push({ method: request.method(), target: hostPath(request.url()), navigation: navigation && mainFrame(request) });
       return route.abort("blockedbyclient").catch(() => undefined);
     });
@@ -256,32 +332,17 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
       live.blocked.push({ method: "WEBSOCKET", target: hostPath(socket.url()), navigation: false });
       return socket.close({ code: 1008, reason: "Blocked by the host network policy." });
     });
-    // Playwright's route sees only the first URL of a redirect chain; the
-    // DevTools Protocol pauses every hop, so each one the server redirects to
-    // is put to the guard here. And a service worker can answer a page's
-    // requests without the route seeing them, so the page bypasses it.
-    const watch = async (page: Page) => {
-      const cdp = await context.newCDPSession(page);
-      /** Recent requests by interception id, for the URL a redirect leaves. */
-      const urls = new Map<string, string>();
-      cdp.on("Fetch.requestPaused", (paused: { requestId: string; request: { url: string; method: string }; resourceType: string; redirectedRequestId?: string }) => {
-        void (async () => {
-          urls.set(paused.requestId, paused.request.url);
-          if (urls.size > 256) urls.delete(urls.keys().next().value!);
-          const leftFrom = paused.redirectedRequestId ? urls.get(paused.redirectedRequestId) : undefined;
-          const navigation = paused.resourceType === "Document";
-          const allowed = !paused.redirectedRequestId ||
-            await decide(paused.request.url, paused.request.method, paused.resourceType.toLowerCase(), navigation, leftFrom ? safeUrl(leftFrom) : undefined);
-          if (allowed) return cdp.send("Fetch.continueRequest", { requestId: paused.requestId });
-          live.blocked.push({ method: paused.request.method, target: hostPath(paused.request.url), navigation });
-          return cdp.send("Fetch.failRequest", { requestId: paused.requestId, errorReason: "BlockedByClient" });
-        })().catch(() => undefined);
-      });
-      await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
-      await cdp.send("Network.setBypassServiceWorker", { bypass: true });
+
+    // A service worker answers for a page: bypassed, the guard sees the page's
+    // own requests. What a worker loads is guarded either way, so a page this
+    // can't be set for is no way out.
+    const bypassServiceWorker = async (page: Page) => {
+      const session = await context.newCDPSession(page);
+      await session.send("Network.enable");
+      await session.send("Network.setBypassServiceWorker", { bypass: true });
     };
-    await Promise.all(context.pages().map((page) => watch(page).catch(() => undefined)));
-    context.on("page", (page) => void watch(page).catch(() => undefined));
+    await Promise.all(context.pages().map((page) => within(bypassServiceWorker(page), 3000).catch(() => undefined)));
+    context.on("page", (page) => void bypassServiceWorker(page).catch(() => undefined));
   }
 
   async function contextOf(sessionId: string): Promise<BrowserContext> {
@@ -297,10 +358,18 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
           owned.delete(sessionId);
           throw new ExecutionError("ended", `That browser ended (${live.session.ended}). Open a new one.`);
         }
-        live.browser = await connect(live.session.websocketUrl);
-        const context = live.browser.contexts()[0];
+        const browser = live.browser = await connect(live.session.websocketUrl);
+        const context = browser.contexts()[0];
         if (!context) throw new ExecutionError("unavailable", "The browser has no context to use.");
-        if (options.guard) await guard(sessionId, live, context);
+        if (options.guard) {
+          try {
+            await within(guard(sessionId, live, browser, context), timeout);
+          } catch (error) {
+            await browser.close().catch(() => undefined);
+            const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 300);
+            throw new ExecutionError("unguarded", `This browser can't be used: the host's guard could not be put in place (${reason}).`);
+          }
+        }
         live.context = context;
         return context;
       } finally {
