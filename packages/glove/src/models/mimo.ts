@@ -1,4 +1,5 @@
 import { mergeUserContent } from "./merge-user-content";
+import { recoverTextToolCalls, visibleTextEnd, type OfferedTool } from "./text-tool-calls";
 import OpenAI from "openai";
 import type {
   Message,
@@ -24,6 +25,7 @@ function retriedBySdk(error: unknown): never {
   throw error instanceof OpenAI.APIError ? markRetriedByTransport(error) : error;
 }
 
+
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 export interface MimoAdapterConfig {
@@ -31,7 +33,12 @@ export interface MimoAdapterConfig {
   model: string;
   maxTokens?: number;
   stream?: boolean;
-  /** Defaults to the Token Plan SGP gateway. Override for CN or self-hosted gateways. */
+  /**
+   * Defaults to the pay-as-you-go gateway (`https://api.xiaomimimo.com/v1`),
+   * which takes `sk-` keys. Token Plan keys (`tp-`) need their region's Token
+   * Plan gateway instead, e.g. `https://token-plan-sgp.xiaomimimo.com/v1`
+   * (also `token-plan-cn`, `token-plan-ams`).
+   */
   baseURL?: string;
   /**
    * When true, the model's `reasoning_content` is wrapped in `<think>…</think>`
@@ -79,6 +86,11 @@ type MimoMessage = OpenAI.Chat.ChatCompletionMessageParam & {
   reasoning_content?: string;
 };
 type MimoTool = OpenAI.Chat.ChatCompletionTool;
+
+/** The tools a request offered, as text-call recovery reads them. */
+function offered(tools: ReadonlyArray<MimoTool> | undefined): OfferedTool[] {
+  return (tools ?? []).flatMap((tool) => (tool.type === "function" ? [{ name: tool.function.name, parameters: tool.function.parameters }] : []));
+}
 
 function formatTools(tools: Array<Tool<unknown>>): Array<MimoTool> {
   return tools.map((tool) => ({
@@ -260,6 +272,7 @@ export function formatMessages(messages: Array<Message>): MimoMessage[] {
 function parseResponse(
   choice: OpenAI.Chat.ChatCompletion.Choice,
   includeReasoningInText: boolean,
+  tools: ReadonlyArray<OfferedTool> = [],
 ): Message {
   const msg = choice.message as OpenAI.Chat.ChatCompletionMessage & {
     reasoning_content?: string | null;
@@ -268,9 +281,6 @@ function parseResponse(
 
   let text = msg.content ?? "";
   const reasoning = msg.reasoning_content ?? undefined;
-  if (includeReasoningInText && reasoning) {
-    text = `<think>${reasoning}</think>${text ? "\n" + text : ""}`;
-  }
 
   if (msg.tool_calls?.length) {
     for (const tc of msg.tool_calls) {
@@ -281,6 +291,17 @@ function parseResponse(
         id: tc.id,
       });
     }
+  } else {
+    // Calls MiMo wrote out in its own syntax instead: run them, don't leave them as text.
+    const recovered = recoverTextToolCalls(text, tools);
+    text = recovered.text;
+    for (const call of recovered.calls) {
+      toolCalls.push({ tool_name: call.name, input_args: call.args, id: `call_${crypto.randomUUID()}` });
+    }
+  }
+
+  if (includeReasoningInText && reasoning) {
+    text = `<think>${reasoning}</think>${text ? "\n" + text : ""}`;
   }
 
   return {
@@ -372,7 +393,7 @@ export class MimoAdapter implements ModelAdapter {
       return { messages: [], tokens_in: 0, tokens_out: 0 };
     }
 
-    const message = parseResponse(choice, this.includeReasoningInText);
+    const message = parseResponse(choice, this.includeReasoningInText, offered(params.tools));
 
     const cacheRead = readCachedTokens(response.usage);
 
@@ -405,6 +426,8 @@ export class MimoAdapter implements ModelAdapter {
     }, signal ? { signal } : undefined).catch(retriedBySdk);
 
     let fullText = "";
+    // How much of fullText has gone out as text_delta: none of a call written out as text.
+    let shownText = 0;
     let reasoningText = "";
     const toolCallAccumulator = new Map<
       number,
@@ -445,7 +468,11 @@ export class MimoAdapter implements ModelAdapter {
 
       if (delta?.content) {
         fullText += delta.content;
-        notify("text_delta", { text: delta.content });
+        const end = visibleTextEnd(fullText);
+        if (end > shownText) {
+          notify("text_delta", { text: fullText.slice(shownText, end) });
+          shownText = end;
+        }
       }
 
       if (delta?.tool_calls) {
@@ -484,9 +511,25 @@ export class MimoAdapter implements ModelAdapter {
       });
     }
 
+    // Calls MiMo wrote out in its own syntax instead: run them, don't leave them as text.
+    let replyText = fullText;
+    if (toolCalls.length === 0) {
+      const recovered = recoverTextToolCalls(fullText, offered(params.tools));
+      replyText = recovered.text;
+      for (const call of recovered.calls) {
+        const id = `call_${crypto.randomUUID()}`;
+        toolCalls.push({ tool_name: call.name, input_args: call.args, id });
+        await notify("tool_use", { id, name: call.name, input: call.args });
+      }
+    }
+    // Text held back as a possible call that wasn't one still belongs to the reply.
+    if (replyText.length > shownText && replyText.startsWith(fullText.slice(0, shownText))) {
+      notify("text_delta", { text: replyText.slice(shownText) });
+    }
+
     const text = this.includeReasoningInText && reasoningText
-      ? `<think>${reasoningText}</think>${fullText ? "\n" + fullText : ""}`
-      : fullText;
+      ? `<think>${reasoningText}</think>${replyText ? "\n" + replyText : ""}`
+      : replyText;
 
     const message: Message = {
       sender: "agent",
