@@ -280,7 +280,7 @@ function chatRuns(agentId,conversationId){return recent(state.runs.filter(run=>r
 function activeChatRun(agentId,conversationId){return chatRuns(agentId,conversationId).find(isLiveRun)||null}
 function liveAssistantMessage(run){
   if(!run)return null;
-  const text=eventsFor(run.id).filter(event=>event.type==="agent.text_delta"&&typeof event.data?.text==="string").map(event=>event.data.text).join("");
+  const text=streamedText(eventsFor(run.id));
   return text?{sender:"agent",text}:null;
 }
 function messageAttachments(message){return(message.content||[]).filter(part=>part.type!=="text")}

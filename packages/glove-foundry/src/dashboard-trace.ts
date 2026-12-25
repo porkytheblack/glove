@@ -187,6 +187,8 @@ function describeEvent(event){
     const calls=(data.response||[]).reduce((n,m)=>n+(m.tool_calls||[]).length,0);
     return level("info","← Model response in "+data.duration_ms+"ms · "+(data.tokens_in??"?")+" in / "+(data.tokens_out??"?")+" out"+(calls?" · "+calls+" tool call"+(calls===1?"":"s"):""));
   }
+  if(type==="model_request_retry")return level("warn","Model request sent again in "+data.delay_ms+"ms (retry "+data.attempt+" of "+data.max_retries+"): "+(data.error||"unknown error"));
+  if(type==="model_response_incomplete")return level("warn",({output_limit:"Reply stopped at the output limit",empty:"Reply was empty",declined:"Reply was declined"}[data.reason]||"Reply was incomplete")+(data.stop_reason?" ("+data.stop_reason+")":"")+(data.continued?": the model goes on":""));
   if(type==="model_response_complete"||type==="model_response")return level("verbose","Response"+(data.stop_reason?" ("+data.stop_reason+")":"")+": "+tracePreview(data.text||"",120));
   if(type==="text_delta")return level("verbose","Streamed text: "+tracePreview(data.text,160));
   if(type==="tool_use")return level("info","Tool call "+data.name+"("+tracePreview(data.input,100)+")");
@@ -232,6 +234,11 @@ function describeEvent(event){
   if(/denied|limit|warn|unavailable/.test(type))return level("warn",type);
   if(/^foundry\.(assembly|definition|layer|subscriber|repl|mesh|working-environment|installation|application)\./.test(type))return level("verbose",type.replace(/^foundry\./,""),"assembly");
   return level("verbose",type);
+}
+/* What a run has said so far. A request that broke off is sent again and its reply comes again from its start. */
+function streamedText(events){
+  const again=new Set(events.filter(event=>traceType(event)==="model_request_retry").map(event=>event.data?.request_id));
+  return events.filter(event=>traceType(event)==="text_delta"&&typeof event.data?.text==="string"&&!again.has(event.data.request_id)).map(event=>event.data.text).join("");
 }
 function buildConsole(events){
   // A streamed reply is one line: chunks of one request join, wherever they arrive.
