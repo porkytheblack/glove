@@ -146,7 +146,7 @@ const kuiper = new Kuiper({ apiKey: process.env.GATEWAY_KEY }); // a unit can't 
 export default defineAgent({
   description: "Answers for Acme",
   model: () =>
-    createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514", ...kuiper.models.glove("anthropic") }),
+    createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6", ...kuiper.models.glove("anthropic") }),
   // store, systemPrompt, tools, …
 });`}
       />

@@ -120,7 +120,7 @@ const kuiper = new Kuiper({ apiKey: process.env.GATEWAY_KEY });   // KUIPER_ nam
 
 model: () => createAdapter({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   ...kuiper.models.glove("anthropic"),   // { baseURL, apiKey } for this provider
 }),`}
       />

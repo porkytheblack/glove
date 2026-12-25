@@ -31,6 +31,11 @@ import { isString } from "effect/String";
 export interface AnthropicAdapterConfig {
   apiKey?: string;
   model: string;
+  /**
+   * Most output tokens per reply. Defaults to 16000: current Claude models
+   * always think, and thinking counts toward this limit. The SDK refuses a
+   * non-streaming request above about 21,333, so set `stream` to go higher.
+   */
   maxTokens?: number;
   stream?: boolean;
   /** Request timeout in milliseconds. Defaults to 10 minutes (600000). */
@@ -395,7 +400,7 @@ export class AnthropicAdapter implements ModelAdapter {
   constructor(config: AnthropicAdapterConfig) {
     this.name = `anthropic:${config.model}`;
     this.model = config.model;
-    this.maxTokens = config.maxTokens ?? 8192;
+    this.maxTokens = config.maxTokens ?? 16000;
     this.useStreaming = config.stream ?? false;
     this.cache = resolvePromptCache(config.cache);
     this.client = new Anthropic({

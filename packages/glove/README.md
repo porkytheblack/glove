@@ -21,7 +21,7 @@ import { z } from "zod";
 
 const model = createAdapter({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   stream: true, // default
 });
 
@@ -98,16 +98,16 @@ const model = createAdapter({
 | Provider | Env Variable | Default Model |
 |----------|-------------|---------------|
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
-| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4` |
-| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-4` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-6` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.6` |
+| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-5.6` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-3.6-flash` |
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` |
 | `ollama` | _(none)_ | _(user-specified)_ |
 | `lmstudio` | _(none)_ | _(user-specified)_ |
-| `bedrock` | `AWS_ACCESS_KEY_ID` | `anthropic.claude-3-5-sonnet-20241022-v2:0` |
+| `bedrock` | `AWS_ACCESS_KEY_ID` | `global.anthropic.claude-sonnet-5-6` |
 
 ### Browser-safe imports
 

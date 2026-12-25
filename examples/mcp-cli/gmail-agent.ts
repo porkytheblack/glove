@@ -169,7 +169,7 @@ async function main() {
   const glove = new Glove({
     store: new MemoryStore(conversationId),
     model: new OpenRouterAdapter({
-      model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-4.5",
+      model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-5.6",
       stream: true,
     }),
     displayManager: new DisplayManager(),

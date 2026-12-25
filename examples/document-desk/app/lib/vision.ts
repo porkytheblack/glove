@@ -17,7 +17,7 @@ export function visionAdapter(): VisionAdapter | undefined {
   const key = process.env.OPENROUTER_API_KEY ?? process.env.VISION_API_KEY;
   if (!key) return undefined;
 
-  const model = process.env.VISION_MODEL ?? "google/gemini-2.5-flash";
+  const model = process.env.VISION_MODEL ?? "google/gemini-3.6-flash";
   const endpoint = process.env.VISION_BASE_URL ?? OPENROUTER;
 
   return {

@@ -49,7 +49,7 @@ export default defineAgent({
   description: "Drafts, reviews and ships releases for one team",
 
   // Every field is a value or a function of the run's context.
-  model: () => createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+  model: () => createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
   systemPrompt: (_agent, ctx) =>
     \`You help the \${String(ctx.agentInstance.context.team)} team ship releases. Use tools for facts.\`,
 

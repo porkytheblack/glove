@@ -3,7 +3,7 @@ import { createWorkingEnvironment, type VisionAdapter } from "glove-working-envi
 import { render } from "../src/index";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
-const MODEL = process.env.VISION_MODEL ?? "google/gemini-2.5-flash";
+const MODEL = process.env.VISION_MODEL ?? "google/gemini-3.6-flash";
 
 const vision: VisionAdapter = {
   async describe({ bytes, mediaType, prompt }) {

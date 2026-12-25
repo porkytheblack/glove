@@ -226,7 +226,7 @@ async function main() {
     model: new OpenRouterAdapter({
       // OpenRouterAdapter auto-reads OPENROUTER_API_KEY from process.env
       // when apiKey is omitted.
-      model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-4.5",
+      model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-5.6",
       stream: true,
     }),
     displayManager: new DisplayManager(),

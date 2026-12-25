@@ -2937,8 +2937,8 @@ const taskTool = createTaskTool(context);
 
 const model = createAdapter({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
-  maxTokens: 4096,
+  model: "claude-sonnet-5-6",
+  maxTokens: 16000,
   stream: true,
 });
 
@@ -2977,7 +2977,7 @@ const available = getAvailableProviders();
           [
             "maxTokens?",
             "number",
-            "Maximum output tokens. Defaults to the provider's default.",
+            "Maximum output tokens per reply. Defaults to the provider's default: 16,000 for anthropic; 4,096 for openai, glm, ollama and lmstudio; 8,192 for the rest.",
           ],
           [
             "stream?",
@@ -3233,9 +3233,9 @@ const total = await store.getTokenConsumption?.();`}
         headers={["ID", "Env Variable", "Default Model"]}
         rows={[
           ["openai", "OPENAI_API_KEY", "gpt-4.1"],
-          ["anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-4-20250514"],
-          ["openrouter", "OPENROUTER_API_KEY", "anthropic/claude-sonnet-4"],
-          ["vercel", "AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN)", "anthropic/claude-sonnet-4"],
+          ["anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-5-6"],
+          ["openrouter", "OPENROUTER_API_KEY", "anthropic/claude-sonnet-5.6"],
+          ["vercel", "AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN)", "anthropic/claude-sonnet-5.6"],
           ["gemini", "GEMINI_API_KEY", "gemini-3.6-flash"],
           ["minimax", "MINIMAX_API_KEY", "MiniMax-M2.5"],
           ["kimi", "MOONSHOT_API_KEY", "kimi-k2.5"],
@@ -3243,7 +3243,7 @@ const total = await store.getTokenConsumption?.();`}
           ["mimo", "MIMO_API_KEY", "mimo-v2.5"],
           ["ollama", "(none)", "(user-specified)"],
           ["lmstudio", "(none)", "(user-specified)"],
-          ["bedrock", "AWS_ACCESS_KEY_ID", "anthropic.claude-3-5-sonnet-20241022-v2:0"],
+          ["bedrock", "AWS_ACCESS_KEY_ID", "global.anthropic.claude-sonnet-5-6"],
         ]}
       />
 
@@ -3254,6 +3254,25 @@ const total = await store.getTokenConsumption?.();`}
         <code>&quot;openai&quot;</code>, <code>&quot;anthropic&quot;</code>, or{" "}
         <code>&quot;bedrock&quot;</code>),{" "}
         <code>defaultMaxTokens</code>, and <code>requiresApiKey</code>.
+      </p>
+
+      <h3>Thinking on Claude models</h3>
+
+      <p>
+        Current Claude models always think before they answer, and thinking
+        counts toward <code>maxTokens</code>. That is why the{" "}
+        <code>anthropic</code> provider has a higher default than the others:
+        with a low limit, the model can spend it all before it writes any text.
+        Above about 21,333 the Anthropic SDK refuses a request that isn&apos;t
+        streamed.
+      </p>
+
+      <p>
+        <strong>One limit.</strong> The Anthropic adapter reads text and tool
+        calls, and does not send thinking blocks back. Nothing fails, but once a
+        tool result comes back the model no longer has the reasoning that led to
+        the call, so long tool loops lose some quality. The Bedrock adapter
+        works the same way.
       </p>
 
       <p>

@@ -255,7 +255,7 @@ npm install glove-react glove-next zod`}
 
 export const model = createAdapter({
   provider: "anthropic",              // see the table below
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   stream: true,
 });`}
       />
@@ -288,7 +288,7 @@ export const model = createAdapter({
               <code>ANTHROPIC_API_KEY</code>
             </td>
             <td>
-              <code>claude-sonnet-4-20250514</code>
+              <code>claude-sonnet-5-6</code>
             </td>
           </tr>
           <tr>
@@ -299,7 +299,7 @@ export const model = createAdapter({
               <code>OPENROUTER_API_KEY</code>
             </td>
             <td>
-              <code>anthropic/claude-sonnet-4</code>
+              <code>anthropic/claude-sonnet-5.6</code>
             </td>
           </tr>
           <tr>
@@ -310,7 +310,7 @@ export const model = createAdapter({
               <code>AI_GATEWAY_API_KEY</code>
             </td>
             <td>
-              <code>anthropic/claude-sonnet-4</code>
+              <code>anthropic/claude-sonnet-5.6</code>
             </td>
           </tr>
           <tr>
@@ -376,7 +376,7 @@ export const model = createAdapter({
               <code>AWS_ACCESS_KEY_ID</code>
             </td>
             <td>
-              <code>anthropic.claude-3-5-sonnet-20241022-v2:0</code>
+              <code>global.anthropic.claude-sonnet-5-6</code>
             </td>
           </tr>
           <tr>

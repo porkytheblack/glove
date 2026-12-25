@@ -57,7 +57,7 @@ const meter = new UsageMeter();
 const textModel = () =>
   createAdapter({
     provider: "openrouter",
-    model: "anthropic/claude-sonnet-4",
+    model: "anthropic/claude-sonnet-5.6",
     stream: true,
   });
 

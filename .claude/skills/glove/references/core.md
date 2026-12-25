@@ -264,17 +264,21 @@ const storeActions: RemoteStoreActions = {
 | Provider | Env Variable | Default Model | SDK Format |
 |----------|-------------|---------------|------------|
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` | openai |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` | anthropic |
-| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4` | openai |
-| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-4` | openai |
-| `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` | openai |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-6` | anthropic |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.6` | openai |
+| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-5.6` | openai |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.6-flash` | openai |
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` | openai |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` | openai |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` | openai |
 | `mimo` | `MIMO_API_KEY` (+ optional `MIMO_BASE_URL`) | `mimo-v2.5` | mimo |
 | `ollama` | _(none)_ | _(user-specified)_ | openai |
 | `lmstudio` | _(none)_ | _(user-specified)_ | openai |
-| `bedrock` | `AWS_ACCESS_KEY_ID` | `anthropic.claude-3-5-sonnet-20241022-v2:0` | bedrock |
+| `bedrock` | `AWS_ACCESS_KEY_ID` | `global.anthropic.claude-sonnet-5-6` | bedrock |
+
+`maxTokens` defaults to 16,000 for `anthropic`, 4,096 for `openai`, `glm`, `ollama` and `lmstudio`, and 8,192 for the rest. Current Claude models always think and thinking counts toward it, so don't set it low for them. On Bedrock they need an inference-profile prefix (`global.` or a geography such as `us.`) in the id.
+
+**Limit:** the Anthropic and Bedrock adapters don't send thinking blocks back. Nothing fails, but the reasoning between tool calls is lost, which costs some quality in long tool loops.
 
 ### Reasoning Models
 

@@ -315,7 +315,7 @@ import { createAdapter, getAvailableProviders } from "glove-core/models/provider
 
 const model = createAdapter({
   provider: "anthropic",         // openai | anthropic | openrouter | vercel | gemini | minimax | kimi | glm | mimo | ollama | lmstudio | bedrock
-  model?: "claude-sonnet-4-20250514",
+  model?: "claude-sonnet-5-6",
   apiKey?: string,               // Defaults to env var
   maxTokens?: number,
   stream?: boolean,              // Default: true

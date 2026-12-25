@@ -342,7 +342,7 @@ export function forwardRuntimeContext(
 
 const model = createAdapter({
   provider: "vercel",
-  model: "anthropic/claude-sonnet-4",
+  model: "anthropic/claude-sonnet-5.6",
   cache: true,
 });`}
       />

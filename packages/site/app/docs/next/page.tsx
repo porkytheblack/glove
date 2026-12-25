@@ -109,8 +109,8 @@ export default function NextPage() {
 
 export const POST = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
-  maxTokens: 4096,
+  model: "claude-sonnet-5-6",
+  maxTokens: 16000,
 });`}
         language="typescript"
       />
@@ -146,7 +146,7 @@ export const POST = createChatHandler({
           [
             "model?",
             "string",
-            "The model name to use. Defaults to the provider's default model (e.g., \"gpt-4.1\" for openai, \"claude-sonnet-4-20250514\" for anthropic).",
+            "The model name to use. Defaults to the provider's default model (e.g., \"gpt-4.1\" for openai, \"claude-sonnet-5-6\" for anthropic).",
           ],
           [
             "apiKey?",
@@ -201,9 +201,9 @@ export const POST = createChatHandler({
         headers={["Provider", "SDK Format", "Default Model"]}
         rows={[
           ["openai", "openai", "gpt-4.1"],
-          ["anthropic", "anthropic", "claude-sonnet-4-20250514"],
-          ["openrouter", "openai", "anthropic/claude-sonnet-4"],
-          ["vercel", "openai", "anthropic/claude-sonnet-4"],
+          ["anthropic", "anthropic", "claude-sonnet-5-6"],
+          ["openrouter", "openai", "anthropic/claude-sonnet-5.6"],
+          ["vercel", "openai", "anthropic/claude-sonnet-5.6"],
           ["gemini", "openai", "gemini-3.6-flash"],
           ["minimax", "openai", "MiniMax-M2.5"],
           ["kimi", "openai", "kimi-k2.5"],
@@ -211,7 +211,7 @@ export const POST = createChatHandler({
           ["mimo", "mimo", "mimo-v2.5"],
           ["ollama", "openai", "(user-specified)"],
           ["lmstudio", "openai", "(user-specified)"],
-          ["bedrock", "bedrock", "anthropic.claude-3-5-sonnet-20241022-v2:0"],
+          ["bedrock", "bedrock", "global.anthropic.claude-sonnet-5-6"],
         ]}
       />
 

@@ -754,8 +754,7 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
   const glove = new Glove({
     store: new MemoryStore("weather-agent"),
     model: new AnthropicAdapter({
-      model: "claude-sonnet-4-5-20250929",
-      maxTokens: 2048,
+      model: "claude-sonnet-5-6",
       stream: true,
       apiKey: process.env.ANTHROPIC_API_KEY,
     }),

@@ -877,7 +877,7 @@ export async function speakFrontTurn(
         <code>openrouter</code> (default) uses <code>moonshotai/kimi-k2-0905</code>{" "}
         for the front and <code>minimax/minimax-m2.5</code> for the worker;{" "}
         <code>anthropic</code> uses <code>claude-haiku-4-5-20251001</code> and{" "}
-        <code>claude-sonnet-4-20250514</code>.
+        <code>claude-sonnet-5-6</code>.
       </p>
 
       <CodeBlock filename="agents.ts" language="typescript" code={`import { Glove, DisplayManager, MemoryStore, createAdapter, type IGloveRunnable, type ModelAdapter } from "glove-core";

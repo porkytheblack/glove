@@ -45,7 +45,7 @@ export interface BedrockAdapterConfig {
   secretAccessKey?: string;
   /** AWS session token for temporary credentials (defaults to AWS_SESSION_TOKEN env var) */
   sessionToken?: string;
-  /** Bedrock model ID (e.g., "anthropic.claude-3-5-sonnet-20241022-v2:0") */
+  /** Bedrock model or inference profile ID (e.g., "global.anthropic.claude-sonnet-5-6") */
   model: string;
   /** Maximum tokens for response */
   maxTokens?: number;
