@@ -435,7 +435,7 @@ function Chat() {
           [
             "timeline",
             "TimelineEntry[]",
-            "Ordered list of conversation entries: user messages, agent text responses, and tool invocations.",
+            "Ordered list of conversation entries: user messages, agent text responses, and tool invocations. A reply the model declined leaves no text here: add a subscriber for model_response_incomplete with reason \"declined\" to tell the person.",
           ],
           [
             "streamingText",

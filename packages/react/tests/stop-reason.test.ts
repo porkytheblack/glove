@@ -51,6 +51,17 @@ for (const [name, connect] of Object.entries(models)) {
     assert.deepEqual(await run(reply("", "refusal")), { text: "", reasons: ["declined"], asked: 1 });
   });
 
+  test(`${name}: cached tokens reach the agent`, async () => {
+    const cached = { cache_read_input_tokens: 900, cache_creation_input_tokens: 40 };
+    const { model } = connect([{ ...reply("Hello."), ...cached }]);
+    let event: typeof cached | undefined;
+    const result = await model.prompt({ messages: [], tools: [] }, async (_type, data) => { event = data as unknown as typeof cached; });
+    for (const reported of [event, result]) {
+      assert.equal(reported?.cache_read_input_tokens, 900);
+      assert.equal(reported?.cache_creation_input_tokens, 40);
+    }
+  });
+
   test(`${name}: a reply cut off at the output limit is continued`, async () => {
     assert.deepEqual(await run(reply("The first half", "length"), reply(" and the rest.", "stop")), { text: "The first half and the rest.", reasons: ["output_limit"], asked: 2 });
   });
