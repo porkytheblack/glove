@@ -240,7 +240,13 @@ export interface FoundryConversationTranscript {
   readonly conversation: Conversation;
   readonly messages: ReadonlyArray<Message>;
   readonly turnCount: number;
+  /** Tokens consumed since the last compaction: every request added up. */
   readonly tokenCount: number;
+  /**
+   * How full the context was at the latest model request (its prompt and its
+   * reply), when the store keeps it: what compaction is decided on.
+   */
+  readonly contextTokens?: number;
   readonly tokenConsumption?: TokenConsumptionCounter;
   readonly page: {
     readonly offset: number;
@@ -625,6 +631,10 @@ export class FoundryRuntime {
             data: { error: cause instanceof Error ? cause.message : String(cause) },
           });
         });
+      },
+      (run) => {
+        const { agentId, conversationId } = this.toFoundryRun(run);
+        return { ...(agentId ? { agentId } : {}), ...(conversationId ? { conversationId } : {}) };
       },
     );
     this.connectionSupervisor = new ApplicationConnectionSupervisor({
@@ -1323,11 +1333,12 @@ export class FoundryRuntime {
       conversationId: conversation.id,
       workspaceId: conversation.workspaceId,
     });
-    const [messages, turnCount, tokenCount, tokenConsumption] = await Promise.all([
+    const [messages, turnCount, tokenCount, tokenConsumption, contextTokens] = await Promise.all([
       store.getMessages(),
       store.getTurnCount(),
       store.getTokenCount(),
       store.getTokenConsumption?.(),
+      store.getContextTokens?.(),
     ]);
     const total = messages.length;
     const offset = Math.max(0, Math.min(
@@ -1340,6 +1351,7 @@ export class FoundryRuntime {
       messages: Object.freeze(visibleMessages.map(freezeGloveMessage)),
       turnCount,
       tokenCount,
+      ...(contextTokens !== undefined ? { contextTokens } : {}),
       ...(tokenConsumption ? { tokenConsumption: Object.freeze({ ...tokenConsumption }) } : {}),
       page: Object.freeze({
         offset,

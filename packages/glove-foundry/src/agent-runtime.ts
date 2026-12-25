@@ -9,6 +9,7 @@ import type {
   InboxItem,
   ModelAdapter,
   ModelSource,
+  RequestOptions,
   SubscriberAdapter,
   SubscriberEvent,
   SubscriberEventDataMap,
@@ -597,7 +598,7 @@ async function executeDefinition(
     const builder = new Glove({
       ...(runtimeStore ? { store: runtimeStore } : {}),
       ...(toolCallIds ? { toolCallIds } : {}),
-      events: { queue: eventQueue, policy: () => "defer", deferTimeoutMs: Infinity, formatter: formatRunEvents },
+      events: { queue: eventQueue, policy: () => "defer", deferTimeoutMs: Infinity, formatter: definition.eventFormatter ?? formatRunEvents },
       model,
       displayManager,
       systemPrompt,
@@ -1310,8 +1311,9 @@ async function executeDefinition(
     let initialEventsPending = initialDeliveries.length > 0;
     const defaultRun = async (
       messageInput: FoundryMessageInput = assemblyContext.messageInput,
+      options: RequestOptions = {},
     ) => {
-      if (initialEventsPending && messageInput === assemblyContext.messageInput) {
+      if (initialEventsPending && messageInput === assemblyContext.messageInput && options.from !== "host") {
         initialEventsPending = false;
         initialForwarded = true;
         // A decided approval carries on the turn that stopped at its tool call.
@@ -1341,7 +1343,7 @@ async function executeDefinition(
         await forwardDeliveries(initialDeliveries.filter((delivery) => !routedInitial.has(delivery)));
         return extractOutput(await glove.processEvents(abortController.signal));
       }
-      return extractOutput(await glove.processRequest(toGloveRequestInput(messageInput), abortController.signal));
+      return extractOutput(await glove.processRequest(toGloveRequestInput(messageInput), abortController.signal, options));
     };
     const spawn = async (
       messageInput: FoundryMessageInput = assemblyContext.messageInput,

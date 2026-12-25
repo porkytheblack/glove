@@ -249,7 +249,7 @@ type FoundryResolver<T, TInput> =
           <tr><td><code>events</code>, <code>delegations</code></td><td>The addressed events that started the run, and the delegations this conversation started that are still open</td></tr>
           <tr><td><code>workingEnvironment</code>, <code>vfs</code>, <code>repl</code></td><td>Present when those fields are configured</td></tr>
           <tr><td><code>goals</code>, <code>facts</code>, <code>forms</code></td><td>Runner handles when guidance is configured</td></tr>
-          <tr><td><code>defaultRun(message?)</code>, <code>spawn(message?)</code></td><td><code>run</code> only: the standard loop, or your <code>spawn</code> path</td></tr>
+          <tr><td><code>defaultRun(message?, options?)</code>, <code>spawn(message?)</code></td><td><code>run</code> only: the standard loop (<code>{"{ from: \"host\" }"}</code> for a note of your own, not the person&apos;s), or your <code>spawn</code> path</td></tr>
         </tbody>
       </table>
       <div className="docs-note"><span className="docs-note-icon">!</span><p>

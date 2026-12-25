@@ -504,7 +504,10 @@ export default defineAgent({
         Call it like any other agent:{" "}
         <code>foundry.send(agent.id, conversation.id, &quot;status&quot;, {"{ payload: { orderId: \"1042\" } }"})</code>.
         To keep the model and add logic around it, call <code>ctx.defaultRun(message?)</code>{" "}
-        (the normal Glove loop) inside <code>run</code> and return what you like. The full field
+        (the normal Glove loop) inside <code>run</code> and return what you like. To send the
+        agent back to work with a note of your own, such as failing checks, call{" "}
+        <code>ctx.defaultRun(note, {"{ from: \"host\" }"})</code>: the model reads it as usual,
+        but compaction and approval reviewers don&apos;t take it for the person&apos;s request. The full field
         list is on <Link href="/foundry/docs/composition">defineAgent &amp; assembly</Link>.
       </p>
 

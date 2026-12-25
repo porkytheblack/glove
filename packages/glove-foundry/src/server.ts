@@ -108,6 +108,18 @@ async function readJson(
   }
 }
 
+/**
+ * Writes to an event stream that may be over already: the server ends every
+ * stream when it closes, and a client can leave at any time, while the
+ * runtime goes on reporting. A write after the end would raise an error
+ * nothing handles. Returns whether the stream is still open.
+ */
+function writeStream(response: ServerResponse, chunk: string): boolean {
+  if (response.writableEnded || response.destroyed) return false;
+  response.write(chunk);
+  return true;
+}
+
 function eventFilter(url: URL): EventFilter {
   const afterValue = url.searchParams.get("after");
   const limitValue = url.searchParams.get("limit");
@@ -534,9 +546,9 @@ export class FoundryServer {
   }
 
   async close(): Promise<void> {
-    if (!this.server.listening) return;
     for (const stream of this.eventStreams) stream.end();
     this.eventStreams.clear();
+    if (!this.server.listening) return;
     await new Promise<void>((resolve, reject) => {
       this.server.close((error) => (error ? reject(error) : resolve()));
       // A Foundry process must be able to stop even when an inspector or API
@@ -588,6 +600,15 @@ export class FoundryServer {
     });
     response.end('{"error":"Foundry authorization is required."}');
     return false;
+  }
+
+  /**
+   * Serves one request. For a host that mounts Foundry's API inside its own
+   * HTTP server instead of calling listen(); close() still ends the event
+   * streams it opened.
+   */
+  handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    return this.handle(request, response);
   }
 
   private async handle(
@@ -792,7 +813,8 @@ export class FoundryServer {
         return;
       }
       if (url.pathname === "/api/events" && method === "POST") {
-        const body = await readJson(request) as { target: import("./event-delivery.js").FoundryEventTarget; event: import("glove-core").AgentEvent; policy?: import("./event-delivery.js").FoundryEventPolicy };
+        // An event can carry a person's message with its attachments, like a message does.
+        const body = await readJson(request, this.options.messageBodyBytes) as { target: import("./event-delivery.js").FoundryEventTarget; event: import("glove-core").AgentEvent; policy?: import("./event-delivery.js").FoundryEventPolicy };
         if (!body.target || typeof body.target.agentId !== "string" || typeof body.target.conversationId !== "string") throw new RequestError(400, "target.agentId and target.conversationId are required.");
         json(response, 202, await this.runtime.emitEvent(body.target, body.event, body.policy)); return;
       }
@@ -1399,7 +1421,7 @@ export class FoundryServer {
     const seen = new Set<string>();
     let emittedText = false;
     const chunk = (delta: Record<string, unknown>, finishReason: string | null = null): void => {
-      response.write(`data: ${JSON.stringify({
+      writeStream(response, `data: ${JSON.stringify({
         id: completionId,
         object: "chat.completion.chunk",
         created,
@@ -1429,8 +1451,7 @@ export class FoundryServer {
         if (!emittedText) chunk({ content: openAiOutput(completed.output?.value) });
         chunk({}, "stop");
       }
-      response.write("data: [DONE]\n\n");
-      response.end();
+      if (writeStream(response, "data: [DONE]\n\n")) response.end();
     } finally {
       unsubscribe();
       this.eventStreams.delete(response);
@@ -1570,7 +1591,7 @@ export class FoundryServer {
     const messageId = `msg_${run.id}`;
     let sequence = 0;
     const emit = (type: string, data: Record<string, unknown>): void => {
-      response.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: sequence++, ...data })}\n\n`);
+      writeStream(response, `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: sequence++, ...data })}\n\n`);
     };
     const inProgress = this.responseObject({ ...run, status: "running" }, body, conversation.id);
     emit("response.created", { response: inProgress });
@@ -1640,7 +1661,7 @@ export class FoundryServer {
       emit(completed.status === "completed" ? "response.completed" : "response.failed", {
         response: this.responseObject(completed, body, conversation.id),
       });
-      response.end();
+      if (!response.writableEnded) response.end();
     } finally {
       unsubscribe();
       this.eventStreams.delete(response);
@@ -1673,10 +1694,14 @@ export class FoundryServer {
       this.eventStreams.delete(response);
       if (end && !response.writableEnded) response.end();
     };
+    // Ended without our close (the server shutting down): stop listening.
+    const write = (chunk: string): void => {
+      if (!closed && !writeStream(response, chunk)) close();
+    };
     const emit = (event: FoundryEvent): void => {
       if (!matches(event, filter) || seen.has(event.id) || closed) return;
       seen.add(event.id);
-      response.write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+      write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
       if (
         options.closeOnTerminalRun &&
         ["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.skipped"].includes(event.type)
@@ -1686,8 +1711,8 @@ export class FoundryServer {
     };
     unsubscribe = this.runtime.observability.subscribe(emit);
     for (const event of this.runtime.observability.list(filter)) emit(event);
-    if (!closed) heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 15_000);
-    request.once("close", close);
-    response.once("close", close);
+    if (!closed) heartbeat = setInterval(() => write(": heartbeat\n\n"), 15_000);
+    request.once("close", () => close());
+    response.once("close", () => close());
   }
 }
