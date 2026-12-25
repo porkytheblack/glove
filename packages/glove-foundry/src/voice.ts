@@ -169,6 +169,9 @@ function gatedTools(agent: IGloveRunnable): string[] {
     .map((tool) => tool.name);
 }
 
+/** What another agent sent, kept as an event: the caller did not say it. */
+const fromAgent = (text: string): Message => ({ sender: "user", framework_context: "event", text });
+
 /**
  * Run an agent as a live voice call: use it as a definition's `run`.
  *
@@ -183,7 +186,7 @@ export function voiceCall(options: VoiceCallOptions) {
   return async (agent: IGloveRunnable, context: AgentHandlerContext): Promise<VoiceCallResult | unknown> => {
     if (context.request.source?.kind === "delegation" || context.request.source?.kind === "mesh") {
       if (options.offCall) return options.offCall(agent, context);
-      await agent.store.appendMessages([{ sender: "user", text: context.messageText }]);
+      await agent.store.appendMessages([fromAgent(context.messageText)]);
       return { endedBecause: "not a call", durationMs: 0, turns: 0, updatesSpoken: 0 } satisfies VoiceCallResult;
     }
     const events = options.events;
@@ -279,7 +282,7 @@ export function voiceCall(options: VoiceCallOptions) {
       }
       const batch = queue.splice(0);
       // The full update joins the transcript, so later turns can use the details.
-      save([{ sender: "user", text: rendered(batch) }]);
+      save([fromAgent(rendered(batch))]);
       const text = batch
         .map((item) => ("update" in item ? announce(item.update) : announceMesh(item.mesh)))
         .filter((line): line is string => Boolean(line))
@@ -386,7 +389,7 @@ export function voiceCall(options: VoiceCallOptions) {
       // Events never attempted go to the late-chat policy, or stay pending.
       await eventDelivery?.finish();
       // Updates nobody heard stay in the conversation for the next turn.
-      if (queue.length > 0) save([{ sender: "user", text: rendered(queue.splice(0)) }]);
+      if (queue.length > 0) save([fromAgent(rendered(queue.splice(0)))]);
       try { await room.close(); } catch { /* the call is over either way */ }
       if (started) await realtime.stop().catch(() => undefined);
       await saving;
