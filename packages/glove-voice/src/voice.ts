@@ -1066,6 +1066,13 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
             console.debug(`[GloveVoice] streaming sentence to TTS: "${sentence.slice(0, 60)}"`);
             await sendSentence(sentence);
           }
+        } else if (event_type === "model_request_retry") {
+          // The reply comes again from its start. What was sent to TTS is
+          // spoken; the unfinished sentence and the transcript start over.
+          if (compacting) return;
+          const { discarded_text } = data as SubscriberEventDataMap["model_request_retry"];
+          buffer.reset();
+          stream.responseText = stream.responseText.slice(0, stream.responseText.length - discarded_text.length);
         } else if (event_type === "model_response_complete") {
           // End of one model response. Flush any partial sentence, close this
           // TTS session, and null out so the next text_delta opens a fresh one.
