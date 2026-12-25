@@ -118,7 +118,7 @@ const b = new InMemoryMeshAdapter(net, "agent-b");
 | `glove_mesh_broadcast({ blocking: true })` | Yes | first ack from any peer |
 | `glove_mesh_acknowledge` (this agent acking inbound) | No | n/a — itself |
 
-"Pending item" means the recorded wait. In event mode it is shown as `<mesh_waiting>` runtime context on every model call and the ending ack/reply arrives as an event. In inbox mode a pending blocking item synthesises a transient reminder each turn via `Agent.buildPendingBlockingMessage` until it resolves, and the resolved item shows up via the standard `[Inbox: N item(s) resolved]` injection.
+"Pending item" means the recorded wait. In event mode it is shown as `<mesh_waiting>` runtime context on every model call and the ending ack/reply arrives as an event. In inbox mode a pending blocking item synthesises a transient reminder each turn via `Agent.buildPendingBlockingMessage` until it resolves, and the resolved item shows up via the standard `<inbox status="resolved" count="N">` injection.
 
 **Reply implies ack.** A direct incoming with `in_reply_to: X` does BOTH: delivers the reply body (event or resolved inbox item) AND ends the wait for `X`. Saves the recipient one tool call.
 
