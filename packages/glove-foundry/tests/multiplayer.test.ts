@@ -65,7 +65,8 @@ async function withRuntime(work: (setup: Setup) => Promise<void>, extra: { reado
   } finally {
     await runtime.stop().catch(() => undefined);
     delete process.env.FOUNDRY_TEST_MULTIPLAYER_DIR;
-    await rm(root, { recursive: true, force: true });
+    // The last run's bookkeeping can still be writing here when `stop()` returns.
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 });
   }
 }
 
