@@ -27,7 +27,7 @@ export type { McpRecyclePolicy, RecyclableMcpConnectionOptions } from "./recycle
 export { connectMcpEntry } from "./connect-entry";
 export type { ConnectMcpEntryOptions } from "./connect-entry";
 export { bridgeMcpTool, MCP_NAMESPACE_SEP } from "./bridge";
-export type { McpToolWrapper } from "./bridge";
+export type { McpToolCaller, McpToolWrapper } from "./bridge";
 export { jsonSchemaToShape } from "./shape";
 export { bearer, headers, adapterAuth } from "./auth";
 export type { BearerToken, CustomHeaders } from "./auth";

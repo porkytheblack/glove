@@ -49,6 +49,13 @@ function isAuthError(err: unknown): boolean {
 }
 
 /**
+ * What bridging a tool needs from its server: a namespace and a way to call
+ * it. A full connection has both; so does a stand-in that forwards calls to a
+ * connection held in another process.
+ */
+export type McpToolCaller = Pick<McpServerConnection, "namespace" | "callTool">;
+
+/**
  * Bridge a single MCP tool into a `GloveFoldArgs` ready to pass to `glove.fold`.
  *
  * - Tool names are namespaced as `${connection.namespace}__${tool.name}`.
@@ -70,7 +77,7 @@ function isAuthError(err: unknown): boolean {
  *   removed at the connection boundary.
  */
 export function bridgeMcpTool(
-  connection: McpServerConnection,
+  connection: McpToolCaller,
   tool: McpToolDef,
   serverMode: boolean,
 ): GloveFoldArgs<unknown> {
