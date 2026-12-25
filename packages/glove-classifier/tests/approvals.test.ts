@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { ToolCallAuthority, ToolCallContext } from "glove-core";
 import type { Message, ModelAdapter, PromptRequest } from "glove-core/core";
 import { z } from "zod";
 import {
@@ -296,5 +297,32 @@ describe("reviewedTool", () => {
     assert.equal(classifier.seen.length, 0);
     assert.equal(await gate({ command: "rm -rf build" }), false);
     assert.equal(classifier.seen.length, 1);
+  });
+
+  it("never answers for the person when the turn runs on someone else's words", async () => {
+    const reviews: ApprovalReview[] = [];
+    const classifier = scripted("c", [lowAndFits, lowAndFits, lowAndFits]);
+    const wrapped = reviewedTool(tool(true), {
+      reviewer: approvalReviewer({ classifier: classifier.adapter }),
+      messages: () => conversation,
+      onReview: (review) => reviews.push(review),
+    });
+    const gate = wrapped.requiresPermission as unknown as (input: unknown, call?: ToolCallContext) => Promise<boolean>;
+    const call = (authority?: ToolCallAuthority): ToolCallContext => ({ uid: "u1", name: "bash", actor: { instanceId: "maya.sam", ...(authority ? { authority } : {}) } });
+    const input = { command: "rm -rf dist" };
+
+    // A child instance's conversation, a channel, a peer's agent: the "user" messages are not the person's.
+    assert.equal(await gate(input, call({ kind: "person", outside: true })), true);
+    assert.equal(await gate(input, call({ kind: "instance", id: "sam-agent", via: "mesh", outside: true })), true);
+    // A report informs and never authorizes.
+    assert.equal(await gate(input, call({ kind: "report", id: "r1", from: "maya.sam" })), true);
+    assert.equal(classifier.seen.length, 0, "no model is asked");
+    assert.equal(reviews.length, 0, "and no review is reported");
+
+    // The person's own turn, one of their other agents, and a host that names no authority are reviewed.
+    assert.equal(await gate(input, call({ kind: "person" })), false);
+    assert.equal(await gate(input, call({ kind: "instance", id: "planner", via: "delegation" })), false);
+    assert.equal(await gate(input, call()), false);
+    assert.equal(classifier.seen.length, 3);
   });
 });

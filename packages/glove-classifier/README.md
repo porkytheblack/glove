@@ -352,6 +352,8 @@ const tools = reviewedTools(myTools, {
 
 `reviewedTool()` wraps the function form of `requiresPermission`. A call the tool would not ask about is never reviewed, and an escalation reaches the person through the agent's normal approval path (in Foundry, a stored approval). Pass `store` so a call the person already decided keeps their decision: Foundry writes it there before a resumed run retries the call. Each `ApprovalReview` carries the `verdict`, the `stage` that settled it, a one-line `reason` for the person, and the `risk`, `fits`, `proceed` and `kinds` probabilities behind it.
 
+A turn that runs on someone else's words is never reviewed. When `call.actor` says they came from outside the person's trust boundary (a child instance's conversation, an inbound channel), or from a child's report, the call asks as it would without a reviewer.
+
 ## Foundry: triaging inbound transmissions
 
 Each inbound event passes through its transmission's `classify` step and then each playbook's predicates, all before any agent starts. Putting a classifier there means agents start only for events that need them.

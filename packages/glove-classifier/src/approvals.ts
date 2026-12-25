@@ -326,6 +326,12 @@ function message(error: unknown): string {
 
 // ── Mounting it on tools ───────────────────────────────────────────────────
 
+/** Whether the turn a call runs in started from words that are not the person's own. */
+function onOutsideWords(context: ToolCallContext | undefined): boolean {
+  const authority = context?.actor?.authority;
+  return authority !== undefined && (authority.outside === true || authority.kind === "report");
+}
+
 export interface ReviewedToolOptions {
   readonly reviewer: ApprovalReviewer;
   /** The conversation at the moment of the call. */
@@ -348,6 +354,12 @@ export interface ReviewedToolOptions {
  * the reviewer decides, and only an escalation reaches them. A call the tool
  * would not ask about is never reviewed, and neither is one the person
  * already decided (pass `store`).
+ *
+ * The reviewer stands in for the person on the strength of what they said.
+ * When the call's actor says the turn runs on someone else's words (from
+ * outside their trust boundary, or a report that carries them), there is
+ * nothing of theirs to go on: the call is not reviewed and asks as it would
+ * without a reviewer.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tools of any input
 export function reviewedTool<T extends GloveFoldArgs<any>>(tool: T, options: ReviewedToolOptions): T {
@@ -358,6 +370,7 @@ export function reviewedTool<T extends GloveFoldArgs<any>>(tool: T, options: Rev
     async requiresPermission(input: unknown, context?: ToolCallContext) {
       const asks = typeof gate === "function" ? Boolean(await gate(input as never, context)) : Boolean(gate);
       if (!asks) return false;
+      if (onOutsideWords(context)) return true;
       const decided = await options.store?.getPermission?.(tool.name, input);
       if (decided === "granted" || decided === "denied") return true;
       const why = options.why?.(tool.name, input);
