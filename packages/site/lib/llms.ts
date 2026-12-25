@@ -926,6 +926,10 @@ Code:
 - Foundry: from "glove-classifier/foundry": classifierPredicate({ classifier, questions, where, state })
   goes into defineTransmissionPredicate, and classifyInbound({ classifier, question, events, fallback, minConfidence })
   is used as inbound.classify.
+- Approvals: from "glove-classifier/approvals": approvalReviewer({ classifier, decider?, escalateAlways?, maxRisk?,
+  escalateKinds?, confidence?, timeoutMs? }) answers permission-gated tool calls for the person and escalates the rest;
+  reviewedTools(tools, { reviewer, messages: () => store.getMessages(), store, onReview? }) mounts it. Errors, timeouts
+  and unsure answers go to the person, and so does every call of a turn the person's own words didn't start.
 
 ### glove-image
 

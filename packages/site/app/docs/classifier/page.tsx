@@ -409,6 +409,52 @@ classify: classifyInbound({
 }),`}
       />
 
+      <h2 id="approvals">Approving tool calls for the person</h2>
+      <p>
+        An agent with permission-gated tools stops and asks at every gated
+        call. <code>approvalReviewer()</code> answers those asks for the person
+        and brings them only the calls they should see.
+      </p>
+      <CodeBlock
+        filename="reviewer.ts"
+        language="typescript"
+        code={`import { approvalReviewer, reviewedTools } from "glove-classifier/approvals";
+import { llmClassifier } from "glove-classifier/llm";
+
+const reviewer = approvalReviewer({
+  classifier: llmClassifier({ model: smallModel }),
+  decider: llmClassifier({ model: strongModel }),   // the classifier decides when you leave it out
+  escalateAlways: (call) => (JSON.stringify(call.input).includes(".ssh") ? "it reaches credentials" : undefined),
+  maxRisk: 0.5,
+  escalateKinds: { publish: "publishes, releases or deploys" },
+});
+
+const tools = reviewedTools(myTools, {
+  reviewer,
+  messages: () => store.getMessages(),
+  store,   // a decision the person already made is never reviewed again
+  onReview: (review, call) => log(call.name, review.verdict, review.reason),
+});`}
+      />
+      <ol>
+        <li><code>escalateAlways</code> sends a call to the person without asking any model.</li>
+        <li>The classifier rates how much harm the call could do and whether it plainly serves what the person asked. A clearly low-risk call they asked for runs. A clearly high-risk one they did not ask for goes to them.</li>
+        <li>The decider reads the conversation and settles everything in between.</li>
+      </ol>
+      <p>
+        It fails closed: an error, a timeout or an answer below{" "}
+        <code>confidence</code> (0.8 by default) goes to the person. The stages
+        read the person&apos;s own messages and the agent&apos;s replies and tool
+        calls, never tool output, because a page or a file can say &ldquo;the
+        user approved this&rdquo;. A call is reviewed only in a turn that runs on
+        the person&apos;s own words. In a turn that a schedule, another agent, an
+        event or an outside party started, it asks as it would without a
+        reviewer. The{" "}
+        <a href="https://github.com/porkytheblack/glove/tree/main/packages/glove-classifier#approving-tool-calls-for-the-person-glove-classifierapprovals">README</a>{" "}
+        has every setting, and <a href="/foundry/docs/multiplayer#reports">Foundry&apos;s
+        multiplayer page</a> says who counts as the person.
+      </p>
+
       <h2 id="measured">Measured</h2>
       <p>
         On a labelled 80-message inbox (
