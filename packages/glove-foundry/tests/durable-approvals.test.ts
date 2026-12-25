@@ -248,6 +248,38 @@ test("a decision delivered again to a later turn, after its call ran, is not tol
   });
 });
 
+test("a decision delivered again while another call of its turn still waits does not end the turn", async () => {
+  await withSetup(async ({ start: boot, sent }) => {
+    const runtime = await boot();
+    const { agent, conversation, run } = await start(runtime, "nia", "send both");
+    await finished(runtime, run.id);
+    const [first] = await runtime.listApprovals({ status: "pending" });
+    const decided = await runtime.resolveApproval(first!.id, "approve");
+    assert.equal(output(await finished(runtime, decided.resumeRunId!))?.suspension?.kind, "approval", "the second note asks in turn");
+    assert.equal((await sent()).length, 1);
+
+    const again = await runtime.emitEvent(
+      { agentId: agent.id, conversationId: conversation.id },
+      {
+        id: `approval:${first!.id}:again`,
+        source: "foundry:approval",
+        kind: "approval.decided",
+        content: "The person approved your earlier request to run send_note.",
+        metadata: { approval: { id: first!.id, toolName: first!.toolName, toolInput: first!.toolInput, toolCallId: first!.toolCallId, toolCallUid: first!.toolCallUid, status: "approved" } },
+      },
+      { whenIdle: "wake" },
+    );
+    const waiting = await finished(runtime, again.runId!);
+    assert.equal(output(waiting)?.status, "suspended", "the turn still waits for its second call");
+    assert.equal((await sent()).length, 1, "the first note went once");
+
+    const [second] = await runtime.listApprovals({ status: "pending" });
+    const last = await runtime.resolveApproval(second!.id, "approve");
+    assert.equal(output(await finished(runtime, last.resumeRunId!))?.value, "sent: success");
+    assert.deepEqual((await sent()).map((line) => (JSON.parse(line) as { to: string }).to), ["lena", "omar"]);
+  });
+});
+
 test("cancelling the run that asked voids its approval", async () => {
   await withSetup(async ({ start: boot, sent }) => {
     const runtime = await boot({ waitMs: 20_000 });

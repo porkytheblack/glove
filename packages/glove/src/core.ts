@@ -3159,7 +3159,16 @@ export class Agent {
       },
       duration_ms: 0,
     };
-    await this.executor.notifySubscribers("tool_use_result", { ...result, id: result.call_id, uid: result.call_uid, name: result.tool_name });
+    const actor = call.uid === undefined ? undefined : await resolveToolCallActor(this.executor.actor, {
+      tool_name: call.tool_name,
+      input_args: call.input_args,
+      uid: call.uid,
+      ...(call.id !== undefined ? { id: call.id } : {}),
+    });
+    await this.executor.notifySubscribers("tool_use_result", {
+      ...result, id: result.call_id, uid: result.call_uid, name: result.tool_name,
+      ...(actor ? { actor } : {}),
+    });
     return result;
   }
 

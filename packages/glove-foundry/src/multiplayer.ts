@@ -173,8 +173,9 @@ export function childGuidance(child: ChildInstanceGrants, self: AgentInstance): 
 }
 
 /**
- * Who asked for a run, from what started it. Words reaching a child always
- * come from outside its owner's trust boundary.
+ * Who asked for a run, from what started it. `child` says the instance is a
+ * child or under one (its own child, or a worker it owns): the words that
+ * reach it always come from outside its owner's trust boundary.
  */
 export function authorityOf(context: {
   readonly request: FoundryRequest;
@@ -466,4 +467,3 @@ export function actorFor(input: {
     ...(input.access ? { access: input.access } : {}),
   };
 }
-

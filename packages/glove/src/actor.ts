@@ -434,6 +434,11 @@ export function toolCallLedgerSubscriber(
         note(uid, { input: event.input, actor: event.actor as ToolCallActor | undefined, refusal: event.reason as ToolRefusalReason });
         return;
       }
+      if (type === "model_request_retry") {
+        // The failed attempt's calls never run and get no result.
+        for (const call of event.discarded_tool_calls as ReadonlyArray<{ uid?: string }>) if (call.uid) open.delete(call.uid);
+        return;
+      }
       if (type !== "tool_use_result" || !uid || event.deferred) return;
       const seen = open.get(uid);
       open.delete(uid);

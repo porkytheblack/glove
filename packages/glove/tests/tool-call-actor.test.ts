@@ -252,6 +252,57 @@ test("the ledger keeps one row per call: who acted, for whom, what it touched", 
   assert.equal((await ledger.list({ uid: created.uid })).length, 1);
 });
 
+test("the ledger has a row, with its actor, for a call cut off at the output limit, and none for calls a retry discarded", async () => {
+  const ledger = new MemoryToolCallLedger();
+  let attempt = 0;
+  const model: ModelAdapter = {
+    name: "test",
+    setSystemPrompt() {},
+    async prompt(_request, notify) {
+      attempt++;
+      if (attempt === 1) {
+        await notify("tool_use", { id: "1", name: "create_event", input: { day: "discarded" } });
+        throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+      }
+      if (attempt === 2) {
+        const calls = [
+          { id: "1", tool_name: "create_event", input_args: { day: "2026-12-22" } },
+          { id: "2", tool_name: "create_event", input_args: { day: "2026-" } },
+        ];
+        for (const call of calls) await notify("tool_use", { id: call.id, name: call.tool_name, input: call.input_args });
+        return { messages: [{ sender: "agent", text: "", tool_calls: calls }], tokens_in: 1, tokens_out: 1, stop_reason: "length" };
+      }
+      return { messages: [{ sender: "agent", text: "done" }], tokens_in: 1, tokens_out: 1 };
+    },
+  };
+  const asked: string[] = [];
+  const agent = new Glove({
+    model, store: new MemoryStore("ledger"), displayManager: new DisplayManager(), systemPrompt: "s",
+    compaction_config: { compaction_instructions: "c" },
+    modelRetries: { delayMs: 0 },
+    actor: (call) => { asked.push(call.uid); return { instanceId: "maya.sam" }; },
+  }).fold({ name: "create_event", description: "C", inputSchema: z.object({ day: z.string() }), async do() { return { status: "success", data: "made" }; } }).build();
+  const subscriber = toolCallLedgerSubscriber(ledger);
+  agent.addSubscriber(subscriber);
+  await agent.processRequest("go");
+
+  const rows = await ledger.list({ instanceId: "maya.sam" });
+  assert.deepEqual(rows.map((row) => [row.input, row.status]).reverse(), [
+    // The cut-off call is answered first, and never runs.
+    [{ day: "2026-" }, "error"],
+    [{ day: "2026-12-22" }, "success"],
+  ]);
+  assert.match(rows.find((row) => row.status === "error")!.message ?? "", /cut off at the output token limit/);
+  assert.equal(ledger.entries.length, 2, "the failed attempt's call never ran and has no row");
+  assert.equal(new Set(asked).size, asked.length, "the actor is asked for once per call");
+
+  // The subscriber keeps nothing of a discarded call.
+  await subscriber.record("tool_use", { id: "3", uid: "u3", name: "create_event", input: { day: "discarded" } });
+  await subscriber.record("model_request_retry", { request_id: "r", attempt: 1, max_retries: 2, delay_ms: 0, error: "x", discarded_text: "", discarded_tool_calls: [{ id: "3", uid: "u3", name: "create_event" }] });
+  await subscriber.record("tool_use_result", { uid: "u3", tool_name: "create_event", result: { status: "success", data: null } });
+  assert.equal((await ledger.list({ uid: "u3" }))[0]!.input, undefined);
+});
+
 test("without an actor, nothing changes", async () => {
   const seen: ToolCallContext[] = [];
   const run = harness({

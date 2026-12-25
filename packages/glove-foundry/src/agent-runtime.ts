@@ -584,7 +584,7 @@ async function executeDefinition(
     actingOnReports = reports.length > 0;
     const authority: ToolCallAuthority = actingOnReports
       ? { kind: "report", id: reports.map((item) => item.id).join(","), from: [...new Set(reports.map((item) => item.payload.from))].join(","), outside: true }
-      : authorityOf(assemblyContext, Boolean(childGrant));
+      : authorityOf(assemblyContext, restricted);
     // A child's grants and the mesh link's policy each limit the run; the narrower wins.
     const accessSets = [
       ...(childGrant ? [childGrant.access] : []),
@@ -1438,17 +1438,18 @@ async function executeDefinition(
         // A decided approval carries on the turn that stopped at its tool call.
         const decisions = initialDeliveries.filter((delivery) => approvalDecisionOf(delivery));
         if (decisions.length && glove.resumeToolCalls) {
+          // Delivery is at least once: a decision whose call already has its
+          // result was carried out before. It grants nothing more, and starts
+          // no turn of its own.
+          const carriedOut = new Set<FoundryConversationDelivery>();
           for (const delivery of decisions) {
             const decision = approvalDecisionOf(delivery)!;
+            if (await decisionCarriedOut(decision)) { carriedOut.add(delivery); continue; }
             await runtimeStore?.setPermission?.(decision.toolName, decision.status === "approved" ? "granted" : "denied", decision.toolInput);
           }
+          // Another call of the same turn can still be waiting, so this resumes either way.
           const resumed = await glove.resumeToolCalls(abortController.signal);
-          // Delivery is at least once: a decision whose call already has its
-          // result was carried out before, so it starts no turn of its own.
-          const done: FoundryConversationDelivery[] = [];
-          for (const delivery of decisions) {
-            if (resumed !== undefined || await decisionCarriedOut(approvalDecisionOf(delivery)!)) done.push(delivery);
-          }
+          const done = resumed !== undefined ? decisions : decisions.filter((delivery) => carriedOut.has(delivery));
           if (done.length) {
             consumed(done);
             const rest = initialDeliveries.filter((delivery) => !done.includes(delivery) && !routedInitial.has(delivery));
