@@ -487,13 +487,13 @@ export class FoundryRuntime {
   /** Recently settled runs, for a record assigned to a run that already finished. */
   private readonly settledRuns = new Set<string>();
   /** The built-ins each restricted run mounted, as it reported them. Runs without a policy are absent. */
-  /** Each live run's ledger writer, with the app each of its tools came from. */
+  private readonly runBuiltins = new Map<string, { readonly tools: ReadonlySet<string>; readonly transmissionTools: boolean }>();
   /** Who created each external record, for every agent: the application's store, or one in memory. */
   private readonly recordOwners: RecordOwnerStore;
+  /** Each live run's ledger writer, with the app each of its tools came from. */
   private readonly runLedgers = new Map<string, { readonly apps: Map<string, string>; readonly writer: SubscriberAdapter }>();
   /** Ledger writes still in flight: reading the ledger waits for them. */
   private readonly ledgerWrites = new Set<Promise<void>>();
-  private readonly runBuiltins = new Map<string, { readonly tools: ReadonlySet<string>; readonly transmissionTools: boolean }>();
   /** How runs treat approvals; durable when the data adapter can keep them. */
   private readonly approvalPolicy: FoundryApprovalPolicy;
   /** Approval records change one at a time. */

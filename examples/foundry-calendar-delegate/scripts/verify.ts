@@ -145,4 +145,3 @@ try {
   await runtime.stop();
   await rm(temporary, { recursive: true, force: true });
 }
-
