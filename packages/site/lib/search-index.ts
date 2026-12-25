@@ -40,7 +40,7 @@ const synonyms: Record<string, string> = {
   "/docs/getting-started": "quickstart tutorial hello world",
   "/docs/display-stack": "ui render components generative ui pushAndWait pushAndForget",
   "/docs/mcp": "model context protocol notion gmail linear",
-  "/docs/execution": "browser playwright steel docker sandbox computer use",
+  "/docs/execution": "browser playwright steel docker sandbox computer use chrome cdp devtools cdpBrowser kuiperBrowser",
   "/docs/voice": "speech stt tts elevenlabs deepgram scribe diarization speaker labels turn detection turn detector endpointing transcription batch recordings",
   "/docs/voice-architectures": "voice layered front agent worker speech tags realtime pipeline latency barge-in fast model endpointing turn detection speakers diarization",
   "/docs/goal-oriented-agents": "goals forms facts intake onboarding collect information questionnaire slot filling objective",

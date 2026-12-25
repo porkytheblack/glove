@@ -107,7 +107,7 @@ export function buildLlmsTxt(): string {
     "Forms support opt-in skippable: true and runner.skip(field, reason), exposed as glove_form_revise action=skip.",
     "Forms do not settle goals: call goals.update from a form step or checkpoint executor. record_fact only records unverified text; actions and outcomes need verified evidence recorded by host code.",
     "GloveVoice speaks every text_delta sentence by sentence; <speech> tag filtering is an example-level parser (examples/layered-voice speech-parser.ts), not a glove-voice option. Layered voice puts a fast front model on every turn and delegates tool work to a heavy worker over glove-mesh.",
-    "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Station 3 is the first backend; Foundry can host providers via stationDaemon from glove-foundry/station.",
+    "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Backends: Station 3 (glove-execution/station), Kuiper (glove-execution/kuiper), and any Chrome over the DevTools Protocol with cdpBrowser({ sessions, guard }) from glove-execution/cdp. Foundry can host providers via stationDaemon from glove-foundry/station.",
     "glove-classifier adds structured-decision models (TypeSafe's Jev, open System One models, zero-shot scorers). Jev is not a chat model; never pass it to createAdapter.",
     "glove-core ships a vercel provider (Vercel AI Gateway) that reads AI_GATEWAY_API_KEY, falling back to VERCEL_OIDC_TOKEN.",
     "Live state belongs in glove.addContextProvider(() => text): default iteration snapshots are transient; choose request or history delivery explicitly when needed. Do not rebuild the system prompt each turn.",
@@ -370,7 +370,7 @@ provider prompt caching. Cache usage is reported on every response as
 | package | purpose |
 | --- | --- |
 | glove-core | runtime: agent loop, tools, models, display manager, stores, hooks/skills/subagents |
-| glove-execution | portable browser/sandbox mounts; Station backends in glove-execution/station; model stays on the agent |
+| glove-execution | portable browser/sandbox mounts; backends in glove-execution/station, /kuiper and /cdp (any Chrome); model stays on the agent |
 | glove-foundry | file-routed application framework: definitions, instances, apps, transmissions, playbooks, schedules, conversations, runtime and inspector |
 | glove-react | GloveClient, GloveProvider, useGlove, <Render>, defineTool, createRemoteStore |
 | glove-next | createChatHandler — SSE streaming route handler |
@@ -606,6 +606,8 @@ source, content, whenIdle? }) delivers third-party events: mid-loop they join at
 next tool-step boundary; idle, the policy wakes the agent or defers to the next
 request (notifyUserActivity marks the user present). Events render as escaped
 <events><event> XML and are saved once. Turns run one at a time.
+What Glove writes itself is in tags too (<conversation-summary>, <request>, <inbox>, <skill name>);
+frameworkBlock(tag, body, attrs) writes the same kind of block for a host's own notes.
 Message.framework_context marks runtime/inbox/event provenance without a new
 provider role; Message.transient marks model-only input. These entries and skill/compaction markers do not count as real
 user turns for tool-result summarization. Inbox reminders follow complete tool
