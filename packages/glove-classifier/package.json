@@ -82,6 +82,10 @@
     "./foundry": {
       "types": "./dist/foundry.d.ts",
       "import": "./dist/foundry.js"
+    },
+    "./approvals": {
+      "types": "./dist/approvals.d.ts",
+      "import": "./dist/approvals.js"
     }
   },
   "files": [
