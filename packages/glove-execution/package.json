@@ -1,7 +1,7 @@
 {
   "name": "glove-execution",
   "version": "0.4.2",
-  "description": "Mounted browser scripting and persistent sandbox capabilities for Glove agents, with Station and Kuiper backends",
+  "description": "Mounted browser scripting and persistent sandbox capabilities for Glove agents, with Station, Kuiper and any-Chrome-over-CDP backends",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -24,6 +24,10 @@
     "./kuiper": {
       "types": "./dist/kuiper.d.ts",
       "import": "./dist/kuiper.js"
+    },
+    "./cdp": {
+      "types": "./dist/cdp.d.ts",
+      "import": "./dist/cdp.js"
     }
   },
   "files": [

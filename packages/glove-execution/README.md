@@ -114,6 +114,33 @@ export default defineAgent({
   - A create with no answer counts as an uncertain opening and stops further opens. Reconcile it with `kuiper browsers sessions` or `kuiper sandboxes`.
   - A failed click, fill or press says its outcome is unknown. Look at the page before repeating it.
 
+## Any Chrome over CDP
+
+`cdpBrowser` from `glove-execution/cdp` drives any Chrome that speaks the DevTools Protocol. You give it a source of sessions: something that opens a browser and returns its WebSocket URL, finds one again by id, and lets it go. Kuiper's browser is one such source. A Chrome the host runs on its own machine is another.
+
+```ts
+import { cdpBrowser, type CdpSessionSource } from "glove-execution/cdp";
+
+const sessions: CdpSessionSource = {
+  open: () => daemon.call("browser.open", { threadId }),   // → { id, websocketUrl }
+  get: (id) => daemon.call("browser.get", { id }),         // → { id, websocketUrl, ended? }
+  release: (id) => daemon.call("browser.release", { id }),
+  settle: async () => undefined,                           // keep it for the next run
+};
+
+const adapter = cdpBrowser({
+  sessions,
+  guard: ({ url, navigation, from }) => !navigation || allowed(url) || sameSite(from, url),
+  allowEvaluate: true,
+});
+```
+
+- The operations are `open`, `sessions`, `navigate`, `back`, `observe`, `interact`, `screenshot` and `close`. You get `handOff` when the source can hand a page to a person, and `evaluate` with `allowEvaluate`.
+- `guard` is asked about every request a page makes. That includes each hop of a redirect, which Playwright's own routing misses. `navigation` marks a page load. `from` is the page being left, or, for a redirect, the URL that redirected. What the guard refuses is blocked and reported in the result.
+- `settle` runs at `close()` for the sessions a scope still holds, so a source can keep, hibernate or release them. Without it, they are released.
+- A session the source reports as `ended` fails with the code `ended`, so the caller can open another. A failure the source doesn't classify with `ExecutionError` counts as an unknown outcome.
+- `descriptions` replaces the text of any operation, and `reconcile` tells the model how to check on openings whose outcome is unknown.
+
 ## Browser scripts
 
 The default model tool is **`execute_browser({ code })`**, backed by Glove's persistent, bounded JavaScript interpreter. Compose a complete observation/action loop in one model call:
