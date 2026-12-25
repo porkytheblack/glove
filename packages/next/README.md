@@ -55,13 +55,16 @@ type RemoteStreamEvent =
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-6` |
 | `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.6` |
+| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-5.6` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-3.6-flash` |
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` |
+| `mimo` | `MIMO_API_KEY` | `mimo-v2.5` |
 | `ollama` | _(none)_ | _(user-specified)_ |
 | `lmstudio` | _(none)_ | _(user-specified)_ |
-| `bedrock` | `AWS_ACCESS_KEY_ID` | `global.anthropic.claude-sonnet-5-6` |
+
+Amazon Bedrock needs the AWS SDK, which this handler doesn't use, so `provider: "bedrock"` throws. Run the agent on your server with glove-core's `BedrockAdapter` instead.
 
 ## Pair with glove-react
 

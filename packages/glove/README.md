@@ -105,6 +105,7 @@ const model = createAdapter({
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` |
+| `mimo` | `MIMO_API_KEY` | `mimo-v2.5` |
 | `ollama` | _(none)_ | _(user-specified)_ |
 | `lmstudio` | _(none)_ | _(user-specified)_ |
 | `bedrock` | `AWS_ACCESS_KEY_ID` | `global.anthropic.claude-sonnet-5-6` |

@@ -141,7 +141,7 @@ export const POST = createChatHandler({
           [
             "provider",
             "string",
-            'The provider ID. Required. One of: "openai", "anthropic", "openrouter", "vercel", "gemini", "minimax", "kimi", "glm", "mimo", "ollama", "lmstudio", "bedrock".',
+            'The provider ID. Required. One of: "openai", "anthropic", "openrouter", "vercel", "gemini", "minimax", "kimi", "glm", "mimo", "ollama", "lmstudio".',
           ],
           [
             "model?",
@@ -192,9 +192,12 @@ export const POST = createChatHandler({
       <h2 id="supported-providers">Supported Providers</h2>
 
       <p>
-        Any provider registered in <code>glove-core</code> can be used. Each
-        provider maps to an SDK format (either OpenAI-compatible or
+        Any provider registered in <code>glove-core</code> that has an HTTP API
+        can be used. Each maps to an SDK format (either OpenAI-compatible or
         Anthropic-compatible), which determines which SDK is loaded at runtime.
+        Amazon Bedrock needs the AWS SDK, so <code>provider: &quot;bedrock&quot;</code>{" "}
+        throws: run the agent on your server with glove-core&apos;s{" "}
+        <code>BedrockAdapter</code> instead.
       </p>
 
       <PropTable
@@ -211,7 +214,6 @@ export const POST = createChatHandler({
           ["mimo", "mimo", "mimo-v2.5"],
           ["ollama", "openai", "(user-specified)"],
           ["lmstudio", "openai", "(user-specified)"],
-          ["bedrock", "bedrock", "global.anthropic.claude-sonnet-5-6"],
         ]}
       />
 
@@ -246,7 +248,6 @@ export const POST = createChatHandler({
           ["mimo", "MIMO_API_KEY", "Xiaomi MiMo API key. Override the gateway with MIMO_BASE_URL or the baseURL config (defaults to https://api.xiaomimimo.com/v1)."],
           ["ollama", "(none)", "No API key needed. Runs locally on port 11434 by default."],
           ["lmstudio", "(none)", "No API key needed. Runs locally on port 1234 by default."],
-          ["bedrock", "AWS_ACCESS_KEY_ID", "AWS credentials (also needs AWS_SECRET_ACCESS_KEY)."],
         ]}
       />
 

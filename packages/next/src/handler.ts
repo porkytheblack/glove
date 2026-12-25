@@ -48,8 +48,10 @@ function toAnthropicTools(tools?: SerializedTool[]) {
  * });
  * ```
  *
- * Supports all providers from `glove-core/models/providers`:
- * openai, anthropic, openrouter, vercel, gemini, minimax, kimi, glm, mimo, ollama, lmstudio, bedrock.
+ * Supports the providers from `glove-core/models/providers` that have an HTTP API:
+ * openai, anthropic, openrouter, vercel, gemini, minimax, kimi, glm, mimo, ollama, lmstudio.
+ * Amazon Bedrock needs the AWS SDK: run the agent on your server with
+ * glove-core's `BedrockAdapter` instead.
  *
  * The handler receives `RemotePromptRequest` and streams `RemoteStreamEvent`s
  * compatible with `glove-react`'s `useGlove({ endpoint })` mode.
@@ -61,6 +63,14 @@ export function createChatHandler(
   if (!providerDef) {
     throw new Error(
       `Unknown provider "${config.provider}". Available: ${Object.keys(providers).join(", ")}`,
+    );
+  }
+
+  // It has no HTTP address: a request would go to OpenAI's, with the AWS key id.
+  if (providerDef.format === "bedrock") {
+    throw new Error(
+      `createChatHandler does not support "${config.provider}": ${providerDef.name} needs the AWS SDK. ` +
+      `Run the agent on your server with glove-core's BedrockAdapter instead.`,
     );
   }
 
@@ -306,7 +316,7 @@ function createAnthropicHandler(
             `No API key for ${providerDef.name}. Set ${providerDef.envVar} env var or pass apiKey.`,
           );
         }
-        return new Anthropic({ apiKey });
+        return new Anthropic({ apiKey, ...(config.baseURL ? { baseURL: config.baseURL } : {}) });
       });
     }
     return clientPromise;
