@@ -28,6 +28,14 @@ function execAsync(
   });
 }
 
+/**
+ * One shell argument, whatever is in it. Only `bash` asks before it runs, so
+ * nothing the model passes to another tool may start a command of its own.
+ */
+function quoted(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
 // ─── ReadFile ─────────────────────────────────────────────────────────────────
 
 export const readFileTool: Tool<{
@@ -277,9 +285,9 @@ Searches recursively. Skips binary files, node_modules, and .git.`,
     const maxResults = input.max_results ?? 50;
 
     return new Promise<string>((resolve) => {
-      const globArg = input.file_glob ? `--glob '${input.file_glob}'` : "";
-      const rgCmd = `rg --line-number --no-heading --max-count ${maxResults} ${globArg} '${input.pattern}' '${input.path}' 2>/dev/null`;
-      const grepCmd = `grep -rn --max-count=${maxResults} ${input.file_glob ? `--include='${input.file_glob}'` : ""} '${input.pattern}' '${input.path}' 2>/dev/null`;
+      const files = `-- ${quoted(input.pattern)} ${quoted(input.path)} 2>/dev/null`;
+      const rgCmd = `rg --line-number --no-heading --max-count ${maxResults} ${input.file_glob ? `--glob=${quoted(input.file_glob)}` : ""} ${files}`;
+      const grepCmd = `grep -rn --max-count=${maxResults} ${input.file_glob ? `--include=${quoted(input.file_glob)}` : ""} ${files}`;
 
       exec(rgCmd, { maxBuffer: 1024 * 1024 }, (rgErr, rgOut) => {
         if (!rgErr && rgOut.trim()) {
@@ -404,11 +412,11 @@ Skips node_modules, .git, dist, and other common ignore directories.`,
     const maxResults = input.max_results ?? 100;
     const searchPath = input.path ?? ".";
     const { stdout } = await execAsync(
-      `find ${JSON.stringify(searchPath)} ` +
+      `find ${quoted(searchPath.startsWith("-") ? `./${searchPath}` : searchPath)} ` +
         `-not -path '*/node_modules/*' -not -path '*/.git/*' ` +
         `-not -path '*/dist/*' -not -path '*/__pycache__/*' ` +
         `-not -path '*/.next/*' -not -path '*/.cache/*' ` +
-        `-name ${JSON.stringify(input.pattern)} -type f 2>/dev/null | head -n ${maxResults}`,
+        `-name ${quoted(input.pattern)} -type f 2>/dev/null | head -n ${maxResults}`,
     );
 
     const files = stdout.trim().split("\n").filter(Boolean);
@@ -465,7 +473,7 @@ Skips binary files, node_modules, and .git.`,
 
     const flags: string[] = ["--line-number", "--no-heading"];
     if (input.case_insensitive) flags.push("-i");
-    if (input.file_glob) flags.push(`--glob '${input.file_glob}'`);
+    if (input.file_glob) flags.push(`--glob=${quoted(input.file_glob)}`);
 
     switch (mode) {
       case "files":
@@ -479,20 +487,21 @@ Skips binary files, node_modules, and .git.`,
         break;
     }
 
-    const rgCmd = `rg ${flags.join(" ")} -- ${JSON.stringify(input.pattern)} ${JSON.stringify(input.path)} 2>/dev/null`;
+    const files = `-- ${quoted(input.pattern)} ${quoted(input.path)} 2>/dev/null`;
+    const rgCmd = `rg ${flags.join(" ")} ${files}`;
     const { stdout, code } = await execAsync(rgCmd);
 
     if (code !== 0 || !stdout.trim()) {
       // Fallback to grep
       const gFlags: string[] = ["-rn"];
       if (input.case_insensitive) gFlags.push("-i");
-      if (input.file_glob) gFlags.push(`--include='${input.file_glob}'`);
+      if (input.file_glob) gFlags.push(`--include=${quoted(input.file_glob)}`);
       if (mode === "files") gFlags.push("-l");
       if (mode === "count") gFlags.push("-c");
       if (mode === "content" && input.context_lines != null)
         gFlags.push(`-C ${input.context_lines}`);
 
-      const grepCmd = `grep ${gFlags.join(" ")} -- ${JSON.stringify(input.pattern)} ${JSON.stringify(input.path)} 2>/dev/null`;
+      const grepCmd = `grep ${gFlags.join(" ")} ${files}`;
       const fallback = await execAsync(grepCmd);
 
       if (!fallback.stdout.trim()) {
@@ -585,7 +594,7 @@ Optionally specify a file path to limit the diff.`,
   async run(input) {
     const parts = ["git", "diff"];
     if (input.staged) parts.push("--cached");
-    if (input.file) parts.push(JSON.stringify(input.file));
+    if (input.file) parts.push("--", quoted(input.file));
 
     const { stdout, stderr, code } = await execAsync(parts.join(" ") + " 2>&1", { cwd: input.cwd });
     if (code !== 0) {
@@ -627,9 +636,9 @@ Use oneline=true for a compact single-line-per-commit format.`,
     if (input.oneline) {
       parts.push("--oneline");
     } else {
-      parts.push('--format=%h %an %ad %s', "--date=short");
+      parts.push(quoted("--format=%h %an %ad %s"), "--date=short");
     }
-    if (input.file) parts.push("--", JSON.stringify(input.file));
+    if (input.file) parts.push("--", quoted(input.file));
 
     const { stdout, stderr, code } = await execAsync(parts.join(" ") + " 2>&1", { cwd: input.cwd });
     if (code !== 0) {
