@@ -840,6 +840,27 @@ implement Glove permissions may persist the decision under their own policy.
 The inspector shows pending decisions on its overview and on the blocked run, with
 the exact payload and direct approve/deny controls.
 
+## Agents that act among other people
+
+When an agent acts for its owner with someone outside the owner's trust
+boundary, send out a child instead of writing a second definition:
+
+```ts
+const child = await client.spawnChild(owner.id, {
+  name: "Maya's assistant",
+  access: { create_event: "mine", list_events: { read: "all" } },
+});
+```
+
+Mark each tool `access: "read"` or `"write"`; return `records` with
+`action: "created"` from tools that create things, and ask
+`recordOwnershipOf(call, refs)` in tools that read or change them; filter
+results with `redact`; refuse with `ToolCallRefused`. The child reports what
+it cannot do to the parent's shared inbox (`client.reports(owner.id)`), and a
+parent run acting on reports asks the owner again. Set `ledger` and
+`recordOwners` on the application for an audit trail and durable ownership.
+See [Multiplayer instances](./multiplayer.md).
+
 ## Voice hosts
 
 For typed `goals`, `facts`, `forms`, and `contextProviders` fields, see

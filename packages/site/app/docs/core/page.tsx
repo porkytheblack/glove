@@ -208,6 +208,16 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "GloveEventsConfig",
             "How events from emitEvent are handled: { queue?, policy?, formatter?, userActivityWindowMs?, deferTimeoutMs? }. queue is where events wait (in-memory by default); policy decides what an idle agent does with one (\"wake\" | \"defer\" | \"drop\"); formatter turns queued events into a message (escaped <event> XML by default); userActivityWindowMs is how long notifyUserActivity counts the user as present (default 15000); deferTimeoutMs is how long a deferred event waits before it wakes the agent (default 60000; Infinity holds it). See Runtime Context → Events.",
           ],
+          [
+            "actor?",
+            "ToolCallActor | ((call) => ToolCallActor | undefined)",
+            "Who each call runs for: the acting instance, its parents, its authority and the access grant for the tool. Unset, the agent is single-player and every record is the caller's. See Who a call runs for.",
+          ],
+          [
+            "recordOwners?",
+            "RecordOwnerStore",
+            "Where Glove keeps who created each external record. Records a successful call lists in result.records with action \"created\" are claimed for the acting instance (first claim wins), and tools ask with recordOwnershipOf(call, refs). Needs actor. MemoryRecordOwnerStore for development.",
+          ],
         ]}
       />
 
@@ -2092,6 +2102,16 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
             "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
           ],
           [
+            "access?",
+            "\"read\" | \"write\"",
+            "Whether a call reads records or changes them. With an actor whose access dial for this tool has write none, a write call is refused. See Who a call runs for.",
+          ],
+          [
+            "redact?",
+            "(result, { input, call }) => ToolResultData",
+            "Filters every result before the model sees it: show, redact or omit records that are not the caller's. If it throws, the result is withheld. See Who a call runs for.",
+          ],
+          [
             "unAbortable?",
             "boolean",
             "When true, the tool runs to completion despite abort signals. Essential for tools that perform mutations the user has committed to (e.g. checkout, payment).",
@@ -2309,6 +2329,110 @@ new Glove({ model, store: new PostgresStore(conversationId), systemPrompt, compa
         fields into columns one by one has to copy <code>uid</code> and{" "}
         <code>call_uid</code> too. To issue a uid yourself, outside Glove&apos;s loop, use{" "}
         <code>issueToolCallUid(agent.toolCallIds, call)</code>.
+      </p>
+
+      <h2 id="tool-call-actor">Who a call runs for</h2>
+
+      <p>
+        A single-player agent acts for one person and needs none of this. Once an agent acts
+        among other people, through a scoped child instance or across a mesh, set{" "}
+        <code>actor</code> on the Glove config: one value, or a function asked once per call.
+        Every call&apos;s context then carries <code>call.actor</code>: the acting instance,
+        the instances it was sent out from, who asked, the mesh thread, and the access dials
+        for this tool. Foundry fills it in for you; see{" "}
+        <a href="/foundry/docs/multiplayer">multiplayer instances</a>.
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`import { canRead, canWrite, MemoryRecordOwnerStore, recordOwnershipOf, ToolCallRefused } from "glove-core";
+
+new Glove({
+  // ...
+  actor: (call) => ({
+    instanceId: "maya.sam",
+    parents: ["maya"],
+    authority: { kind: "person", outside: true },
+    access: grants[call.tool_name], // { read: "none" | "mine" | "all", write: ... }
+  }),
+  recordOwners: new MemoryRecordOwnerStore(), // who created which record
+});
+
+const owned = (call, events) => recordOwnershipOf(call, events.map((e) => ({ app: "calendar", id: e.id })));
+
+glove.fold({
+  name: "create_event",
+  access: "write",
+  async do(input) {
+    const event = await calendar.create(input);
+    // Listed as created: Glove claims it for the acting instance.
+    return { status: "success", data: event, records: [{ app: "calendar", id: event.id, action: "created" }] };
+  },
+});
+
+glove.fold({
+  name: "list_events",
+  access: "read",
+  async do() { return { status: "success", data: await calendar.list() }; },
+  redact: async (result, { call }) => {
+    const ownership = await owned(call, result.data);
+    return {
+      ...result,
+      data: result.data.map((event, i) => canRead(call.actor?.access, ownership[i]) ? event : { id: event.id, busy: true }),
+    };
+  },
+});
+
+glove.fold({
+  name: "edit_event",
+  access: "write",
+  async do(input, _d, _g, _s, _sel, call) {
+    const event = await calendar.get(input.id);
+    const [ownership] = await owned(call, [event]);
+    if (!canWrite(call.actor?.access, ownership)) throw new ToolCallRefused(\`Event \${input.id} is not yours to edit.\`);
+    return { status: "success", data: await calendar.update(input) };
+  },
+});`}
+      />
+
+      <p>
+        Write is never wider than read (<code>accessGrant</code> throws otherwise). Glove
+        refuses a call itself when <code>read</code> is <code>none</code>, or when{" "}
+        <code>write</code> is <code>none</code> on a tool marked <code>access: &quot;write&quot;</code>.
+        Telling <em>mine</em> from others is the tool&apos;s job, and{" "}
+        <code>recordOwners</code> does the bookkeeping: before <code>redact</code> runs, Glove
+        claims every record a successful call lists in <code>result.records</code> with{" "}
+        <code>action: &quot;created&quot;</code> for the acting instance. The first claim wins, so a
+        later call cannot take over a record another instance created.{" "}
+        <code>recordOwnershipOf(call, refs)</code> answers <code>mine</code>,{" "}
+        <code>others</code> or <code>undetermined</code> for each <code>{"{ app?, id }"}</code>, and{" "}
+        <code>canRead</code> and <code>canWrite</code> turn that into a decision. A record no one
+        claimed (it predates the store, or was made outside Glove) is{" "}
+        <code>undetermined</code>, which only <code>all</code> reaches.
+      </p>
+
+      <p>
+        A <code>RecordOwnerStore</code> is two methods,{" "}
+        <code>claim(claims, scope?)</code> and <code>owners(refs, scope?)</code>; implement it over
+        your database to keep claims across restarts (Foundry ships{" "}
+        <code>FileRecordOwnerStore</code> and scopes claims by workspace). Without a store, pass the
+        stamps your records carry as the third argument,{" "}
+        <code>recordOwnershipOf(call, refs, stamps)</code>, with stamps written by{" "}
+        <code>recordStamp(call)</code>; they are used for any record the store has no claim on. With
+        no actor every record reads as <code>mine</code>. If a claim fails, the call still
+        succeeds and the record stays <code>undetermined</code>, which narrows access rather than
+        widening it. A call&apos;s context also carries <code>call.ownership</code>, the lookup{" "}
+        <code>recordOwnershipOf</code> uses; it is absent without a store or an actor.
+      </p>
+
+      <p>
+        Every refusal emits <code>tool_use_refused</code> with a reason:{" "}
+        <code>permission</code>, <code>access</code>, <code>unavailable</code> (the tool was
+        not offered to this request) or <code>tool</code> (it threw{" "}
+        <code>ToolCallRefused</code>, which is never retried). A result can list the{" "}
+        <code>records</code> it touched, and <code>toolCallLedgerSubscriber(ledger)</code>{" "}
+        writes one row per call to a <code>ToolCallLedger</code>{" "}
+        (<code>MemoryToolCallLedger</code> for development).
       </p>
 
       <h2 id="tool-result-data">ToolResultData</h2>

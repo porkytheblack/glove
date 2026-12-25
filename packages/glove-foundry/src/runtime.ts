@@ -1,10 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import type { AgentEvent } from "glove-core";
+import { toolCallLedgerSubscriber, type AgentEvent, type RecordOwnerStore, type SubscriberAdapter, type SubscriberEventDataMap, type ToolCallLedgerEntry, type ToolCallLedgerQuery } from "glove-core";
 import { eventRecordId, eventDue, eventPolicySchema, messageOptionsSchema, foundryEventSchema, type FoundryEventRecord, type FoundryEventTarget, type FoundryEventPolicy, type FoundryMessageOptions } from "./event-delivery.js";
 import { deliveryEvent } from "./delegation.js";
 import { durableRoute, durableKey, durableInstanceId, agentInboxId, inheritedInstallations, type AgentMessageReceipt, type DurableMessageCommand } from "./durable-subagents.js";
 import { mkdir, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { FOUNDRY_ASSEMBLY_COMPOSED_EVENT } from "./assembly-trace.js";
+import { MemoryRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
+import { ancestorLimits, appsByTool, childAccess, childGrants, isReport, parentChain, pendingReports, postReport, type FoundryReport, type FoundryResolvedLink, type SpawnChildOptions } from "./multiplayer.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -187,6 +190,7 @@ import {
   createAgentInstance,
   createConversation,
   id as foundryId,
+  reconstructAgentInstance,
   normalizeAgentInstallations,
   type AgentInstance,
   type Conversation,
@@ -206,6 +210,16 @@ import {
   type WorkspaceEntry,
   freezeGloveMessage,
 } from "./primitives.js";
+
+/** The agent events the tool call ledger is written from. */
+const LEDGER_EVENTS: ReadonlySet<string> = new Set([
+  FOUNDRY_ASSEMBLY_COMPOSED_EVENT,
+  "tool_use",
+  "tool_use_start",
+  "tool_use_deferred",
+  "tool_use_refused",
+  "tool_use_result",
+]);
 
 export interface FoundryRun<TOutput = unknown> {
   readonly id: string;
@@ -473,6 +487,12 @@ export class FoundryRuntime {
   /** Recently settled runs, for a record assigned to a run that already finished. */
   private readonly settledRuns = new Set<string>();
   /** The built-ins each restricted run mounted, as it reported them. Runs without a policy are absent. */
+  /** Each live run's ledger writer, with the app each of its tools came from. */
+  /** Who created each external record, for every agent: the application's store, or one in memory. */
+  private readonly recordOwners: RecordOwnerStore;
+  private readonly runLedgers = new Map<string, { readonly apps: Map<string, string>; readonly writer: SubscriberAdapter }>();
+  /** Ledger writes still in flight: reading the ledger waits for them. */
+  private readonly ledgerWrites = new Set<Promise<void>>();
   private readonly runBuiltins = new Map<string, { readonly tools: ReadonlySet<string>; readonly transmissionTools: boolean }>();
   /** How runs treat approvals; durable when the data adapter can keep them. */
   private readonly approvalPolicy: FoundryApprovalPolicy;
@@ -545,6 +565,7 @@ export class FoundryRuntime {
         maxEvents: options.config?.observability?.maxEvents,
       });
     this.data = this.application.data ?? new MemoryFoundryDataAdapter();
+    this.recordOwners = this.application.recordOwners ?? new MemoryRecordOwnerStore();
     const durableApprovals = Boolean(
       this.data.putApproval && this.data.getApproval && this.data.listApprovals
         && this.data.claimEvent && this.data.putEvent && this.data.listEvents,
@@ -588,6 +609,10 @@ export class FoundryRuntime {
         if (event.type === "foundry.approval.requested" || event.type === "foundry.approval.suspended" || event.type === "foundry.approval.settled") {
           void this.recordApprovalEvent(event.type, event.data).catch((cause) => this.reportApprovalFailure(event.run.id, cause));
           return;
+        }
+        if (this.application.ledger && LEDGER_EVENTS.has(event.type)) {
+          this.recordLedgerEvent(event.run.id, event.type, event.data);
+          if (event.type !== FOUNDRY_ASSEMBLY_COMPOSED_EVENT) return;
         }
         if (event.type === FOUNDRY_BUILTINS_MOUNTED_EVENT) {
           const data = event.data as { tools?: ReadonlyArray<string>; transmissionTools?: ReadonlyArray<string> } | undefined;
@@ -894,6 +919,7 @@ export class FoundryRuntime {
     options: CreateAgentInstanceOptions = {},
   ): Promise<AgentInstance> {
     if (definitionId.includes("/workers/") || options.durableSubagent) throw new Error("Create durable workers through subagent(parentAgentId, name).");
+    if (options.child) throw new Error("Create child instances through spawnChild(parentAgentId, options).");
     if (!this.byRoute.has(definitionId)) {
       throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
     }
@@ -909,6 +935,122 @@ export class FoundryRuntime {
     this.observability.append({ type: "agent.instance.created", category: "agent", agent: definitionId, data: agent });
     if (this.started) await this.reconcileApplicationConnections();
     return agent;
+  }
+
+  /**
+   * Send out a child of `parentAgentId`: another instance of the same agent,
+   * to act among other people. It gets the parent's installations, only the
+   * tools and memory `options` grant, and no way to ask for approval. What it
+   * may not do is refused and reported to the parent through the shared
+   * inbox (`listReports`).
+   */
+  async spawnChild(parentAgentId: string, options: SpawnChildOptions): Promise<AgentInstance> {
+    const parent = await Effect.runPromise(this.data.getAgent(parentAgentId));
+    if (!parent) throw new Error(`Parent agent "${parentAgentId}" does not exist.`);
+    if (parent.durableSubagent && parent.durableSubagent.status !== "active") throw new Error(`Agent "${parentAgentId}" is ${parent.durableSubagent.status}.`);
+    const child = childGrants(parent.id, options);
+    const agent = createAgentInstance(parent.definitionId, {
+      id: options.id ?? `${parent.id}.${randomUUID().slice(0, 8)}`,
+      workspaceId: parent.workspaceId,
+      ...(options.name !== undefined ? { name: options.name } : {}),
+      ...(options.description !== undefined ? { description: options.description } : {}),
+      context: options.context ?? {},
+      installations: parent.installations,
+      child,
+    });
+    if (await Effect.runPromise(this.data.getAgent(agent.id))) {
+      throw new Error(`Foundry agent instance "${agent.id}" already exists.`);
+    }
+    await Effect.runPromise(this.data.putAgent(agent));
+    this.observability.append({ type: "agent.instance.created", category: "agent", agent: parent.definitionId, data: agent });
+    return agent;
+  }
+
+  /**
+   * Change what a child may do from its next run on. The only way its
+   * grants change: nothing said in a conversation can.
+   */
+  async setChildAccess(childAgentId: string, update: Partial<Pick<SpawnChildOptions, "access" | "memory" | "instructions">>): Promise<AgentInstance> {
+    const agent = await Effect.runPromise(this.data.getAgent(childAgentId));
+    if (!agent?.child) throw new Error(`Agent "${childAgentId}" is not a child instance.`);
+    const child = childGrants(agent.child.parentAgentId, {
+      access: update.access ?? agent.child.access,
+      ...((update.memory ?? agent.child.memory) ? { memory: update.memory ?? agent.child.memory } : {}),
+      ...((update.instructions ?? agent.child.instructions) ? { instructions: update.instructions ?? agent.child.instructions } : {}),
+    });
+    const next = reconstructAgentInstance({ ...agent, child, updatedAt: new Date().toISOString() });
+    await Effect.runPromise(this.data.putAgent(next));
+    this.observability.append({ type: "agent.instance.updated", category: "agent", agent: agent.definitionId, data: next });
+    return next;
+  }
+
+  /**
+   * Rows of the tool call ledger, newest first: every call agents made, who
+   * made it and for whom. Needs `ledger` on the application, with `list`.
+   */
+  async listLedger(query: ToolCallLedgerQuery = {}): Promise<ReadonlyArray<ToolCallLedgerEntry>> {
+    const ledger = this.application.ledger;
+    if (!ledger) throw new Error("This application keeps no tool call ledger: set `ledger` on defineApplication.");
+    if (!ledger.list) throw new Error("This application's tool call ledger cannot be read back: it has no `list`.");
+    // A row whose event has arrived is in the ledger when it is read.
+    await Promise.allSettled([...this.ledgerWrites]);
+    return ledger.list(query);
+  }
+
+  /**
+   * Claim records for, or look records up on behalf of, the agent a run is
+   * for: within its workspace, and only ever in its own name.
+   */
+  private async executeRecordsCommand(command: FoundryRecordsCommand, runId: string): Promise<unknown> {
+    const run = await this.signalRunner.getRun(runId);
+    const agentId = run ? this.toFoundryRun(run).agentId : undefined;
+    if (!agentId || agentId !== command.agentId) throw new Error("A run may only claim or look up records for its own agent.");
+    const agent = await Effect.runPromise(this.data.getAgent(agentId));
+    if (!agent) throw new Error(`Agent "${agentId}" does not exist.`);
+    if (command.op === "claim") {
+      if (command.claims.some((claim) => claim.stamp?.instance !== agentId)) throw new Error("A run may only claim records in its own agent's name.");
+      await this.recordOwners.claim(command.claims, agent.workspaceId);
+      return { claimed: command.claims.length };
+    }
+    const stamps = await this.recordOwners.owners(command.refs, agent.workspaceId);
+    return { stamps: stamps.map((stamp) => stamp ?? null) };
+  }
+
+  /** Feed one agent event of a run into the ledger. */
+  private recordLedgerEvent(runId: string, type: string, data: unknown): void {
+    const ledger = this.application.ledger;
+    if (!ledger) return;
+    let entry = this.runLedgers.get(runId);
+    if (!entry) {
+      const apps = new Map<string, string>();
+      entry = { apps, writer: toolCallLedgerSubscriber(ledger, { app: (tool) => apps.get(tool) }) };
+      this.runLedgers.set(runId, entry);
+    }
+    if (type === FOUNDRY_ASSEMBLY_COMPOSED_EVENT) {
+      const steps = (data as { steps?: Parameters<typeof appsByTool>[0] } | null)?.steps ?? [];
+      for (const [tool, app] of appsByTool(steps)) entry.apps.set(tool, app);
+      return;
+    }
+    const write: Promise<void> = Promise.resolve()
+      .then(() => entry.writer.record(type as keyof SubscriberEventDataMap, data as never))
+      .catch((cause) => {
+        this.observability.append({
+          type: "ledger.write.failed",
+          category: "system",
+          runId,
+          data: { error: cause instanceof Error ? cause.message : String(cause) },
+        });
+      })
+      .finally(() => this.ledgerWrites.delete(write));
+    this.ledgerWrites.add(write);
+  }
+
+  /** Reports addressed to `agentId` from its children; pending ones unless `status` says otherwise. */
+  async listReports(agentId: string, status: SharedInboxItem["status"] | "all" = "pending"): Promise<ReadonlyArray<SharedInboxItem & { readonly payload: FoundryReport }>> {
+    const agent = await Effect.runPromise(this.data.getAgent(agentId));
+    if (!agent) throw new Error(`Agent "${agentId}" does not exist.`);
+    const items = await this.listSharedInbox(agent.workspaceId);
+    return items.filter(isReport).filter((item) => item.agentId === agentId && (status === "all" || item.status === status));
   }
 
   /** Provision exactly one owned worker per parent instance and declared slot. */
@@ -4560,6 +4702,7 @@ export class FoundryRuntime {
   }): Promise<void> {
     void this.settleApprovalsOf(event.run.id).catch((cause) => this.reportApprovalFailure(event.run.id, cause));
     this.runBuiltins.delete(event.run.id);
+    this.runLedgers.delete(event.run.id);
     this.recentlySettledRuns.set(event.run.id, event.status);
     if (this.recentlySettledRuns.size > 1_000) this.recentlySettledRuns.delete(this.recentlySettledRuns.keys().next().value!);
     void this.settleOccurrence(event.run.id, event.status).catch((cause) => {
@@ -4713,6 +4856,28 @@ export class FoundryRuntime {
   private async executeCoreCommandUnlocked(command: FoundryCoreCommand, parentRunId: string): Promise<void> {
     if (isMeshCommand(command)) {
       await this.runMeshCommand(command, parentRunId);
+      return;
+    }
+    if (command.type === "records") {
+      try {
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "success", output: await this.executeRecordsCommand(command, parentRunId) });
+      } catch (cause) {
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "error", error: cause instanceof Error ? cause.message : String(cause) });
+      }
+      return;
+    }
+    if (command.type === "report") {
+      // A child's report goes to its parent through the shared inbox. Only a
+      // child has a parent to report to.
+      try {
+        const agent = await Effect.runPromise(this.data.getAgent(command.agentId));
+        if (!agent?.child) throw new Error(`Agent "${command.agentId}" is not a child instance and has no one to report to.`);
+        const item = await postReport(this.data, agent, command.report, () => foundryId("inbox"));
+        this.observability.append({ type: "agent.report.posted", category: "agent", agent: agent.definitionId, runId: parentRunId, data: item });
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "success", output: { id: item.id } });
+      } catch (cause) {
+        await settleFoundryCoreCommandRequest(this.coreCommandDirectory, command.id, { status: "error", error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return;
     }
     if (command.type === "agent.message") {
@@ -5586,8 +5751,16 @@ export class FoundryRuntime {
       .filter((activation) => activation.agentId === request.agentId);
     const delegations = await this.openDelegationsFrom(request.agentId, request.conversationId);
     const threads = await this.openThreadsFrom(conversation);
+    const parents = await parentChain(agent, this.data);
+    const limits = await ancestorLimits(agent, this.data);
+    const reports = agent.child ? [] : await pendingReports(this.data, agent.workspaceId, agent.id);
+    const link = await this.meshLinkFor(agent, conversation);
     return {
       [FOUNDRY_EXECUTION_MARKER]: true,
+      parents,
+      limits,
+      reports,
+      ...(link ? { link } : {}),
       request: { ...request, context: { ...request.context, durableMemoryOwners: owners } },
       eventTurn: options.eventTurn ?? false,
       agent: effective,
@@ -5600,6 +5773,22 @@ export class FoundryRuntime {
         .map((record) => ({ ...record.delivery, durable: { id: record.id, event: record.event, policy: record.policy } })) : [],
       ...(options.leased ? { conversationLease: true } : {}),
     };
+  }
+
+  /**
+   * The policy on the mesh link a conversation answers: the recipient's
+   * definition decides it from both instances' data.
+   */
+  private async meshLinkFor(agent: AgentInstance, conversation: Conversation): Promise<FoundryResolvedLink | undefined> {
+    const thread = threadFromContext(conversation.context);
+    if (!thread || thread.to.agentId !== agent.id) return undefined;
+    const decide = hostedMeshOptions(this.byRoute.get(agent.definitionId)?.definition.mesh)?.link;
+    if (!decide) return undefined;
+    const peer = await Effect.runPromise(this.data.getAgent(thread.from.agentId));
+    // A peer that is gone leaves nothing to answer: no tools across.
+    if (!peer) return { peer: thread.from.agentId, access: {} };
+    const policy = decide(agent, peer);
+    return policy ? { peer: peer.id, access: childAccess(policy.access) } : undefined;
   }
 
   private toFoundryRun<TOutput = unknown>(run: Run): FoundryRun<TOutput> {

@@ -19,6 +19,7 @@ import {
   MemoryEventQueue,
 } from "./events";
 import { MemoryStore } from "./utils";
+import type { RecordOwnerStore, ToolAccessKind, ToolCallActorSource, ToolRedact } from "./actor";
 import { createTaskTool } from "./tools/task-tool";
 import { createInboxTool } from "./tools/inbox-tool";
 import { DisplayManager, DisplayManagerAdapter } from "./display-manager";
@@ -78,6 +79,19 @@ export interface GloveFoldArgs<I> {
    * the same call.
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>),
+  /**
+   * Whether a call reads records or changes them, for the actor's access
+   * dials (see `ToolCallActor.access`). Glove refuses a `write` call while
+   * the call's write dial is `none`, and every call while its read dial is.
+   */
+  access?: ToolAccessKind | ((input: I, call: ToolCallContext) => ToolAccessKind | Promise<ToolAccessKind>),
+  /**
+   * Filter what `do` returns before the model sees it, with the input and
+   * the call (`call.actor` says who it runs for). Use it to show, redact or
+   * omit records that are not the actor's own. A redaction that throws
+   * withholds the result.
+   */
+  redact?: ToolRedact<I>,
   unAbortable?: boolean,
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:
@@ -427,6 +441,20 @@ interface GloveConfig {
    * implements `newToolCallUid`; otherwise uids are random (`tc_…`).
    */
   toolCallIds?: ToolCallIdAdapter
+  /**
+   * Who each tool call runs for: a value, or a function asked once per call.
+   * Tools get it as `call.actor`, events carry it, and its `access` dials are
+   * checked before the permission gate. Leave it out for a single-player
+   * agent.
+   */
+  actor?: ToolCallActorSource
+  /**
+   * Where Glove keeps who created each external record. Every record a call
+   * reports in `result.records` with `action: "created"` is claimed for the
+   * acting instance, and tools ask with `recordOwnershipOf(call, refs)`, so
+   * they need not stamp records themselves. Needs `actor`.
+   */
+  recordOwners?: RecordOwnerStore
 }
 
 export interface GloveEventsConfig {
@@ -565,6 +593,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   private givenToolCallIds: ToolCallIdAdapter | undefined
   private modelRetries: Required<ModelRetryOptions>
   private maxContinuations: number
+  private givenActor: ToolCallActorSource | undefined
+  private givenRecordOwners: RecordOwnerStore | undefined
 
 
   constructor(config: GloveConfig) {
@@ -589,7 +619,9 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     this.modelRetries = { retries: retry.retries ?? 2, delayMs: retry.delayMs ?? 1000 }
     this.maxContinuations = config.maxContinuations ?? 2
     this.promptMachine = this.createPromptMachine(config.model, config.systemPrompt, config.enableToolResultSummary)
-    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds)
+    this.givenActor = config.actor
+    this.givenRecordOwners = config.recordOwners
+    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds, config.actor, config.recordOwners)
     this.registerTaskTool()
     this.registerInboxTool()
 
@@ -1053,6 +1085,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       input_schema: args.inputSchema,
       jsonSchema: args.jsonSchema,
       requiresPermission: args.requiresPermission,
+      access: args.access,
+      redact: args.redact as ToolRedact<I> | undefined,
       unAbortable: args.unAbortable,
       deferred: args.deferred,
       include: includeFor(args),
@@ -1247,7 +1281,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       this._store = store;
       this.context = new Context(this.store)
       this.promptMachine = this.createPromptMachine(model, systemPrompt, enableToolResultSummary)
-      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds)
+      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds, this.givenActor, this.givenRecordOwners)
       this.registerTaskTool()
       this.registerInboxTool()
 

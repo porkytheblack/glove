@@ -100,6 +100,12 @@ export const foundrySections: FoundryNavSection[] = [
         badge: "new",
         summary: "Every way agents work together: delegates, durable subagents, subagents, typed calls, spawn, the mesh Foundry hosts, client fan-out and coordination through shared work.",
       },
+      {
+        label: "Multiplayer instances",
+        href: "/foundry/docs/multiplayer",
+        badge: "new",
+        summary: "Agents acting among other people: child instances with fixed read/write grants that report instead of escalating, who each tool call is for, redaction, mesh link policy and the tool call ledger.",
+      },
     ],
   },
   {

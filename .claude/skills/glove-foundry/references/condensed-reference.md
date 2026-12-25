@@ -412,6 +412,31 @@ glove_foundry_spawn (separate run, no result back), glove_foundry_background
 (reconvene via inbox), playbook subscriptions (provision
 a workforce), workspace/inbox/tasks for coordination.
 
+### Multiplayer: child instances, reports, actor, ledger
+
+```ts
+const child = await runtime.spawnChild("maya", {
+  access: { create_event: "mine", list_events: { read: "all" }, "google-drive": { read: "mine" } },
+  memory: ["public-profile"],            // the child's whole memory; none by default
+  instructions: "Book at most 30 minutes.",
+});                                      // id "maya.<8 hex>", same definition, parent's installations
+await runtime.setChildAccess(child.id, { access: { ...access, share_deck: "all" } }); // from its next run
+await runtime.listReports("maya");      // shared inbox items, topic "report", payload { kind: "report" | "refused", summary, quote?, call? }
+await runtime.listLedger({ instanceId: child.id, limit: 50 }); // needs defineApplication({ ledger })
+```
+
+- Ungranted tools hidden; write never wider than read; a child asks no one (a permission-gated call with no saved decision is denied).
+- Under a child: its own child or a durable worker it owns runs with its own grants and every child ancestor's (`envelope.limits`), narrowest wins, re-read at each run (so `setChildAccess` on a child lowers everything under it); memory = intersection of the memory lists; `actor.parents` is the whole chain, nearest first.
+- The child keeps `glove_foundry_report`, `glove_foundry_reply`, `glove_mesh_send_message`, `glove_mesh_acknowledge`.
+- Refused calls are reported with reason `permission | access | unavailable | tool`.
+- A parent run with pending reports: authority `{ kind: "report" }`, standing grants do not apply.
+- Tools: `call.actor = { instanceId, parents, authority: { kind, id?, outside? }, thread?, access? }`; `access: "read" | "write"`; `redact(result, { input, call })`; `throw new ToolCallRefused(msg)`; `recordOwnershipOf`, `canRead`, `canWrite` from glove-core; results may list `records: [{ app?, id, action? }]`.
+- Record owners: records a successful call lists with `action: "created"` are claimed for the acting instance before `redact` (first claim wins; scoped by workspace). `defineApplication({ recordOwners })` defaults to `MemoryRecordOwnerStore`; `new FileRecordOwnerStore({ file })` from `glove-foundry` keeps claims on disk. `await recordOwnershipOf(call, [{ app, id }], stamps?)` → `"mine" | "others" | "undetermined"` (stamps from `recordStamp(call)` are the fallback for unclaimed records; a failed claim leaves the record undetermined).
+- MCP: `mcp: { entry, redact: { search_mail: (result, { call }) => … } }`; bridged tools are `read` with `readOnlyHint`, else `write`.
+- Mesh: `defineAgent({ mesh: { link: (self, peer) => undefined | { access } } })`; `{ access: {} }` is talk only.
+- Client: `client.spawnChild(parentId, options)`, `client.setChildAccess(childId, { access?, memory?, instructions? })`, `client.reports(agentId, status = "pending")`, `client.ledger({ instanceId?, uid?, limit? })`.
+- HTTP (also under `/v1`): `POST /api/agent-instances/:id/children`, `PUT /api/agent-instances/:id/child-access`, `GET /api/agent-instances/:id/reports?status=pending|resolved|dismissed|all`, `GET /api/ledger?instance=&uid=&limit=` (404 without a ledger). Errors map to the `RequestError` status, else 400.
+
 ## 12. Client and HTTP API
 
 ```ts

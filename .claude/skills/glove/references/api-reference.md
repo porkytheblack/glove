@@ -38,6 +38,11 @@ const agent = new Glove({
     max_turns?: number,                   // Turn limit (default: 120)
     compaction_context_limit?: number,    // Token threshold (default: 100k)
   },
+  toolCallIds?: ToolCallIdAdapter,        // Where tool call uids come from (else store.newToolCallUid, else random)
+  actor?: ToolCallActor | ((call) => ToolCallActor | undefined), // Who each call runs for → call.actor (multiplayer)
+  recordOwners?: RecordOwnerStore,        // Who created each record: records a successful call lists in result.records
+                                          // with action "created" are claimed for the acting instance (first claim wins).
+                                          // Needs actor. MemoryRecordOwnerStore for development.
   events?: {                              // Spontaneous events (glove-core >=4.4), all optional
     queue?: EventQueueAdapter,            // where events wait; default MemoryEventQueue (push/peek/take/remove)
     policy?: EventPolicy,                 // (event, { looping, userActive, queued }) => "wake" | "defer" | "drop"
@@ -114,6 +119,9 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),  // boolean gates every call; function form gates per-input (return true to require check, false to skip)
   unAbortable?: boolean,                  // When true, tool runs to completion even if abort signal fires (e.g. voice barge-in)
   deferred?: boolean,                     // When true, `do` runs when the turn ends, not when the model calls it (e.g. end a call). See "Deferred tools"
+  access?: "read" | "write",              // What a call does, for the actor's access dials. See "Who a call runs for" in tools-and-display.md
+  redact?: (result: ToolResultData, context: { input: I, call: ToolCallContext }) => ToolResultData | Promise<ToolResultData>,
+                                          // Filter every result before the model sees it; a throw withholds the result
   include?: (tool: GloveFoldArgs<I>, context: { messages, signal? }) => boolean | Promise<boolean>,
                                           // Offer the tool to this model request? Checked before every model call; absent = always.
                                           // Runs before filterTools. A tool left out of a request is refused if the model calls it.
@@ -124,7 +132,7 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
     glove: IGloveRunnable,
     signal?: AbortSignal,
     selection?: ToolSelectionContext,
-    call?: ToolCallContext,               // { uid, id?, name } — which call this run is for. See "Tool call identity"
+    call?: ToolCallContext,               // { uid, id?, name, actor? } — which call this run is for, and who for. See "Tool call identity"
   ) => Promise<ToolResultData>,
   generateToolSummary?: (summaryArgs?: unknown) => Promise<string>,
   // ^ `glove` is the running Glove instance — used by subagent-folded tools (e.g. discovermcp's `activate`)
@@ -436,7 +444,8 @@ interface SubscriberAdapter {
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |
 | `tool_use_start` | Core (Executor) | `{ id?, name, input, waited_ms }` | The call started running, after the calls ahead of it, its permission check and validation. `waited_ms` covers the permission check (including a person deciding) and validation. Calls that never run get no start |
 | `tool_use_deferred` | Core (Executor) | `{ id?, name, input }` | A call to a `deferred` tool was checked and queued. Its `tool_use_start` and `tool_use_result` arrive when it runs: after the final response, before `turn_end` |
-| `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
+| `tool_use_result` | Core (Executor) | `{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms?, actor?, redacted? }` | Tool execution finished. `call_uid` / `uid` is Glove's id for the call, also on `tool_use`, `tool_use_start` and `tool_use_deferred` as `uid` |
+| `tool_use_refused` | Core (Executor) | `{ id?, uid, name, input, reason, message, actor? }` | A call did not run, or its tool refused it. `reason`: `permission` (gate said no), `access` (actor's dials), `unavailable` (not offered to this request), `tool` (threw `ToolCallRefused`). Feed it to a host to tell the owner |
 | `compaction_start` | Core (Observer) | `{ current_token_consumption }` | Compaction begun |
 | `compaction_end` | Core (Observer) | `{ current_token_consumption, summary_message }` | Compaction finished |
 | `token_consumption` | Core (Observer) | `{ consumption: { tokens_in, tokens_out } }` | Token counter update — fires after each model turn alongside `store.addTokens` |
@@ -455,7 +464,7 @@ interface SubscriberAdapter {
 - Non-streaming: emit `model_response` once per prompt call
 - Streaming: emit `text_delta` per chunk, `tool_use` per tool call, `model_response_complete` once at end
 - Use `?? undefined` to coerce null `stop_reason` from provider SDKs
-- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
+- Never emit `model_request`, `model_request_end`, `turn_start`, `turn_end`, `tool_use_start`, `tool_use_deferred`, `tool_use_result`, `tool_use_refused`, `inbox_injected`, `compaction_start`, `compaction_end`, `token_consumption`, `hook_invoked`, `skill_invoked`, `subagent_invoked`, or `subagent_completed` — those are framework-only
 - Don't set `request_id` yourself: core tags what the adapter streams with the request it belongs to
 
 #### Subagent bracket symmetry
@@ -492,7 +501,23 @@ interface Message {
 ```typescript
 interface ToolCall { tool_name: string; input_args: unknown; id?: string; uid?: string; }
 interface ToolResult { tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; }
-interface ToolCallContext { uid: string; id?: string; name: string; }   // handed to do / requiresPermission
+interface ToolCallContext {                                             // handed to do / requiresPermission / redact
+  uid: string; id?: string; name: string;
+  actor?: ToolCallActor;                   // set when the Glove has `actor`
+  ownership?: RecordOwnershipLookup;       // set when the Glove has `actor` and `recordOwners`
+}
+// Record ownership (multiplayer):
+interface RecordRef { app?: string; id: string; }
+interface RecordClaim extends RecordRef { stamp: RecordStamp; }
+interface RecordOwnerStore {
+  claim(claims: RecordClaim[], scope?: string): void | Promise<void>;
+  owners(refs: RecordRef[], scope?: string): (RecordStamp | undefined)[] | Promise<(RecordStamp | undefined)[]>;
+}
+class MemoryRecordOwnerStore implements RecordOwnerStore {} // first claim wins; recordKey(ref, scope) is its key
+// "mine" | "others" | "undetermined" per ref. No actor → all "mine". Unclaimed → falls back to stamps (from recordStamp(call)).
+recordOwnershipOf(call, refs: RecordRef[], stamps?): Promise<RecordOwnership[]>;
+// Claims are made before redact; a failed claim is swallowed and leaves the record "undetermined" (only "all" reaches it).
+// Foundry: defineApplication({ recordOwners }), FileRecordOwnerStore({ file }), claims scoped by workspace.
 // id / call_id: the provider's id (sent back to it; may repeat across turns, may be absent).
 // uid / call_uid: issued by the id source (random tc_… by default), unique, never sent to a provider, saved with the call.
 interface ToolCallIdAdapter { newToolCallUid(call: { tool_name; input_args; id? }): string | Promise<string>; }
@@ -522,6 +547,8 @@ interface ToolResultData {
   data: unknown;          // Sent to the AI model
   message?: string;       // Error message (for status: "error")
   renderData?: unknown;   // Client-only — NOT sent to model, used by renderResult
+  records?: { app?: string; id: string; action?: "created" | "read" | "updated" | "deleted" }[];
+                          // External records the call touched; "created" ones are claimed when the Glove has recordOwners
 }
 ```
 

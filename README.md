@@ -511,6 +511,7 @@ Start here:
 - [Primitives map](https://glove.dterminal.net/docs/primitives) — everything that already exists, and what it replaces
 - [Build it up](https://glove.dterminal.net/docs/build/loop) — one agent, eight steps, from a single tool to a deployed Foundry system
 - [Harness blueprints](https://glove.dterminal.net/docs/harnesses) — coding, personal, support, voice, research and multi-agent harnesses
+- [Multiplayer instances](https://glove.dterminal.net/foundry/docs/multiplayer) — an agent acting among other people: scoped child instances, reports, redaction and a tool call ledger
 - [Deploy on Kuiper](https://glove.dterminal.net/foundry/docs/kuiper) — a Foundry folder in production with no Dockerfile
 - [Installation](https://glove.dterminal.net/docs/installation) — packages, providers, environment variables
 - [Quickstart](https://glove.dterminal.net/docs/getting-started) — a working agent in 15 minutes, full-stack or server-only

@@ -234,6 +234,29 @@ Every run resolves model, system prompt, tools, memory, inboxes, subscribers, la
 
 Installable applications, shared tools, and MCPs are filtered by the current instance desired state. Memory belongs to the definition but can be selected lazily. Inboxes must always be lazy functions.
 
+## Multiplayer: what lives where
+
+Who a call runs for, what it may touch and the record of what it did are
+split between the agent process (a fresh process per run) and the controller
+(`FoundryRuntime`, which owns data):
+
+| Piece | Where it is decided | How |
+| --- | --- | --- |
+| Child grants (`AgentInstance.child`) | Controller data | Set by `spawnChild`, changed by `setChildAccess`; the run envelope carries the instance |
+| Grants of child ancestors, memory intersection | Controller, per run | `ancestorLimits` walks the parent chain when the envelope is built (`envelope.limits`), so a lowered grant applies from the next run |
+| Mesh link policy | Controller, per run | `mesh.link(self, peer)` for the thread being answered; the envelope carries `link` |
+| `call.actor` (instance, parents, authority, thread, access) | Agent process | Built from the envelope for every call; access is the narrowest of the child's, its child ancestors' and the link's grants |
+| Tool hiding | Agent process | `accessToolFilter` over the same grant sets; conversation tools (`CHILD_CONVERSATION_TOOLS`) stay |
+| Access checks, `redact`, `ToolCallRefused` | Agent process | glove-core's executor |
+| Permissions for children and everything under one | Agent process | `childPermissions`: unset reads as denied, nothing is asked |
+| Report-tainted parent runs | Controller, then agent process | The controller puts pending reports in the envelope; while there are any, `reportPermissions` reads granted as unset |
+| Reports | Controller | The agent emits a `report` core command; the controller verifies the sender is a child and posts to the parent's shared inbox |
+| Record owners | Controller | The agent's Glove claims created records and looks owners up through a `records` core command; the controller checks the run's agent, scopes by workspace and uses the application's `recordOwners` |
+| Ledger | Controller | Written from the `tool_use*` events each run streams, with the app of each tool from `foundry.assembly.composed` |
+
+Both new core commands follow the existing pattern (request file, emitted
+command event, settled result), so they work with every execution backend.
+
 ## Observability
 
 All public events use Foundry categories: agent, run, model, tool, extension, application, inbox, memory, MCP, activation, system, and log. Each event may correlate definition id, run id, sequence, timestamp, and safe data.

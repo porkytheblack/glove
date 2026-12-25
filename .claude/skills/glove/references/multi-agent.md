@@ -147,6 +147,10 @@ Mesh items use namespaced tags so consumers can filter mesh traffic out of inbox
 | Individual tool builders | `buildMeshSendTool`, `buildMeshBroadcastTool`, `buildMeshListAgentsTool`, `buildMeshAcknowledgeTool` from `glove-mesh/tools` |
 | Error classes | `MeshError`, `MeshNotRegisteredError`, `MeshUnknownAgentError`, `MeshUnknownMessageError`, `MeshStoreUnsupportedError` from `glove-mesh/core` |
 
+### Who a peer's message can make an agent do things for
+
+The mesh carries no authority of its own. When an agent acts on a peer's message, set `actor` on the Glove config so every call says so (`authority: { kind: "instance", id: peer, via: "mesh", outside: true }`, `thread`) and give it access dials per tool; tools then refuse, redact and stamp by them. See "Who a call runs for" in tools-and-display.md. Foundry does this for you with `mesh.link(self, peer)` and child instances (`runtime.spawnChild`).
+
 ### How it differs from `glove_post_to_inbox`
 
 - `glove_post_to_inbox` — "I will resolve this myself later from outside the conversation" (external service, webhook, cron).

@@ -1,4 +1,5 @@
 export * from "./core"
+export * from "./actor"
 export * from "./display-manager"
 export * from "./extensions"
 export * from "./glove"

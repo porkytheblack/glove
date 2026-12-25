@@ -17,6 +17,7 @@ const instanceFields: { name: string; type: string; notes: string }[] = [
   { name: "context", type: "Record<string, unknown>", notes: "Free-form JSON. Resolvers read it as ctx.agentInstance.context." },
   { name: "installations", type: "AgentInstallation[]", notes: "{ kind: \"tool\" | \"application\" | \"mcp\", id, config?, accountId? }" },
   { name: "playbooks", type: "AgentPlaybook[]", notes: "Inbound-event policy (see Playbooks, schedules & sleep)." },
+  { name: "child?", type: "ChildInstanceGrants", notes: "Set only by spawnChild: { parentAgentId, access, memory?, instructions? }. Grants fixed before the child talks; change them with setChildAccess. See Multiplayer instances." },
   { name: "createdAt, updatedAt", type: "ISO-8601 string", notes: "updatedAt changes on every configure/install." },
 ];
 
@@ -220,6 +221,18 @@ await foundry.configureAgent(current.id, {
 content-type: application/json
 
 { "context": { "tenant": "Acme", "canRefund": false } }`} />
+
+      <h3 id="children">A child is an instance too</h3>
+      <p>
+        When an agent acts for its owner among other people, it sends out a child:{" "}
+        <code>runtime.spawnChild(parentId, {"{ access }"})</code>. The child is another instance
+        of the <em>same</em> definition, with the parent&apos;s installations and a{" "}
+        <code>child</code> field holding its grants. Do not write a second, &quot;public&quot;
+        definition of the agent for this: what a child may do is data on the instance, so
+        each child can have different grants, and raising them is an edit
+        (<code>setChildAccess</code>), not a deploy. <code>createAgent</code> refuses a{" "}
+        <code>child</code> field. See <Link href="/foundry/docs/multiplayer">Multiplayer instances</Link>.
+      </p>
 
       <h2 id="reconstruction">Every run rebuilds the agent</h2>
       <p>Nothing about an assembled agent is cached between runs. For each inbound message:</p>

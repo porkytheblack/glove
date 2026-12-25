@@ -1,3 +1,4 @@
+import type { AccessInput, SpawnChildOptions } from "./multiplayer.js";
 import {
   createServer,
   type IncomingMessage,
@@ -475,6 +476,39 @@ function approvalDecisionFrom(value: unknown): "approve" | "deny" {
   return decision;
 }
 
+function accessFrom(value: unknown): Record<string, AccessInput> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new RequestError(400, "access is an object of grants by tool name or app id.");
+  return value as Record<string, AccessInput>;
+}
+
+function stringList(value: unknown, field: string): ReadonlyArray<string> | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) throw new RequestError(400, `${field} is a list of strings.`);
+  return value as string[];
+}
+
+function spawnChildOptionsFrom(body: Record<string, unknown>): SpawnChildOptions {
+  const memory = stringList(body.memory, "memory");
+  return {
+    access: accessFrom(body.access),
+    ...(typeof body.id === "string" ? { id: body.id } : {}),
+    ...(typeof body.name === "string" ? { name: body.name } : {}),
+    ...(typeof body.description === "string" ? { description: body.description } : {}),
+    ...(body.context && typeof body.context === "object" ? { context: body.context as Record<string, unknown> } : {}),
+    ...(memory ? { memory } : {}),
+    ...(typeof body.instructions === "string" ? { instructions: body.instructions } : {}),
+  };
+}
+
+function childAccessUpdateFrom(body: Record<string, unknown>): Partial<Pick<SpawnChildOptions, "access" | "memory" | "instructions">> {
+  const memory = stringList(body.memory, "memory");
+  return {
+    ...(body.access !== undefined ? { access: accessFrom(body.access) } : {}),
+    ...(memory ? { memory } : {}),
+    ...(typeof body.instructions === "string" ? { instructions: body.instructions } : {}),
+  };
+}
+
 function approvalFilter(url: URL): {
   runId?: string;
   status?: "pending" | "approved" | "denied" | "expired" | "cancelled";
@@ -755,6 +789,16 @@ export class FoundryServer {
         json(response, 200, run);
         return;
       }
+      if (method === "GET" && (url.pathname === "/v1/ledger" || url.pathname === "/api/ledger")) {
+        if (!this.runtime.application.ledger) throw new RequestError(404, "This application keeps no tool call ledger.");
+        const limit = Number(url.searchParams.get("limit") ?? "");
+        json(response, 200, await this.runtime.listLedger({
+          ...(url.searchParams.get("instance") ? { instanceId: url.searchParams.get("instance")! } : {}),
+          ...(url.searchParams.get("uid") ? { uid: url.searchParams.get("uid")! } : {}),
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+        }));
+        return;
+      }
       if (method === "GET" && url.pathname === "/v1/approvals") {
         json(response, 200, await this.runtime.listApprovals(approvalFilter(url)));
         return;
@@ -793,6 +837,27 @@ export class FoundryServer {
       if (method === "GET" && url.pathname === "/api/agents") {
         json(response, 200, this.runtime.manifest.agents);
         return;
+      }
+      const childRoute = url.pathname.match(/^\/(?:api|v1)\/agent-instances\/([^/]+)\/(children|child-access|reports)$/);
+      if (childRoute) {
+        const agentId = decodeURIComponent(childRoute[1]!);
+        const kind = childRoute[2]!;
+        if (kind === "children" && method === "POST") {
+          const body = await readJson(request) as Record<string, unknown>;
+          json(response, 201, await this.runtime.spawnChild(agentId, spawnChildOptionsFrom(body)));
+          return;
+        }
+        if (kind === "child-access" && method === "PUT") {
+          const body = await readJson(request) as Record<string, unknown>;
+          json(response, 200, await this.runtime.setChildAccess(agentId, childAccessUpdateFrom(body)));
+          return;
+        }
+        if (kind === "reports" && method === "GET") {
+          const status = url.searchParams.get("status") ?? "pending";
+          if (!["pending", "resolved", "dismissed", "all"].includes(status)) throw new RequestError(400, "status is pending, resolved, dismissed or all.");
+          json(response, 200, await this.runtime.listReports(agentId, status as SharedInboxItem["status"] | "all"));
+          return;
+        }
       }
       if (url.pathname === "/api/agent-instances" && method === "GET") {
         json(response, 200, await this.runtime.listAgentInstances(url.searchParams.get("definition") ?? undefined));
@@ -1200,6 +1265,16 @@ export class FoundryServer {
         } else {
           json(response, 200, this.runtime.observability.list(filter));
         }
+        return;
+      }
+      if (method === "GET" && (url.pathname === "/v1/ledger" || url.pathname === "/api/ledger")) {
+        if (!this.runtime.application.ledger) throw new RequestError(404, "This application keeps no tool call ledger.");
+        const limit = Number(url.searchParams.get("limit") ?? "");
+        json(response, 200, await this.runtime.listLedger({
+          ...(url.searchParams.get("instance") ? { instanceId: url.searchParams.get("instance")! } : {}),
+          ...(url.searchParams.get("uid") ? { uid: url.searchParams.get("uid")! } : {}),
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+        }));
         return;
       }
       if (url.pathname === "/api/approvals" && method === "GET") {

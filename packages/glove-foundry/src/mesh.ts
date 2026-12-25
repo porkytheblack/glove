@@ -31,6 +31,15 @@ export interface FoundryMeshOptions {
    * messaged it.
    */
   readonly peers?: (self: AgentInstance, peer: AgentInstance) => boolean;
+  /**
+   * What a peer's messages may make this instance do: the policy of the link
+   * between the two instances, decided from data. It applies to every run
+   * answering that peer's thread. Return `undefined` for no limit, or
+   * `{ access }` with dials by tool name or app id: a tool with no entry is
+   * hidden, so `{ access: {} }` is talk only, no tools across. For a child,
+   * the link narrows its own grants further; it never widens them.
+   */
+  readonly link?: (self: AgentInstance, peer: AgentInstance) => FoundryMeshLinkPolicy | undefined;
   /** How long a blocking send waits in the same run for the reply. Default 90 s. */
   readonly waitMs?: number;
   /**
@@ -45,6 +54,11 @@ export interface FoundryMeshOptions {
   readonly include?: ToolInclude;
   /** Before each model request, which of the mounted mesh tools are offered, decided over the set. */
   readonly filter?: ToolFilter;
+}
+
+/** The policy on the link between two instances: what runs answering the peer may touch. */
+export interface FoundryMeshLinkPolicy {
+  readonly access: Readonly<Record<string, import("./multiplayer.js").AccessInput>>;
 }
 
 /** How an agent appears to its peers: from its instance data. */

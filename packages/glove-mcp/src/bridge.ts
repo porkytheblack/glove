@@ -67,6 +67,9 @@ export type McpToolCaller = Pick<McpServerConnection, "namespace" | "callTool">;
  *   description is the only channel to surface it on the plain bridged path.
  * - `requiresPermission` defaults: in `serverMode` always false; otherwise
  *   true unless the tool is annotated `readOnlyHint: true`.
+ * - `access` is `read` for a tool annotated `readOnlyHint: true` and `write`
+ *   otherwise, so an actor whose write dial is `none` cannot call a tool
+ *   that may change something.
  * - 401-shaped errors during call are mapped to a documented
  *   `{ status: "error", message: "auth_expired" }` result so consumers can
  *   detect token expiry from the conversation log.
@@ -97,6 +100,7 @@ export function bridgeMcpTool(
     description,
     jsonSchema: tool.inputSchema,
     requiresPermission,
+    access: tool.annotations?.readOnlyHint === true ? "read" : "write",
     async do(input): Promise<ToolResultData> {
       try {
         const result = await connection.callTool(tool.name, input);
@@ -120,10 +124,12 @@ export function bridgeMcpTool(
           result.metadata,
         );
 
+        const records = recordsOf(result.structuredContent);
         return {
           status: "success",
           data,
           renderData: result.content,
+          ...(records ? { records } : {}),
         };
       } catch (err) {
         if (isAuthError(err)) {
@@ -135,6 +141,35 @@ export function bridgeMcpTool(
       }
     },
   };
+}
+
+type Records = NonNullable<ToolResultData["records"]>;
+const ACTIONS = new Set(["created", "read", "updated", "deleted"]);
+
+/**
+ * The records a server says a call touched, from `structuredContent.records`:
+ * `[{ app?, id, action? }]`. A record reported as created is claimed for the
+ * acting instance when the host keeps record owners. Malformed entries are
+ * dropped, never guessed at.
+ */
+function recordsOf(structured: unknown): Records | undefined {
+  if (!structured || typeof structured !== "object") return undefined;
+  const list = (structured as { records?: unknown }).records;
+  if (!Array.isArray(list)) return undefined;
+  const records: Records[number][] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const { app, id, action } = entry as Record<string, unknown>;
+    if (typeof id !== "string" || id === "") continue;
+    if (app !== undefined && typeof app !== "string") continue;
+    if (action !== undefined && !(typeof action === "string" && ACTIONS.has(action))) continue;
+    records.push({
+      id,
+      ...(typeof app === "string" ? { app } : {}),
+      ...(action !== undefined ? { action: action as "created" | "read" | "updated" | "deleted" } : {}),
+    });
+  }
+  return records.length ? records : undefined;
 }
 
 export { NAMESPACE_SEP as MCP_NAMESPACE_SEP };

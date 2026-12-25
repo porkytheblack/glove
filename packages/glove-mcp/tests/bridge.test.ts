@@ -110,6 +110,30 @@ test("bridged do() prefers structuredContent for model-visible data", async () =
   assert.deepEqual(res.renderData, [{ type: "text", text: "fallback text" }]);
 });
 
+test("bridged do() passes on the records a server reports in structuredContent", async () => {
+  const tool: McpToolDef = { name: "t", inputSchema: { type: "object" } };
+  const bridged = bridgeMcpTool(
+    fakeConn({
+      structuredContent: {
+        ticket: { id: "T-1" },
+        records: [
+          { app: "tickets", id: "T-1", action: "created" },
+          { id: 42 },
+          { app: "tickets", id: "T-2", action: "stolen" },
+          { id: "T-3" },
+        ],
+      },
+    }),
+    tool,
+    true,
+  );
+  const res = await bridged.do({}, undefined as never, undefined as never);
+  assert.deepEqual(res.records, [{ app: "tickets", id: "T-1", action: "created" }, { id: "T-3" }]);
+
+  const plain = bridgeMcpTool(fakeConn({ structuredContent: { count: 1 } }), tool, true);
+  assert.equal((await plain.do({}, undefined as never, undefined as never)).records, undefined);
+});
+
 test("bridged do() falls back to joined text without structuredContent", async () => {
   const tool: McpToolDef = { name: "t", inputSchema: { type: "object" } };
   const bridged = bridgeMcpTool(fakeConn({ content: [{ type: "text", text: "hello" }] }), tool, true);
