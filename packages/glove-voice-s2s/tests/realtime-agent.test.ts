@@ -133,6 +133,36 @@ test("excluded tools are withheld and refused if called anyway", async () => {
   assert.equal((adapter.results[0].output as any).status, "error");
 });
 
+test("what the agent's guards refuse doesn't run, now or after the reply", async () => {
+  const adapter = new FakeAdapter();
+  const ran: string[] = [];
+  const seen: any[] = [];
+  const tool = (name: string, deferred = false) => ({ ...okTool, name, deferred, run: async () => { ran.push(name); return { status: "success", data: "ok" }; } });
+  const agent = fakeAgent([tool("send_letter"), tool("hang_up", true)]);
+  agent.guardToolCall = async (call: any) => {
+    seen.push(call);
+    return call.input.hull === "secret" ? { message: "Not with that.", data: { code: "not_accepted" } } : undefined;
+  };
+  const rt = new RealtimeAgent({ agent, adapter });
+  await rt.start();
+
+  for (const name of ["send_letter", "hang_up"]) adapter.emit("tool_call", { callId: name, name, arguments: '{"hull":"secret","more":1}' });
+  await new Promise((r) => setTimeout(r, 10));
+  adapter.emit("agent_speech_started");
+  adapter.emit("agent_speech_stopped");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(ran, []);
+  assert.deepEqual(adapter.results.map(({ output }) => output), Array(2).fill({ status: "error", data: { code: "not_accepted" }, message: "Not with that." }));
+  // It sees what the model wrote, and which call it is.
+  assert.deepEqual({ tool: seen[0].tool.name, input: seen[0].input, id: seen[0].call.id }, { tool: "send_letter", input: { hull: "secret", more: 1 }, id: "send_letter" });
+  assert.match(seen[0].call.uid, /^tc_/);
+
+  adapter.emit("tool_call", { callId: "c3", name: "send_letter", arguments: '{"hull":"x"}' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(ran, ["send_letter"]);
+  await rt.stop();
+});
+
 // ── the three ways a call can go wrong; all must still answer ───────────────
 
 test("an unknown tool still gets a result, not silence", async () => {

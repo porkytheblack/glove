@@ -393,22 +393,6 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       return;
     }
 
-    // Validate against the tool's own schema when it has one, so a voice call
-    // gets the same input guarantees as a text turn rather than a surprise
-    // inside the implementation.
-    if (tool.input_schema) {
-      const parsed = tool.input_schema.safeParse(input);
-      if (!parsed.success) {
-        this.adapter.sendToolResult(call.callId, {
-          status: "error",
-          data: null,
-          message: `Invalid arguments: ${parsed.error.message}`,
-        });
-        return;
-      }
-      input = parsed.data;
-    }
-
     // Tools are told which call they run under, as in a text turn. The uid
     // comes from wherever the agent's do: its `toolCallIds`, its store, or
     // the default.
@@ -424,6 +408,30 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       return;
     }
     const context: ToolCallContext = { uid, id: call.callId, name: call.name };
+
+    // The agent's own rules about its calls hold on a call as well. Like in a
+    // text turn, they see the arguments as the model wrote them.
+    const refused = await this.agent.guardToolCall?.({ tool, input, call: context });
+    if (refused) {
+      this.adapter.sendToolResult(call.callId, { status: "error", data: refused.data ?? null, message: refused.message });
+      return;
+    }
+
+    // Validate against the tool's own schema when it has one, so a voice call
+    // gets the same input guarantees as a text turn rather than a surprise
+    // inside the implementation.
+    if (tool.input_schema) {
+      const parsed = tool.input_schema.safeParse(input);
+      if (!parsed.success) {
+        this.adapter.sendToolResult(call.callId, {
+          status: "error",
+          data: null,
+          message: `Invalid arguments: ${parsed.error.message}`,
+        });
+        return;
+      }
+      input = parsed.data;
+    }
 
     if (tool.deferred) {
       // Answered now so the model can finish what it is saying; run once it has.

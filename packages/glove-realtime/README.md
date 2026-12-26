@@ -229,6 +229,9 @@ recording into it.
   denials and errors. `renderData` and summaries are stripped first.
   `excludeTools` withholds tools. `nonBlockingTools` lets the conversation go
   on while they run, where the provider supports it.
+- **Tool call guards** (`glove.addToolCallGuard`) are asked about every call
+  before anybody is asked for permission, as in a text turn. The model gets
+  their message, and `tool_use_refused` reports it.
 - **`requiresPermission`** is enforced, async predicates included. The store's existing decision comes
   first. Otherwise `permissions` decides: `"display"` asks through the
   agent's display stack (the same `permission_request` renderer a text turn

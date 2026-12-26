@@ -270,6 +270,9 @@ rt.adapter.on("audio", (pcm, format) => speaker.play(pcm, format.sampleRate));
 rt.inject("the lookup finished: covered until 2031", { respond: true });
 ```
 
+The agent's tool call guards (`glove.addToolCallGuard`) are asked about every
+call, as in a text turn, and the model hears why one was refused.
+
 **What the voice path does NOT do** (deliberately — the provider owns the
 loop, so the Glove Executor never runs):
 

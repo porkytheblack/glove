@@ -138,6 +138,28 @@ test("permissions: a serverMode agent denies by default without remembering it",
   assert.equal(await store.getPermission("refund", { id: "42" }), "unset");
 });
 
+test("a guard's refusal reaches the model, and nobody is asked about the call", async () => {
+  const { agent } = buildAgent();
+  const adapter = new FakeAdapter();
+  const { events, subscriber } = recorder();
+  const asked: unknown[] = [];
+  const remove = agent.addToolCallGuard!(({ tool, input, call }) => tool.name === "refund" ? { message: `Not order ${(input as { id: string }).id}.`, data: { uid: call.uid } } : undefined);
+  const session = new RealtimeSession({ agent, adapter, permissions: (request) => { asked.push(request); return true; } }).addSubscriber(subscriber);
+  await session.start();
+  adapter.fire({ type: "tool.call", callId: "r1", name: "refund", arguments: '{"id":"42"}' });
+  await settle();
+  const refused = events.find(({ type }) => type === "tool_use_refused")!.data;
+  assert.deepEqual({ ...refused, uid: "" }, { id: "r1", uid: "", name: "refund", input: { id: "42" }, reason: "guard", message: "Not order 42." });
+  assert.deepEqual(adapter.results[0].output, { status: "error", data: { uid: refused.uid }, message: "Not order 42." });
+  assert.deepEqual(asked, []);
+
+  remove();
+  adapter.fire({ type: "tool.call", callId: "r2", name: "refund", arguments: '{"id":"42"}' });
+  await settle();
+  assert.equal((adapter.results[1].output as any).data, "refunded 42");
+  await session.stop();
+});
+
 test("permissions: a policy function decides once, the store remembers", async () => {
   const { agent } = buildAgent();
   const adapter = new FakeAdapter();
