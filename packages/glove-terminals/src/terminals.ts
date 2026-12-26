@@ -39,6 +39,11 @@ export class UnknownTerminalError extends Error {
   }
 }
 
+/** By its name, because the terminals can be in another process, and the error one that a client made. */
+export function isUnknownTerminal(error: unknown): boolean {
+  return error instanceof Error && error.name === "UnknownTerminalError";
+}
+
 /** An answer somebody gave in words, as the agent understood it. */
 export interface SpokenAnswer {
   readonly tab?: string;

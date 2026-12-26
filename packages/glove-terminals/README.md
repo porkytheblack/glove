@@ -236,6 +236,20 @@ const spoken = await mountTerminals(glove, {
 });
 ```
 
+An agent reaches all of its own terminals. If it talks with several people, let it reach
+only those of the conversation it is in, or one of them could ask it about another's.
+`withhold` keeps single tools from it:
+
+```ts
+const careful = await mountTerminals(glove, {
+  store: kept,
+  link,
+  meta: { conversation: "chat-7" },
+  reaches: ({ meta }) => meta?.conversation === "chat-7",
+  withhold: (tool) => tool === "glove_terminal_update",
+});
+```
+
 ## Buttons that do something
 
 A button can carry one call of a tool the agent has:

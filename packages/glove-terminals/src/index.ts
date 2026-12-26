@@ -16,7 +16,7 @@ export { terminalGuide, type TerminalGuideOptions } from "./guide";
 export { terminalReplyReader, type TerminalReplyReaderOptions } from "./reply";
 
 export {
-  createTerminals, UnknownTerminalError,
+  createTerminals, isUnknownTerminal, UnknownTerminalError,
   type AgentTerminals, type SpokenAnswer, type SpokenAnswerOptions, type SpokenAnswerResult, type TerminalBackend,
 } from "./terminals";
 export type {
@@ -58,6 +58,7 @@ export { MarkerScanner, type MarkerState, type MarkerStep, type WrittenTerminal 
 export { drawDraft, type DraftOptions } from "./draft";
 
 // Holes, conditions, operations and answers
+export { readActRequest } from "./act";
 export { fillAll, fillData, fillText, fillValue, fillWrite, holds, holesIn, readPath, writeOut, type Scope } from "./path";
 export { closeLayer, firstStack, openLayer, runOperations, type Effects, type Screen } from "./operations";
 export { isBlank, readValue, type ReadValue } from "./values";

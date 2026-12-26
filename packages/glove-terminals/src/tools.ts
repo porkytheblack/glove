@@ -33,6 +33,7 @@ export interface TerminalToolsOptions {
   /** Called when a template was saved. Without it the agent can't save any. */
   readonly saved?: () => Promise<void>;
   readonly icons?: TerminalIcons;
+  readonly reaches?: (terminal: StoredTerminal) => boolean;
   /** A tool opened a terminal. */
   readonly opened: (terminal: StoredTerminal, url: string) => Promise<void>;
 }
@@ -48,7 +49,7 @@ const tool = (name: string, description: string, jsonSchema: JsonSchema, run: (i
 });
 
 export function terminalTools(options: TerminalToolsOptions): GloveFoldArgs<unknown>[] {
-  const { terminals, link, inReplies, templates, saved, icons } = options;
+  const { terminals, link, inReplies, templates, saved, icons, reaches = () => true } = options;
 
   const open = async (document: DataFields): Promise<ToolResultData> => {
     const reply = await terminals.open({ document });
@@ -60,7 +61,7 @@ export function terminalTools(options: TerminalToolsOptions): GloveFoldArgs<unkn
   /** Do something with a terminal of this agent's. */
   const withTerminal = async (id: Data | undefined, run: (terminal: StoredTerminal) => Promise<ToolResultData>): Promise<ToolResultData> => {
     const terminal = typeof id === "string" ? await terminals.get(id.trim()) : undefined;
-    return terminal ? run(terminal) : refused(`You have no terminal ${JSON.stringify(id ?? "")}. glove_terminal_check without an id lists yours.`);
+    return terminal && reaches(terminal) ? run(terminal) : refused(`You have no terminal ${JSON.stringify(id ?? "")}. glove_terminal_check without an id lists yours.`);
   };
 
   const tools = [
@@ -84,7 +85,7 @@ export function terminalTools(options: TerminalToolsOptions): GloveFoldArgs<unkn
     tool("check",
       "Read a terminal of yours as it stands: whether it is open, what people did on it, and its answers. Or close it. Without an id it lists your latest terminals.",
       CHECK_PARAMETERS,
-      ({ terminal: id, close }) => id === undefined || id === null || id === "" ? listed(terminals, link) : withTerminal(id, async ({ id: of }) => {
+      async ({ terminal: id, close }) => id === undefined || id === null || id === "" ? listed((await terminals.list()).filter(reaches), link) : withTerminal(id, async ({ id: of }) => {
         const closed = close === true ? await terminals.close(of) : undefined;
         const terminal = (await terminals.check(of))!;
         return told({ ...(closed === undefined ? {} : { closed }), ...seen(terminal, link(terminal)) });
@@ -168,8 +169,7 @@ function seen(terminal: StoredTerminal, url: string): DataFields {
   };
 }
 
-async function listed(terminals: AgentTerminals, link: (terminal: StoredTerminal) => string): Promise<ToolResultData> {
-  const all = await terminals.list();
+function listed(all: StoredTerminal[], link: (terminal: StoredTerminal) => string): ToolResultData {
   const latest = all.sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || b.created_at.localeCompare(a.created_at)).slice(0, MOST_LISTED);
   return told({
     terminals: latest.map((terminal) => ({

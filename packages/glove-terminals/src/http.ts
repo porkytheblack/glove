@@ -8,7 +8,7 @@ import { readActRequest } from "./act";
 import { createTerminalPage, type TerminalPage, type TerminalPreview } from "./page";
 import { previewText } from "./present";
 import { OBJECT_TYPE, type StoredTerminal, type TerminalAccess, type TerminalReader } from "./terminal";
-import { UnknownTerminalError, type TerminalBackend } from "./terminals";
+import { isUnknownTerminal, type TerminalBackend } from "./terminals";
 import { newToken } from "./tokens";
 import { Limit } from "./web/limit";
 import { asksForObject, fileIn, placeOf, readBody, type Place } from "./web/request";
@@ -94,7 +94,7 @@ class Handler {
     try {
       response = await this.answer(request);
     } catch (error) {
-      if (error instanceof UnknownTerminalError) response = await this.nothing(request);
+      if (isUnknownTerminal(error)) response = await this.nothing(request);
       else {
         this.failed(error, request);
         response = problem(500, "Something went wrong here. Try again.");

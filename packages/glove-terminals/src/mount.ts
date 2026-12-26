@@ -25,6 +25,12 @@ export interface TerminalToolOptions {
   readonly describe?: boolean;
   /** Which of the tools the agent isn't given, by name. It gets them all when left out. */
   readonly withhold?: (tool: string) => boolean;
+  /**
+   * Which of its terminals the agent reaches with its tools. All of them when
+   * left out. An agent that talks with several people should reach only those
+   * of the conversation it is in.
+   */
+  readonly reaches?: (terminal: StoredTerminal) => boolean;
 }
 
 /** What the mount does itself, with the agent it is mounted on. */
@@ -48,7 +54,7 @@ export interface MountedTerminals extends AgentTerminals {
  * open links long after the process that made them has stopped.
  */
 export async function mountTerminals(glove: IGloveRunnable, config: MountTerminalsConfig): Promise<MountedTerminals> {
-  const { agent = glove.store.identifier, speaker, inReplies, describe, withhold, changed, ...rest } = config;
+  const { agent = glove.store.identifier, speaker, inReplies, describe, withhold, reaches, changed, ...rest } = config;
   const buttons = buttonCalls(glove);
   const outsiders = new Outsiders(glove, buttons.makes);
 
@@ -79,7 +85,7 @@ export async function mountTerminals(glove: IGloveRunnable, config: MountTermina
   glove.addSubscriber(outsiders.subscriber);
   const takeBack = await equipAgent(glove, {
     ...rest, terminals,
-    ...(inReplies === undefined ? {} : { inReplies }), ...(describe === undefined ? {} : { describe }), ...(withhold ? { withhold } : {}),
+    ...(inReplies === undefined ? {} : { inReplies }), ...(describe === undefined ? {} : { describe }), ...(withhold ? { withhold } : {}), ...(reaches ? { reaches } : {}),
     async speaker(call) {
       const { outside, ...speaking } = await speaker?.(call) ?? speakerOf(call?.actor?.authority);
       return { ...speaking, outside: outside || outsiders.inThisTurn };
@@ -109,14 +115,14 @@ export interface EquipOptions extends TerminalToolOptions, Pick<TerminalsConfig,
  * it all back.
  */
 export async function equipAgent(glove: IGloveRunnable, options: EquipOptions): Promise<() => void> {
-  const { terminals, link, speaker, savedTemplates, caches, icons, pictures, failed, withhold, inReplies = true, describe = true } = options;
+  const { terminals, link, speaker, savedTemplates, caches, icons, pictures, failed, withhold, reaches, inReplies = true, describe = true } = options;
   if (inReplies && !glove.addReplyReader) throw tooOld("addReplyReader");
   let templates = await terminals.templates();
   let names: string[] = [];
 
   const giveTools = () => {
     const tools = terminalTools({
-      terminals, link, inReplies, templates,
+      terminals, link, inReplies, templates, ...(reaches ? { reaches } : {}),
       speaker: async (call) => await speaker?.(call) ?? speakerOf(call?.actor?.authority),
       opened: async ({ id }, url) => { await glove.notifySubscribers("terminal_opened", { id, url }); },
       ...(savedTemplates ? { saved: async () => { templates = await terminals.templates(); giveTools(); } } : {}),

@@ -141,6 +141,28 @@ describe("a mounted agent", () => {
     assert.deepEqual(names(), []);
   });
 
+  it("reaches only the terminals its host lets it", async () => {
+    const steps: Step[] = [];
+    const run = await mounted(steps, { reaches: ({ meta }) => meta?.conversation === "one" });
+    const [mine, others] = await Promise.all(["one", "two"].map(async (conversation) => {
+      const reply = await run.terminals.open({ text: BUSES }, { meta: { conversation } });
+      assert.ok(reply.ok);
+      return reply.terminal;
+    }));
+    steps.push(
+      { calls: [call("glove_terminal_check", {})] },
+      { calls: [call("glove_terminal_check", { terminal: others!.id })] },
+      { calls: [call("glove_terminal_answer", { terminal: others!.id, button: "pick" })] },
+      { text: "Done." },
+    );
+    await run.glove.processRequest("What is open?");
+    const [listed, read, answered] = run.of("tool_use_result").map(({ result }) => result);
+    assert.deepEqual(listed.data.terminals.map(({ id }: { id: string }) => id), [mine!.id]);
+    assert.match(read.message, /^You have no terminal/);
+    assert.match(answered.message, /^You have no terminal/);
+    assert.equal((await run.terminals.get(others!.id))!.answers.length, 0);
+  });
+
   it("that nobody reads as text gets no markers", async () => {
     const written = `<terminal>\n${BUSES}</terminal>\n`;
     const run = await mounted([{ text: written }], { inReplies: false });
