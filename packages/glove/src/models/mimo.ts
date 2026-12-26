@@ -462,7 +462,7 @@ export class MimoAdapter implements ModelAdapter {
       if (delta?.reasoning_content) {
         reasoningText += delta.reasoning_content;
         if (this.includeReasoningInText) {
-          notify("text_delta", { text: delta.reasoning_content });
+          notify("text_delta", { text: delta.reasoning_content, reasoning: true });
         }
       }
 

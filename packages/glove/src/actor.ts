@@ -8,7 +8,7 @@
 // Glove passes them to the tool, applies the access dials it can check
 // itself, and reports what it refused.
 
-import type { SubscriberAdapter, ToolCallContext, ToolCallSeed, ToolResultData } from "./core";
+import type { SubscriberAdapter, Tool, ToolCallContext, ToolCallSeed, ToolResultData } from "./core";
 
 // ─── Access dials ─────────────────────────────────────────────────────────────
 
@@ -302,9 +302,50 @@ export function createdRecordClaims(result: ToolResultData, context: Pick<ToolCa
  * - `access` — the actor's access dials rule the call out.
  * - `unavailable` — the tool exists but was not offered to the request
  *   that made the call (hidden, or filtered out).
+ * - `guard` — a {@link ToolCallGuard} the host added said no.
  * - `tool` — the tool itself refused, by throwing {@link ToolCallRefused}.
  */
-export type ToolRefusalReason = "permission" | "access" | "unavailable" | "tool";
+export type ToolRefusalReason = "permission" | "access" | "unavailable" | "guard" | "tool";
+
+/** A call a guard is asked about, before it runs. */
+export interface GuardedToolCall {
+  readonly tool: Tool<unknown>;
+  /** The arguments as the model wrote them: the tool's schema has not checked them yet. */
+  readonly input: unknown;
+  readonly call: ToolCallContext;
+}
+
+/** Why a guard stopped a call. `message` goes to the model; `data`, when given, is the result's data. */
+export interface ToolCallGuardRefusal {
+  readonly message: string;
+  readonly data?: unknown;
+}
+
+/**
+ * A rule the host applies to every tool call, whichever tool it is for:
+ * return a refusal to stop the call, or nothing to let it go on. Asked after
+ * the actor's access and before the permission gate, so a person is never
+ * asked to approve a call that would be refused anyway. It is asked once per
+ * call, retries included. A guard that throws stops the call too: a check
+ * that could not be made has not been passed.
+ */
+export type ToolCallGuard = (call: GuardedToolCall) =>
+  | ToolCallGuardRefusal | string | undefined | void
+  | Promise<ToolCallGuardRefusal | string | undefined | void>;
+
+/** Ask each guard in turn; the first refusal wins. For runtimes that run tools without the Executor. */
+export async function guardRefusal(guards: Iterable<ToolCallGuard>, call: GuardedToolCall): Promise<ToolCallGuardRefusal | undefined> {
+  for (const guard of guards) {
+    let answer: Awaited<ReturnType<ToolCallGuard>>;
+    try {
+      answer = await guard(call);
+    } catch (error) {
+      return { message: `Refused: a check on calls to "${call.tool.name}" failed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    if (answer) return typeof answer === "string" ? { message: answer } : answer;
+  }
+  return undefined;
+}
 
 /**
  * Throw from a tool's run to refuse the call: for a call outside a partial
