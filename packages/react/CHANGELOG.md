@@ -1,5 +1,24 @@
 # glove-react
 
+## 4.4.0
+
+### Minor Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`375a0a9`](https://github.com/porkytheblack/glove/commit/375a0a9679282f11675815714a8b30e7d3cc0d1a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - An agent in the browser learns why a reply ended. `createChatHandler` adds the provider's `stop_reason` to its `done` event, and `createEndpointModel` and `createRemoteModel` pass it on (`RemoteStreamEvent` and `RemotePromptResponse` gain an optional `stop_reason`). With it, glove-core continues a reply that was cut off at `maxTokens`, does not run a tool call that was cut off, and ends the turn when the model declined. If you wrote your own backend, send `stop_reason` too.
+
+### Patch Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`4c48dd6`](https://github.com/porkytheblack/glove/commit/4c48dd6174fa31d3c0eee452ae00c418ca55d777) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `useGlove` shows each reply once. When a model request fails halfway and Glove sends it again, the timeline drops what the failed attempt wrote and the tool calls it announced; before, the reply appeared twice. The text of a reply that the model declined is removed too, as nothing of it is kept in the conversation. To tell the person, add a subscriber for `model_response_incomplete` with `reason: "declined"`.
+
+  `stats` now counts the prompt cache tokens that a glove-next endpoint reports.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`6841121`](https://github.com/porkytheblack/glove/commit/68411219b58f9e62dfce8893f6fe02506e9fb056) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `useGlove` shows the replies of a model that answers whole. With `createRemoteModel(name, { prompt })` and no `promptStream`, the timeline had neither the reply's text nor its tool calls until the page was loaded again.
+
+  The timeline no longer shows what Glove writes for the model: a compaction summary appeared as a reply while it was written, and after a reload it and the text of a skill appeared as messages from the person. `isCompacting` also goes back to `false` when a compaction fails.
+
+- Updated dependencies [[`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`78b72a4`](https://github.com/porkytheblack/glove/commit/78b72a4c96c02536d40f728447fb206faa011316), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`82856cb`](https://github.com/porkytheblack/glove/commit/82856cb4d6529f47e3bfd16279daaea0d900e4c4), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`f8b66f9`](https://github.com/porkytheblack/glove/commit/f8b66f9e351124e7a40f2f4c8590f1502e85fdd5), [`d5f9f4d`](https://github.com/porkytheblack/glove/commit/d5f9f4db5e6d76a17e4e78fc6fcfd584dd8ffc2f)]:
+  - glove-core@4.12.0
+
 ## 4.3.0
 
 ### Minor Changes

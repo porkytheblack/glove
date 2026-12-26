@@ -1,5 +1,74 @@
 # glove-foundry
 
+## 0.16.0
+
+### Minor Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`a9e9522`](https://github.com/porkytheblack/glove/commit/a9e95228d65b2819ebd14af3ff0c08a4eadee027) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `defineAgent` takes `eventFormatter`: how the agent's turns read events, both those that join a turn at a tool step and those that start one. The default is still Glove's `defaultEventFormatter`, which wraps events in `<events>` and labels them as information from others. Supply your own to show some events differently. For example, a person's message sent while a turn runs can join that turn as their own words instead of waiting for a new run. Decide which events those are by something only your own client sets, and hand every other event to `defaultEventFormatter`.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`a9e9522`](https://github.com/porkytheblack/glove/commit/a9e95228d65b2819ebd14af3ff0c08a4eadee027) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `ctx.defaultRun(message, { from: "host" })` runs a message that a custom `run` sends the agent itself, such as a note after its checks fail, as Glove's host request. The model reads it as usual. Compaction and approval reviewers don't take it for what the person asked, and its text runs no `/hook` or `/skill`. The conversation transcript also reports `contextTokens`, how full the context was at the latest model request, when the store keeps it.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`a9e9522`](https://github.com/porkytheblack/glove/commit/a9e95228d65b2819ebd14af3ff0c08a4eadee027) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `FoundryServer.handleRequest(request, response)` serves one request, so a host can mount Foundry's API inside its own HTTP server instead of calling `listen()`; `close()` now ends the event streams such a host opened even though Foundry never listened. `listen()` refuses a public host without `requestAuthorization`; that check does not run here, so set it or guard the route yourself. `POST /api/events` takes bodies up to `messageBodyBytes`, like messages, since an event can carry a person's message with its attachments.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`f8b66f9`](https://github.com/porkytheblack/glove/commit/f8b66f9e351124e7a40f2f4c8590f1502e85fdd5) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Agents can act among other people: every tool call says which instance made it and who asked, tools can tell their owner's records from everyone else's, and Foundry can send out a scoped child of an agent that reports to its parent instead of escalating.
+
+  glove-core:
+
+  - `actor` on the Glove config (a value or a per-call function) gives each call `call.actor`: the acting instance, the instances it was sent out from, who asked (`person`, `instance`, `report` or `system`, and whether the words came from outside the owner's trust boundary), the mesh thread and the access dials for this tool.
+  - Access dials: `read` and `write`, each `none`, `mine` or `all`, write never wider than read (`accessGrant`, `narrowAccess`). Tools declare `access: "read" | "write"`; Glove refuses a call when `read` is `none`, or `write` is `none` on a write.
+  - `redact(result, { input, call })` on a tool filters every result before the model sees it. If it throws, the result is withheld.
+  - `recordOwners` on the Glove config keeps who created each record: every record a successful call lists in `result.records` with `action: "created"` is claimed for the acting instance before `redact` runs, and the first claim wins. `MemoryRecordOwnerStore` is the in-memory store; any `{ claim, owners }` works. Tools ask with `await recordOwnershipOf(call, refs, stamps?)` (`mine`, `others` or `undetermined`) and decide with `canRead` and `canWrite`, so they need not stamp records themselves; `recordStamp` and `recordOwnership` remain for records that carry a stamp. A failed claim leaves the record undetermined, which narrows access.
+  - `throw new ToolCallRefused(message)` refuses a call outside a partial grant; it is not retried.
+  - A `tool_use_refused` event reports every refusal, with a reason: `permission`, `access`, `unavailable` or `tool`. A hidden tool still reads as one that does not exist.
+  - Results can list the `records` they touched. `toolCallLedgerSubscriber(ledger)` writes one `ToolCallLedgerEntry` per call to a `ToolCallLedger`; `MemoryToolCallLedger` is a development store.
+
+  glove-foundry:
+
+  - `runtime.spawnChild(parentId, { access, memory?, instructions? })` makes a child instance: the same definition and installations, grants fixed as data, tools with no grant hidden. A child asks no one: a permission-gated call with no saved decision is denied. `runtime.setChildAccess` changes grants from the next run.
+  - Everything under a child is held to its grants: a child's own child, or a durable worker it owns, runs with its own grants and those of every ancestor that is a child, the narrowest winning. Ancestor grants are read at each run, so lowering a child's grants lowers everything under it from the next run. Memory is the intersection of every such memory list, such runs ask no one for approval, and `actor.parents` lists the whole chain, nearest first.
+  - A child reports with `glove_foundry_report`, and its refused calls are reported too, into the parent's shared inbox (topic `report`, marked `outside`). `runtime.listReports(parentId)` lists them. A parent run with pending reports gets no standing grants: its owner is asked again.
+  - `mesh.link(self, peer)` on a definition limits what a peer's message can make an instance do.
+  - MCP connections take per-tool `redact` rules.
+  - Records are claimed automatically: `defineApplication({ recordOwners })` (default `MemoryRecordOwnerStore`) holds the claims, scoped by workspace, and `FileRecordOwnerStore({ file })` keeps them on disk. Claims made in a run go through the controller, which checks they are in the running agent's own name.
+  - The typed client and REST API cover child instances, reports and the ledger: `client.spawnChild` (`POST /api/agent-instances/:id/children`), `client.setChildAccess` (`PUT /api/agent-instances/:id/child-access`), `client.reports` (`GET /api/agent-instances/:id/reports?status=`) and `client.ledger` (`GET /api/ledger`), each also under `/v1`.
+  - `defineApplication({ ledger })` keeps one row per tool call: `runtime.listLedger`, `client.ledger`, `GET /api/ledger` (and `/v1/ledger`), and "Tool calls" on an instance's page in the inspector. Reading the ledger waits for rows still being written, so a run's calls are there as soon as it has finished.
+
+  glove-mcp: bridged tools are marked `read` when the server sets `readOnlyHint`, and `write` otherwise. A server can report the records a call touched as `structuredContent.records` (`[{ app?, id, action? }]`); the bridge passes well-formed ones on as `result.records`, so records an MCP tool creates are claimed like any other.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`a9e9522`](https://github.com/porkytheblack/glove/commit/a9e95228d65b2819ebd14af3ff0c08a4eadee027) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Run lifecycle events (`run.dispatched`, `run.started`, `run.completed`, `run.failed`, `run.cancelled` and the rest) now carry the run's `agentId` and `conversationId` in their data, so a client following the event stream can tell which conversation a run belongs to without fetching it.
+
+### Patch Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`232eeb0`](https://github.com/porkytheblack/glove/commit/232eeb088ed7d651d0add797ede530d03ea9ff73) Thanks [@porkytheblack](https://github.com/porkytheblack)! - An approval decision that was already carried out is no longer told to the agent again. A run that resumed an approved call and then failed (it ran out of time, say) left the decision pending. The conversation's next turn then heard "call it again with the same input", and could run the call a second time. A decision now reaches the agent only while its call has no result. This was already true when the decision started a run; it now also applies when the decision joins a turn the person's message started.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`232eeb0`](https://github.com/porkytheblack/glove/commit/232eeb088ed7d651d0add797ede530d03ea9ff73) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A run that waits for a person or another agent now suspends before its time limit instead of being killed mid-wait. Before, an approval wait (`approvals.waitMs`), a worker's question (`answerWaitMs`) or a blocking mesh send could outlast the run's `runTimeoutMs` (Station's 5-minute default when unset). The run then failed with "Timed out" while it waited. The run's process now ends each such wait shortly before its deadline (its start plus Station's timeout, less up to 30 s) and suspends there, and the answer resumes it at the call as usual.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`17732b7`](https://github.com/porkytheblack/glove/commit/17732b767a6d3e61448d543d25a5022d01565bcd) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The inspector's console says when a model request failed and was sent again, and when a reply stopped at the output limit, was empty or was declined. A chat that is still running no longer shows the start of a retried reply twice.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`92535b0`](https://github.com/porkytheblack/glove/commit/92535b0a3b6f17fa5b6d7831746a5c9e74c449aa) Thanks [@porkytheblack](https://github.com/porkytheblack)! - When an agent updates a shared task or inbox item that doesn't exist, `glove_foundry_tasks` and `glove_foundry_shared_inbox` now tell the model that it was not found. Before, the model got an error without a reason.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`6e6d536`](https://github.com/porkytheblack/glove/commit/6e6d536795b8994cf8377eec8cb807a7ecdb95b2) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The stored request of a run that nobody sent (a schedule, a wake after a sleep, a spawn, a background task) now carries what started it. So does a channel's or another agent's message that a definition's own `run` passes on with `ctx.defaultRun(text)`. Both are stored like a message from the person, so a later turn could not tell them apart. The approval reviewer in `glove-classifier/approvals` reads the note, and never counts such a message as something the person asked. The text, and what the model reads, stay the same.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`470b007`](https://github.com/porkytheblack/glove/commit/470b007482088cad87d3447c4541f22dd22e7c2e) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `FoundryRuntime.stop()` resolves once everything that finished runs left to record is stored: acknowledged events, delegation results, approvals, schedule occurrences and the tool call ledger. It used to resolve as soon as the execution daemon had stopped, so a process that exited then could lose the last writes. A data adapter that doesn't answer holds it up for at most 5 seconds, and a `runtime.stop.write-timeout` event says that something was left unwritten.
+
+  A run that finishes while the runtime is stopping now counts as finished. Its event, inbound message or schedule occurrence used to stay open, so the next start ran it a second time.
+
+  If the result of a background run can't be read or put in the shared inbox (`reconvene`), a `core.command.failed` event reports it. It used to be an unhandled rejection, which ends a Node.js process.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`d3deb82`](https://github.com/porkytheblack/glove/commit/d3deb82f15b6f1cefb3c32cee5acbc706dafca81) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A voice agent's conversation keeps what other agents sent (a delegation's result or question, a mesh message) as an event, as text agents do. Before, it was stored as something the caller had said, and a UI, a later turn or `glove-classifier/approvals` read it that way.
+
+- Updated dependencies [[`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`78b72a4`](https://github.com/porkytheblack/glove/commit/78b72a4c96c02536d40f728447fb206faa011316), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`71fd508`](https://github.com/porkytheblack/glove/commit/71fd508e473b052dd6349e9fa0b93dab5de50503), [`82856cb`](https://github.com/porkytheblack/glove/commit/82856cb4d6529f47e3bfd16279daaea0d900e4c4), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`f8b66f9`](https://github.com/porkytheblack/glove/commit/f8b66f9e351124e7a40f2f4c8590f1502e85fdd5), [`d5f9f4d`](https://github.com/porkytheblack/glove/commit/d5f9f4db5e6d76a17e4e78fc6fcfd584dd8ffc2f)]:
+  - glove-core@4.12.0
+  - glove-mcp@1.3.3
+  - glove-facts@0.2.3
+  - glove-js@0.6.3
+  - glove-lisp@0.6.3
+  - glove-memory@2.4.3
+  - glove-mesh@0.3.3
+  - glove-python@0.5.3
+  - glove-voice-s2s@0.7.1
+  - glove-working-environment@0.8.0
+
 ## 0.15.0
 
 ### Minor Changes

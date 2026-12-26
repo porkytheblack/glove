@@ -1,5 +1,12 @@
 # glove-egress
 
+## 0.2.15
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-scratchpad@4.0.3
+
 ## 0.2.14
 
 ### Patch Changes

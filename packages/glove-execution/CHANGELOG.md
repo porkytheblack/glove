@@ -1,5 +1,19 @@
 # glove-execution
 
+## 0.5.0
+
+### Minor Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`7c1d047`](https://github.com/porkytheblack/glove/commit/7c1d047e7f863ef3b96f93a22d1e89a02804d116) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `cdpBrowser` (`glove-execution/cdp`) drives any Chrome over the DevTools Protocol, given a `CdpSessionSource`: Kuiper's browser is now one such source, and a host can bring its own, such as a Chrome running on the same machine. `kuiperBrowser` keeps its options.
+
+  The browser guard, here and in `kuiperBrowser`, now sees every HTTP request the browser makes. It used to see only the first URL of what a page asked for: a redirect could go on to a host the guard refuses, and shared workers and service worker scripts were never put to it. It is asked once per request, and `BrowserRequest.from` says which page a navigation leaves (or which URL redirected). Service workers are now really bypassed for the page's requests. If the guard can't be put in place, the browser can't be used: calls fail with `unguarded` and try again. The README lists what Chrome's DevTools can't stop: a worker's WebSocket, speculative prefetches, WebRTC and WebTransport.
+
+### Patch Changes
+
+- Updated dependencies [[`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`78b72a4`](https://github.com/porkytheblack/glove/commit/78b72a4c96c02536d40f728447fb206faa011316), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`82856cb`](https://github.com/porkytheblack/glove/commit/82856cb4d6529f47e3bfd16279daaea0d900e4c4), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`f8b66f9`](https://github.com/porkytheblack/glove/commit/f8b66f9e351124e7a40f2f4c8590f1502e85fdd5), [`d5f9f4d`](https://github.com/porkytheblack/glove/commit/d5f9f4db5e6d76a17e4e78fc6fcfd584dd8ffc2f)]:
+  - glove-core@4.12.0
+  - glove-js@0.6.3
+
 ## 0.4.2
 
 ### Patch Changes
