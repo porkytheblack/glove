@@ -245,6 +245,37 @@ test("a reply cut off at the output limit is read on from where it stopped", asy
   assert.match(notes[0]!.text, /output_limit/);
 });
 
+test("a marker cut in two at the output limit is still a marker", async () => {
+  // Takes out "@@", and holds back an "@" that could be the first half of one.
+  let carried = "";
+  const cuts: boolean[] = [];
+  const reader: ReplyReader = {
+    begin({ continues }) {
+      let held = continues ? carried : "";
+      carried = "";
+      const readable = (): ReplyOutput[] => {
+        const text = held.replaceAll("@@", "");
+        held = text.endsWith("@") ? "@" : "";
+        return [held ? text.slice(0, -1) : text];
+      };
+      return {
+        text(chunk) { held += chunk; return readable(); },
+        end({ cutOff }) { cuts.push(cutOff); if (!cutOff) return [held]; carried = held; return []; },
+        async settle() { return {}; },
+        drop() {},
+      };
+    },
+  };
+  const { final, heard } = agent([{ chunks: ["One @"], stop: "length" }, { chunks: ["@two @"] }], { readers: [reader] });
+  await final("Hi");
+  assert.equal(heard(), "One two @");
+  assert.deepEqual(cuts, [true, false]);
+  // An adapter that reports nothing says it in what it returns.
+  const quiet = agent([{ text: "One @", stop: "length", silent: true }, { text: "@two", silent: true }], { readers: [reader] });
+  await quiet.final("Hi");
+  assert.deepEqual(cuts.slice(2), [true, false]);
+});
+
 test("a reader can send the model back once more in the same turn, within the budget", async () => {
   const wrong = brackets({ refuse: (inner) => inner.includes("bad") });
   const one = agent([{ chunks: ["Try this. [[bad]]"] }, { chunks: ["[[good]] There."] }], { readers: [wrong.reader] });

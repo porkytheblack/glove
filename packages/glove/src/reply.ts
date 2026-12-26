@@ -59,8 +59,13 @@ export interface ReplyReading {
    * back. Called as the model writes, so it must not wait for anything.
    */
   text(chunk: string): ReadonlyArray<ReplyOutput>;
-  /** The reply has ended. Returns what was held back and is ordinary text after all. */
-  end(): ReadonlyArray<ReplyOutput>;
+  /**
+   * The reply has ended. Returns what was held back and is ordinary text
+   * after all. `cutOff` says it stopped at the output limit, so what is still
+   * held may be the first half of something the next reply finishes: leave it
+   * out here and look at it again there.
+   */
+  end(state: { readonly cutOff: boolean }): ReadonlyArray<ReplyOutput>;
   /**
    * The reply counts and is about to be saved. `text` is the whole of it, as
    * the model wrote it. `continued` says it was cut off and the model is
@@ -249,9 +254,9 @@ class ReadingChain implements ReplyReading {
     return this.pass([chunk], 0);
   }
 
-  end(): ReadonlyArray<ReplyOutput> {
+  end(state: { readonly cutOff: boolean }): ReadonlyArray<ReplyOutput> {
     const outputs: ReplyOutput[] = [];
-    this.readings.forEach((reading, index) => outputs.push(...this.pass(reading.end(), index + 1)));
+    this.readings.forEach((reading, index) => outputs.push(...this.pass(reading.end(state), index + 1)));
     return outputs;
   }
 

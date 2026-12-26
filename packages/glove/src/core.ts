@@ -1639,7 +1639,7 @@ class ReplyStream {
     }
     if (event_name === "model_response" || event_name === "model_response_complete") {
       const response = event_data as SubscriberEventDataMap["model_response"];
-      const sent = this.end(response.text ?? "");
+      const sent = this.end(response.text ?? "", isOutputLimitStop(response.stop_reason));
       const text = reasoningLead(response.text ?? "", this.reasoning) + this.readable;
       const reported = this.deliver(event_name, { ...event_data, text });
       return Promise.all([sent, reported]).then(() => undefined);
@@ -1650,18 +1650,18 @@ class ReplyStream {
   /** For an adapter that reports nothing: the reply is read from what it returned. */
   async finish(result: ModelPromptResult): Promise<void> {
     this.reasoning ||= leadingReasoning(result.messages);
-    await this.end(replyTextOf(result.messages));
+    await this.end(replyTextOf(result.messages), outputLimitReached(result));
   }
 
-  private end(text: string): Promise<void> {
+  private end(text: string, cutOff: boolean): Promise<void> {
     if (this.ended) return Promise.resolve();
     this.ended = true;
     if (this.streamed) {
-      return Promise.all([this.read(this.front.end()), this.pass(this.reading.end(), true)]).then(() => undefined);
+      return Promise.all([this.read(this.front.end()), this.pass(this.reading.end({ cutOff }), true)]).then(() => undefined);
     }
     // An adapter that doesn't stream hands over the whole text at once, and
     // reports it once: no chunk of it goes out on its own.
-    return this.pass([...this.reading.text(text.slice(reasoningLead(text, this.reasoning).length)), ...this.reading.end()], false);
+    return this.pass([...this.reading.text(text.slice(reasoningLead(text, this.reasoning).length)), ...this.reading.end({ cutOff })], false);
   }
 
   private read({ thought, text }: { readonly thought: string; readonly text: string }): Promise<void> {
@@ -1874,6 +1874,11 @@ export class Executor {
   recordOwners?: RecordOwnerStore;
   /** Rules the host applies to every call. See {@link ToolCallGuard}. */
   guards: ReadonlySet<ToolCallGuard> = new Set();
+  /**
+   * Calls the person has just agreed to, by uid. An unset permission lets
+   * such a call run this once and stays unset; a denied one still refuses it.
+   */
+  approved: ReadonlySet<string> = new Set();
 
   constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter, actor?: ToolCallActorSource, recordOwners?: RecordOwnerStore) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
@@ -1951,6 +1956,7 @@ export class Executor {
     const status = await this.store.getPermission(tool.name, input);
     if (status === "granted") return true;
     if (status === "denied") return false;
+    if (this.approved.has(call.uid)) return true;
 
     // status is "unset" — ask the user via handOver
     if (!handOver) return true;

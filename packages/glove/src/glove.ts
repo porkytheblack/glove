@@ -5,7 +5,7 @@
 // how do you achieve undos? include something in the do, that can be undone
 
 import z from "zod";
-import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelRetryOptions, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
+import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, issueToolCallUid, Message, ModelAdapter, ModelPromptResult, ModelRetryOptions, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCall, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
 import {
   AgentEvent,
   defaultEventFormatter,
@@ -21,10 +21,12 @@ import {
 import { MemoryStore } from "./utils";
 import {
   guardRefusal,
+  resolveToolCallActor,
   type GuardedToolCall,
   type RecordOwnerStore,
   type ToolAccessKind,
   type ToolCallActorSource,
+  type ToolCallAuthority,
   type ToolCallGuard,
   type ToolCallGuardRefusal,
   type ToolRedact,
@@ -211,6 +213,28 @@ export interface RuntimeContextOptions {
   key?: string;
 }
 
+/** A call to one of the agent's tools that the host makes itself. See {@link IGloveRunnable.runToolCall}. */
+export interface HostToolCall {
+  readonly name: string;
+  readonly input: unknown;
+  /** The call's id, when the host keeps one of its own for it. */
+  readonly uid?: string;
+}
+
+export interface HostToolCallOptions {
+  readonly signal?: AbortSignal;
+  /**
+   * The person has just agreed to this exact call: they pressed a button that
+   * said what it does. An unset permission counts as given, for this call
+   * only. A denied one still refuses it.
+   */
+  readonly approved?: boolean;
+  /** Who asked for the call, when that isn't who the agent's actor names. */
+  readonly authority?: ToolCallAuthority;
+  /** Times to run a tool that throws again. The agent's own `maxRetries` when left out; 0 for a call that must happen at most once. */
+  readonly retries?: number;
+}
+
 /** Work that must finish before any turn starts (a request or an event wake). */
 export type TurnPreparer = (signal?: AbortSignal) => void | Promise<void>;
 
@@ -299,6 +323,14 @@ export interface IGloveRunnable {
    * as functions, a realtime session).
    */
   guardToolCall?: (call: GuardedToolCall) => Promise<ToolCallGuardRefusal | undefined>
+  /**
+   * Run one of the agent's tools as the host, outside the loop: for a button
+   * that carries a call out. It passes every check a call of the model's does
+   * (access, guards, permission, input, redaction) and is reported to the
+   * subscribers. The result is returned, and saved nowhere. It doesn't wait
+   * for a running turn.
+   */
+  runToolCall?: (call: HostToolCall, options?: HostToolCallOptions) => Promise<ToolResultData>
   /**
    * Deliver an event to the subscribers added with `addSubscriber`. For
    * runtimes that run the agent outside `processRequest` (a realtime session
@@ -735,6 +767,27 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   addReplyReader(reader: ReplyReader): () => void {
     this.replyReaders.add(reader)
     return () => { this.replyReaders.delete(reader) }
+  }
+
+  async runToolCall(call: HostToolCall, options: HostToolCallOptions = {}): Promise<ToolResultData> {
+    // An executor of its own: the loop's queue may be in use.
+    const executor = new Executor(options.retries ?? this.executor.MAX_RETRIES, this.store, this.givenToolCallIds, this.givenActor, this.givenRecordOwners)
+    executor.tools = this.executor.tools
+    executor.subscribers = this.executor.subscribers
+    executor.guards = this.toolCallGuards
+    const { authority } = options
+    if (authority) {
+      executor.actor = async (seed) => ({
+        ...(await resolveToolCallActor(this.givenActor, seed) ?? { instanceId: this.store.identifier }),
+        authority,
+      })
+    }
+    const queued: ToolCall = { tool_name: call.name, input_args: call.input }
+    queued.uid = call.uid ?? await issueToolCallUid(executor.toolCallIds, queued)
+    if (options.approved) executor.approved = new Set([queued.uid])
+    executor.addToolCallToStack(queued)
+    const [answered] = await executor.executeToolStack(this.handOver, options.signal)
+    return answered!.result
   }
 
   async prepareTurn(signal?: AbortSignal): Promise<void> {
