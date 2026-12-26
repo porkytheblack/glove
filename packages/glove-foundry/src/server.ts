@@ -24,6 +24,7 @@ import {
   RunId,
 } from "./domain.js";
 import type { EventFilter, FoundryEvent } from "./observability.js";
+import { RunText } from "./run-text.js";
 import type { FoundryRun, FoundryRuntime, FoundrySteerResult } from "./runtime.js";
 import type { FoundryScheduleOccurrenceStatus } from "./schedule-occurrences.js";
 import type { FoundryMeshThreadStatus } from "./mesh.js";
@@ -1444,8 +1445,6 @@ export class FoundryServer {
       "x-foundry-conversation-id": conversation.id,
     });
     this.eventStreams.add(response);
-    const seen = new Set<string>();
-    let emittedText = false;
     const chunk = (delta: Record<string, unknown>, finishReason: string | null = null): void => {
       writeStream(response, `data: ${JSON.stringify({
         id: completionId,
@@ -1456,25 +1455,15 @@ export class FoundryServer {
       })}\n\n`);
     };
     chunk({ role: "assistant" });
-    const emitEvent = (event: FoundryEvent): void => {
-      if (event.runId !== run.id || seen.has(event.id)) return;
-      seen.add(event.id);
-      if (event.type.endsWith("text_delta")) {
-        const data = event.data as { text?: unknown };
-        if (typeof data.text === "string" && data.text) {
-          emittedText = true;
-          chunk({ content: data.text });
-        }
-      }
-    };
-    const unsubscribe = this.runtime.observability.subscribe(emitEvent);
-    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) emitEvent(event);
+    const reply = new RunText(run.id, (content) => chunk({ content }));
+    const unsubscribe = this.runtime.observability.subscribe(reply.take);
+    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) reply.take(event);
     try {
       const completed = await this.runtime.waitForRun<FoundryResult>(run.id, { timeoutMs: run.timeoutMs });
       if (!completed || completed.status !== "completed") {
         chunk({ content: `Foundry error: ${completed?.error ?? "run did not complete"}` }, "stop");
       } else {
-        if (!emittedText) chunk({ content: openAiOutput(completed.output?.value) });
+        reply.end(openAiOutput(completed.output?.value));
         chunk({}, "stop");
       }
       if (writeStream(response, "data: [DONE]\n\n")) response.end();
@@ -1638,36 +1627,19 @@ export class FoundryServer {
       content_index: 0,
       part: { type: "output_text", text: "", annotations: [] },
     });
-    const seen = new Set<string>();
-    let text = "";
-    const emitEvent = (event: FoundryEvent): void => {
-      if (event.runId !== run.id || seen.has(event.id) || !event.type.endsWith("text_delta")) return;
-      seen.add(event.id);
-      const value = event.data as { text?: unknown };
-      if (typeof value.text !== "string" || !value.text) return;
-      text += value.text;
-      emit("response.output_text.delta", {
-        item_id: messageId,
-        output_index: 0,
-        content_index: 0,
-        delta: value.text,
-      });
-    };
-    const unsubscribe = this.runtime.observability.subscribe(emitEvent);
-    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) emitEvent(event);
+    const reply = new RunText(run.id, (delta) => emit("response.output_text.delta", {
+      item_id: messageId,
+      output_index: 0,
+      content_index: 0,
+      delta,
+    }));
+    const unsubscribe = this.runtime.observability.subscribe(reply.take);
+    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) reply.take(event);
     try {
       const completed = await this.runtime.waitForRun<FoundryResult>(run.id, { timeoutMs: run.timeoutMs });
       if (!completed) throw new Error("Foundry did not complete the response request.");
-      const output = openAiOutput(completed.output?.value);
-      if (!text && output) {
-        text = output;
-        emit("response.output_text.delta", {
-          item_id: messageId,
-          output_index: 0,
-          content_index: 0,
-          delta: output,
-        });
-      }
+      reply.end(openAiOutput(completed.output?.value));
+      const { text } = reply;
       emit("response.output_text.done", {
         item_id: messageId,
         output_index: 0,

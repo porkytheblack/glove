@@ -111,11 +111,22 @@ export function replyPieces(message: Pick<Message, "text" | "reply_parts">): Arr
 /**
  * A reply as people read it: its text without the parts that something else
  * stands in for. `replace` puts text where such a part was, such as its link
- * for a place that can't draw it. Works on a saved message and on the message
- * a request returns.
+ * for a place that can't draw it. That never runs into what stands next to it:
+ * where they would touch, a line break goes between. Works on a saved message
+ * and on the message a request returns.
  */
 export function replyText(message: Pick<Message, "text" | "reply_parts">, replace?: (part: ReplyPart) => string | undefined): string {
-  return replyPieces(message).map((piece) => typeof piece === "string" ? piece : replace?.(piece) ?? "").join("");
+  let text = "";
+  let put = false;
+  for (const piece of replyPieces(message)) {
+    const own = typeof piece === "string";
+    const next = own ? piece : replace?.(piece);
+    if (!next) continue;
+    if ((put || !own) && text.at(-1)?.trim() && next[0]!.trim()) text += "\n";
+    text += next;
+    put = !own;
+  }
+  return text;
 }
 
 /** The message a host is handed: only the text people read, with each part marked at the place it left. */

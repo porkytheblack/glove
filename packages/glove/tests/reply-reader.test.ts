@@ -337,7 +337,9 @@ test("two readers each take out their own, in places of the text as written", as
   const reply = await final("Hi");
   assert.equal(reply.text, "abcd");
   assert.equal(heard(), "abcd");
-  assert.equal(replyText(reply, (part) => `<${part.id}>`), "a<one-1>b<two-1>c<two-2><one-2>d");
+  // What is put in runs into nothing, not into another part's either.
+  assert.equal(replyText(reply, (part) => `<${part.id}>`), "a\n<one-1>\nb\n<two-1>\nc\n<two-2>\n<one-2>\nd");
+  assert.equal(replyText(reply, (part) => part.id === "one-1" ? " and " : undefined), "a and bcd");
   const saved = (await store.getMessages())[1]!;
   assert.deepEqual(saved.reply_parts!.map((part) => saved.text.slice(part.start, part.end)), ["[[1]]", "[[4]]", "{{2}}", "{{3}}"]);
 });

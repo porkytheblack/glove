@@ -161,6 +161,13 @@ export class ConsoleSubscriber implements ContinuumSubscriber {
         process.stdout.write("\n");
         return;
       }
+      case "terminal_opened": {
+        const data = envelope.data as { url: string };
+        console.log(
+          `${this.prefix} [${envelope.agentName}] terminal: ${data.url}`,
+        );
+        return;
+      }
     }
   }
 }

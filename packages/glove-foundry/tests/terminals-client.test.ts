@@ -154,6 +154,36 @@ test("the client's terminals do what the runtime's own do", { timeout: 90_000 },
   });
 });
 
+test("a program that reads only text gets a terminal's link", { timeout: 90_000 }, async () => {
+  await withShop(async ({ start }) => {
+    const runtime = await start();
+    await hire(runtime, "ann");
+    const { url, close } = await serve(runtime);
+    /** A streamed reply, put together again. */
+    const read = async (path: string, body: object, piece: (data: any) => string | undefined) => {
+      const response = await fetch(`${url}/v1/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "ann", stream: true, ...body }) });
+      const sent = [...(await response.text()).matchAll(/^data: (\{.*\})$/gm)].map(([, data]) => JSON.parse(data!));
+      return sent.map(piece).join("");
+    };
+    try {
+      // A model that writes bit by bit, and one that gives its reply whole.
+      for (const how of ["stream", "say"]) {
+        const message = `[[${how} Two are left.\n<terminal>\n${RECEIPT.trim()}\n</terminal>\nTell me by noon.]]`;
+        for (const ask of [
+          () => read("chat/completions", { messages: [{ role: "user", content: message }] }, (data) => data.choices[0].delta.content),
+          () => read("responses", { input: message }, (data) => data.type === "response.output_text.delta" ? data.delta : undefined),
+        ]) {
+          const text = await ask();
+          const [newest] = await runtime.terminals.list({ agentId: "ann" });
+          assert.deepEqual(text.split("\n").filter(Boolean).sort(), ["Tell me by noon.", "Two are left.", newest!.url].sort(), `${how}: ${text}`);
+        }
+      }
+    } finally {
+      await close();
+    }
+  });
+});
+
 test("an application shows its agents' caches and changes them over HTTP", { timeout: 90_000 }, async () => {
   await withShop(async ({ start }) => {
     const runtime = await start();
