@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { createExclusiveFile } from "./exclusive-file.js";
 import { waitWithin } from "./run-deadline.js";
 import {
   DisplayManager,
@@ -153,10 +154,9 @@ async function writeResolution(
 ): Promise<ApprovalResolutionRecord> {
   const resolution = Object.freeze({ id, status, resolvedAt: new Date().toISOString() });
   try {
-    await writeFile(
+    await createExclusiveFile(
       approvalPath(directory, id, RESOLUTION_SUFFIX),
       `${JSON.stringify(resolution)}\n`,
-      { encoding: "utf8", flag: "wx", mode: 0o600 },
     );
     return resolution;
   } catch (cause) {
@@ -208,10 +208,9 @@ export async function createFoundryApproval(
     requestedAt: requestedAt.toISOString(),
     expiresAt: new Date(requestedAt.getTime() + timeoutMs).toISOString(),
   });
-  await writeFile(
+  await createExclusiveFile(
     approvalPath(directory, request.id, REQUEST_SUFFIX),
     `${JSON.stringify(request)}\n`,
-    { encoding: "utf8", flag: "wx", mode: 0o600 },
   );
   return Object.freeze({ ...request, status: "pending" });
 }
@@ -293,10 +292,9 @@ export async function readFoundryApprovalResolution(
  */
 export async function markFoundryApprovalSuspended(directory: string, id: string): Promise<boolean> {
   try {
-    await writeFile(
+    await createExclusiveFile(
       approvalPath(directory, id, SUSPENDED_SUFFIX),
       `${JSON.stringify({ id, suspendedAt: new Date().toISOString() })}\n`,
-      { encoding: "utf8", flag: "wx", mode: 0o600 },
     );
     return true;
   } catch (cause) {
