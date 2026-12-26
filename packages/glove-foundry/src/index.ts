@@ -516,3 +516,5 @@ export type { FoundryCause, FoundryChain } from "./chain.js";
 // What an application needs in its own file, beside FileFoundryDataAdapter.
 export { FileCacheStore } from "glove-caches/file";
 export { FileTemplateStore, FileTerminalFiles } from "glove-terminals/file";
+// What a data adapter of one's own has to know of the terminals it keeps.
+export { hasWork as terminalHasWork, type StoredTerminal, type TerminalFilter } from "glove-terminals";

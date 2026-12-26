@@ -8,4 +8,5 @@ export default defineAgent({
   systemPrompt: "Answer briefly.",
   model: () => new EchoModel(),
   store: ({ conversationId }) => new PostgresStore(pool, conversationId),
+  terminals: true,
 });

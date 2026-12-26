@@ -16,7 +16,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const database = await startDatabase();
 if (database) process.env.DATABASE_URL = database.url;
 const pools: pg.Pool[] = [];
+const runtimes: FoundryRuntime[] = [];
 after(async () => {
+  await Promise.all(runtimes.map((runtime) => runtime.stop()));
   await Promise.all(pools.map((pool) => pool.end()));
   await database?.stop();
 });
@@ -31,7 +33,7 @@ async function eventually<T>(read: () => Promise<T | undefined | null | false>, 
   }
 }
 
-test("runtime data, transcripts, the event journal and schedule occurrences survive a restart on PostgreSQL",
+test("runtime data, transcripts, the event journal, terminals and schedule occurrences survive a restart on PostgreSQL",
   { skip: database ? false : "PostgreSQL is not available: set DATABASE_URL or install initdb", timeout: 180_000 }, async () => {
     const { migrate, PostgresFoundryDataAdapter } = await import("../src/postgres-data.js");
     const { PostgresStore } = await import("../src/postgres-store.js");
@@ -47,10 +49,11 @@ test("runtime data, transcripts, the event journal and schedule occurrences surv
       const data = new PostgresFoundryDataAdapter({ pool: own });
       const runtime = new FoundryRuntime({
         rootDir: root, agents,
-        application: defineApplication({ name: "Foundry on PostgreSQL", data }),
+        application: defineApplication({ name: "Foundry on PostgreSQL", data, terminals: { url: ({ token }) => `https://app.example.com/t/${token}` } }),
         applicationFilePath: resolve(root, "foundry.application.ts"),
         config: { execution: { pollIntervalMs: 10, idlePollIntervalMs: 10 } },
       });
+      runtimes.push(runtime);
       await runtime.start();
       return { runtime, data };
     };
@@ -64,6 +67,15 @@ test("runtime data, transcripts, the event journal and schedule occurrences surv
     await first.runtime.emitEvent({ agentId: agent.id, conversationId: conversation.id },
       { id: "notice_1", source: "acme:notices", content: "a durable notice" }, { whenIdle: "wake" });
     await eventually(async () => (await Effect.runPromise(first.data.listEvents())).find((record) => record.event.id === "notice_1")?.status === "acknowledged", "the event acknowledgement");
+
+    // The model repeats what it was told, so this is a terminal that the agent writes in its reply.
+    const asking = await first.runtime.request("assistant", {
+      agentId: agent.id, conversationId: conversation.id, workspaceId: "acme",
+      message: "two buses\n<terminal>\ntitle: Which bus?\ntabs:\n  - {id: bus, label: Bus, buttons: [{id: early, label: The early one, value: KQ-0630}]}\n</terminal>",
+    });
+    assert.equal((await first.runtime.waitForRun(asking.id, { timeoutMs: 30_000 }))?.status, "completed");
+    const [asked] = await first.runtime.terminals.list({ agentId: agent.id });
+    assert.equal(asked?.status, "open");
 
     // An hourly schedule whose cursor is already due: it fires on this runtime.
     const due = new Date(Date.now() - 60_000).toISOString();
@@ -92,5 +104,13 @@ test("runtime data, transcripts, the event journal and schedule occurrences surv
     assert.ok(transcript.includes("hello from the second runtime"));
     assert.ok(transcript.some((text) => /a durable notice/.test(text)), "the event reached the transcript");
     assert.ok(transcript.some((text) => /hourly check/.test(text)), "the occurrence's run wrote to the same transcript");
+
+    // Answered after the restart, and the conversation that opened it hears of it.
+    const reply = await second.runtime.terminals.act(asked.id, {
+      key: "press-1", revision: asked.revision, acts: [{ act: "tap", tab: "bus", button: "early" }],
+    }, { access: "full", by: { id: "acme", outside: false } });
+    assert.equal(reply.outcome, "answered");
+    await eventually(async () => (await new PostgresStore(pool, conversation.id).getMessages()).some(({ text }) => text.includes("KQ-0630") && text.includes("The early one") && !text.includes("<terminal>")), "the answer in the transcript");
+    assert.equal((await second.runtime.terminals.get(asked.id))?.status, "resolved");
     await second.runtime.stop();
   });

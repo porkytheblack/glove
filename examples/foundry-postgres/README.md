@@ -4,7 +4,7 @@ A reference implementation of Glove Foundry persistence on PostgreSQL:
 
 - `src/postgres-data.ts`: a complete `FoundryDataAdapter`, including the optional
   methods that make the event journal, pending inbound events, approvals,
-  schedule occurrences and event delivery receipts durable.
+  terminals, schedule occurrences and event delivery receipts durable.
 - `src/postgres-store.ts`: a Glove `StoreAdapter` for conversation transcripts.
 - `src/schema.sql`: the tables, indexes and constraints. The constraints are
   where the atomic guarantees come from.
@@ -31,7 +31,7 @@ What they check:
 - **`tests/data-adapter.test.ts`, the adapter contract.**
   - Documents round-trip exactly, key order included.
   - Provisioning and every claim are atomic under concurrent connections.
-  - Compare-and-set lets exactly one writer win.
+  - Compare-and-set lets exactly one writer win, so an answer on a terminal counts once.
   - Inbound claims complete and release correctly.
   - Occurrences and receipts filter and order as Foundry reads them.
   - Purging an archived worker is transactional.

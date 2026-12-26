@@ -14,6 +14,7 @@ import {
   type FoundryEventReceipt,
   type FoundryEventRecord,
   type FoundryScheduleOccurrence,
+  type StoredTerminal,
 } from "glove-foundry";
 import { migrate, PostgresFoundryDataAdapter } from "../src/postgres-data.js";
 import { PostgresStore } from "../src/postgres-store.js";
@@ -36,6 +37,11 @@ after(async () => {
 
 const skip = () => (database ? false : "PostgreSQL is not available: set DATABASE_URL or install initdb");
 const now = () => new Date().toISOString();
+/** A terminal as `glove-terminals` keeps one. */
+const terminal = (id: string, agent: string, more: Partial<StoredTerminal> = {}): StoredTerminal => ({
+  id, token: `token-of-${id}`, agent, document: { title: "Which bus?" }, state: {}, answers: [], status: "open", revision: 1,
+  created_at: now(), updated_at: now(), expires_at: "2027-01-01T00:00:00.000Z", ...more,
+} as unknown as StoredTerminal);
 
 test("documents round-trip exactly, key order included", { skip: skip() }, async () => {
   const data = adapter();
@@ -84,6 +90,33 @@ test("every claim is insert-if-absent under concurrency", { skip: skip() }, asyn
     id: "event_1", eventId: "e1", agentId: agent.id, conversationId: "c1", workspaceId: "w1", status: "queued", createdAt: now(), updatedAt: now(),
   };
   assert.equal(wins(await many(() => adapter().claimEventReceipt(receipt))), 1);
+
+  assert.equal(wins(await many(() => adapter().claimTerminal(terminal("terminal_claims", agent.id)))), 1);
+});
+
+test("of several people who answer a terminal at once, one is first", { skip: skip() }, async () => {
+  const open = terminal("terminal_answered", "agent_bus");
+  await runs(adapter().claimTerminal(open));
+  const results = await Promise.all(Array.from({ length: 8 }, (_, index) => runs(adapter().replaceTerminal(
+    { ...open, revision: 2, status: "resolved", template: `answer_${index}` }, open.revision))));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await runs(adapter().getTerminal(open.id)))?.template, `answer_${results.indexOf(true)}`);
+  assert.equal(await runs(adapter().replaceTerminal(terminal("terminal_unknown", "agent_bus", { revision: 2 }), 1)), false);
+});
+
+test("terminals are listed by agent, by status, and by what is still to be done", { skip: skip() }, async () => {
+  const data = adapter();
+  const at = now();
+  await runs(data.claimTerminal(terminal("terminal_a", "agent_list")));
+  await runs(data.claimTerminal(terminal("terminal_b", "agent_list", { status: "resolved", wake: { state: "pending", at, attempts: 0 } })));
+  await runs(data.claimTerminal(terminal("terminal_c", "agent_list", { status: "resolved", wake: { state: "done", at, attempts: 1 } })));
+  const ids = async (filter: Parameters<typeof data.listTerminals>[0]) => (await runs(data.listTerminals({ agent: "agent_list", ...filter }))).map(({ id }) => id);
+  assert.deepEqual(await ids({}), ["terminal_a", "terminal_b", "terminal_c"]);
+  assert.deepEqual(await ids({ status: "resolved" }), ["terminal_b", "terminal_c"]);
+  assert.deepEqual(await ids({ work: true }), ["terminal_b"], "somebody answered, and the agent wasn't told yet");
+  await runs(data.replaceTerminal(terminal("terminal_b", "agent_list", { status: "resolved", revision: 2, wake: { state: "done", at, attempts: 1 } }), 1));
+  assert.deepEqual(await ids({ work: true }), []);
+  assert.deepEqual(await runs(data.listTerminals({ agent: "agent_nobody" })), []);
 });
 
 test("compare-and-set lets exactly one writer advance a workspace entry", { skip: skip() }, async () => {
@@ -135,10 +168,12 @@ test("purging an archived worker removes what it owns in one transaction and kee
   await runs(data.putConversation(conversation));
   await runs(data.putTask({ id: "task_purge", workspaceId: "w3", conversationId: conversation.id, title: "t", status: "open", createdAt: now(), updatedAt: now() }));
   await runs(data.putTask({ id: "task_keep", workspaceId: "w3", title: "keep", status: "open", createdAt: now(), updatedAt: now() }));
+  await runs(data.claimTerminal(terminal("terminal_purge", worker.id)));
   await runs(data.purgeAgentData!(worker.id));
   assert.equal((await runs(data.getAgent(worker.id)))?.durableSubagent?.status, "purged");
   assert.deepEqual(await runs(data.listConversations(worker.id)), []);
   assert.deepEqual((await runs(data.listTasks("w3"))).map((task) => task.id), ["task_keep"]);
+  assert.equal(await runs(data.getTerminal("terminal_purge")), null);
   const live = createAgentInstance("assistant", { id: "agent_live", workspaceId: "w3" });
   await runs(data.putAgent(live));
   await assert.rejects(runs(data.purgeAgentData!(live.id)), /archived/);

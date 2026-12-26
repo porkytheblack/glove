@@ -238,7 +238,7 @@ export interface FoundryDataAdapter {
    * compare-and-set: the new version takes the place of the stored one only
    * while that is still at `revision`. That is what makes an answer count
    * once. `listTerminals` filters by `agent` and `status`, and with
-   * `work: true` gives those `hasWork` of `glove-terminals` is true for.
+   * `work: true` gives those that `terminalHasWork` is true for.
    */
   claimTerminal?(terminal: StoredTerminal): Effect.Effect<boolean, unknown, never>;
   getTerminal?(id: string): Effect.Effect<StoredTerminal | null, unknown, never>;
