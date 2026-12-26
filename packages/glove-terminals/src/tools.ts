@@ -55,7 +55,8 @@ export function terminalTools(options: TerminalToolsOptions): GloveFoldArgs<unkn
     const reply = await terminals.open({ document });
     if (!reply.ok) return refused(refusedNote(reply, false));
     await options.opened(reply.terminal, reply.url);
-    return said(openedNote(reply));
+    // For whoever draws the conversation again. The model reads the note only.
+    return { ...said(openedNote(reply)), renderData: { terminal: { id: reply.terminal.id, url: reply.url } } };
   };
 
   /** Do something with a terminal of this agent's. */

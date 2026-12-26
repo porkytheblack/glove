@@ -4,7 +4,7 @@ export * from "./display-manager"
 export * from "./extensions"
 export * from "./glove"
 export * from "./events"
-export { readableReply, replyText } from "./reply"
+export { readableReply, replyPieces, replyText } from "./reply"
 export type {
   ReplyEvent,
   ReplyOutput,

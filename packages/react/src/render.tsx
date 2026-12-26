@@ -13,6 +13,7 @@ import type {
   TimelineEntry,
   MessageRenderProps,
   ToolStatusRenderProps,
+  TerminalRenderProps,
   StreamingRenderProps,
   InputRenderProps,
   SlotContainerRenderProps,
@@ -55,6 +56,9 @@ export interface RenderProps {
 
   /** Render a tool status pill (optional — hidden by default) */
   renderToolStatus?: (props: ToolStatusRenderProps) => ReactNode;
+
+  /** Render a terminal the agent opened, or is still writing. Default: its link. */
+  renderTerminal?: (props: TerminalRenderProps) => ReactNode;
 
   /** Render the streaming text buffer */
   renderStreaming?: (props: StreamingRenderProps) => ReactNode;
@@ -209,6 +213,15 @@ function DefaultToolStatus(_props: ToolStatusRenderProps): ReactNode {
   return null;
 }
 
+function DefaultTerminal({ entry }: TerminalRenderProps): ReactNode {
+  if (!entry.url) return null;
+  return (
+    <div data-glove-role="terminal">
+      <a href={entry.url} target="_blank" rel="noreferrer">{entry.url}</a>
+    </div>
+  );
+}
+
 function DefaultInput({ send, busy }: InputRenderProps): ReactNode {
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -255,6 +268,7 @@ export function Render({
   strategy = "interleaved",
   renderMessage,
   renderToolStatus,
+  renderTerminal,
   renderStreaming,
   renderInput,
   renderSlotContainer,
@@ -292,6 +306,7 @@ export function Render({
 
   const Message = renderMessage ?? DefaultMessage;
   const ToolStatus = renderToolStatus ?? DefaultToolStatus;
+  const Terminal = renderTerminal ?? DefaultTerminal;
   const Streaming = renderStreaming ?? DefaultStreaming;
   const Input = renderInput ?? DefaultInput;
   const Transcript = renderTranscript ?? DefaultTranscript;
@@ -353,6 +368,14 @@ export function Render({
                     hasSlot: toolHasSlot(entry.id),
                   })}
                   {toolResult}
+                </Fragment>
+              );
+            }
+
+            if (entry.kind === "terminal") {
+              return (
+                <Fragment key={`terminal-${entry.id ?? item.index}`}>
+                  {Terminal({ entry, index: item.index })}
                 </Fragment>
               );
             }

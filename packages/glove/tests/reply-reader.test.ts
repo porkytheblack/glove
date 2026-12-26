@@ -6,6 +6,7 @@ import {
   ToolPermissionDeferred,
   isTurnSuspended,
   readableReply,
+  replyPieces,
   replyText,
   type GloveFoldArgs,
   type Message,
@@ -156,6 +157,10 @@ test("subscribers get the reply without what a reader took out, and history keep
   assert.equal(saved!.text, "Here you go. [[secret]] That is all.");
   assert.deepEqual(saved!.reply_parts!.map(({ kind, start, end, id }) => ({ kind, start, end, id })), [{ kind: "aside", start: 13, end: 23, id: "aside-1" }]);
   assert.equal(replyText(saved!), "Here you go.  That is all.");
+  // Both can be drawn: the message as it is kept, and the one the host was handed.
+  for (const message of [saved!, reply]) {
+    assert.deepEqual(replyPieces(message).map((piece) => typeof piece === "string" ? piece : { id: piece.id }), ["Here you go. ", { id: "aside-1" }, " That is all."]);
+  }
   assert.equal(note!.framework_context, "event");
   assert.match(note!.text, /source="glove" kind="aside"[^>]*>\nKept \[\[secret\]\]/);
 });

@@ -95,6 +95,19 @@ function inOrder(parts: ReadonlyArray<ReplyPart> | undefined): ReplyPart[] {
   return kept;
 }
 
+/** A reply in the order it is read: its text, and between it the parts that something else stands in for. For whoever draws a conversation. */
+export function replyPieces(message: Pick<Message, "text" | "reply_parts">): Array<string | ReplyPart> {
+  const text = message.text ?? "";
+  const pieces: Array<string | ReplyPart> = [];
+  let at = 0;
+  for (const part of inOrder(message.reply_parts)) {
+    pieces.push(text.slice(at, part.start), part);
+    at = part.end;
+  }
+  pieces.push(text.slice(at));
+  return pieces.filter((piece) => piece !== "");
+}
+
 /**
  * A reply as people read it: its text without the parts that something else
  * stands in for. `replace` puts text where such a part was, such as its link
@@ -102,15 +115,7 @@ function inOrder(parts: ReadonlyArray<ReplyPart> | undefined): ReplyPart[] {
  * a request returns.
  */
 export function replyText(message: Pick<Message, "text" | "reply_parts">, replace?: (part: ReplyPart) => string | undefined): string {
-  const parts = inOrder(message.reply_parts);
-  if (!parts.length) return message.text;
-  let text = "";
-  let at = 0;
-  for (const part of parts) {
-    text += message.text.slice(at, part.start) + (replace?.(part) ?? "");
-    at = Math.max(at, part.end);
-  }
-  return text + message.text.slice(at);
+  return replyPieces(message).map((piece) => typeof piece === "string" ? piece : replace?.(piece) ?? "").join("");
 }
 
 /** The message a host is handed: only the text people read, with each part marked at the place it left. */

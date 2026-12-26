@@ -231,7 +231,7 @@ function createOpenAIHandler(
           if (reasoningDelta) {
             reasoningText += reasoningDelta;
             if (reasoning.includeInText) {
-              send({ type: "text_delta", text: reasoningDelta });
+              send({ type: "text_delta", text: reasoningDelta, reasoning: true });
             }
           }
         }
@@ -505,7 +505,7 @@ function createMimoHandler(
         if (delta?.reasoning_content) {
           reasoningText += delta.reasoning_content;
           if (includeReasoningInText) {
-            send({ type: "text_delta", text: delta.reasoning_content });
+            send({ type: "text_delta", text: delta.reasoning_content, reasoning: true });
           }
         }
 

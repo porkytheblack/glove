@@ -383,6 +383,8 @@ describe("the tools", () => {
     assert.equal(opened.status, "success");
     const [, id, url] = /Its id is (\S+) and its link is (\S+)\. You are told when it is answered\.\nLeft out:\n- tabs\[0\]\.icon: /.exec(opened.data as string)!;
     assert.deepEqual(run.of("terminal_opened"), [{ id, url }]);
+    // The call says where the terminal is, for whoever draws the conversation later.
+    assert.deepEqual(opened.renderData, { terminal: { id, url } });
 
     assert.match((await use(run, "update", { terminal: id!, change: { tabs: [{ id: "early", summary: "Direct" }] } })).data as string, /^The terminal "Which bus\?" \(trm_[\w-]+\) is changed/);
     assert.match((await use(run, "update", { terminal: id!, change: { tabs: null } })).message!, /^Nothing was changed\. What is wrong:\n- /);

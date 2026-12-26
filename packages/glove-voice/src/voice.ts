@@ -1036,6 +1036,8 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
     // ── Subscriber: text_delta → SentenceBuffer → TTS ────────────────────────
 
     let compacting = false;
+    // The reply being written, and where it begins in the transcript.
+    let reply: { request_id?: string; start: number } = { start: 0 };
 
     const subscriber: SubscriberAdapter = {
       record: async (event_type, data) => {
@@ -1054,6 +1056,9 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
           // Don't narrate the compaction summary
           if (compacting) return;
           const e = data as SubscriberEventDataMap["text_delta"];
+          // What the model thinks isn't said to the person.
+          if (e.reasoning) return;
+          if (e.request_id !== reply.request_id) reply = { request_id: e.request_id, start: stream.responseText.length };
           stream.responseText += e.text;
 
           // Open TTS lazily on first text — avoids opening for tool-only responses
@@ -1070,9 +1075,9 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
           // The reply comes again from its start. What was sent to TTS is
           // spoken; the unfinished sentence and the transcript start over.
           if (compacting) return;
-          const { discarded_text } = data as SubscriberEventDataMap["model_request_retry"];
+          const { request_id } = data as SubscriberEventDataMap["model_request_retry"];
           buffer.reset();
-          stream.responseText = stream.responseText.slice(0, stream.responseText.length - discarded_text.length);
+          if (reply.request_id === request_id) stream.responseText = stream.responseText.slice(0, reply.start);
         } else if (event_type === "model_response_complete") {
           // End of one model response. Flush any partial sentence, close this
           // TTS session, and null out so the next text_delta opens a fresh one.

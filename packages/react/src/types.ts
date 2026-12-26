@@ -22,9 +22,23 @@ export type TimelineEntry =
       status: "running" | "success" | "error" | "aborted";
       output?: string;
       renderData?: unknown;
+    }
+  | {
+      /**
+       * A terminal (glove-terminals): a small screen to look at, fill in and
+       * answer. It stands where the agent wrote it in its reply, or after the
+       * call that opened it.
+       */
+      kind: "terminal";
+      /** What can be drawn while the agent still writes it. Nothing on it can be pressed yet. */
+      draft?: unknown;
+      /** Set once it is open. */
+      id?: string;
+      url?: string;
     };
 
 export type ToolEntry = Extract<TimelineEntry, { kind: "tool" }>;
+export type TerminalEntry = Extract<TimelineEntry, { kind: "terminal" }>;
 
 // ─── Agent state ─────────────────────────────────────────────────────────────
 
@@ -89,6 +103,11 @@ export interface ToolStatusRenderProps {
   entry: ToolEntry;
   index: number;
   hasSlot: boolean;
+}
+
+export interface TerminalRenderProps {
+  entry: TerminalEntry;
+  index: number;
 }
 
 export interface StreamingRenderProps {

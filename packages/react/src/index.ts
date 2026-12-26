@@ -21,6 +21,7 @@ export { parseSSEStream } from "./sse";
 export type {
   TimelineEntry,
   ToolEntry,
+  TerminalEntry,
   GloveState,
   GloveStats,
   ToolConfig,
@@ -46,6 +47,7 @@ export type {
   RenderStrategy,
   MessageRenderProps,
   ToolStatusRenderProps,
+  TerminalRenderProps,
   StreamingRenderProps,
   InputRenderProps,
   SlotContainerRenderProps,

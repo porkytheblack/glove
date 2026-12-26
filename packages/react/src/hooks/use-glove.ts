@@ -13,6 +13,7 @@ import type {
   ToolCallIdAdapter,
 } from "glove-core/core";
 import { isDeferredToolResultsMessage } from "glove-core/core";
+import { replyPieces } from "glove-core/reply";
 import { Glove } from "glove-core/glove";
 import { DisplayManager } from "glove-core/display-manager";
 import type {
@@ -21,6 +22,7 @@ import type {
   CompactionConfig,
   SlotRenderProps,
   ToolResultRenderProps,
+  TerminalEntry,
   TimelineEntry,
   ToolEntry,
   EnhancedSlot,
@@ -154,6 +156,8 @@ export class ReactSubscriber implements SubscriberAdapter {
   private streamBuffer = "";
   /** What the last model request's reply put on the timeline, in case it has to be taken back. */
   private reply: { request_id?: string; entries: TimelineEntry[] } = { entries: [] };
+  /** Terminals the agent is writing, by their draft. */
+  private readonly drafts = new Map<string, TerminalEntry>();
   /** The model is writing a compaction summary, which is no reply to the person. */
   private compacting = false;
   private toolIdCounter = 0;
@@ -187,6 +191,13 @@ export class ReactSubscriber implements SubscriberAdapter {
   private addToTimeline(...entries: TimelineEntry[]): void {
     this.reply.entries.push(...entries);
     this.setState((s) => ({ ...s, streamingText: "", timeline: [...s.timeline, ...entries] }));
+  }
+
+  /** Put `next` where an entry stands, or take the entry away. */
+  private replace(entry: TimelineEntry, next?: TimelineEntry): void {
+    const swap = (entries: TimelineEntry[]) => entries.flatMap((one) => one !== entry ? [one] : next ? [next] : []);
+    this.reply.entries = swap(this.reply.entries);
+    this.setState((s) => ({ ...s, timeline: swap(s.timeline) }));
   }
 
   /** A request's events carry its id: the first of a new one starts a new reply. */
@@ -242,6 +253,37 @@ export class ReactSubscriber implements SubscriberAdapter {
           input: e.input,
           status: "running",
         });
+        break;
+      }
+
+      case "terminal_draft": {
+        const { draft, document, request_id } = d as SubscriberEventDataMap["terminal_draft"];
+        const drawn = this.drafts.get(draft);
+        const entry: TerminalEntry = { kind: "terminal", draft: document };
+        this.drafts.set(draft, entry);
+        if (drawn) { this.replace(drawn, entry); break; }
+        this.replyTo(request_id);
+        // What the agent wrote before it stands before it.
+        this.flushStreamToTimeline();
+        this.addToTimeline(entry);
+        break;
+      }
+
+      case "terminal_opened": {
+        const { draft = "", id, url } = d as SubscriberEventDataMap["terminal_opened"];
+        const drawn = this.drafts.get(draft);
+        this.drafts.delete(draft);
+        const entry: TerminalEntry = { kind: "terminal", id, url };
+        if (drawn) this.replace(drawn, entry);
+        else this.setState((s) => ({ ...s, timeline: [...s.timeline, entry] }));
+        break;
+      }
+
+      case "terminal_dropped": {
+        const { draft } = d as SubscriberEventDataMap["terminal_dropped"];
+        const drawn = this.drafts.get(draft);
+        this.drafts.delete(draft);
+        if (drawn) this.replace(drawn);
         break;
       }
 
@@ -316,7 +358,7 @@ export class ReactSubscriber implements SubscriberAdapter {
         const e = d as SubscriberEventDataMap["model_response_complete"];
         if (!this.compacting) {
           this.replyTo(e.request_id);
-          if (event_type === "model_response" && !this.streamBuffer && !this.reply.entries.length) {
+          if (event_type === "model_response" && !this.streamBuffer && this.reply.entries.every((entry) => entry.kind === "terminal")) {
             // A model that answers whole streamed nothing: its reply is all here.
             this.streamBuffer = e.text;
             this.flushStreamToTimeline();
@@ -392,6 +434,22 @@ function isFrameworkInput(msg: Message): boolean {
   return SAVED_CONTEXT.test(msg.text) || (msg.text.startsWith(`${EVENTS_OPEN}\n`) && msg.text.endsWith("\n</events>"));
 }
 
+/** A saved reply as it looked when it was written: its text, with each terminal where it stood. */
+function replyEntries(msg: Message): TimelineEntry[] {
+  if (!msg.reply_parts?.length) return msg.text ? [{ kind: "agent_text", text: msg.text }] : [];
+  return replyPieces(msg).flatMap((piece): TimelineEntry[] => {
+    if (typeof piece === "string") return piece.trim() ? [{ kind: "agent_text", text: piece.trim() }] : [];
+    // One that was refused or cut off never opened, and nothing stands there.
+    return piece.kind === "terminal" && piece.id && piece.url ? [{ kind: "terminal", id: piece.id, url: piece.url }] : [];
+  });
+}
+
+/** The terminal a tool call opened, which its result keeps for whoever draws the conversation. */
+function openedBy(call: { tool_name: string }, renderData: unknown): TimelineEntry[] {
+  const { id, url } = (renderData as { terminal?: { id?: unknown; url?: unknown } } | undefined)?.terminal ?? {};
+  return call.tool_name.startsWith("glove_terminal_") && typeof id === "string" && typeof url === "string" ? [{ kind: "terminal", id, url }] : [];
+}
+
 /**
  * Converts stored messages into timeline entries for hydrating the UI on reload.
  * Matches tool_calls with their tool_results to reconstruct completed tool entries
@@ -447,9 +505,7 @@ export function messagesToTimeline(messages: Message[]): TimelineEntry[] {
       });
     } else if (msg.sender === "agent") {
       // Agent text (before any tool calls)
-      if (msg.text) {
-        timeline.push({ kind: "agent_text", text: msg.text });
-      }
+      timeline.push(...replyEntries(msg));
 
       // Tool calls
       if (msg.tool_calls) {
@@ -473,7 +529,7 @@ export function messagesToTimeline(messages: Message[]): TimelineEntry[] {
               ? { renderData: result.renderData }
               : {}),
           };
-          timeline.push(entry);
+          timeline.push(entry, ...openedBy(tc, result?.renderData));
         }
       }
     }
