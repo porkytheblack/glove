@@ -10,7 +10,7 @@ import { composePlaybook, composedPlaybookRevision, materializeComposedPlaybook,
 import type { AgentInstance, CreateAgentInstanceOptions, FoundryRequest } from "../src/primitives.js";
 import { FoundryRuntime, type FoundryRun } from "../src/runtime.js";
 import type { FoundryTerminal } from "../src/terminals.js";
-import { paymentsApp, paymentsRoute, shopApplication } from "./fixtures/shop.js";
+import { messagesRoute, paymentsApp, paymentsRoute, shopApplication } from "./fixtures/shop.js";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
@@ -54,6 +54,7 @@ export async function withShop(work: (shop: Shop) => Promise<void>): Promise<voi
           config: { execution: { pollIntervalMs: 10, idlePollIntervalMs: 10, maxConcurrent: 4 } },
         });
         await runtime.putRoute(paymentsRoute);
+        await runtime.putRoute(messagesRoute);
         await runtime.start();
         running.push(runtime);
         return runtime;

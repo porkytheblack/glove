@@ -9,13 +9,19 @@ import { defineConnection } from "../../src/connection.js";
 import { FileFoundryDataAdapter } from "../../src/file-data.js";
 import { defineTransmission, defineTransmissionEvent } from "../../src/integration.js";
 
-// A small shop: its application, and the one channel by which payments come in.
-// The runtime, the daemon and every run each make the application themselves.
+// A small shop: its application, and what comes in, which is payments and
+// messages. The runtime, the daemon and every run each make the application
+// themselves.
+
+/** Whose number it is. The shop keeps nobody's but these. */
+export const numbers = { "+351 910 000 001": "acme", "+351 910 000 002": "usr_omar" } as const;
+
 export const shopApplication = (directory: string) => defineApplication({
   name: "Shop",
   data: new FileFoundryDataAdapter({ file: join(directory, "foundry.json") }),
   // Everybody in a workspace works for the same person, unless their context says for whom.
   owner: ({ context, workspaceId }) => typeof context.owner === "string" ? context.owner : workspaceId,
+  sender: ({ event }) => numbers[(event as { readonly from?: keyof typeof numbers }).from!],
   terminals: { url: ({ token }) => `https://go.example.com/t/${token}`, files: new FileTerminalFiles({ directory: join(directory, "files") }) },
   caches: new FileCacheStore({ directory: join(directory, "caches") }),
   approvals: { waitMs: 300 },
@@ -35,19 +41,41 @@ export const payments = defineTransmission({
   },
 });
 
+export const messageReceived = defineTransmissionEvent({ id: "message", direction: "inbound" });
+
+export const messages = defineTransmission({
+  id: "messages",
+  name: "Messages",
+  description: "What people write to the shop's number",
+  events: [messageReceived],
+  inbound: {
+    config: Schema.Struct({}),
+    event: Schema.Struct({ from: Schema.String, text: Schema.String }),
+    classify: () => Effect.succeed(messageReceived),
+  },
+});
+
 export const paymentsApp = defineAgentApplication({
   id: "payments-app",
-  description: "Payments",
-  inbound: [payments],
+  description: "Payments and messages",
+  inbound: [payments, messages],
   connections: [defineConnection({
     id: "payments-listener",
     description: "Listener",
-    transmissions: [payments],
+    transmissions: [payments, messages],
     connect: (context) => Effect.gen(function* () {
       yield* context.ready();
       yield* Effect.never;
     }),
   })],
+});
+
+export const messagesRoute = defineInboundRoute({
+  id: "messages-inbound",
+  transmission: messages,
+  visibility: "workspace",
+  enabled: true,
+  config: {},
 });
 
 export const paymentsRoute = defineInboundRoute({

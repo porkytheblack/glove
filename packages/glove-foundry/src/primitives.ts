@@ -323,13 +323,27 @@ export interface FoundryRequest {
     readonly occurrenceId?: string;
     /** For an activation: the time the schedule meant, whenever the run actually starts. */
     readonly scheduledFor?: string;
+    /** Who wrote it, in the application's own ids, where the application says so. */
+    readonly sender?: string;
     /**
-     * Somebody other than the person the agent works for answered a terminal,
-     * and that led to this run. What the person allowed before doesn't cover
-     * it: they are asked again.
+     * Somebody other than the person the agent works for wrote this, or
+     * answered a terminal that led to it. What the person allowed before
+     * doesn't cover it: they are asked again.
      */
     readonly outside?: boolean;
   };
+}
+
+/** What goes with a message to an agent. */
+export interface FoundrySendOptions {
+  readonly payload?: unknown;
+  readonly context?: Readonly<Record<string, unknown>>;
+  /**
+   * Who wrote it, in the same ids as `owner` of the application. The person
+   * the agent works for when left out. What anybody else writes is theirs: it
+   * permits nothing in that person's name.
+   */
+  readonly sender?: string;
 }
 
 /**

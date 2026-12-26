@@ -24,7 +24,7 @@ import {
 import type { AgentInstance, FoundryDataAdapter, SharedInboxItem } from "./primitives.js";
 import type { FoundryRequest } from "./primitives.js";
 import { cacheTransmission } from "./cache-transmission.js";
-import { beganOutside } from "./chain.js";
+import { beganOutside, sentByOwner } from "./chain.js";
 import type { FoundryDelegation } from "./delegation.js";
 import type { FoundryMeshThread } from "./mesh.js";
 
@@ -188,7 +188,7 @@ export function authorityOf(context: {
   readonly delegation?: FoundryDelegation;
   readonly thread?: FoundryMeshThread;
 }, child: boolean): ToolCallAuthority {
-  const source = context.request.source;
+  const { source, chain } = context.request;
   const outside = child || source?.outside ? { outside: true } : {};
   switch (source?.kind) {
     case "mesh":
@@ -200,20 +200,24 @@ export function authorityOf(context: {
     case "transmission":
       // Records of the agent changed. Nobody wrote to it, but somebody may have written what led to the change.
       if (source.provider === cacheTransmission.id) {
-        return { kind: "system", ...(source.eventId ? { id: source.eventId } : {}), via: source.provider, ...(beganOutside(context.request.chain) ? { outside: true } : outside) };
+        return { kind: "system", ...(source.eventId ? { id: source.eventId } : {}), via: source.provider, ...(beganOutside(chain) ? { outside: true } : outside) };
       }
-      // A channel carries whoever wrote: someone else, as far as the agent knows.
-      return { kind: "person", ...(source.threadKey ?? source.id ? { id: source.threadKey ?? source.id } : {}), outside: true };
+      // Whoever writes on a channel is somebody else, unless the application knows it was the person the agent works for.
+      return personOf(source.sender ?? source.threadKey ?? source.id, sentByOwner(chain) ? outside : { outside: true });
     case "terminal":
       // Who pressed. Without this case an answer from a link that was passed on would count as the owner's.
-      return { kind: "person", ...(source.id ? { id: source.id } : {}), ...outside };
+      return personOf(source.id, outside);
     case "activation":
     case "spawn":
     case "background":
       return { kind: "system", ...(source.id ? { id: source.id } : {}), via: source.kind, ...outside };
     default:
-      return { kind: "person", ...outside };
+      return personOf(source?.sender, outside);
   }
+}
+
+function personOf(id: string | undefined, outside: { readonly outside?: boolean }): ToolCallAuthority {
+  return { kind: "person", ...(id ? { id } : {}), ...outside };
 }
 
 /** The instances `agent` was spawned from, nearest first. Stops at a cycle or after 16. */

@@ -974,23 +974,24 @@ export function deliveryOf(event: AgentEvent): FoundryConversationDelivery | und
   return event.metadata?.[DELIVERY_KEY] as FoundryConversationDelivery | undefined;
 }
 
-/** The answer of the person the agent works for. */
-function isOwnersAnswer(event: AgentEvent): boolean {
+/** Whether the person the agent works for said this: on a terminal, or in a message they sent by a route. */
+function isOwnersWord(event: AgentEvent): boolean {
   const delivery = deliveryOf(event);
-  return delivery?.kind === "terminal" && delivery.about === "answered" && !delivery.outside;
+  if (delivery?.kind === "terminal") return delivery.about === "answered" && !delivery.outside;
+  return delivery?.kind === "transmission" && delivery.chain?.includes(chainLink.owner(delivery.routeId, delivery.eventId)) === true;
 }
 
 /**
  * How a run reads its events: as Glove has it, which marks them as information
- * from somewhere else. The answer that the person the agent works for gave on
- * a terminal is their word, as if they had said it, so it stands by itself.
+ * from somewhere else. What the person the agent works for said is their word,
+ * as if they had written it to the agent, so it stands by itself.
  */
 export const formatRunEvents: EventFormatter = (events, phase) => {
-  const answers = events.filter(isOwnersAnswer);
-  if (!answers.length) return defaultEventFormatter(events, phase);
-  const words = answers.map((event) => event.content).join("\n\n");
-  if (answers.length === events.length) return { sender: "user", framework_context: "event", text: words };
-  const others = defaultEventFormatter(events.filter((event) => !answers.includes(event)), phase);
+  const theirs = events.filter(isOwnersWord);
+  if (!theirs.length) return defaultEventFormatter(events, phase);
+  const words = theirs.map((event) => event.content).join("\n\n");
+  if (theirs.length === events.length) return { sender: "user", framework_context: "event", text: words };
+  const others = defaultEventFormatter(events.filter((event) => !theirs.includes(event)), phase);
   return {
     ...others,
     text: `${words}\n\n${others.text}`,

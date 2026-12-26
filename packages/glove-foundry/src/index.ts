@@ -119,6 +119,7 @@ export {
   type InboundDeliveryClaim,
   type ProvisionAgentOptions,
   type FoundryRequest,
+  type FoundrySendOptions,
   type FoundryResult,
   type FoundrySuspension,
   type FoundryTask,
@@ -494,6 +495,7 @@ export {
   type FoundryResolvedLink,
   type SpawnChildOptions,
 } from "./multiplayer.js";
+export type { FoundryArrival } from "./owners.js";
 export { FileRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
 export type {
   FoundryApplicationTerminals,

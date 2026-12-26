@@ -24,7 +24,7 @@ import {
   RunId,
 } from "./domain.js";
 import type { EventFilter, FoundryEvent } from "./observability.js";
-import type { FoundryRun, FoundryRuntime } from "./runtime.js";
+import type { FoundryRun, FoundryRuntime, FoundrySteerResult } from "./runtime.js";
 import type { FoundryScheduleOccurrenceStatus } from "./schedule-occurrences.js";
 import type { FoundryMeshThreadStatus } from "./mesh.js";
 import type {
@@ -36,11 +36,11 @@ import type {
   CreateAgentInstanceOptions,
   FoundryMessageInput,
   FoundryRequest,
+  FoundrySendOptions,
   FoundryResult,
   FoundryTask,
   SharedInboxItem,
 } from "./primitives.js";
-
 
 function isFoundryMessageInput(value: unknown): value is FoundryMessageInput {
   if (typeof value === "string") return true;
@@ -159,6 +159,15 @@ function foundryRequestFrom(value: unknown): FoundryRequest {
   return body as unknown as FoundryRequest;
 }
 
+type SentBy = Pick<FoundrySendOptions, "sender">;
+
+/** Who wrote the message, where the body says so. */
+function sentBy({ sender }: { readonly sender?: unknown }): SentBy {
+  if (sender === undefined) return {};
+  if (typeof sender !== "string" || !sender) throw new RequestError(400, "sender must be the id of the person who wrote this.");
+  return { sender };
+}
+
 interface OpenAiChatMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string | ReadonlyArray<{
@@ -168,7 +177,7 @@ interface OpenAiChatMessage {
   }>;
 }
 
-interface OpenAiChatRequest {
+interface OpenAiChatRequest extends SentBy {
   readonly model: string;
   readonly messages: ReadonlyArray<OpenAiChatMessage>;
   readonly stream: boolean;
@@ -176,7 +185,7 @@ interface OpenAiChatRequest {
   readonly conversationId?: string;
 }
 
-interface OpenAiResponsesRequest {
+interface OpenAiResponsesRequest extends SentBy {
   readonly model: string;
   readonly input: FoundryMessageInput;
   readonly stream: boolean;
@@ -187,7 +196,7 @@ interface OpenAiResponsesRequest {
   readonly context?: Readonly<Record<string, unknown>>;
 }
 
-interface FoundryControlRunRequest {
+interface FoundryControlRunRequest extends SentBy {
   readonly model: string;
   readonly input: FoundryMessageInput;
   readonly conversationId?: string;
@@ -225,6 +234,7 @@ function openAiChatRequestFrom(value: unknown): OpenAiChatRequest {
     messages,
     stream: body.stream === true,
     ...(typeof body.user === "string" && body.user ? { user: body.user } : {}),
+    ...sentBy(body),
     ...(typeof body.conversation_id === "string" && body.conversation_id
       ? { conversationId: body.conversation_id }
       : {}),
@@ -362,6 +372,7 @@ function openAiResponsesRequestFrom(value: unknown): OpenAiResponsesRequest {
     store: body.store !== false,
     ...(typeof body.instructions === "string" ? { instructions: body.instructions } : {}),
     ...(typeof body.user === "string" && body.user ? { user: body.user } : {}),
+    ...sentBy(body),
     ...(typeof body.conversation_id === "string" && body.conversation_id
       ? { conversationId: body.conversation_id }
       : {}),
@@ -391,6 +402,7 @@ function foundryControlRunRequestFrom(value: unknown): FoundryControlRunRequest 
       ? { conversationId: body.conversation_id }
       : {}),
     ...(typeof body.user === "string" && body.user ? { user: body.user } : {}),
+    ...sentBy(body),
     ...(body.context && typeof body.context === "object"
       ? { context: body.context as Readonly<Record<string, unknown>> }
       : {}),
@@ -702,6 +714,7 @@ export class FoundryServer {
           ...(body.context ? { context: { ...body.context, protocol: "foundry-control" } } : {
             context: { protocol: "foundry-control" },
           }),
+          sender: body.sender,
         });
         response.setHeader("x-foundry-conversation-id", conversation.id);
         json(response, 202, run);
@@ -730,7 +743,7 @@ export class FoundryServer {
       if (v1RunSteer && method === "POST") {
         const runId = decodeURIComponent(v1RunSteer[1]!);
         if (!await this.runtime.getRun(runId)) throw new RequestError(404, "Foundry run was not found.");
-        json(response, 202, await this.runtime.steer(runId, foundrySteerInputFrom(await readJson(request, this.options.messageBodyBytes))));
+        json(response, 202, await this.steer(runId, request));
         return;
       }
       const v1Run = url.pathname.match(/^\/v1\/runs\/([^/]+)$/);
@@ -1009,6 +1022,7 @@ export class FoundryServer {
           {
             ...(body.payload !== undefined ? { payload: body.payload } : {}),
             ...(body.context && typeof body.context === "object" ? { context: body.context as Record<string, unknown> } : {}),
+            ...sentBy(body),
           },
         ));
         return;
@@ -1348,14 +1362,7 @@ export class FoundryServer {
         if (!await this.runtime.getRun(runId)) {
           throw new RequestError(404, "Foundry run was not found.");
         }
-        json(
-          response,
-          202,
-          await this.runtime.steer(
-            runId,
-            foundrySteerInputFrom(await readJson(request, this.options.messageBodyBytes)),
-          ),
-        );
+        json(response, 202, await this.steer(runId, request));
         return;
       }
       const eventsMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/events$/);
@@ -1403,7 +1410,7 @@ export class FoundryServer {
       agent.id,
       conversation.id,
       openAiCurrentInput(body.messages, !existing),
-      { context: { protocol: "openai-chat-completions" } },
+      { context: { protocol: "openai-chat-completions" }, sender: body.sender },
     );
     const completionId = `chatcmpl-${run.id}`;
     const created = Math.floor(Date.now() / 1_000);
@@ -1486,6 +1493,11 @@ export class FoundryServer {
       throw new RequestError(404, `Foundry model "${model}" does not resolve to one agent instance.`);
     }
     return agent;
+  }
+
+  private async steer(runId: string, request: IncomingMessage): Promise<FoundrySteerResult<FoundryResult>> {
+    const body = await readJson(request, this.options.messageBodyBytes);
+    return this.runtime.steer(runId, foundrySteerInputFrom(body), sentBy(body as Record<string, unknown>));
   }
 
   private async resolveConversation(
@@ -1590,6 +1602,7 @@ export class FoundryServer {
     );
     const run = await this.runtime.send(agent.id, conversation.id, body.input, {
       context: { ...(body.context ?? {}), protocol: "openai-responses" },
+      sender: body.sender,
     });
     response.setHeader("x-foundry-conversation-id", conversation.id);
     if (!body.stream) {

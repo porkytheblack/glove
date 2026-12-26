@@ -115,12 +115,23 @@ export interface FoundryApplicationOptions {
   readonly mesh?: import("./mesh.js").FoundryApplicationMesh;
   /**
    * Who an agent works for, in your app's own ids. That person's answer on a
-   * terminal is their word and anybody else's is information, their vault is
-   * the one the agent uses, and what an agent of somebody else asks for comes
-   * from outside. The agent's workspace id when left out.
+   * terminal is their word and anybody else's is information, and what an
+   * agent of somebody else asks for comes from outside. The agent's workspace
+   * id when left out.
    */
   readonly owner?: (agent: AgentInstance) => string;
-  /** Who people are told is asking, on a terminal or before a secret is used. The agent's name when left out. */
+  /**
+   * Who sent what came in by a route, in the same ids as `owner`. When that is
+   * the person the agent works for, it is their word, as if they had written
+   * to the agent in your app. Everybody else, and whoever you leave
+   * `undefined`, is somebody from outside.
+   *
+   * Name a sender only when the channel vouches for them. A messenger knows
+   * whose number a message is from. The From line of an email is whatever its
+   * writer put there.
+   */
+  readonly sender?: (arrival: import("./owners.js").FoundryArrival) => string | undefined | Promise<string | undefined>;
+  /** Who people are told is asking on a terminal. The agent's name when left out. */
   readonly shownAs?: (agent: AgentInstance) => { readonly name?: string; readonly works_for?: string };
   /**
    * Terminals: screens an agent describes and people answer from a link. An

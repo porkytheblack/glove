@@ -215,6 +215,7 @@ import {
   type FoundryMessageInput,
   type FoundryPendingInbound,
   type FoundryRequest,
+  type FoundrySendOptions,
   type FoundryResult,
   type FoundryTask,
   type EnvironmentValue,
@@ -355,6 +356,8 @@ interface PlaybookEvent {
   readonly eventName: string;
   readonly threadKey: string;
   readonly event: unknown;
+  /** Who sent it, where the application knows. */
+  readonly sender?: string;
   /** What led to it. */
   readonly cause: FoundryCause;
   /** Where the agent hears of it. */
@@ -375,8 +378,9 @@ function deliverySource(held: ReadonlyArray<FoundryConversationDelivery>): NonNu
   if (first.durable?.event.kind?.startsWith("delegation.")) return { kind: "delegation", id: first.durable.event.id };
   if (first.kind === "agent-message") return { kind: "agent-message", id: first.pendingId };
   if (deliveries.every((delivery) => delivery.kind === "transmission")) {
+    const [sender, ...others] = new Set(deliveries.map(({ request }) => request?.source?.sender));
     return first.kind === "transmission"
-      ? { kind: "transmission", id: first.routeId, eventId: first.eventId }
+      ? { kind: "transmission", id: first.routeId, eventId: first.eventId, ...(sender && !others.length ? { sender } : {}) }
       : { kind: "transmission" };
   }
   const delegation = deliveries.find((delivery) => delivery.kind !== "transmission");
@@ -1029,7 +1033,10 @@ export class FoundryRuntime {
         ...conversation,
         updatedAt: new Date().toISOString(),
       })));
-      const runId = await this.admitRun(discovered.executionName, request, options);
+      // What somebody else writes comes with no permission of the person the agent works for.
+      const { sender } = request.source ?? {};
+      const others = sender !== undefined && sender !== ownerOf(this.application, agent);
+      const runId = await this.admitRun(discovered.executionName, others ? carrying(request, { outside: true }) : request, options);
       const run = await this.signalRunner.getRun(runId);
       if (!run) throw new Error(`Foundry failed to create run "${runId}".`);
       return this.toFoundryRun(run);
@@ -1709,7 +1716,7 @@ export class FoundryRuntime {
     agentId: string,
     conversationId: string,
     message: FoundryMessageInput,
-    options: { readonly payload?: unknown; readonly context?: Readonly<Record<string, unknown>> } = {},
+    options: FoundrySendOptions = {},
   ): Promise<FoundryRun<FoundryResult>> {
     const agent = await Effect.runPromise(this.data.getAgent(agentId));
     if (!agent) throw new Error(`Foundry agent instance "${agentId}" was not found.`);
@@ -1720,7 +1727,7 @@ export class FoundryRuntime {
       message,
       ...(options.payload !== undefined ? { payload: options.payload } : {}),
       ...(options.context ? { context: options.context } : {}),
-      source: { kind: "direct" },
+      source: { kind: "direct", ...(options.sender === undefined ? {} : { sender: options.sender }) },
     }) as Promise<FoundryRun<FoundryResult>>;
   }
 
@@ -1804,10 +1811,13 @@ export class FoundryRuntime {
    * source is active, steering cooperatively cancels it first, waits for that
    * terminal boundary, then starts a replacement turn in the same durable
    * conversation with explicit lineage in the request context.
+   *
+   * Without a `sender`, it is said by whoever wrote the message it replaces.
    */
   async steer(
     runId: string,
     message: FoundryMessageInput,
+    { sender }: Pick<FoundrySendOptions, "sender"> = {},
   ): Promise<FoundrySteerResult<FoundryResult>> {
     const source = await this.getRun(runId);
     if (!source) throw new Error(`Foundry run "${runId}" was not found.`);
@@ -1838,6 +1848,7 @@ export class FoundryRuntime {
       }
       const agent = await Effect.runPromise(this.data.getAgent(source.agentId));
       if (!agent) throw new Error(`Foundry agent instance "${source.agentId}" was not found.`);
+      const said = (source.input as FoundryRequest | undefined)?.source;
       run = await Effect.runPromise(this.requestEffect(agent.definitionId, {
         agentId: source.agentId,
         conversationId: source.conversationId,
@@ -1848,7 +1859,7 @@ export class FoundryRuntime {
           steeredFromRunId: runId,
           steeringMode: "interrupt-and-restart",
         },
-        source: { kind: "direct" },
+        source: sender === undefined && said?.kind === "direct" ? said : { kind: "direct", ...(sender === undefined ? {} : { sender }) },
       }, { front: true })) as FoundryRun<FoundryResult>;
     } finally {
       release();
@@ -2476,16 +2487,17 @@ export class FoundryRuntime {
       }
     }
 
+    const arrival = { eventId: input.eventId, eventName, threadKey: input.threadKey, event };
     for (const { agent, playbooks: matched } of matchedByAgent.values()) {
+      const sender = await this.application.sender?.({ ...ingressContext, ...arrival, agent });
+      const link = sender === ownerOf(this.application, agent) ? chainLink.owner : chainLink.event;
       const run = await this.runPlaybooks(agent, matched, {
+        ...arrival,
         claim,
         transmission: integration,
         context: ingressContext,
-        eventId: input.eventId,
-        eventName,
-        threadKey: input.threadKey,
-        event,
-        cause: { chain: [chainLink.event(route.id, input.eventId)] },
+        ...(sender === undefined ? {} : { sender }),
+        cause: { chain: [link(route.id, input.eventId)] },
         conversation: () => this.inboundConversation(agent, route, input),
       });
       if (run && !runs.some((item) => item.id === run.id)) runs.push(run);
@@ -2546,7 +2558,7 @@ export class FoundryRuntime {
    * Returns the run that handles the event now, when there is one.
    */
   private async runPlaybooks(agent: AgentInstance, matched: ReadonlyArray<AgentPlaybook>, occasion: PlaybookEvent): Promise<FoundryRun | null> {
-    const { claim, transmission, context, eventId, eventName, threadKey, event, cause } = occasion;
+    const { claim, transmission, context, eventId, eventName, threadKey, event, sender, cause } = occasion;
     const { route } = context;
     const told: AgentPlaybook[] = [];
     const chains: FoundryChain[] = [];
@@ -2592,7 +2604,7 @@ export class FoundryRuntime {
           playbookIds: told.map((playbook) => playbook.id),
           outbound: told.flatMap((playbook) => playbook.outbound ?? []),
         },
-        source: { kind: "transmission", id: route.id, provider: route.transmissionId, eventId, threadKey },
+        source: { kind: "transmission", id: route.id, provider: route.transmissionId, eventId, threadKey, ...(sender === undefined ? {} : { sender }) },
       }, { ...cause, chain: joinChains(...chains) }),
     });
   }

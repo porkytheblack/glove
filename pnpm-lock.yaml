@@ -2572,9 +2572,6 @@ importers:
       glove-terminals:
         specifier: workspace:*
         version: link:../glove-terminals
-      glove-vault:
-        specifier: workspace:*
-        version: link:../glove-vault
       glove-voice-s2s:
         specifier: workspace:*
         version: link:../glove-voice-s2s

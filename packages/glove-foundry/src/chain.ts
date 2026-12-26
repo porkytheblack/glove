@@ -44,6 +44,8 @@ export const chainLink = {
   tap: (terminalId: string) => `tap:${terminalId}`,
   /** Something from outside. `from` is the route it arrived on, or what brought it. */
   event: (from: string, eventId: string) => `event:${brief(from)}:${brief(eventId)}`,
+  /** What the person the agent works for sent by a route themself. */
+  owner: (route: string, eventId: string) => `owner:${brief(route)}:${brief(eventId)}`,
   schedule: (occurrenceId: string) => `schedule:${occurrenceId}`,
   playbook: (agentId: string, playbook: { readonly id: string; readonly playbookName?: string }) => `playbook:${brief(agentId)}:${brief(playbook.playbookName ?? playbook.id)}`,
 };
@@ -92,6 +94,11 @@ export function chainOfRun({ chain, source }: Pick<FoundryRequest, "chain" | "so
 /** Whether something from outside is among what led here: an event, or word from somebody else or their agent. */
 export function beganOutside(chain: FoundryChain = []): boolean {
   return chain.some(fromOutside);
+}
+
+/** Whether what came in by a route is the word of the person the agent works for, and of nobody else. */
+export function sentByOwner(chain: FoundryChain = []): boolean {
+  return chain.some((link) => link.startsWith("owner:")) && !beganOutside(chain);
 }
 
 /** Several causes as one: work that a few deliveries started together. */

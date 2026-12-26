@@ -36,6 +36,7 @@ import type {
   CreateConversationOptions,
   UpdateConversationOptions,
   FoundryRequest,
+  FoundrySendOptions,
   FoundryMessageInput,
   FoundryResult,
   FoundryTask,
@@ -125,8 +126,9 @@ export class FoundryRunHandle<TOutput> {
 
   async steer(
     message: FoundryMessageInput,
+    options?: Pick<FoundrySendOptions, "sender">,
   ): Promise<FoundrySteerHandleResult<TOutput>> {
-    const result = await this.client.steerRun<TOutput>(this.id, message);
+    const result = await this.client.steerRun<TOutput>(this.id, message, options);
     return {
       fromRunId: result.fromRunId,
       interrupted: result.interrupted,
@@ -477,7 +479,7 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
     agentId: string,
     conversationId: string,
     message: FoundryMessageInput,
-    options: { readonly payload?: unknown; readonly context?: Readonly<Record<string, unknown>> } = {},
+    options: FoundrySendOptions = {},
   ): Promise<FoundryRunHandle<FoundryResult>> {
     const run = await readResponse<FoundryRun<FoundryResult>>(
       await this.fetcher(`${this.baseUrl}/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
@@ -513,6 +515,7 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
   async steerRun<TOutput = FoundryResult>(
     runId: string,
     message: FoundryMessageInput,
+    options: Pick<FoundrySendOptions, "sender"> = {},
   ): Promise<FoundrySteerResult<TOutput>> {
     return readResponse(
       await this.fetcher(
@@ -520,7 +523,7 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ message }),
+          body: JSON.stringify({ message, ...options }),
         },
       ),
     );
