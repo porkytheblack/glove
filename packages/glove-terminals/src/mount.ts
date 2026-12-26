@@ -1,9 +1,8 @@
 // Giving a Glove agent its terminals: the tools, the ones it writes in its
 // replies, and hearing of the answers.
 
-import {
-  isTurnSuspended, type IGloveRunnable, type Message, type ToolCallAuthority, type ToolCallContext, type ToolResultData,
-} from "glove-core";
+import { isTurnSuspended, type IGloveRunnable, type Message, type ToolCallAuthority, type ToolCallContext } from "glove-core";
+import { buttonCalls, tooOld } from "./buttons";
 import { pictureRule } from "./design";
 import { terminalGuide } from "./guide";
 import type { TerminalsConfig } from "./host";
@@ -24,6 +23,8 @@ export interface TerminalToolOptions {
   readonly inReplies?: boolean;
   /** Tell the agent about terminals in its system prompt. True when left out. */
   readonly describe?: boolean;
+  /** Which of the tools the agent isn't given, by name. It gets them all when left out. */
+  readonly withhold?: (tool: string) => boolean;
 }
 
 /** What the mount does itself, with the agent it is mounted on. */
@@ -47,10 +48,9 @@ export interface MountedTerminals extends AgentTerminals {
  * open links long after the process that made them has stopped.
  */
 export async function mountTerminals(glove: IGloveRunnable, config: MountTerminalsConfig): Promise<MountedTerminals> {
-  const { agent = glove.store.identifier, speaker, inReplies, describe, changed, ...rest } = config;
-  const { runToolCall, addToolCallGuard } = glove;
-  if (!runToolCall || !addToolCallGuard) throw tooOld("addToolCallGuard and runToolCall");
-  const outsiders = new Outsiders(glove);
+  const { agent = glove.store.identifier, speaker, inReplies, describe, withhold, changed, ...rest } = config;
+  const buttons = buttonCalls(glove);
+  const outsiders = new Outsiders(glove, buttons.makes);
 
   /** Tell the agent something that isn't its owner's word. Rejects when it couldn't be told. */
   const inform = async (id: string, outside: boolean, kind: string, content: string) => {
@@ -61,20 +61,7 @@ export async function mountTerminals(glove: IGloveRunnable, config: MountTermina
   const terminals = createTerminals({
     ...rest,
     agent,
-    actions: {
-      has: (name) => glove.tools.some((tool) => tool.name.toLowerCase() === name.toLowerCase()),
-      async run({ tool, input }, { terminal, answer }) {
-        const { by, via, tab } = answer;
-        const uid = `terminal:${terminal.id}:${tab}`;
-        const result = await outsiders.pressing(uid, by.outside, () => runToolCall.call(glove, { name: tool, input: input ?? {}, uid }, {
-          // The person read what it does and pressed it. An answer in words is what the agent made of it, so there they are asked.
-          approved: via === "tap" && !by.outside,
-          retries: 0,
-          authority: { kind: "person", ...(by.id ? { id: by.id } : {}), ...(by.outside ? { outside: true } : {}) },
-        }));
-        return { ok: result.status === "success", ...noteOf(result) };
-      },
-    },
+    actions: buttons,
     async wake(terminal, note) {
       if (terminal.answers.some((answer) => answer.by.outside)) await inform(terminal.id, true, "answered", note);
       else await finished(glove.processRequest(note, undefined, { from: "host" }));
@@ -88,11 +75,11 @@ export async function mountTerminals(glove: IGloveRunnable, config: MountTermina
     },
   });
 
-  const removeGuard = addToolCallGuard.call(glove, outsiders.guard);
+  const removeGuard = glove.addToolCallGuard!(outsiders.guard);
   glove.addSubscriber(outsiders.subscriber);
   const takeBack = await equipAgent(glove, {
     ...rest, terminals,
-    ...(inReplies === undefined ? {} : { inReplies }), ...(describe === undefined ? {} : { describe }),
+    ...(inReplies === undefined ? {} : { inReplies }), ...(describe === undefined ? {} : { describe }), ...(withhold ? { withhold } : {}),
     async speaker(call) {
       const { outside, ...speaking } = await speaker?.(call) ?? speakerOf(call?.actor?.authority);
       return { ...speaking, outside: outside || outsiders.inThisTurn };
@@ -103,6 +90,7 @@ export async function mountTerminals(glove: IGloveRunnable, config: MountTermina
   return Object.assign(terminals, {
     unmount() {
       takeBack();
+      buttons.remove();
       removeGuard();
       glove.removeSubscriber(outsiders.subscriber);
       terminals.stop();
@@ -121,7 +109,7 @@ export interface EquipOptions extends TerminalToolOptions, Pick<TerminalsConfig,
  * it all back.
  */
 export async function equipAgent(glove: IGloveRunnable, options: EquipOptions): Promise<() => void> {
-  const { terminals, link, speaker, savedTemplates, caches, icons, pictures, failed, inReplies = true, describe = true } = options;
+  const { terminals, link, speaker, savedTemplates, caches, icons, pictures, failed, withhold, inReplies = true, describe = true } = options;
   if (inReplies && !glove.addReplyReader) throw tooOld("addReplyReader");
   let templates = await terminals.templates();
   let names: string[] = [];
@@ -133,7 +121,7 @@ export async function equipAgent(glove: IGloveRunnable, options: EquipOptions): 
       opened: async ({ id }, url) => { await glove.notifySubscribers("terminal_opened", { id, url }); },
       ...(savedTemplates ? { saved: async () => { templates = await terminals.templates(); giveTools(); } } : {}),
       ...(icons ? { icons } : {}),
-    });
+    }).filter((tool) => !withhold?.(tool.name));
     glove.replaceTools(names, tools);
     names = tools.map((tool) => tool.name);
   };
@@ -158,8 +146,6 @@ export async function equipAgent(glove: IGloveRunnable, options: EquipOptions): 
   };
 }
 
-const tooOld = (missing: string) => new Error(`Terminals need a newer glove-core: this agent has no ${missing}.`);
-
 /** Who the agent is talking with, when only its calls say so. */
 function speakerOf(authority: ToolCallAuthority | undefined): TerminalSpeaker {
   if (!authority) return { outside: false };
@@ -175,11 +161,6 @@ async function finished(turn: Promise<unknown>): Promise<void> {
   } catch (error) {
     if (!isTurnSuspended(error)) throw error;
   }
-}
-
-function noteOf({ status, data, message }: ToolResultData): { note?: string } {
-  const note = status === "success" ? data ?? message : message ?? data;
-  return note === undefined || note === null || note === "" ? {} : { note: typeof note === "string" ? note : JSON.stringify(note) };
 }
 
 /** Whether the agent was told of this answer and said something after it. */

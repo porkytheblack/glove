@@ -10,6 +10,7 @@ export {
   equipAgent, mountTerminals,
   type EquipOptions, type MountTerminalsConfig, type MountedTerminals, type TerminalToolOptions,
 } from "./mount";
+export { buttonCalls, type ButtonCalls } from "./buttons";
 export type { TerminalSpeaker } from "./tools";
 export { terminalGuide, type TerminalGuideOptions } from "./guide";
 export { terminalReplyReader, type TerminalReplyReaderOptions } from "./reply";
@@ -23,8 +24,9 @@ export type {
 } from "./host";
 export { matches, MemoryTemplateStore, MemoryTerminalStore, type TerminalFilter, type TerminalStore } from "./store";
 export { agentOf, agentsWithWork } from "./agents";
+export { idOf, sameToken } from "./tokens";
 export type { CacheDesign } from "./needs";
-export { answerNote, personLine } from "./note";
+export { answerNote, personLine, titleOf } from "./note";
 
 // ─── The protocol ─────────────────────────────────────────────────────────────
 

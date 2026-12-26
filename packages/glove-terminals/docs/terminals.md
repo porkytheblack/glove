@@ -848,7 +848,7 @@ An implementation conforms when every line in its part holds. A host with caches
 | Follow the records of a cache | `refresh` in [`terminals.ts`](../src/terminals.ts), with [`rows.ts`](../src/rows.ts) |
 | Do a tap that writes to a cache whole, even when its process stops halfway | `claim` in [`terminal.ts`](../src/terminal.ts), and [`acting.ts`](../src/acting.ts) |
 | Keep a secret out of everything | `keepSecret` gets the value once. [`acting.ts`](../src/acting.ts) works the act out with its reference and never stores the value |
-| An outsider's answer permits nothing | [`outsiders.ts`](../src/outsiders.ts) |
+| An outsider's answer permits nothing | [`outsiders.ts`](../src/outsiders.ts), [`buttons.ts`](../src/buttons.ts) |
 | Everything about links, previews, headers and limits | [`http.ts`](../src/http.ts), and [`web/`](../src/web) |
 
 ## Where the text leaves room

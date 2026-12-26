@@ -582,6 +582,15 @@ describe("records from a cache", () => {
     await terminals.idle();
   });
 
+  it("say when somebody else wrote them", async () => {
+    const caches = new ShopCache();
+    const { terminals } = start({ caches });
+    const terminal = await opened(terminals, UNPAID);
+    await press(terminals, terminal, tap("open", "paid", { item: "2" }), stranger);
+    assert.deepEqual((caches.contexts as Array<{ cause: unknown }>).map(({ cause }) => cause), [{ kind: "tap", terminal: terminal.id, outside: true }]);
+    await terminals.idle();
+  });
+
   it("a write that no longer fits gives `changed`, and changes nothing", async () => {
     const caches = new ShopCache();
     const { terminals } = start({ caches });

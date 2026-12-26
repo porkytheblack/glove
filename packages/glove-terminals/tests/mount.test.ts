@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MemoryStore, type GloveFoldArgs, type ToolCallContext } from "glove-core";
+import { MemoryStore, ToolPermissionDeferred, type GloveFoldArgs, type ToolCallContext } from "glove-core";
 import type { DataFields } from "../src/document";
 import { mountTerminals, type MountTerminalsConfig } from "../src/mount";
 import { MemoryTemplateStore, MemoryTerminalStore } from "../src/store";
@@ -132,6 +132,15 @@ describe("a mounted agent", () => {
     assert.deepEqual(run.glove.tools.filter((tool) => tool.name.startsWith("glove_terminal_")), []);
   });
 
+  it("isn't given the tools its host withholds", async () => {
+    const savedTemplates = new MemoryTemplateStore();
+    const run = await mounted([], { savedTemplates, withhold: (tool) => tool === "glove_terminal_save" || tool === "glove_terminal_answer" });
+    const names = () => run.glove.tools.map((tool) => tool.name).filter((name) => name.startsWith("glove_terminal_"));
+    assert.deepEqual(names(), ["glove_terminal_open", "glove_terminal_update", "glove_terminal_check"]);
+    run.terminals.unmount();
+    assert.deepEqual(names(), []);
+  });
+
   it("that nobody reads as text gets no markers", async () => {
     const written = `<terminal>\n${BUSES}</terminal>\n`;
     const run = await mounted([{ text: written }], { inReplies: false });
@@ -180,6 +189,20 @@ describe("the action of a button", () => {
     await press(run.terminals, await run.open(INVOICE.replace("pay_invoice", "note_down")), tap("invoice", "pay"), stranger);
     await run.terminals.idle();
     assert.deepEqual(noted, [{ invoice: "INV-204" }]);
+  });
+
+  it("fails when an answer in words needs a permission that is decided later", async () => {
+    const { tools, paid } = till();
+    const steps: Step[] = [];
+    const run = await mounted(steps, {}, { tools, allows() { throw new ToolPermissionDeferred("Decided later"); } });
+    const terminal = await run.open(INVOICE);
+    steps.push({ calls: [call("glove_terminal_answer", { terminal: terminal.id, button: "pay" })] }, { text: "It waits for you." });
+    await run.glove.processRequest("Pay it");
+    await run.terminals.idle();
+    assert.deepEqual(paid, []);
+    assert.deepEqual(run.asked, ["pay_invoice"]);
+    assert.match(JSON.stringify(toolResult(run)), /action, pay_invoice, failed: It needs a permission that hasn't been given yet, so it was not run\./);
+    assert.deepEqual([(await run.terminals.get(terminal.id))!.status, run.errors], ["resolved", []]);
   });
 
   it("is refused when it is written if there is no such tool", async () => {

@@ -16,7 +16,8 @@ export interface TerminalCaches {
   >;
   write(
     input: { cache: string; key: string; write: ReadonlyArray<DataFields> },
-    context: { cause: { kind: string; terminal: string }; chain: ReadonlyArray<string> },
+    /** `outside` when somebody other than the person the agent works for did it. */
+    context: { cause: { kind: string; terminal: string; outside?: true }; chain: ReadonlyArray<string> },
   ): Promise<
     | { readonly ok: true }
     | { readonly ok: false; readonly reason: "condition" | "invalid"; readonly problems: ReadonlyArray<{ readonly at: string; readonly problem: string }> }

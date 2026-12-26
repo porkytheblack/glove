@@ -55,6 +55,11 @@ export class MemoryTerminalStore implements TerminalStore {
     this.terminals.set(terminal.id, structuredClone(terminal));
     return true;
   }
+
+  /** Delete a terminal. False when there is none. */
+  async remove(id: string): Promise<boolean> {
+    return this.terminals.delete(id);
+  }
 }
 
 /** Saved templates in memory, for tests. */

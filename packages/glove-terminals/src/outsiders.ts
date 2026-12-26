@@ -2,8 +2,8 @@
 //
 // An answer from outside reaches the agent as information. Whatever the agent
 // does in that turn, it does without the permissions its owner gave it
-// earlier: the owner is asked again. And a button somebody else pressed never
-// runs a tool that needs the owner's permission.
+// earlier: the owner is asked again. Buttons follow a rule of their own, in
+// `buttons.ts`.
 
 import type { IGloveRunnable, SubscriberAdapter, ToolCallGuard } from "glove-core";
 
@@ -15,25 +15,17 @@ export const eventId = (id: string, outside: boolean): string => `${outside ? OU
 
 export class Outsiders {
   private readonly turns = new Set<string>();
-  /** The calls that buttons are making, and whether somebody outside pressed them. */
-  private readonly pressed = new Map<string, boolean>();
   private involved = false;
 
-  constructor(private readonly glove: IGloveRunnable) {}
+  constructor(
+    private readonly glove: IGloveRunnable,
+    /** Whether the call with this uid is one that a button makes. */
+    private readonly fromButton: (uid: string) => boolean,
+  ) {}
 
   /** Something that came from outside has a part in the turn that is running. */
   get inThisTurn(): boolean {
     return this.involved;
-  }
-
-  /** Make the call of a button. */
-  async pressing<T>(uid: string, outside: boolean, call: () => Promise<T>): Promise<T> {
-    this.pressed.set(uid, outside);
-    try {
-      return await call();
-    } finally {
-      this.pressed.delete(uid);
-    }
   }
 
   readonly subscriber: SubscriberAdapter = {
@@ -49,11 +41,9 @@ export class Outsiders {
   };
 
   readonly guard: ToolCallGuard = async ({ tool, input, call }) => {
-    const outside = this.pressed.get(call.uid);
-    if (outside === false || (outside === undefined && !this.involved)) return undefined;
+    if (!this.involved || this.fromButton(call.uid)) return undefined;
     const { requiresPermission } = tool;
     if (!(typeof requiresPermission === "function" ? await requiresPermission(input, call) : requiresPermission)) return undefined;
-    if (outside) return `${tool.name} needs the permission of the person the agent works for, and somebody else pressed the button.`;
     // Without a standing permission they are asked anyway.
     if (await this.glove.store.getPermission?.(tool.name, input) !== "granted") return undefined;
     const allowed = await this.glove.displayManager.pushAndWait({

@@ -77,7 +77,7 @@ export class Acting {
     if (!caches) throw new Error(`Terminal "${terminal.id}" is in the middle of writing to the cache "${claim.cache}", and there are no caches here to finish it.`);
     const tap = `tap:${terminal.id}:${claim.request}`;
     const reply = await caches
-      .write({ cache: claim.cache, key: `${tap}:${claim.act}`, write: claim.write }, { cause: { kind: "tap", terminal: terminal.id }, chain: [tap] })
+      .write({ cache: claim.cache, key: `${tap}:${claim.act}`, write: claim.write }, { cause: { kind: "tap", terminal: terminal.id, ...(claim.by.outside ? { outside: true as const } : {}) }, chain: [tap] })
       .catch(async (error: unknown) => {
         // It may have been written all the same. Whoever comes next tries again at once.
         await this.kept.put(terminal, { claim: { ...claim, until: this.now().toISOString() } }).catch(() => undefined);
