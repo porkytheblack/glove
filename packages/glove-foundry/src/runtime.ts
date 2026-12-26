@@ -3306,6 +3306,8 @@ export class FoundryRuntime {
   }
 
   private async seedTopology(): Promise<void> {
+    // Routes that were added while an earlier runtime ran. Stored playbooks may name them.
+    for (const route of await this.listRoutes()) this.topologyRoutes.set(route.id, route);
     for (const route of this.application.routes ?? []) {
       await this.putRoute(route);
     }
