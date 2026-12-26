@@ -3,8 +3,10 @@
  * began it, and each playbook and agent run since. Everything a run starts
  * carries the chain of the run on, and so does every change it makes to a
  * cache. A playbook never runs twice in one chain, so a change can't set
- * itself off again, not even through another agent.
+ * itself off again, not even through another agent. And what a person allowed
+ * their agent for good covers only work that nobody else had a part in.
  */
+import { createHash } from "node:crypto";
 import { extendChain } from "glove-caches";
 import type { FoundryRequest } from "./primitives.js";
 
@@ -24,22 +26,56 @@ export interface FoundryCause {
  */
 export const FOUNDRY_RUN_CAUSE_EVENT = "foundry.run.cause";
 
-/** How many links are kept, besides the first one and every playbook. */
+/** How many links are kept, besides the first one, the first from outside and every playbook. */
 const MOST_LINKS = 50;
+/** How many characters of an id a link has. What arrives from outside brings its own ids, of any length. */
+const MOST_OF_AN_ID = 200;
 /** How many runs are remembered by what they said. */
 const MOST_RUNS = 1_000;
 
+/** An id as a link has it: a long one is cut, and ends in what tells it from others that begin the same. */
+function brief(id: string): string {
+  if (id.length <= MOST_OF_AN_ID) return id;
+  const digest = createHash("sha256").update(id).digest("base64url").slice(0, 22);
+  return `${id.slice(0, MOST_OF_AN_ID - digest.length - 1).replace(/[\uD800-\uDBFF]$/, "")}~${digest}`;
+}
+
 export const chainLink = {
   tap: (terminalId: string) => `tap:${terminalId}`,
-  event: (routeId: string, eventId: string) => `event:${routeId}:${eventId}`,
-  playbook: (agentId: string, playbook: { readonly id: string; readonly playbookName?: string }) => `playbook:${agentId}:${playbook.playbookName ?? playbook.id}`,
+  /** Something from outside. `from` is the route it arrived on, or what brought it. */
+  event: (from: string, eventId: string) => `event:${brief(from)}:${brief(eventId)}`,
+  schedule: (occurrenceId: string) => `schedule:${occurrenceId}`,
+  playbook: (agentId: string, playbook: { readonly id: string; readonly playbookName?: string }) => `playbook:${brief(agentId)}:${brief(playbook.playbookName ?? playbook.id)}`,
 };
+
+const fromOutside = (link: string): boolean => link.startsWith("event:");
+const ofPlaybook = (link: string): boolean => link.startsWith("playbook:");
 
 /** One chain of several, for work with more than one beginning. */
 export function joinChains(...chains: ReadonlyArray<FoundryChain | undefined>): FoundryChain {
   const links = [...new Set(chains.flatMap((chain) => chain ?? []))];
   const recent = links.length - MOST_LINKS;
-  return recent <= 0 ? links : links.filter((link, index) => index === 0 || index >= recent || link.startsWith("playbook:"));
+  return recent <= 0 ? links : essence(links, (index) => index >= recent);
+}
+
+/** How a chain began, whether anything came in from outside, which playbooks ran, and what else is asked for. */
+function essence(chain: FoundryChain, more: (index: number) => boolean = () => false): FoundryChain {
+  const outside = chain.findIndex(fromOutside);
+  return chain.filter((link, index) => index === 0 || index === outside || ofPlaybook(link) || more(index));
+}
+
+/** As much of a chain as goes with something that waits for a person: enough to go on from when they have answered. */
+export function chainToKeep(chain: FoundryChain = []): FoundryChain {
+  return essence(chain);
+}
+
+/**
+ * What a schedule keeps of the work it was set up in: that something from
+ * outside had a part in it, if so. Each of its runs begins a chain of its
+ * own, so that the same playbooks may run again.
+ */
+export function chainOfSchedule(chain: FoundryChain = []): FoundryChain {
+  return chain.filter(fromOutside).slice(0, 1);
 }
 
 /** The chain with this playbook at its end. Undefined when it ran in this chain before, and must not run again. */
@@ -50,12 +86,12 @@ export function chainWithPlaybook(chain: FoundryChain, agentId: string, playbook
 /** The chain of everything a run does. It is the first link itself when nothing led to it. */
 export function chainOfRun({ chain, source }: Pick<FoundryRequest, "chain" | "source">, runId: string): FoundryChain {
   if (chain?.length) return joinChains(chain, [`run:${runId}`]);
-  return [source?.kind === "activation" ? `schedule:${source.occurrenceId ?? source.id}` : `turn:${runId}`];
+  return [source?.kind === "activation" ? chainLink.schedule(source.occurrenceId ?? source.id ?? runId) : `turn:${runId}`];
 }
 
-/** Whether something that arrived over a channel is among what led here. */
+/** Whether something from outside is among what led here: an event, or word from somebody else or their agent. */
 export function beganOutside(chain: FoundryChain = []): boolean {
-  return chain.some((link) => link.startsWith("event:"));
+  return chain.some(fromOutside);
 }
 
 /** Several causes as one: work that a few deliveries started together. */

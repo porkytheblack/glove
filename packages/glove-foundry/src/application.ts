@@ -4,7 +4,7 @@ import type { StoreAdapter } from "glove-core";
 import { assertApplicationCaches } from "./caches.js";
 import type { FoundryToolCallIds } from "./definition.js";
 import type { AccountReference, AgentBinding, Route } from "./domain.js";
-import type { FoundryDataAdapter } from "./primitives.js";
+import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import type { AccountDirectory, EventStore, TopologyStore } from "./services.js";
 import type { FoundryInstanceProvisioner } from "./subscription.js";
 import { assertApplicationTerminals } from "./terminals.js";
@@ -113,6 +113,15 @@ export interface FoundryApplicationOptions {
    * Omitted, agents on the mesh see their own workspace, ungated.
    */
   readonly mesh?: import("./mesh.js").FoundryApplicationMesh;
+  /**
+   * Who an agent works for, in your app's own ids. That person's answer on a
+   * terminal is their word and anybody else's is information, their vault is
+   * the one the agent uses, and what an agent of somebody else asks for comes
+   * from outside. The agent's workspace id when left out.
+   */
+  readonly owner?: (agent: AgentInstance) => string;
+  /** Who people are told is asking, on a terminal or before a secret is used. The agent's name when left out. */
+  readonly shownAs?: (agent: AgentInstance) => { readonly name?: string; readonly works_for?: string };
   /**
    * Terminals: screens an agent describes and people answer from a link. An
    * agent has them when its definition says `terminals: true`. They are kept

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { RunCauses, beganOutside, carrying, causeOfRequest, causeOfRun, chainLink, chainOfRun, chainWithPlaybook, joinCauses, joinChains, sameCause } from "../src/chain.js";
+import {
+  RunCauses, beganOutside, carrying, causeOfRequest, causeOfRun, chainLink, chainOfRun, chainOfSchedule, chainToKeep, chainWithPlaybook, joinCauses, joinChains, sameCause,
+} from "../src/chain.js";
+import { causeOfDelivery, type FoundryConversationDelivery } from "../src/delegation.js";
 import type { FoundryRequest } from "../src/primitives.js";
 
 const request = (more: Partial<FoundryRequest> = {}): FoundryRequest => ({ agentId: "ann", conversationId: "chat", workspaceId: "acme", message: "hello", ...more });
@@ -27,6 +30,49 @@ describe("what led to a piece of work", () => {
     assert.deepEqual([chain[0], chain[1], chain.at(-1)], ["event:bank:7", "playbook:ann:paid", "playbook:omar:told"]);
     assert.equal(chain.length, 52);
     assert.equal(new Set(chain).size, chain.length);
+  });
+
+  it("never forgets that something came from outside, however long it gets", () => {
+    const runs = Array.from({ length: 200 }, (_, index) => `run:${index}`);
+    const chain = joinChains(["turn:r0", "run:a", chainLink.event("bank", "7"), chainLink.event("bank", "8")], runs);
+    assert.deepEqual(chain.slice(0, 3), ["turn:r0", "event:bank:7", "run:150"]);
+    assert.ok(beganOutside(joinChains(chain, runs.map((run) => `${run}b`))));
+  });
+
+  it("keeps ids from outside short, and still tells them apart", () => {
+    const long = `${"a".repeat(500)}😀`;
+    const [one, other] = [chainLink.event("mail", `${long}1`), chainLink.event("mail", `${long}2`)];
+    assert.ok(one.length <= 211, String(one.length));
+    assert.notEqual(one, other);
+    assert.equal(one, chainLink.event("mail", `${long}1`));
+    // A character of two halves is never cut in two.
+    const split = chainLink.event("mail", "😀".repeat(300).slice(1));
+    assert.equal(split, JSON.parse(JSON.stringify(split)));
+    assert.doesNotMatch(split, /[\uD800-\uDBFF]~/);
+  });
+
+  it("is kept in part with what waits for somebody, and by schedules", () => {
+    const chain = ["turn:r1", "run:r2", "event:bank:7", "playbook:ann:paid", "event:bank:8", "run:r3"];
+    assert.deepEqual(chainToKeep(chain), ["turn:r1", "event:bank:7", "playbook:ann:paid"]);
+    assert.deepEqual(chainToKeep(), []);
+    // The runs of a schedule begin chains of their own, so that its playbooks may run every time.
+    assert.deepEqual(chainOfSchedule(chain), ["event:bank:7"]);
+    assert.deepEqual(chainOfSchedule(["turn:r1", "run:r2"]), []);
+    const occurrence = request({ chain: [chainLink.schedule("daily@9"), "event:bank:7"], source: { kind: "activation", id: "daily", occurrenceId: "daily@9" } });
+    assert.deepEqual(chainOfRun(occurrence, "r9"), ["schedule:daily@9", "event:bank:7", "run:r9"]);
+  });
+
+  it("is outside for what an application or a person passes on without a word about it", () => {
+    const delivery = (value: object) => value as FoundryConversationDelivery;
+    const door = { id: "door-1", source: "house", content: "The door opened" };
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "agent-message", pendingId: "r1", message: "The door opened", durable: { id: "r1", event: door, policy: {} } })), { chain: ["event:house:door-1"] });
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "agent-message", pendingId: "r1", message: "The door opened" })), { chain: ["event:message:r1"] });
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "mesh", side: "recipient", message: { id: "m2", kind: "message", from: { agentId: "usr_1", kind: "human" }, content: "Hi" } })), { chain: ["event:mesh:m2"] });
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "transmission", pendingId: "p1", routeId: "bank", eventId: "7", message: "" })), { chain: ["event:bank:7"] });
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "agent-message", pendingId: "m1", message: "Done", chain: ["turn:r1"], outside: true })), { chain: ["turn:r1"], outside: true });
+    // Its own workers say what led to them; one that doesn't is from before chains were kept.
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "mesh", side: "starter", message: { id: "m3", kind: "ack", from: { agentId: "bob", name: "Bob" }, content: "" }, chain: ["event:agent:bob"], outside: true })), {}, "a read receipt has no words in it");
+    assert.deepEqual(causeOfDelivery(delivery({ kind: "result", delegationId: "d1", agent: "coder", task: "Fix it", result: "Fixed" })), {});
   });
 
   it("is outside when anybody else had a part in one of its beginnings", () => {

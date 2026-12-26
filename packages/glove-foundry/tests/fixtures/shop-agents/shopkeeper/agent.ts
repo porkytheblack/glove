@@ -16,6 +16,7 @@ export default defineAgent({
   store: ({ conversationId }) => new FileStore(join(directory(), "transcripts"), conversationId),
   terminals: true,
   caches: true,
+  mesh: true,
   tools: (_agent, ctx) => [{
     name: "place_order",
     description: "Order something",

@@ -14,6 +14,8 @@ import { defineTransmission, defineTransmissionEvent } from "../../src/integrati
 export const shopApplication = (directory: string) => defineApplication({
   name: "Shop",
   data: new FileFoundryDataAdapter({ file: join(directory, "foundry.json") }),
+  // Everybody in a workspace works for the same person, unless their context says for whom.
+  owner: ({ context, workspaceId }) => typeof context.owner === "string" ? context.owner : workspaceId,
   terminals: { url: ({ token }) => `https://go.example.com/t/${token}`, files: new FileTerminalFiles({ directory: join(directory, "files") }) },
   caches: new FileCacheStore({ directory: join(directory, "caches") }),
   approvals: { waitMs: 300 },

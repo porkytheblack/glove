@@ -184,6 +184,8 @@ export interface FoundryActivationRecord {
   readonly nextOccurrenceAt?: string;
   /** The run that set it up had a part in it that came from outside, so its runs have one too. */
   readonly outside?: true;
+  /** What from outside led to the run that set it up or changed it. It leads to every run of the schedule as well. */
+  readonly chain?: ReadonlyArray<string>;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

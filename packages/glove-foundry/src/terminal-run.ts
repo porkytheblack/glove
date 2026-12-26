@@ -11,8 +11,9 @@ import {
   answerNote, buttonCalls, createTerminals, equipAgent, type AgentTerminals, type StoredTerminal, type TerminalCaches, type TerminalSpeaker, type TerminalStore,
 } from "glove-terminals";
 import { isTerminalDelivery, type FoundryConversationDelivery, type FoundryTerminalDelivery } from "./delegation.js";
+import { shownAs } from "./owners.js";
 import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
-import { shownAs, terminalStoreOf, terminalsConfig, type FoundryApplicationTerminals, type FoundryTerminalsOptions, type TerminalPlace } from "./terminals.js";
+import { terminalStoreOf, terminalsConfig, type FoundryTerminalsOptions, type TerminalPlace, type TerminalsApplication } from "./terminals.js";
 
 /** @internal A run says which terminal it opened or changed. */
 export const FOUNDRY_TERMINAL_CHANGED_EVENT = "foundry.terminal.changed";
@@ -24,7 +25,7 @@ export interface FoundryTerminalChanged {
 }
 
 export interface RunTerminalsOptions {
-  readonly application: FoundryApplicationTerminals;
+  readonly application: TerminalsApplication;
   readonly data: FoundryDataAdapter;
   readonly agent: AgentInstance;
   readonly place: TerminalPlace;
@@ -55,7 +56,7 @@ export interface RunTerminals {
 
 export async function mountRunTerminals(glove: IGloveRunnable, run: RunTerminalsOptions): Promise<RunTerminals> {
   const { application, agent, options, caches, emit, spoken } = run;
-  const config = terminalsConfig(application);
+  const config = terminalsConfig(application.terminals);
   const { link, savedTemplates, icons, pictures } = config;
   const buttons = buttonCalls(glove);
   const failed = (error: unknown, doing: string): void => {

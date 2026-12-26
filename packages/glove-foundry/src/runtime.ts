@@ -90,7 +90,8 @@ import type { CacheChanged } from "glove-caches";
 import { assertHasCaches, FOUNDRY_CACHE_CHANGED_EVENT, type FoundryCacheChange, type FoundryCaches } from "./caches.js";
 import { CacheHost, renderPlaybookWrites, type PlaybookWritten } from "./cache-host.js";
 import { cacheChangePredicate, cacheChangedEvent, cacheFilterProblem, cacheRoute, cacheTransmission } from "./cache-transmission.js";
-import { FOUNDRY_RUN_CAUSE_EVENT, RunCauses, carrying, causeOfRequest, chainLink, chainWithPlaybook, joinCauses, joinChains, type FoundryCause, type FoundryChain } from "./chain.js";
+import { ownerOf } from "./owners.js";
+import { FOUNDRY_RUN_CAUSE_EVENT, RunCauses, carrying, causeOfRequest, chainLink, chainOfSchedule, chainWithPlaybook, joinCauses, joinChains, type FoundryCause, type FoundryChain } from "./chain.js";
 import { TerminalHost } from "./terminal-host.js";
 import { FOUNDRY_TERMINAL_CHANGED_EVENT, type FoundryTerminalChanged } from "./terminal-run.js";
 import type { FoundryTerminals } from "./terminals.js";
@@ -132,6 +133,7 @@ import {
   FOUNDRY_CONVERSATION_LEASE_EVENT,
   FOUNDRY_CONVERSATION_LISTEN_EVENT,
   FOUNDRY_MAILBOX_DIRECTORY_ENV,
+  causeOfDelivery,
   delegationFromContext,
   drainMailbox,
   isDelegationId,
@@ -400,6 +402,12 @@ function parseJson(value: string | undefined): unknown {
   }
 }
 
+/** What a schedule carries on of the work that set it up, or changed it. */
+function scheduledFrom({ chain, outside }: FoundryCause): FoundryCause {
+  const kept = chainOfSchedule(chain);
+  return { ...(kept.length ? { chain: kept } : {}), ...(outside ? { outside } : {}) };
+}
+
 function runtimeFailure(operation: string, cause: unknown): FoundryRuntimeError {
   return new FoundryRuntimeError({
     operation,
@@ -648,7 +656,7 @@ export class FoundryRuntime {
     if (terminals) {
       const cacheHost = this.cacheHost;
       this.terminalHost = new TerminalHost({
-        application: terminals,
+        application: { ...this.application, terminals },
         data: this.data,
         ...(cacheHost ? { caches: (agentId) => cacheHost.of(agentId) } : {}),
         deliver: (conversationId, delivery) => this.deliverOnce(conversationId, delivery),
@@ -3599,7 +3607,7 @@ export class FoundryRuntime {
       ...given,
       message: renderDeliveries(deliveries),
       source: given?.source ?? deliverySource(deliveries),
-    }, joinCauses(deliveries)), { eventTurn: true });
+    }, joinCauses(deliveries.map(causeOfDelivery))), { eventTurn: true });
     this.occupyConversation(conversationId, runId);
     await this.markHandedOver(deliveries, runId);
     this.observability.append({
@@ -4109,8 +4117,8 @@ export class FoundryRuntime {
   private async redeliverThreads(): Promise<void> {
     for (const thread of await this.listThreads()) {
       if (thread.undelivered?.length || thread.pending?.length) {
-        if (thread.undelivered?.length) await this.deliverMesh(this.starterTarget(thread), "starter", thread.undelivered);
-        if (thread.pending?.length) await this.deliverMesh(this.recipientTarget(thread), "recipient", thread.pending);
+        if (thread.undelivered?.length) await this.deliverMesh(thread, "starter", thread.undelivered);
+        if (thread.pending?.length) await this.deliverMesh(thread, "recipient", thread.pending);
         await this.updateThread(thread.id, { status: thread.status });
       }
       if (thread.outbox?.length) await this.flushOutbox(thread.id).catch((cause) => this.reportMeshFailure(thread, cause));
@@ -4195,23 +4203,37 @@ export class FoundryRuntime {
    * run that is listening, and is dropped otherwise.
    */
   private async deliverMesh(
-    target: DeliveryTarget,
+    thread: FoundryMeshThread,
     side: FoundryMeshDelivery["side"],
     messages: ReadonlyArray<FoundryMeshMessage>,
-    peer?: string,
   ): Promise<void> {
-    const delivery = ({ cause, ...message }: FoundryMeshMessage): FoundryConversationDelivery => ({
-      kind: "mesh", side, message, deliveryId: message.id, ...cause, ...(peer && message.from.kind === "human" ? { peer } : {}),
-    });
-    const receipts = messages.filter((message) => message.kind === "ack");
+    const target = this.sideTarget(thread, side);
+    const deliveries = await Promise.all(messages.map(async ({ cause = {}, ...message }): Promise<FoundryConversationDelivery & FoundryMeshDelivery> => ({
+      kind: "mesh", side, message, deliveryId: message.id,
+      ...await this.causeAcross(cause, thread.from.agentId, thread.to.agentId, message.id),
+      ...(side === "starter" && message.from.kind === "human" ? { peer: thread.to.agentId } : {}),
+    })));
+    const receipts = deliveries.filter(({ message }) => message.kind === "ack");
     if (receipts.length) {
       await this.inConversation(target.conversationId, async () => {
         if (!this.conversationListeners.has(target.conversationId)) return;
-        for (const message of receipts) await writeMailboxDelivery(this.mailboxDirectory, target.conversationId, delivery(message));
+        for (const receipt of receipts) await writeMailboxDelivery(this.mailboxDirectory, target.conversationId, receipt);
       });
     }
-    const durable = messages.filter((message) => message.kind !== "ack");
-    if (durable.length) await this.deliver(target, durable.map(delivery));
+    const durable = deliveries.filter(({ message }) => message.kind !== "ack");
+    if (durable.length) await this.deliver(target, durable);
+  }
+
+  /**
+   * What an agent passes on to another one. Between agents of the same person
+   * it is what led to their own work. What reaches the agent of somebody else
+   * comes from outside, whoever began it.
+   */
+  private async causeAcross(cause: FoundryCause, from: string | undefined, to: string, id: string): Promise<FoundryCause> {
+    if (from === to) return cause;
+    const [sender, recipient] = await Promise.all([from, to].map((agentId) => agentId ? Effect.runPromise(this.data.getAgent(agentId)) : null));
+    if (sender && recipient && ownerOf(this.application, sender) === ownerOf(this.application, recipient)) return cause;
+    return joinCauses([cause, { chain: [chainLink.event("agent", id)] }]);
   }
 
   /**
@@ -4226,15 +4248,13 @@ export class FoundryRuntime {
     messages: ReadonlyArray<FoundryMeshMessage>,
     runId?: string,
   ): Promise<void> {
-    const target = this.sideTarget(thread, side);
-    const away = isTakenOverBy(thread, target.agentId);
-    const peer = side === "starter" ? thread.to.agentId : undefined;
+    const away = isTakenOverBy(thread, this.sideTarget(thread, side).agentId);
     const receipts = messages.filter((message) => message.kind === "ack");
-    if (receipts.length && !away) await this.deliverMesh(target, side, receipts, peer);
+    if (receipts.length && !away) await this.deliverMesh(thread, side, receipts);
     const durable = messages.filter((message) => message.kind !== "ack");
     if (!durable.length) return;
     if (!this.application.mesh) {
-      if (!away) await this.deliverMesh(target, side, durable, peer);
+      if (!away) await this.deliverMesh(thread, side, durable);
       return;
     }
     const ids = new Set(durable.map((message) => message.id));
@@ -4265,9 +4285,8 @@ export class FoundryRuntime {
           data: { threadId, messageId: entry.message.id, record: thread.record ?? thread.id, ...(committed && committed.recordId ? { recordId: committed.recordId } : {}) },
         });
       }
-      const target = this.sideTarget(thread, entry.side);
-      if (!isTakenOverBy(thread, target.agentId)) {
-        await this.deliverMesh(target, entry.side, [entry.message], entry.side === "starter" ? thread.to.agentId : undefined);
+      if (!isTakenOverBy(thread, this.sideTarget(thread, entry.side).agentId)) {
+        await this.deliverMesh(thread, entry.side, [entry.message]);
       }
       await this.updateThread(threadId, (current) => ({
         outbox: (current.outbox ?? []).filter((item) => item.message.id !== entry.message.id),
@@ -4486,10 +4505,8 @@ export class FoundryRuntime {
       ...(recipientIn ? { status: "working" as const, question: undefined } : {}),
       messageIds: current.messageIds.includes(id) ? current.messageIds : [...current.messageIds, id],
     }));
-    if (recipientIn) await this.deliverMesh(this.recipientTarget(thread), "recipient", [message(thread.to.agentId)]);
-    if (!isTakenOverBy(thread, thread.from.agentId)) {
-      await this.deliverMesh(this.starterTarget(thread), "starter", [message(thread.from.agentId)], thread.to.agentId);
-    }
+    if (recipientIn) await this.deliverMesh(thread, "recipient", [message(thread.to.agentId)]);
+    if (!isTakenOverBy(thread, thread.from.agentId)) await this.deliverMesh(thread, "starter", [message(thread.from.agentId)]);
     this.observability.append({
       type: "mesh.human.message",
       category: "system",
@@ -5277,6 +5294,11 @@ export class FoundryRuntime {
         context: { spawnedByRunId: parentRunId },
       });
     }
+    // The agents of another workspace work for somebody else. What reaches
+    // them from here is a message over the mesh, by the application's rules.
+    if (agent.workspaceId !== command.workspaceId) {
+      throw new Error(`Agent "${agent.id}" is in another workspace: an agent starts work in its own only.`);
+    }
     let conversation = command.conversationId
       ? await Effect.runPromise(this.data.getConversation(command.conversationId))
       : null;
@@ -5287,7 +5309,11 @@ export class FoundryRuntime {
         context: { spawnedByRunId: parentRunId },
       });
     }
-    const cause = await this.causes.of(parentRunId);
+    if (conversation.agentId !== agent.id) {
+      throw new Error(`Conversation "${conversation.id}" does not belong to agent instance "${agent.id}".`);
+    }
+    const parent = await this.signalRunner.getRun(parentRunId);
+    const cause = await this.causeAcross(await this.causes.of(parentRunId), parent ? this.toFoundryRun(parent).agentId : undefined, agent.id, command.id);
     if (command.type === "schedule" || command.type === "sleep") {
       const now = new Date();
       const activation: FoundryActivationRecord = {
@@ -5307,7 +5333,7 @@ export class FoundryRuntime {
         origin: "agent-tool",
         status: "pending",
         createdByRunId: parentRunId,
-        ...(cause.outside ? { outside: true } : {}),
+        ...scheduledFrom(cause),
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       };
@@ -5515,7 +5541,7 @@ export class FoundryRuntime {
       ...command.patch,
       status: existing.status === "paused" ? "paused" : "pending",
       createdByRunId: parentRunId,
-      ...((await this.causes.of(parentRunId)).outside ? { outside: true } : {}),
+      ...scheduledFrom(joinCauses([existing, await this.causes.of(parentRunId)])),
       lastRunId: undefined,
       updatedAt: new Date().toISOString(),
     };
@@ -5851,6 +5877,7 @@ export class FoundryRuntime {
         workspaceId: activation.workspaceId,
         message: activation.message,
         ...(activation.payload !== undefined ? { payload: activation.payload } : {}),
+        ...(activation.chain?.length ? { chain: [chainLink.schedule(id), ...activation.chain] } : {}),
         source: { kind: "activation", id: activation.id, occurrenceId: id, scheduledFor: at, ...(activation.outside ? { outside: true } : {}) },
       },
       status: plan.deliver ? "pending" : "skipped",

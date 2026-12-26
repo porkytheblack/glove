@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { defaultEventFormatter } from "glove-core";
 import type { AgentEvent, EventFormatter, EventQueueAdapter, GloveFoldArgs } from "glove-core";
 import { z } from "zod";
-import type { FoundryCause } from "./chain.js";
+import { chainLink, type FoundryCause } from "./chain.js";
 import { renderMeshMessage, type FoundryMeshMessage } from "./mesh.js";
 
 /** @internal Directory the runtime uses to hand deliveries to runs that are listening. */
@@ -265,6 +265,28 @@ export function renderDelegatedTask(input: {
     `Work on this task. Your final reply is sent back to the ${input.from} agent automatically, so make it the answer itself.`,
     "If you cannot continue without something only they or the user know, call glove_foundry_ask with one clear question.",
   ].join("\n");
+}
+
+/**
+ * What led to a delivery. An event that the application raised, and what a
+ * person wrote into a thread between agents, say nothing of it: they come from
+ * outside, and so does whatever they start. A read receipt has no words in it,
+ * so nothing comes with it.
+ */
+export function causeOfDelivery(delivery: FoundryConversationDelivery): FoundryCause {
+  if (delivery.kind === "mesh" && delivery.message.kind === "ack") return {};
+  const { chain, outside } = delivery;
+  const link = chain?.length ? undefined : arrivalOf(delivery);
+  return { ...(link ? { chain: [link] } : chain?.length ? { chain } : {}), ...(outside ? { outside } : {}) };
+}
+
+/** The link of something that came from outside, by what brought it. */
+function arrivalOf(delivery: FoundryConversationDelivery): string | undefined {
+  if (delivery.kind === "transmission") return chainLink.event(delivery.routeId, delivery.eventId);
+  if (delivery.kind === "mesh") return chainLink.event("mesh", delivery.message.id);
+  if (delivery.kind !== "agent-message") return undefined;
+  const event = delivery.durable?.event;
+  return event ? chainLink.event(event.source, event.id) : chainLink.event("message", delivery.pendingId);
 }
 
 /** How a delivery reads when it arrives as a message. */
@@ -734,6 +756,8 @@ export function openRunMailbox(options: {
   readonly conversationId: string;
   readonly report: (state: "on" | "off") => Promise<void> | void;
   readonly sink: RunMailboxSink;
+  /** What is about to become part of the run, before anything in it hears of it. */
+  readonly joined?: (deliveries: ReadonlyArray<FoundryConversationDelivery>) => void;
   readonly consumed?: (deliveries: ReadonlyArray<FoundryConversationDelivery>) => void;
   readonly pollMs?: number;
 }): RunMailbox {
@@ -784,6 +808,7 @@ export function openRunMailbox(options: {
           else rest.push(delivery);
         }
       }
+      options.joined?.([...replies.values(), ...meshAnswers.values(), updates, heardMesh].flat());
       for (const [delegationId, batch] of replies) {
         waiters.get(delegationId)?.({ ...batch[0]!, message: batch.map((reply) => reply.message).join("\n\n") });
       }
@@ -844,6 +869,7 @@ export function openRunMailbox(options: {
         .reclaim((delivery) => delivery.kind === "mesh" && delivery.message.kind !== "ack")
         .then(async (taken) => {
           const messages = taken.flatMap((delivery) => (delivery.kind === "mesh" ? [delivery.message] : []));
+          options.joined?.(taken);
           if (messages.length > 0) await handler(messages);
           options.consumed?.(taken);
         });
@@ -858,6 +884,7 @@ export function openRunMailbox(options: {
       const waiting = options.sink
         .reclaim(isDelegationUpdate)
         .then(async (updates) => {
+          options.joined?.(updates);
           if (updates.length > 0) await handler(updates as FoundryDelegationUpdate[]);
           options.consumed?.(updates);
         });

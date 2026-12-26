@@ -8,6 +8,7 @@
 import { Effect } from "effect";
 import type { StoredTerminal, TerminalBackend, TerminalStatus, TerminalStore, TerminalTemplate, TerminalToolOptions, TerminalsConfig } from "glove-terminals";
 import type { FoundryApplicationOptions } from "./application.js";
+import { ownerOf } from "./owners.js";
 import { MemoryFoundryDataAdapter, type AgentInstance, type FoundryDataAdapter } from "./primitives.js";
 
 /** `terminals` on an application: where links lead, and what terminals have to work with. */
@@ -19,15 +20,10 @@ export interface FoundryApplicationTerminals
    * address can open it, so it has to hold `terminal.token`.
    */
   readonly url: (terminal: StoredTerminal) => string;
-  /**
-   * Who an agent works for, in your app's own ids. Your link handler gets it
-   * as `terminal.ownerId` and holds it against whoever opened the link. The
-   * agent's workspace id when left out.
-   */
-  readonly owner?: (agent: AgentInstance) => string;
-  /** Who people are told is asking. The agent's name when left out. */
-  readonly shownAs?: (agent: AgentInstance) => { readonly name?: string; readonly works_for?: string };
 }
+
+/** An application that has terminals. */
+export type TerminalsApplication = Pick<FoundryApplicationOptions, "owner" | "shownAs"> & { readonly terminals: FoundryApplicationTerminals };
 
 /** `terminals` on an agent definition, when it is more than `true`. */
 export interface FoundryTerminalsOptions extends Pick<TerminalToolOptions, "inReplies" | "describe" | "speaker"> {
@@ -44,7 +40,7 @@ export interface FoundryTerminalsOptions extends Pick<TerminalToolOptions, "inRe
 /** A terminal as an application gets it. `agent` is the id of the instance that opened it. */
 export interface FoundryTerminal extends StoredTerminal {
   readonly url: string;
-  /** Who the agent works for, as `terminals.owner` of the application says. */
+  /** Who the agent works for, as `owner` of the application says. Your link handler holds it against whoever opened the link. */
   readonly ownerId: string;
   readonly definitionId: string;
   readonly conversationId: string;
@@ -90,21 +86,16 @@ export function placeOf({ meta }: Pick<StoredTerminal, "meta">): TerminalPlace |
 }
 
 /** What a run and the runtime both give `createTerminals`. */
-export function terminalsConfig({ url, owner: _owner, shownAs: _shownAs, ...config }: FoundryApplicationTerminals): Omit<FoundryApplicationTerminals, "url" | "owner" | "shownAs"> & Pick<TerminalsConfig, "link"> {
+export function terminalsConfig({ url, ...config }: FoundryApplicationTerminals): Omit<FoundryApplicationTerminals, "url"> & Pick<TerminalsConfig, "link"> {
   return { ...config, link: url };
 }
 
-/** Who people are told is asking. */
-export function shownAs(application: FoundryApplicationTerminals, agent: AgentInstance): NonNullable<TerminalsConfig["shownAs"]> {
-  return application.shownAs?.(agent) ?? (agent.name ? { name: agent.name } : {});
-}
-
 /** A terminal for the application: with whose it is and where it leads, and without what only its host keeps. */
-export function foundryTerminal(application: FoundryApplicationTerminals, terminal: StoredTerminal, agent: AgentInstance): FoundryTerminal | undefined {
+export function foundryTerminal(application: TerminalsApplication, terminal: StoredTerminal, agent: AgentInstance): FoundryTerminal | undefined {
   const place = placeOf(terminal);
   if (!place) return undefined;
   const { claim: _claim, ...kept } = terminal;
-  return { ...kept, requests: {}, url: application.url(terminal), ownerId: application.owner?.(agent) ?? agent.workspaceId, ...place };
+  return { ...kept, requests: {}, url: application.terminals.url(terminal), ownerId: ownerOf(application, agent), ...place };
 }
 
 /** What a definition asks for. Undefined when it has no terminals. */

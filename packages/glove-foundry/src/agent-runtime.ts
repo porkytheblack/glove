@@ -18,7 +18,7 @@ import type {
 import { Glove, MemoryStore, isTurnSuspended, replyText, toolResultAnswers, type ToolCallAuthority } from "glove-core";
 import { cacheTools, describeCaches, type CacheOperation } from "glove-caches";
 import { assertHasCaches, openRunCaches } from "./caches.js";
-import { FOUNDRY_RUN_CAUSE_EVENT, causeOfRun, joinCauses, sameCause } from "./chain.js";
+import { FOUNDRY_RUN_CAUSE_EVENT, causeOfRun, chainLink, joinCauses, sameCause, type FoundryCause } from "./chain.js";
 import { mountRunTerminals, TerminalInbox, type RunTerminals, type TerminalToldHandler } from "./terminal-run.js";
 import { assertHasTerminals, terminalsOptions, type FoundryTerminalsOptions } from "./terminals.js";
 import {
@@ -165,6 +165,7 @@ import {
   FOUNDRY_CONVERSATION_LEASE_EVENT,
   FOUNDRY_CONVERSATION_LISTEN_EVENT,
   FOUNDRY_MAILBOX_DIRECTORY_ENV,
+  causeOfDelivery,
   createDelegatorTools,
   createWorkerTools,
   delegationFromContext,
@@ -516,6 +517,12 @@ async function executeDefinition(
   // that an answer from somebody else is part of.
   let runCause = causeOfRun(request, runId);
   const outsider = (): boolean => runCause.outside === true;
+  /** Something else has become part of the run, with what led to it. */
+  const joinCause = (cause: FoundryCause): void => {
+    const before = runCause;
+    runCause = joinCauses([before, cause]);
+    if (!sameCause(before, runCause)) controls.emit({ type: FOUNDRY_RUN_CAUSE_EVENT, data: runCause });
+  };
   const permissionStore = store ? withFoundryPermissions(store) : null;
   const guardedStore = permissionStore
     ? restricted ? childPermissions(permissionStore) : reportPermissions(permissionStore, () => actingOnReports || outsider())
@@ -603,6 +610,8 @@ async function executeDefinition(
     const parents = envelope.parents ?? await parentChain(envelope.agent, data);
     const reports = childGrant ? [] : envelope.reports ?? await pendingReports(data, request.workspaceId, request.agentId);
     actingOnReports = reports.length > 0;
+    // What children report is what they heard among other people.
+    if (actingOnReports) joinCause({ chain: reports.map(({ id }) => chainLink.event("report", id)) });
     const startedFor: ToolCallAuthority = actingOnReports
       ? { kind: "report", id: reports.map((item) => item.id).join(","), from: [...new Set(reports.map((item) => item.payload.from))].join(","), outside: true }
       : authorityOf(assemblyContext, restricted);
@@ -894,11 +903,7 @@ async function executeDefinition(
     const initialDeliveries = envelope.eventTurn ? envelope.events ?? [] : [];
     const consumedEventIds = new Set<string>(expiredIds);
     /** What a delivery brings with it when it becomes part of the run. */
-    const joined = (delivery: FoundryConversationDelivery): void => {
-      const before = runCause;
-      runCause = joinCauses([before, delivery]);
-      if (!sameCause(before, runCause)) controls.emit({ type: FOUNDRY_RUN_CAUSE_EVENT, data: runCause });
-    };
+    const joined = (delivery: FoundryConversationDelivery): void => joinCause(causeOfDelivery(delivery));
     const consumed = (deliveries: ReadonlyArray<FoundryConversationDelivery>): void => {
       for (const delivery of deliveries) {
         joined(delivery);
@@ -972,6 +977,7 @@ async function executeDefinition(
           conversationId: request.conversationId,
           report: (state) =>
             writeAgentEvent(FOUNDRY_CONVERSATION_LISTEN_EVENT, { state }).catch(() => undefined),
+          joined: (deliveries) => { for (const delivery of deliveries) joined(delivery); },
           consumed,
           sink: {
             async forward(deliveries) {
@@ -1164,7 +1170,7 @@ async function executeDefinition(
     if (ownTerminals) assertHasTerminals(application, id);
     if (application.terminals) {
       const mounted = runTerminals = await mountRunTerminals(base, {
-        application: application.terminals,
+        application: { ...application, terminals: application.terminals },
         data,
         agent: envelope.agent,
         place: { definitionId: id, conversationId: request.conversationId, workspaceId: request.workspaceId, runId },

@@ -12,15 +12,16 @@ import {
 } from "glove-terminals";
 import { chainLink, type FoundryCause } from "./chain.js";
 import type { FoundryTerminalDelivery } from "./delegation.js";
+import { shownAs } from "./owners.js";
 import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import type { FoundryTerminalChanged } from "./terminal-run.js";
 import {
-  foundryTerminal, placeOf, shownAs, terminalStoreOf, terminalsConfig,
-  type FoundryApplicationTerminals, type FoundryTerminal, type FoundryTerminalFilter, type FoundryTerminals,
+  foundryTerminal, placeOf, terminalStoreOf, terminalsConfig,
+  type FoundryTerminal, type FoundryTerminalFilter, type FoundryTerminals, type TerminalsApplication,
 } from "./terminals.js";
 
 export interface TerminalHostOptions {
-  readonly application: FoundryApplicationTerminals;
+  readonly application: TerminalsApplication;
   readonly data: FoundryDataAdapter;
   /** The caches of an agent, when the application has any. {@link TerminalHost.show} says when records in them change. */
   readonly caches?: (agentId: string) => Omit<TerminalCaches, "watch">;
@@ -224,7 +225,7 @@ export class TerminalHost implements FoundryTerminals {
     const served: Served = {
       refresh,
       terminals: createTerminals({
-        ...terminalsConfig(application),
+        ...terminalsConfig(application.terminals),
         store: this.store,
         agent: agentId,
         get shownAs() { return served.agent ? shownAs(application, served.agent) : {}; },
