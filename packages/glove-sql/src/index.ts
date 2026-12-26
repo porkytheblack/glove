@@ -85,15 +85,27 @@ interface Token {
   quoted?: boolean;
   /** 1-based index for `$n` params. */
   paramIndex?: number;
+  /** For a `:name` parameter: its name, and where in the SQL it stands. */
+  named?: { name: string; start: number; end: number };
+}
+
+interface TokenizeOptions {
+  /** Refuse a string, name or comment that never ends, and a number that isn't one. By default they are read as far as they go. */
+  strict?: boolean;
+  /** Read `:name` as a parameter. */
+  named?: boolean;
 }
 
 const MULTI_OPS = ["->>", "->", "::", "<=", ">=", "<>", "!=", "||", "!~*", "!~", "~*"];
 const SINGLE = new Set(["(", ")", ",", ".", "*", "+", "-", "/", "%", "=", "<", ">", ";", "~"]);
 
-function tokenize(sql: string): Token[] {
+function tokenize(sql: string, options: TokenizeOptions = {}): Token[] {
   const toks: Token[] = [];
   let i = 0;
   const n = sql.length;
+  const mustEnd = (ended: boolean, what: string, start: number): void => {
+    if (options.strict && !ended) throw new Error(`MemoryBackend: the ${what} that starts at ${start} in SQL never ends`);
+  };
   while (i < n) {
     const c = sql[i];
     // whitespace
@@ -108,13 +120,25 @@ function tokenize(sql: string): Token[] {
     }
     // block comment
     if (c === "/" && sql[i + 1] === "*") {
+      const start = i;
       i += 2;
       while (i < n && !(sql[i] === "*" && sql[i + 1] === "/")) i++;
+      mustEnd(i < n, "comment", start);
       i += 2;
+      continue;
+    }
+    // named parameter
+    if (options.named && c === ":" && /[A-Za-z_]/.test(sql[i + 1] ?? "")) {
+      let j = i + 1;
+      while (j < n && /[A-Za-z0-9_]/.test(sql[j])) j++;
+      toks.push({ type: "param", value: sql.slice(i, j), named: { name: sql.slice(i + 1, j), start: i, end: j } });
+      i = j;
       continue;
     }
     // string literal
     if (c === "'") {
+      const start = i;
+      let ended = false;
       i++;
       let s = "";
       while (i < n) {
@@ -124,16 +148,20 @@ function tokenize(sql: string): Token[] {
             i += 2;
             continue;
           }
+          ended = true;
           i++;
           break;
         }
         s += sql[i++];
       }
+      mustEnd(ended, "string", start);
       toks.push({ type: "string", value: s });
       continue;
     }
     // quoted identifier
     if (c === '"') {
+      const start = i;
+      let ended = false;
       i++;
       let s = "";
       while (i < n) {
@@ -143,11 +171,13 @@ function tokenize(sql: string): Token[] {
             i += 2;
             continue;
           }
+          ended = true;
           i++;
           break;
         }
         s += sql[i++];
       }
+      mustEnd(ended, "quoted name", start);
       toks.push({ type: "ident", value: s, quoted: true });
       continue;
     }
@@ -167,6 +197,9 @@ function tokenize(sql: string): Token[] {
         j++;
         if (sql[j] === "+" || sql[j] === "-") j++;
         while (j < n && /[0-9]/.test(sql[j])) j++;
+      }
+      if (options.strict && !Number.isFinite(Number(sql.slice(i, j)))) {
+        throw new Error(`MemoryBackend: "${sql.slice(i, j)}" at ${i} in SQL is not a number`);
       }
       toks.push({ type: "number", value: sql.slice(i, j) });
       i = j;
@@ -222,7 +255,8 @@ type Expr =
   | { k: "is"; e: Expr; negated: boolean }
   | { k: "in"; e: Expr; list?: Expr[]; sub?: SelectStmt; negated: boolean }
   | { k: "between"; e: Expr; lo: Expr; hi: Expr; negated: boolean }
-  | { k: "interval"; months: number; ms: number }
+  /** `text` is the literal as it was written, for a check that all of it was understood. */
+  | { k: "interval"; months: number; ms: number; text?: string }
   | { k: "case"; operand?: Expr; whens: Array<{ when: Expr; then: Expr }>; els?: Expr }
   | { k: "subquery"; select: SelectStmt }
   | { k: "exists"; select: SelectStmt }
@@ -252,6 +286,8 @@ interface JoinClause {
 interface OrderKey {
   expr: Expr;
   dir: "asc" | "desc";
+  /** Set when the query says where NULLs go and that isn't where the engine puts them, for a check to refuse. */
+  misplacedNulls?: "FIRST" | "LAST";
 }
 
 /** `OVER (PARTITION BY … ORDER BY …)` — the window a window-function evaluates within. */
@@ -275,10 +311,14 @@ interface SelectStmt {
   groupBy: Expr[];
   having?: Expr;
   /** UNION/EXCEPT/INTERSECT branches; ORDER BY/LIMIT/OFFSET apply to the combined result. */
-  setOps?: Array<{ op: SetOp; select: SelectStmt }>;
+  /** `all` is set for INTERSECT ALL and EXCEPT ALL, which the engine answers without the ALL, for a check to refuse. */
+  setOps?: Array<{ op: SetOp; select: SelectStmt; all?: true }>;
   orderBy: OrderKey[];
   limit?: number;
   offset?: number;
+  /** The number of the parameter in `LIMIT $n` / `OFFSET $n`, when the count isn't written in the query. */
+  limitParam?: number;
+  offsetParam?: number;
 }
 
 interface CreateTableStmt {
@@ -401,6 +441,56 @@ const AGG_FUNCS = new Set([
   "bool_or",
   "bool_and",
 ]);
+
+/** Every scalar function the engine has, with the fewest and the most arguments it takes. */
+const SCALAR_FUNCS = new Map<string, readonly [number, number]>([
+  ["now", [0, 0]], ["current_timestamp", [0, 0]], ["current_time", [0, 0]], ["current_date", [0, 0]],
+  ["current_user", [0, 0]], ["session_user", [0, 0]], ["current_schema", [0, 0]],
+  ["date_trunc", [2, 2]], ["date_part", [2, 2]], ["extract", [2, 2]], ["make_date", [3, 3]], ["to_char", [2, 2]],
+  ["coalesce", [1, Infinity]], ["nullif", [2, 2]], ["greatest", [1, Infinity]], ["least", [1, Infinity]],
+  ["abs", [1, 1]], ["round", [1, 2]], ["trunc", [1, 2]], ["floor", [1, 1]], ["ceil", [1, 1]], ["ceiling", [1, 1]],
+  ["sign", [1, 1]], ["sqrt", [1, 1]], ["power", [2, 2]], ["pow", [2, 2]], ["mod", [2, 2]],
+  ["lower", [1, 1]], ["upper", [1, 1]], ["initcap", [1, 1]], ["reverse", [1, 1]],
+  ["length", [1, 1]], ["char_length", [1, 1]], ["character_length", [1, 1]],
+  ["concat", [1, Infinity]], ["concat_ws", [2, Infinity]],
+  ["trim", [1, 2]], ["btrim", [1, 2]], ["ltrim", [1, 2]], ["rtrim", [1, 2]],
+  ["substr", [2, 3]], ["substring", [2, 3]], ["left", [2, 2]], ["right", [2, 2]], ["split_part", [3, 3]],
+  ["replace", [3, 3]], ["regexp_replace", [3, 4]], ["strpos", [2, 2]], ["position", [2, 2]],
+  ["repeat", [2, 2]], ["lpad", [2, 3]], ["rpad", [2, 3]],
+]);
+
+/** Of those, the ones that work on text. */
+const TEXT_FUNCS = new Set([
+  "lower", "upper", "initcap", "reverse", "length", "char_length", "character_length", "concat", "concat_ws",
+  "trim", "btrim", "ltrim", "rtrim", "substr", "substring", "left", "right", "split_part",
+  "replace", "regexp_replace", "strpos", "position", "repeat", "lpad", "rpad",
+]);
+
+/** Every function that is only for a window, and the arguments it takes. Any aggregate can have a window too. */
+const WINDOW_FUNCS = new Map<string, readonly [number, number]>([
+  ["row_number", [0, 0]], ["rank", [0, 0]], ["dense_rank", [0, 0]],
+  ["lag", [1, 3]], ["lead", [1, 3]], ["first_value", [1, 1]],
+]);
+
+const WINDOW_OVER_GROUPS =
+  "MemoryBackend: window functions over a GROUP BY result are not supported — " +
+  "wrap the aggregate in a subquery and apply the window outside it";
+
+/** The types a cast can go to. The engine leaves a value as it is for any other. */
+const CAST_TYPES = new Set([
+  "text", "varchar", "char", "int", "integer", "bigint", "smallint", "numeric", "decimal", "real", "float",
+  "double", "double precision", "boolean", "bool", "json", "jsonb", "date", "timestamp", "timestamptz",
+]);
+
+/** The parts of a date that `date_trunc` and `date_part` know. */
+const DATE_FIELDS = {
+  date_trunc: ["year", "month", "day", "hour", "minute"],
+  date_part: ["year", "month", "day", "hour", "minute", "second", "dow", "quarter"],
+} as const;
+
+const unsupportedFunction = (name: string): Error => new Error(`MemoryBackend: unsupported function '${name}()'`);
+const unsupportedField = (name: keyof typeof DATE_FIELDS, field: string): Error =>
+  new Error(`MemoryBackend: ${name} does not support field "${field}" (use ${DATE_FIELDS[name].join("|")})`);
 
 class Parser {
   private pos = 0;
@@ -735,6 +825,13 @@ class Parser {
   }
 
   // ── SELECT ──────────────────────────────────────────────────────────────
+  /** NULLS FIRST or LAST is read and has no effect: NULLs come last going up and first going down, as Postgres has it by default. */
+  private parseNulls(dir: "asc" | "desc"): Pick<OrderKey, "misplacedNulls"> {
+    if (!this.acceptKw("nulls")) return {};
+    const place = this.acceptKw("first") ? "FIRST" : this.acceptKw("last") ? "LAST" : undefined;
+    return place && place !== (dir === "asc" ? "LAST" : "FIRST") ? { misplacedNulls: place } : {};
+  }
+
   private parseSelect(): SelectStmt {
     const stmt = this.parseSelectCore();
     // Set operations — the right side is a core; ORDER BY/LIMIT bind to the whole.
@@ -743,7 +840,7 @@ class Parser {
       const all = this.acceptKw("all");
       const op: SetOp =
         kw === "union" ? (all ? "unionAll" : "union") : kw === "except" ? "except" : "intersect";
-      (stmt.setOps ??= []).push({ op, select: this.parseSelectCore() });
+      (stmt.setOps ??= []).push({ op, select: this.parseSelectCore(), ...(all && kw !== "union" ? { all } : {}) });
     }
     if (this.acceptKw("order")) {
       this.expectKw("by");
@@ -752,22 +849,20 @@ class Parser {
         let dir: "asc" | "desc" = "asc";
         if (this.acceptKw("asc")) dir = "asc";
         else if (this.acceptKw("desc")) dir = "desc";
-        // optional NULLS FIRST/LAST — accept & ignore (we default nulls-last asc)
-        if (this.acceptKw("nulls")) {
-          this.acceptKw("first") || this.acceptKw("last");
-        }
-        stmt.orderBy.push({ expr, dir });
+        stmt.orderBy.push({ expr, dir, ...this.parseNulls(dir) });
       } while (this.acceptOp(","));
     }
     if (this.acceptKw("limit")) {
       const t = this.next();
-      if (t.type !== "number") throw this.err("LIMIT expects a number");
-      stmt.limit = Number(t.value);
+      if (t.type === "param") stmt.limitParam = t.paramIndex!;
+      else if (t.type === "number") stmt.limit = Number(t.value);
+      else throw this.err("LIMIT expects a number");
     }
     if (this.acceptKw("offset")) {
       const t = this.next();
-      if (t.type !== "number") throw this.err("OFFSET expects a number");
-      stmt.offset = Number(t.value);
+      if (t.type === "param") stmt.offsetParam = t.paramIndex!;
+      else if (t.type === "number") stmt.offset = Number(t.value);
+      else throw this.err("OFFSET expects a number");
     }
     return stmt;
   }
@@ -1155,7 +1250,7 @@ class Parser {
         this.pos++; // interval
         const body = this.next().value;
         const { months, ms } = parseIntervalLiteral(body);
-        return { k: "interval", months, ms };
+        return { k: "interval", months, ms, text: body };
       }
       // Paren-less temporal pseudo-functions (Postgres allows no parens).
       if (
@@ -1268,8 +1363,7 @@ class Parser {
               let dir: "asc" | "desc" = "asc";
               if (this.acceptKw("asc")) dir = "asc";
               else if (this.acceptKw("desc")) dir = "desc";
-              if (this.acceptKw("nulls")) this.acceptKw("first") || this.acceptKw("last");
-              orderBy.push({ expr, dir });
+              orderBy.push({ expr, dir, ...this.parseNulls(dir) });
             } while (this.acceptOp(","));
           }
           this.expectOp(")");
@@ -1392,6 +1486,74 @@ export interface MemoryBackendOptions {
    * connecting) is reflected live.
    */
   catalogProvider?: () => CatalogTable[];
+  /**
+   * Start with these tables, without writing `CREATE TABLE` and `INSERT`. Give
+   * each row a value for every column, `null` where there is none. The rows
+   * are used as they are and not copied.
+   */
+  tables?: ReadonlyArray<MemoryTable>;
+  /**
+   * What `now()` and `current_date` answer, asked once per call so that one
+   * query sees one time. Without it they come from a clock that starts when
+   * the backend is created and only moves when it is read.
+   */
+  now?: () => Date;
+  /**
+   * Answer as Postgres does in the places where this engine by default answers
+   * something else. Off by default, so that a query keeps the answer it had.
+   *
+   * Text is read by what it holds, where Postgres would go by the type of its column:
+   *
+   * - Next to a number, text that is a number counts as one, so `total > '5'`
+   *   is right. Comparing a number with any other text is an error, and so is
+   *   such text in `sum`, `abs` or a cast to a number.
+   * - Moments (`2026-12-26T09:12:00Z`) compare by time and not letter by
+   *   letter, so `at >= '2026-12-26T12:00:00+03:00'` is right for values kept in
+   *   UTC. A day (`2026-12-26`) counts as its midnight, and a moment without a
+   *   zone is in UTC.
+   * - `at::date` gives the day, `x::timestamptz` the moment in UTC, `due + 7`
+   *   moves a day, `current_date - due` counts days, and a month after
+   *   31 January is the last day of February.
+   *
+   * And:
+   *
+   * - A grouped query has every operator that a plain one has, and `NOT`, `AND`
+   *   and `OR` over NULL are NULL there too.
+   * - A condition has to be true, false or NULL. A piece of text or a number in
+   *   its place, as in `WHERE data->>'open'`, is an error.
+   * - An `ORDER BY` that can't be worked out is an error, and not left out.
+   * - Rows that a condition `a.x = b.y` rules out aren't compared one by one, and
+   *   a subquery that doesn't depend on the row around it runs once.
+   * - A `RIGHT` or `FULL JOIN` gives NULLs for a left side without rows.
+   * - A number cast to an integer is rounded and not cut off.
+   * - JSON in `||`, `concat` and the like is written as JSON.
+   * - A string, quoted name or comment that never ends is an error.
+   */
+  strict?: boolean;
+  /**
+   * Stop a query that reads more rows than this, counting each pair a join
+   * compares. Without it, a query that joins big tables without a condition
+   * can hold the process for hours.
+   */
+  maxRowsRead?: number;
+}
+
+/** A table to start with, and its rows. See {@link MemoryBackendOptions.tables}. */
+export interface MemoryTable extends CatalogTable {
+  rows: Record<string, unknown>[];
+}
+
+/** The rows of one FROM item, under the name it has in the query. */
+interface Source {
+  alias: string;
+  columns: string[];
+  rows: Record<string, unknown>[];
+}
+
+/** Where each value of a column stands in the rows of a table. `type` is the one type its values have, and undefined when they are all NULL. */
+interface RowIndex {
+  type: string | undefined;
+  places: Map<string | number, number[]>;
 }
 
 /** Sentinel: a column name is absent in a scope (distinct from a null value). */
@@ -1409,17 +1571,31 @@ export class MemoryBackend implements SqlBackend {
   private clock: number;
   /** Extra catalog tables advertised in `information_schema` (see options). */
   private catalogProvider?: () => CatalogTable[];
+  /** The time this call sees, when the caller gave a clock of its own. */
+  private moment?: string;
+  /** Rows read so far in this call, against `maxRowsRead`. */
+  private rowsRead = 0;
+  /** Where each value of a column stands, by the rows it is in. Only kept while a SELECT runs, when no row can change. */
+  private indexes?: WeakMap<object, Map<string, RowIndex | null>>;
+  /** What the subqueries that don't depend on the row around them gave, by the CTEs they saw. Null for one that does depend on it. */
+  private standalone?: WeakMap<object, Map<SelectStmt, RowSet | null>>;
 
-  private constructor(seed: number) {
+  private constructor(
+    seed: number,
+    private readonly options: Pick<MemoryBackendOptions, "now" | "strict" | "maxRowsRead">,
+  ) {
     this.clock = seed;
   }
 
   static async create(opts: MemoryBackendOptions = {}): Promise<MemoryBackend> {
     // Seed the clock from wall time for human-readable timestamps; it only ever
     // increases, so ordering is correct regardless of clock resolution.
-    const be = new MemoryBackend(Date.now());
+    const be = new MemoryBackend(Date.now(), { now: opts.now, strict: opts.strict, maxRowsRead: opts.maxRowsRead });
     be.catalogProvider = opts.catalogProvider;
     if (opts.load) be.restore(opts.load);
+    for (const { name, columns, rows } of opts.tables ?? []) {
+      be.tables.set(name, { name, columns: columns.map((c) => ({ name: c.name, type: c.type })), rows });
+    }
     return be;
   }
 
@@ -1427,6 +1603,7 @@ export class MemoryBackend implements SqlBackend {
 
   async query(sql: string, params: unknown[] = []): Promise<SqlResult> {
     let result: SqlResult = { rows: [], fields: [] };
+    this.begin();
     for (const stmt of this.parseAll(sql)) {
       result = this.run(stmt, params);
     }
@@ -1434,7 +1611,18 @@ export class MemoryBackend implements SqlBackend {
   }
 
   async exec(sql: string): Promise<void> {
+    this.begin();
     for (const stmt of this.parseAll(sql)) this.run(stmt, []);
+  }
+
+  /** Start a call: its time, its count, and nothing left over from one that failed halfway. */
+  private begin(): void {
+    this.rowsRead = 0;
+    this.moment = undefined;
+    if (this.options.now) this.moment = this.options.now().toISOString();
+    else if (this.options.strict) this.moment = this.now();
+    this.currentCtes = new Map();
+    this.currentWindow = null;
   }
 
   async dump(): Promise<Uint8Array> {
@@ -1466,12 +1654,78 @@ export class MemoryBackend implements SqlBackend {
   }
 
   private now(): string {
+    if (this.moment) return this.moment;
     this.clock += 1;
     return new Date(this.clock).toISOString();
   }
 
+  /** Whether two values are equal. With `strict`, two ways of writing one moment are. */
+  private equal(a: unknown, b: unknown): boolean {
+    return looseEq(a, b) || (this.options.strict === true && compareMoments(a, b) === 0);
+  }
+
+  /** Put two values in order, whatever they are. This is what sorting uses. */
+  private compare(a: unknown, b: unknown): number {
+    return (this.options.strict ? compareMoments(a, b) ?? compareNumbers(a, b) : undefined) ?? compareValues(a, b);
+  }
+
+  /** Compare two values for a query that asks which is greater. With `strict` there is no answer for a number and a word. */
+  private compareStrictly(a: unknown, b: unknown): number {
+    if (this.options.strict && (typeof a === "number") !== (typeof b === "number") && compareNumbers(a, b) === undefined) {
+      throw new Error(`MemoryBackend: cannot compare ${showValue(a)} with ${showValue(b)}`);
+    }
+    return this.compare(a, b);
+  }
+
+  private cast(v: unknown, type: string): unknown {
+    if (!this.options.strict || v === null || v === undefined) return castValue(v, type);
+    const refuse = (): never => {
+      throw new Error(`MemoryBackend: invalid input syntax for type ${type}: ${showValue(v)}`);
+    };
+    if (type === "boolean" || type === "bool") return toPgBool(v);
+    if (type === "date" || type === "timestamp" || type === "timestamptz") {
+      const text = writeMoment((readMoment(v) ?? refuse()).ms);
+      return type === "date" ? text.slice(0, 10) : text;
+    }
+    const result = castValue(v, type);
+    if (typeof result !== "number") return result;
+    if (!Number.isFinite(result)) return refuse();
+    if (!type.endsWith("int") && type !== "integer") return result;
+    if (typeof v === "string" && Number(v) !== result) return refuse();
+    // Postgres rounds a half away from zero, and Math.round takes -2.5 to -2.
+    return Math.sign(num(v)) * Math.round(Math.abs(num(v)));
+  }
+
+  /** With `strict`, refuse a result that isn't a number because of what it was worked out from. */
+  private checkNumber(result: unknown, what: string, from: unknown[]): unknown {
+    if (this.options.strict && typeof result === "number" && !Number.isFinite(result)) {
+      throw new Error(`MemoryBackend: ${what} can't work with ${from.map(showValue).join(", ")}`);
+    }
+    return result;
+  }
+
+  /** The time that a date function was given. */
+  private readTime(v: unknown): Date {
+    const d = this.options.strict ? new Date(readMoment(v)?.ms ?? NaN) : new Date(String(v));
+    if (Number.isNaN(d.getTime())) throw new Error(`MemoryBackend: invalid input syntax for type timestamp: "${v}"`);
+    return d;
+  }
+
+  private addInterval(v: unknown, interval: IntervalVal, sign: 1 | -1): string {
+    const from = this.options.strict ? readMoment(v) : undefined;
+    return from ? moveMoment(from, interval, sign) : addInterval(v, interval, sign < 0);
+  }
+
+  private countRead(rows: number): void {
+    const { maxRowsRead } = this.options;
+    this.rowsRead += rows;
+    if (maxRowsRead !== undefined && this.rowsRead > maxRowsRead) {
+      throw new Error(`MemoryBackend: this query was stopped after comparing ${maxRowsRead} rows. Give every JOIN a condition, or join fewer tables`);
+    }
+  }
+
   private parseAll(sql: string): Stmt[] {
-    return parseStatements(sql);
+    return parseStatements(sql, { strict: this.options.strict });
   }
 
   private getTable(name: string): CatTable {
@@ -1497,8 +1751,17 @@ export class MemoryBackend implements SqlBackend {
   private run(stmt: Stmt, params: unknown[]): SqlResult {
     switch (stmt.k) {
       case "select": {
-        const rs = this.execSelect(stmt, params, new Map());
-        return { rows: rs.rows, fields: rs.columns.map((name) => ({ name })) };
+        // Only with `strict`, because a pair of rows that isn't compared can't fail either, and by default a query fails where it always did.
+        if (this.options.strict) {
+          this.indexes = new WeakMap();
+          this.standalone = new WeakMap();
+        }
+        try {
+          const rs = this.execSelect(stmt, params, new Map());
+          return { rows: rs.rows, fields: rs.columns.map((name) => ({ name })) };
+        } finally {
+          this.indexes = this.standalone = undefined;
+        }
       }
       case "createTable":
         this.execCreateTable(stmt, params);
@@ -1632,7 +1895,7 @@ export class MemoryBackend implements SqlBackend {
   ): void {
     const oc = stmt.onConflict;
     if (oc?.target?.length) {
-      const hit = table.rows.find((er) => oc.target!.every((c) => looseEq(er[c], row[c])));
+      const hit = table.rows.find((er) => oc.target!.every((c) => this.equal(er[c], row[c])));
       if (hit) {
         if (oc.action === "nothing") return;
         const jr: JoinedRow = new Map([
@@ -1658,7 +1921,7 @@ export class MemoryBackend implements SqlBackend {
     const removed: Record<string, unknown>[] = [];
     table.rows = table.rows.filter((r) => {
       const jr: JoinedRow = new Map([[stmt.table, r]]);
-      const del = truthy(this.evalExpr(stmt.where!, jr, params));
+      const del = this.holds(this.evalExpr(stmt.where!, jr, params));
       if (del) removed.push(r);
       return !del;
     });
@@ -1676,7 +1939,7 @@ export class MemoryBackend implements SqlBackend {
     const updated: Record<string, unknown>[] = [];
     for (const row of table.rows) {
       const jr: JoinedRow = new Map([[stmt.table, row]]);
-      if (stmt.where && !truthy(this.evalExpr(stmt.where, jr, params))) continue;
+      if (stmt.where && !this.holds(this.evalExpr(stmt.where, jr, params))) continue;
       for (const { col, value } of stmt.set) {
         row[col] = this.evalExpr(value, jr, params);
       }
@@ -1732,18 +1995,20 @@ export class MemoryBackend implements SqlBackend {
       joined = [new Map()];
     } else {
       const base = this.resolveFrom(stmt.from, params, ctes);
+      const rows = this.correlatedRows(stmt, base) ?? base.rows;
+      this.countRead(rows.length);
       aliasCols.set(base.alias, base.columns);
-      joined = base.rows.map((r) => new Map([[base.alias, r]]));
+      joined = rows.map((r) => new Map([[base.alias, r]]));
       for (const join of stmt.joins) {
         const right = this.resolveFrom(join.item, params, ctes);
+        joined = this.applyJoin(joined, right, join, params, aliasCols);
         aliasCols.set(right.alias, right.columns);
-        joined = this.applyJoin(joined, right, join, params);
       }
     }
 
     // WHERE
     if (stmt.where) {
-      joined = joined.filter((jr) => truthy(this.evalExpr(stmt.where!, jr, params)));
+      joined = joined.filter((jr) => this.holds(this.evalExpr(stmt.where!, jr, params)));
     }
 
     const hasAgg = stmt.items.some((it) => it.expr && containsAggregate(it.expr)) || stmt.groupBy.length > 0;
@@ -1754,12 +2019,9 @@ export class MemoryBackend implements SqlBackend {
 
     if (hasAgg) {
       if (this.collectWindowFuncs(stmt.items).length > 0) {
-        throw new Error(
-          "MemoryBackend: window functions over a GROUP BY result are not supported — " +
-            "wrap the aggregate in a subquery and apply the window outside it",
-        );
+        throw new Error(WINDOW_OVER_GROUPS);
       }
-      ({ out, columns, outGroups } = this.projectAggregate(stmt, joined, params));
+      ({ out, columns, outGroups } = this.projectAggregate(stmt, joined, params, aliasCols));
     } else {
       columns = this.outputColumns(stmt, aliasCols);
       const winFns = this.collectWindowFuncs(stmt.items);
@@ -1793,7 +2055,7 @@ export class MemoryBackend implements SqlBackend {
           for (const key of keys) {
             const av = this.orderValueAgg(key.expr, a, params);
             const bv = this.orderValueAgg(key.expr, b, params);
-            const cmp = compareValues(av, bv);
+            const cmp = this.compare(av, bv);
             if (cmp !== 0) return key.dir === "desc" ? -cmp : cmp;
           }
           return a.idx - b.idx;
@@ -1805,7 +2067,7 @@ export class MemoryBackend implements SqlBackend {
           for (const key of keys) {
             const av = this.orderValue(key.expr, a, params);
             const bv = this.orderValue(key.expr, b, params);
-            const cmp = compareValues(av, bv);
+            const cmp = this.compare(av, bv);
             if (cmp !== 0) return key.dir === "desc" ? -cmp : cmp;
           }
           return a.idx - b.idx; // stable
@@ -1841,12 +2103,30 @@ export class MemoryBackend implements SqlBackend {
       });
     }
 
-    const offset = stmt.offset ?? 0;
-    if (offset > 0) out = out.slice(offset);
-    if (stmt.limit !== undefined) out = out.slice(0, Math.max(0, stmt.limit));
+    out = this.page(stmt, out, params);
 
     this.currentCtes = _prevCtes;
     return { columns, rows: out };
+  }
+
+  /** The rows that OFFSET and LIMIT leave. */
+  private page(stmt: SelectStmt, rows: Record<string, unknown>[], params: unknown[]): Record<string, unknown>[] {
+    const offset = (stmt.offsetParam === undefined ? stmt.offset : this.countParam("OFFSET", stmt.offsetParam, params)) ?? 0;
+    const limit = stmt.limitParam === undefined ? stmt.limit : this.countParam("LIMIT", stmt.limitParam, params);
+    const kept = offset > 0 ? rows.slice(offset) : rows;
+    return limit === undefined ? kept : kept.slice(0, Math.max(0, limit));
+  }
+
+  /** A LIMIT or OFFSET given as a parameter. As in Postgres, NULL is the same as leaving the clause out. */
+  private countParam(clause: string, index: number, params: unknown[]): number | undefined {
+    const value = bindParam(index, params);
+    if (value === null || value === undefined) return undefined;
+    const count = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0) {
+      const given = typeof value === "string" ? `"${value}"` : String(value);
+      throw new Error(`MemoryBackend: ${clause} takes a whole number from 0 up, and $${index} is ${given}`);
+    }
+    return count;
   }
 
   /** UNION / EXCEPT / INTERSECT: combine branch row-sets, then ORDER/OFFSET/LIMIT the whole. */
@@ -1866,22 +2146,19 @@ export class MemoryBackend implements SqlBackend {
           : this.evalExpr(key.expr, new Map([["", row]]), params);
       rows = rows.slice().sort((a, b) => {
         for (const key of stmt.orderBy) {
-          const cmp = compareValues(valueOf(a, key), valueOf(b, key));
+          const cmp = this.compare(valueOf(a, key), valueOf(b, key));
           if (cmp !== 0) return key.dir === "desc" ? -cmp : cmp;
         }
         return 0;
       });
     }
-    const offset = stmt.offset ?? 0;
-    if (offset > 0) rows = rows.slice(offset);
-    if (stmt.limit !== undefined) rows = rows.slice(0, Math.max(0, stmt.limit));
-    return { columns, rows };
+    return { columns, rows: this.page(stmt, rows, params) };
   }
 
   /** Run one set-op branch's core (its own set-ops / ORDER BY / LIMIT are deferred to the parent). */
   private execBranch(stmt: SelectStmt, params: unknown[], ctes: Map<string, RowSet>): RowSet {
     return this.execSelect(
-      { ...stmt, setOps: undefined, orderBy: [], limit: undefined, offset: undefined },
+      { ...stmt, setOps: undefined, orderBy: [], limit: undefined, offset: undefined, limitParam: undefined, offsetParam: undefined },
       params,
       ctes,
     );
@@ -1941,7 +2218,8 @@ export class MemoryBackend implements SqlBackend {
     }
     try {
       return this.evalExpr(expr, d.jr, params);
-    } catch {
+    } catch (error) {
+      if (this.options.strict) throw error;
       return expr.k === "col" ? d.row[expr.name] : null;
     }
   }
@@ -1955,7 +2233,8 @@ export class MemoryBackend implements SqlBackend {
     if (expr.k === "col" && !expr.table && expr.name in d.row) return d.row[expr.name];
     try {
       return this.evalAggExpr(expr, d.group ?? [], params);
-    } catch {
+    } catch (error) {
+      if (this.options.strict) throw error;
       return expr.k === "col" ? (d.row[expr.name] ?? null) : null;
     }
   }
@@ -2013,28 +2292,32 @@ export class MemoryBackend implements SqlBackend {
     stmt: SelectStmt,
     joined: JoinedRow[],
     params: unknown[],
+    aliasCols: Map<string, string[]>,
   ): { out: Record<string, unknown>[]; columns: string[]; outGroups: JoinedRow[][] } {
     const columns = dedupeNames(stmt.items.map((it) => it.alias ?? (it.expr ? inferColName(it.expr) : "?column?")));
 
-    // GROUP BY <ordinal> → the matching SELECT item's expression.
-    const groupExprs = stmt.groupBy.map((g) =>
-      g.k === "num" && Number.isInteger(g.v) && g.v >= 1 && g.v <= stmt.items.length
-        ? stmt.items[g.v - 1].expr ?? g
-        : g,
-    );
+    const own = (e: ColumnName): string | undefined => columnsNamed(e, aliasCols).map(columnText)[0];
+    const isOuter = (e: ColumnName): boolean => this.subqueryOuter.some((jr) => this.lookupColumn(e, jr) !== COLUMN_ABSENT);
+    const groupExprs = stmt.groupBy.map((g) => groupedExpr(g, stmt.items, (e) => own(e) !== undefined || isOuter(e)));
 
     // In aggregate mode every column reference must be covered by a GROUP BY
     // expression or sit inside an aggregate — PG rejects `SELECT name, count(*)`
     // without `GROUP BY name`. Validate up front instead of silently reading a
     // representative row (`group[0]`), which returns a stable but wrong answer.
-    const groupKeys = new Set(groupExprs.map(exprKey));
+    // An entry counts as it is written too. `SELECT a + 1 AS n, n AS m … GROUP BY n`
+    // can't work, and that is still said when there is a row to work it out for.
+    const groupKeys = new Set([...groupExprs, ...stmt.groupBy].map(exprKey));
+    const groupColumns = new Set(groupExprs.map((g) => (g.k === "col" ? own(g) : undefined)));
     const assertGrouped = (e: Expr): void => {
       if (groupKeys.has(exprKey(e))) return; // the whole expr is a grouping key
       switch (e.k) {
-        case "col":
-          throw new Error(
-            `MemoryBackend: column "${e.table ? `${e.table}.` : ""}${e.name}" must appear in the GROUP BY clause or be used in an aggregate function`,
-          );
+        case "col": {
+          // `customer` and `i.customer` can be one column. And a column of the
+          // query around this one is the same for the whole group.
+          const column = own(e);
+          if (column === undefined ? isOuter(e) : groupColumns.has(column)) return;
+          throw ungroupedColumn(e);
+        }
         case "func":
           if (AGG_FUNCS.has(e.name)) return; // an aggregate collapses the group
           e.args.forEach(assertGrouped);
@@ -2096,7 +2379,7 @@ export class MemoryBackend implements SqlBackend {
     const out: Record<string, unknown>[] = [];
     const outGroups: JoinedRow[][] = [];
     for (const group of groups) {
-      if (stmt.having && !truthy(this.evalAggExpr(stmt.having, group, params))) continue;
+      if (stmt.having && !this.holds(this.evalAggExpr(stmt.having, group, params))) continue;
       const row: Record<string, unknown> = {};
       const vals = stmt.items.map((it) => {
         if (!it.expr) throw new Error("MemoryBackend: '*' is not valid in an aggregate select");
@@ -2117,7 +2400,7 @@ export class MemoryBackend implements SqlBackend {
     item: FromItem,
     params: unknown[],
     ctes: Map<string, RowSet>,
-  ): { alias: string; columns: string[]; rows: Record<string, unknown>[] } {
+  ): Source {
     if (item.kind === "subquery") {
       const rs = this.execSelect(item.select, params, ctes);
       return { alias: item.alias, columns: rs.columns, rows: rs.rows };
@@ -2139,11 +2422,89 @@ export class MemoryBackend implements SqlBackend {
     };
   }
 
+  /**
+   * The rows of a subquery's table that its WHERE can keep, when one of the
+   * conditions is that a column equals something from the query around it.
+   * Undefined when they all have to be tried.
+   */
+  private correlatedRows(stmt: SelectStmt, base: Source): Record<string, unknown>[] | undefined {
+    if (this.subqueryOuter.length === 0 || stmt.joins.length > 0 || base.rows.length === 0) return undefined;
+    const sources = new Map([[base.alias, base.columns]]);
+    for (const { l, r } of equalities(stmt.where)) {
+      for (const [own, other] of [[l, r], [r, l]]) {
+        const [column, ...more] = columnsNamed(own, sources);
+        if (!column || more.length > 0 || columnsNamed(other, sources).length > 0) continue;
+        const index = this.rowIndex(base.rows, column.name);
+        const places = index && this.placesOf(this.resolveColumn(other, new Map()), index);
+        if (places) return places.map((i) => base.rows[i]);
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Which right rows to try for a left row, when one of the conditions in ON is
+   * `a.x = b.y`. The rest of them can't match, and leaving them out saves
+   * comparing every pair. Undefined when they all have to be tried.
+   */
+  private joinPlaces(right: Source, on: Expr | undefined, leftCols: Map<string, string[]>): ((left: JoinedRow) => readonly number[] | undefined) | undefined {
+    if (right.rows.length === 0) return undefined;
+    const sources = new Map([...leftCols, [right.alias, right.columns] as const]);
+    for (const { l, r } of equalities(on)) {
+      for (const [own, other] of [[l, r], [r, l]]) {
+        const [column, ...more] = columnsNamed(own, sources);
+        const from = columnsNamed(other, sources);
+        if (!column || more.length > 0 || column.table !== right.alias || from.length !== 1 || from[0].table === right.alias) continue;
+        const index = this.rowIndex(right.rows, column.name);
+        if (index) return (left) => this.placesOf(this.resolveColumn(other, left), index);
+      }
+    }
+    return undefined;
+  }
+
+  /** Where each value of a column stands. Undefined when looking a value up could miss a row that compares as equal. */
+  private rowIndex(rows: Record<string, unknown>[], column: string): RowIndex | undefined {
+    if (!this.indexes) return undefined;
+    let columns = this.indexes.get(rows);
+    if (!columns) this.indexes.set(rows, (columns = new Map()));
+    let index = columns.get(column);
+    if (index === undefined) columns.set(column, (index = this.buildIndex(rows, column)));
+    return index ?? undefined;
+  }
+
+  private buildIndex(rows: Record<string, unknown>[], column: string): RowIndex | null {
+    const index: RowIndex = { type: undefined, places: new Map() };
+    for (const [i, row] of rows.entries()) {
+      const v = row[column];
+      if (v === null || (v === undefined && column in row)) continue; // NULL equals nothing
+      index.type ??= typeof v;
+      // Text and a number can be equal, and so can two objects, so a look-up is only right for a column of one plain type.
+      if (typeof v !== index.type || (typeof v !== "string" && typeof v !== "number")) return null;
+      const key = this.indexKey(v);
+      const places = index.places.get(key);
+      if (places) places.push(i);
+      else index.places.set(key, [i]);
+    }
+    return index;
+  }
+
+  /** Two texts, or two numbers, are equal when these are the same. */
+  private indexKey(v: string | number): string | number {
+    return (this.options.strict ? readMoment(v)?.ms : undefined) ?? v;
+  }
+
+  private placesOf(v: unknown, { type, places }: RowIndex): readonly number[] | undefined {
+    if (v === null || v === undefined || type === undefined) return [];
+    if (typeof v !== type) return undefined;
+    return places.get(this.indexKey(v as string | number)) ?? [];
+  }
+
   private applyJoin(
     left: JoinedRow[],
-    right: { alias: string; columns: string[]; rows: Record<string, unknown>[] },
+    right: Source,
     join: JoinClause,
     params: unknown[],
+    leftCols: Map<string, string[]>,
   ): JoinedRow[] {
     const result: JoinedRow[] = [];
     const rightNull: Record<string, unknown> = {};
@@ -2151,18 +2512,22 @@ export class MemoryBackend implements SqlBackend {
     const keepLeftUnmatched = join.type === "left" || join.type === "full";
     const keepRightUnmatched = join.type === "right" || join.type === "full";
     const rightMatched = new Array<boolean>(right.rows.length).fill(false);
+    const everywhere = right.rows.map((_, i) => i);
+    const places = join.type === "cross" ? undefined : this.joinPlaces(right, join.on, leftCols);
 
     for (const ljr of left) {
+      const tried = places?.(ljr) ?? everywhere;
+      this.countRead(tried.length);
       let matched = false;
-      right.rows.forEach((rrow, ri) => {
+      for (const ri of tried) {
         const merged: JoinedRow = new Map(ljr);
-        merged.set(right.alias, rrow);
-        if (join.type === "cross" || !join.on || truthy(this.evalExpr(join.on, merged, params))) {
+        merged.set(right.alias, right.rows[ri]);
+        if (join.type === "cross" || !join.on || this.holds(this.evalExpr(join.on, merged, params))) {
           result.push(merged);
           matched = true;
           rightMatched[ri] = true;
         }
-      });
+      }
       if (!matched && keepLeftUnmatched) {
         const merged: JoinedRow = new Map(ljr);
         merged.set(right.alias, rightNull);
@@ -2171,7 +2536,7 @@ export class MemoryBackend implements SqlBackend {
     }
 
     if (keepRightUnmatched) {
-      const leftNull = this.nullLeftTemplate(left);
+      const leftNull = this.nullLeftTemplate(left, leftCols);
       right.rows.forEach((rrow, ri) => {
         if (rightMatched[ri]) return;
         const merged: JoinedRow = new Map(leftNull);
@@ -2182,15 +2547,19 @@ export class MemoryBackend implements SqlBackend {
     return result;
   }
 
-  /** A JoinedRow with every existing left alias/column set to null (for RIGHT/FULL unmatched rows). */
-  private nullLeftTemplate(left: JoinedRow[]): JoinedRow {
+  /**
+   * A JoinedRow with every existing left alias/column set to null (for RIGHT/FULL unmatched rows).
+   * By default the columns come from the first left row, so without one they are missing. With `strict` they are always there.
+   */
+  private nullLeftTemplate(left: JoinedRow[], leftCols: Map<string, string[]>): JoinedRow {
     const tmpl: JoinedRow = new Map();
-    if (left.length > 0) {
-      for (const [alias, rec] of left[0]) {
-        const nullRec: Record<string, unknown> = {};
-        for (const c of Object.keys(rec)) nullRec[c] = null;
-        tmpl.set(alias, nullRec);
-      }
+    const sources = this.options.strict
+      ? [...leftCols]
+      : [...(left[0] ?? [])].map(([alias, rec]) => [alias, Object.keys(rec)] as const);
+    for (const [alias, columns] of sources) {
+      const nullRec: Record<string, unknown> = {};
+      for (const c of columns) nullRec[c] = null;
+      tmpl.set(alias, nullRec);
     }
     return tmpl;
   }
@@ -2291,7 +2660,7 @@ export class MemoryBackend implements SqlBackend {
         if (spec.orderBy.length > 0) {
           idxs = idxs.slice().sort((a, b) => {
             for (const o of spec.orderBy) {
-              const c = compareValues(
+              const c = this.compare(
                 this.evalExpr(o.expr, joined[a], params),
                 this.evalExpr(o.expr, joined[b], params),
               );
@@ -2390,18 +2759,14 @@ export class MemoryBackend implements SqlBackend {
         return null;
       case "star":
         return null;
-      case "param": {
-        if (expr.i < 1 || expr.i > params.length) {
-          throw new Error(`MemoryBackend: missing bind parameter $${expr.i}`);
-        }
-        return params[expr.i - 1];
-      }
+      case "param":
+        return bindParam(expr.i, params);
       case "col":
         return this.resolveColumn(expr, jr);
       case "interval":
         return { [INTERVAL]: true, months: expr.months, ms: expr.ms } as IntervalVal;
       case "cast":
-        return castValue(this.evalExpr(expr.e, jr, params), expr.type);
+        return this.cast(this.evalExpr(expr.e, jr, params), expr.type);
       case "json": {
         const base = jsonValue(this.evalExpr(expr.l, jr, params));
         const key = this.evalExpr(expr.r, jr, params);
@@ -2410,11 +2775,11 @@ export class MemoryBackend implements SqlBackend {
       }
       case "unary": {
         const v = this.evalExpr(expr.e, jr, params);
-        return v === null || v === undefined ? null : -num(v);
+        return v === null || v === undefined ? null : this.checkNumber(-num(v), "a minus sign", [v]);
       }
       case "not": {
         const v = this.evalExpr(expr.e, jr, params);
-        return v === null || v === undefined ? null : !truthy(v);
+        return v === null || v === undefined ? null : !this.holds(v);
       }
       case "is": {
         const v = this.evalExpr(expr.e, jr, params);
@@ -2431,14 +2796,14 @@ export class MemoryBackend implements SqlBackend {
         } else {
           items = (expr.list ?? []).map((el) => this.evalExpr(el, jr, params));
         }
-        return evalInList(v, items, expr.negated);
+        return evalInList(v, items, expr.negated, (a, b) => this.equal(a, b));
       }
       case "between": {
         const v = this.evalExpr(expr.e, jr, params);
         const lo = this.evalExpr(expr.lo, jr, params);
         const hi = this.evalExpr(expr.hi, jr, params);
         if (v === null || v === undefined || lo === null || lo === undefined || hi === null || hi === undefined) return null;
-        const inRange = compareValues(v, lo) >= 0 && compareValues(v, hi) <= 0;
+        const inRange = this.compareStrictly(v, lo) >= 0 && this.compareStrictly(v, hi) <= 0;
         return expr.negated ? !inRange : inRange;
       }
       case "case":
@@ -2465,6 +2830,27 @@ export class MemoryBackend implements SqlBackend {
     }
   }
 
+  /**
+   * Whether a condition holds. With `strict` it has to be true, false or NULL.
+   * By default the text 'true' counts as false here, which nobody would notice.
+   */
+  private holds(v: unknown): boolean {
+    if (this.options.strict && v !== null && v !== undefined && typeof v !== "boolean") {
+      throw new Error(`MemoryBackend: a condition has to be true or false, and this one is ${showValue(v)}`);
+    }
+    return truthy(v);
+  }
+
+  /** SQL three-valued AND and OR, which leave the right side alone when the left one settles it. */
+  private evalLogic(expr: { op: string; l: Expr; r: Expr }, ev: (e: Expr) => unknown): boolean | null {
+    const settles = expr.op === "or";
+    const l = ev(expr.l);
+    if (l !== null && l !== undefined && this.holds(l) === settles) return settles;
+    const r = ev(expr.r);
+    if (r !== null && r !== undefined && this.holds(r) === settles) return settles;
+    return l === null || r === null || l === undefined || r === undefined ? null : !settles;
+  }
+
   /** CASE evaluation shared by row-level and group-level evaluators. */
   private evalCase(
     expr: { operand?: Expr; whens: Array<{ when: Expr; then: Expr }>; els?: Expr },
@@ -2472,9 +2858,9 @@ export class MemoryBackend implements SqlBackend {
   ): unknown {
     if (expr.operand !== undefined) {
       const op = ev(expr.operand);
-      for (const w of expr.whens) if (looseEq(op, ev(w.when))) return ev(w.then);
+      for (const w of expr.whens) if (this.equal(op, ev(w.when))) return ev(w.then);
     } else {
-      for (const w of expr.whens) if (truthy(ev(w.when))) return ev(w.then);
+      for (const w of expr.whens) if (this.holds(ev(w.when))) return ev(w.then);
     }
     return expr.els !== undefined ? ev(expr.els) : null;
   }
@@ -2522,58 +2908,64 @@ export class MemoryBackend implements SqlBackend {
 
   /** Run a subquery with `jr` pushed as its correlation scope. */
   private execSubquery(select: SelectStmt, jr: JoinedRow, params: unknown[]): RowSet {
+    // The same subquery can stand under other CTEs of the same name, so what it gave is kept by those it saw.
+    const ctes = this.currentCtes;
+    let known = this.standalone?.get(ctes);
+    if (this.standalone && !known) this.standalone.set(ctes, (known = new Map()));
+    const kept = known?.get(select);
+    if (kept) return kept;
     this.subqueryOuter.push(jr);
     try {
-      return this.execSelect(select, params, this.currentCtes);
+      const result = this.execSelect(select, params, ctes);
+      if (kept === undefined) known?.set(select, this.standsAlone(select, ctes) ? result : null);
+      return result;
     } finally {
       this.subqueryOuter.pop();
     }
   }
 
-  private evalBinary(expr: { op: string; l: Expr; r: Expr }, jr: JoinedRow, params: unknown[]): unknown {
-    const op = expr.op;
-    if (op === "and") {
-      const l = this.evalExpr(expr.l, jr, params);
-      if (l !== null && l !== undefined && !truthy(l)) return false;
-      const r = this.evalExpr(expr.r, jr, params);
-      if (r !== null && r !== undefined && !truthy(r)) return false;
-      if (l === null || r === null || l === undefined || r === undefined) return null;
+  /** Whether a subquery takes nothing from the query around it, so that it gives the same for every row there. */
+  private standsAlone(select: SelectStmt, ctes: Map<string, RowSet>): boolean {
+    try {
+      new Inspector([...this.tables.values()]).inspect(select, new Map([...ctes].map(([name, { columns }]) => [name, columns])));
       return true;
-    }
-    if (op === "or") {
-      const l = this.evalExpr(expr.l, jr, params);
-      if (truthy(l)) return true;
-      const r = this.evalExpr(expr.r, jr, params);
-      if (truthy(r)) return true;
-      if (l === null || r === null || l === undefined || r === undefined) return null;
+    } catch {
+      // Either a name is from further out, or the check is stricter than the engine. Running it each time is right for both.
       return false;
     }
-    const l = this.evalExpr(expr.l, jr, params);
-    const r = this.evalExpr(expr.r, jr, params);
+  }
+
+  private evalBinary(expr: { op: string; l: Expr; r: Expr }, jr: JoinedRow, params: unknown[]): unknown {
+    if (expr.op === "and" || expr.op === "or") return this.evalLogic(expr, (e) => this.evalExpr(e, jr, params));
+    return this.applyBinary(expr.op, this.evalExpr(expr.l, jr, params), this.evalExpr(expr.r, jr, params));
+  }
+
+  /** Any operator but AND and OR, on values already worked out. */
+  private applyBinary(op: string, l: unknown, r: unknown): unknown {
     const nullish = l === null || l === undefined || r === null || r === undefined;
     switch (op) {
       // Comparisons with a NULL operand are UNKNOWN (NULL), not true/false.
       case "=":
-        return nullish ? null : looseEq(l, r);
+        return nullish ? null : this.equal(l, r);
       case "<>":
-        return nullish ? null : !looseEq(l, r);
+        return nullish ? null : !this.equal(l, r);
       case "<":
       case "<=":
       case ">":
       case ">=": {
         if (nullish) return null;
-        const c = compareValues(l, r);
+        const c = this.compareStrictly(l, r);
         return op === "<" ? c < 0 : op === "<=" ? c <= 0 : op === ">" ? c > 0 : c >= 0;
       }
       case "like":
       case "ilike":
-        return nullish ? null : likeMatch(String(l), String(r), op === "ilike");
+        return nullish ? null : likeMatch(this.textOf(l), String(r), op === "ilike");
       case "~":
       case "~*":
       case "!~":
       case "!~*": {
         if (nullish) return null;
-        const m = new RegExp(String(r), op.includes("*") ? "i" : "").test(String(l));
+        const m = new RegExp(String(r), op.includes("*") ? "i" : "").test(this.textOf(l));
         return op.startsWith("!") ? !m : m;
       }
       // IS [NOT] DISTINCT FROM — null-safe: NULLs are comparable, only one-sided NULL is "distinct".
@@ -2581,7 +2973,7 @@ export class MemoryBackend implements SqlBackend {
       case "isnotdistinct": {
         const an = l === null || l === undefined;
         const bn = r === null || r === undefined;
-        const distinct = an !== bn ? true : an && bn ? false : !looseEq(l, r);
+        const distinct = an !== bn ? true : an && bn ? false : !this.equal(l, r);
         return op === "isdistinct" ? distinct : !distinct;
       }
       // Arithmetic with a NULL operand is NULL (never NaN); non-numeric text throws.
@@ -2597,10 +2989,12 @@ export class MemoryBackend implements SqlBackend {
             const s = op === "-" ? -1 : 1;
             return { [INTERVAL]: true, months: l.months + s * r.months, ms: l.ms + s * r.ms } as IntervalVal;
           }
-          if (isInterval(r)) return addInterval(l, r, op === "-");
-          if (op === "+") return addInterval(r, l as IntervalVal, false);
+          if (isInterval(r)) return this.addInterval(l, r, op === "-" ? -1 : 1);
+          if (op === "+") return this.addInterval(r, l as IntervalVal, 1);
           throw new Error("MemoryBackend: cannot subtract a timestamp from an interval");
         }
+        const days = this.options.strict ? dayArithmetic(op, l, r) : undefined;
+        if (days !== undefined) return days;
         assertNumeric(l, op);
         assertNumeric(r, op);
         const ln = num(l);
@@ -2610,7 +3004,7 @@ export class MemoryBackend implements SqlBackend {
       }
       // `||` concatenation propagates NULL (unlike the concat() function).
       case "||":
-        return nullish ? null : String(l) + String(r);
+        return nullish ? null : this.textOf(l) + this.textOf(r);
       default:
         throw new Error(`MemoryBackend: unsupported operator '${op}'`);
     }
@@ -2627,7 +3021,20 @@ export class MemoryBackend implements SqlBackend {
   }
 
   /** Apply a non-aggregate scalar function to its already-evaluated arguments. */
-  private applyScalarFunc(name: string, a: unknown[]): unknown {
+  private applyScalarFunc(name: string, args: unknown[]): unknown {
+    if (!SCALAR_FUNCS.has(name)) throw unsupportedFunction(name);
+    const given = this.options.strict && TEXT_FUNCS.has(name)
+      ? args.map((arg) => (typeof arg === "object" && arg !== null ? this.textOf(arg) : arg))
+      : args;
+    return this.checkNumber(this.scalarFunc(name, given), `${name}()`, args);
+  }
+
+  /** A value as text. With `strict`, JSON is written as JSON and not as `[object Object]`. */
+  private textOf(v: unknown): string {
+    return this.options.strict && typeof v === "object" && v !== null && !isInterval(v) ? JSON.stringify(v) : String(v);
+  }
+
+  private scalarFunc(name: string, a: unknown[]): unknown {
     switch (name) {
       case "now":
       case "current_timestamp":
@@ -2641,8 +3048,7 @@ export class MemoryBackend implements SqlBackend {
         return name === "current_schema" ? "public" : "memory";
       case "date_trunc": {
         if (a[0] == null || a[1] == null) return null;
-        const d = new Date(String(a[1]));
-        if (Number.isNaN(d.getTime())) throw new Error(`MemoryBackend: invalid input syntax for type timestamp: "${a[1]}"`);
+        const d = this.readTime(a[1]);
         const [Y, Mo, D, H, Mi] = [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()];
         const field = String(a[0]).toLowerCase();
         const at = (...p: number[]) => new Date(Date.UTC(p[0], p[1] ?? 0, p[2] ?? 1, p[3] ?? 0, p[4] ?? 0, 0, 0)).toISOString();
@@ -2652,14 +3058,13 @@ export class MemoryBackend implements SqlBackend {
           case "day": return at(Y, Mo, D);
           case "hour": return at(Y, Mo, D, H);
           case "minute": return at(Y, Mo, D, H, Mi);
-          default: throw new Error(`MemoryBackend: date_trunc does not support field "${field}" (use year|month|day|hour|minute)`);
+          default: throw unsupportedField("date_trunc", field);
         }
       }
       case "date_part":
       case "extract": {
         if (a[0] == null || a[1] == null) return null;
-        const d = new Date(String(a[1]));
-        if (Number.isNaN(d.getTime())) throw new Error(`MemoryBackend: invalid input syntax for type timestamp: "${a[1]}"`);
+        const d = this.readTime(a[1]);
         const field = String(a[0]).toLowerCase();
         switch (field) {
           case "year": return d.getUTCFullYear();
@@ -2670,7 +3075,7 @@ export class MemoryBackend implements SqlBackend {
           case "second": return d.getUTCSeconds();
           case "dow": return d.getUTCDay();
           case "quarter": return Math.floor(d.getUTCMonth() / 3) + 1;
-          default: throw new Error(`MemoryBackend: date_part does not support field "${field}"`);
+          default: throw unsupportedField("date_part", field);
         }
       }
       case "coalesce":
@@ -2712,14 +3117,14 @@ export class MemoryBackend implements SqlBackend {
         return a[0] == null || a[1] == null ? null : num(a[0]) % num(a[1]);
       case "greatest": {
         const vals = a.filter((v) => v !== null && v !== undefined);
-        return vals.length ? vals.reduce((m, v) => (compareValues(v, m) > 0 ? v : m)) : null;
+        return vals.length ? vals.reduce((m, v) => (this.compare(v, m) > 0 ? v : m)) : null;
       }
       case "least": {
         const vals = a.filter((v) => v !== null && v !== undefined);
-        return vals.length ? vals.reduce((m, v) => (compareValues(v, m) < 0 ? v : m)) : null;
+        return vals.length ? vals.reduce((m, v) => (this.compare(v, m) < 0 ? v : m)) : null;
       }
       case "nullif":
-        return looseEq(a[0], a[1]) ? null : a[0];
+        return this.equal(a[0], a[1]) ? null : a[0];
       // ── string ──
       case "trim":
       case "btrim":
@@ -2793,7 +3198,7 @@ export class MemoryBackend implements SqlBackend {
         return `${String(Math.trunc(num(a[0]))).padStart(4, "0")}-${String(Math.trunc(num(a[1]))).padStart(2, "0")}-${String(Math.trunc(num(a[2]))).padStart(2, "0")}`;
       case "to_char": {
         if (a[0] == null || a[1] == null) return null;
-        const d = new Date(String(a[0]));
+        const d = this.options.strict ? this.readTime(a[0]) : new Date(String(a[0]));
         if (Number.isNaN(d.getTime())) return String(a[0]); // numeric to_char: best-effort passthrough
         const p2 = (n: number) => String(n).padStart(2, "0");
         const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -2822,7 +3227,7 @@ export class MemoryBackend implements SqlBackend {
         return String(a[0]).replace(rx, repl);
       }
       default:
-        throw new Error(`MemoryBackend: unsupported function '${name}()'`);
+        throw unsupportedFunction(name);
     }
   }
 
@@ -2840,7 +3245,7 @@ export class MemoryBackend implements SqlBackend {
         );
       case "unary": {
         const v = this.evalAggExpr(expr.e, group, params);
-        return v === null || v === undefined ? null : -num(v);
+        return v === null || v === undefined ? null : this.checkNumber(-num(v), "a minus sign", [v]);
       }
       case "is": {
         const v = this.evalAggExpr(expr.e, group, params);
@@ -2853,22 +3258,23 @@ export class MemoryBackend implements SqlBackend {
         if (expr.sub) return this.evalExpr(expr, group[0] ?? new Map(), params);
         const v = this.evalAggExpr(expr.e, group, params);
         const items = (expr.list ?? []).map((el) => this.evalAggExpr(el, group, params));
-        return evalInList(v, items, expr.negated);
+        return evalInList(v, items, expr.negated, (a, b) => this.equal(a, b));
       }
       case "between": {
         const v = this.evalAggExpr(expr.e, group, params);
         const lo = this.evalAggExpr(expr.lo, group, params);
         const hi = this.evalAggExpr(expr.hi, group, params);
         if (v === null || v === undefined || lo === null || lo === undefined || hi === null || hi === undefined) return null;
-        const inRange = compareValues(v, lo) >= 0 && compareValues(v, hi) <= 0;
+        const inRange = this.compareStrictly(v, lo) >= 0 && this.compareStrictly(v, hi) <= 0;
         return expr.negated ? !inRange : inRange;
       }
       case "case":
         return this.evalCase(expr, (e) => this.evalAggExpr(e, group, params));
       case "cast":
-        return castValue(this.evalAggExpr(expr.e, group, params), expr.type);
+        return this.cast(this.evalAggExpr(expr.e, group, params), expr.type);
       case "binary": {
         if (expr.op === "and" || expr.op === "or") {
+          if (this.options.strict) return this.evalLogic(expr, (e) => this.evalAggExpr(e, group, params));
           const l = this.evalAggExpr(expr.l, group, params);
           const r = this.evalAggExpr(expr.r, group, params);
           return expr.op === "and" ? truthy(l) && truthy(r) : truthy(l) || truthy(r);
@@ -2877,8 +3283,10 @@ export class MemoryBackend implements SqlBackend {
         const r = this.evalAggExpr(expr.r, group, params);
         return this.combine(expr.op, l, r);
       }
-      case "not":
-        return !truthy(this.evalAggExpr(expr.e, group, params));
+      case "not": {
+        const v = this.evalAggExpr(expr.e, group, params);
+        return this.options.strict && (v === null || v === undefined) ? null : !this.holds(v);
+      }
       case "json": {
         const base = jsonValue(this.evalAggExpr(expr.l, group, params));
         const key = this.evalAggExpr(expr.r, group, params);
@@ -2891,19 +3299,21 @@ export class MemoryBackend implements SqlBackend {
     }
   }
 
+  /** An operator between two values of a group. By default there are fewer than for a row. */
   private combine(op: string, l: unknown, r: unknown): unknown {
+    if (this.options.strict) return this.applyBinary(op, l, r);
     const nullish = l === null || l === undefined || r === null || r === undefined;
     switch (op) {
       case "=":
-        return nullish ? null : looseEq(l, r);
+        return nullish ? null : this.equal(l, r);
       case "<>":
-        return nullish ? null : !looseEq(l, r);
+        return nullish ? null : !this.equal(l, r);
       case "<":
       case "<=":
       case ">":
       case ">=": {
         if (nullish) return null;
-        const c = compareValues(l, r);
+        const c = this.compare(l, r);
         return op === "<" ? c < 0 : op === "<=" ? c <= 0 : op === ">" ? c > 0 : c >= 0;
       }
       case "+":
@@ -2925,7 +3335,7 @@ export class MemoryBackend implements SqlBackend {
         return num(l) % d;
       }
       case "||":
-        return nullish ? null : String(l) + String(r);
+        return nullish ? null : this.textOf(l) + this.textOf(r);
       default:
         throw new Error(`MemoryBackend: unsupported operator '${op}' in aggregate`);
     }
@@ -2939,7 +3349,7 @@ export class MemoryBackend implements SqlBackend {
   ): unknown {
     // FILTER (WHERE …) restricts which rows of the group the aggregate sees.
     const rows = expr.filter
-      ? group.filter((jr) => truthy(this.evalExpr(expr.filter!, jr, params)))
+      ? group.filter((jr) => this.holds(this.evalExpr(expr.filter!, jr, params)))
       : group;
     if (name === "count" && expr.star) return rows.length;
 
@@ -2959,18 +3369,19 @@ export class MemoryBackend implements SqlBackend {
 
     if (name === "count") return vals.length;
     if (vals.length === 0) return null;
+    if (name === "sum" || name === "avg") for (const v of vals) this.checkNumber(num(v), `${name}()`, [v]);
     switch (name) {
       case "sum":
         return vals.reduce((acc: number, v) => acc + num(v), 0);
       case "avg":
         return vals.reduce((acc: number, v) => acc + num(v), 0) / vals.length;
       case "min":
-        return vals.reduce((m, v) => (compareValues(v, m) < 0 ? v : m));
+        return vals.reduce((m, v) => (this.compare(v, m) < 0 ? v : m));
       case "max":
-        return vals.reduce((m, v) => (compareValues(v, m) > 0 ? v : m));
+        return vals.reduce((m, v) => (this.compare(v, m) > 0 ? v : m));
       case "string_agg": {
         const delim = expr.args[1] ? String(this.evalExpr(expr.args[1], rows[0], params) ?? "") : "";
-        return vals.map((v) => String(v)).join(delim);
+        return vals.map((v) => this.textOf(v)).join(delim);
       }
       case "array_agg":
         return vals.slice();
@@ -3003,6 +3414,11 @@ const INFO_COLUMNS = [
   "description",
 ];
 const INFO_TABLE_COLUMNS = ["table_catalog", "table_schema", "table_name", "table_type"];
+
+function bindParam(index: number, params: unknown[]): unknown {
+  if (index < 1 || index > params.length) throw new Error(`MemoryBackend: missing bind parameter $${index}`);
+  return params[index - 1];
+}
 
 function truthy(v: unknown): boolean {
   return v === true || v === 1;
@@ -3050,13 +3466,13 @@ type IntervalVal = { [INTERVAL]: true; months: number; ms: number };
 const isInterval = (v: unknown): v is IntervalVal =>
   typeof v === "object" && v !== null && (v as Record<symbol, unknown>)[INTERVAL] === true;
 
+const INTERVAL_PART = /(-?\d+)\s*(years?|months?|weeks?|days?|hours?|minutes?|mins?|seconds?|secs?)/gi;
+
 /** Parse an interval literal body like `7 days`, `1 month`, `2 years 3 hours`. */
 function parseIntervalLiteral(s: string): { months: number; ms: number } {
   let months = 0;
   let ms = 0;
-  const re = /(-?\d+)\s*(years?|months?|weeks?|days?|hours?|minutes?|mins?|seconds?|secs?)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(s)) !== null) {
+  for (const m of s.matchAll(INTERVAL_PART)) {
     const n = parseInt(m[1], 10);
     const u = m[2].toLowerCase();
     if (u.startsWith("year")) months += n * 12;
@@ -3078,6 +3494,88 @@ function addInterval(dateVal: unknown, iv: IntervalVal, subtract: boolean): stri
   const d2 = new Date(d.getTime() + sign * iv.ms);
   if (iv.months) d2.setUTCMonth(d2.getUTCMonth() + sign * iv.months);
   return String(dateVal).length <= 10 ? d2.toISOString().slice(0, 10) : d2.toISOString();
+}
+
+const DAY_MS = 86_400_000;
+
+/** A text read as a time: `day` when it names a whole day, which counts as its midnight in UTC. */
+interface Moment {
+  ms: number;
+  day: boolean;
+}
+
+const MOMENT = /^(\d{4})-(\d\d)-(\d\d)(?:[Tt ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)?(?:[Zz]|([+-])(\d\d)(?::?(\d\d))?)?)?$/;
+
+/** Read `2026-12-26` or `2026-12-26T09:12:00+03:00`. A moment without a zone is in UTC. */
+function readMoment(v: unknown): Moment | undefined {
+  // Turns most text away without the cost of the pattern.
+  if (typeof v !== "string" || v.length < 10 || v[4] !== "-") return undefined;
+  const m = MOMENT.exec(v);
+  if (!m) return undefined;
+  const [year, month, date, hour, minute, second] = m.slice(1, 7).map((part) => Number(part ?? 0));
+  const d = new Date(0);
+  d.setUTCFullYear(year, month - 1, date);
+  // A Date turns 30 February into 2 March, so a day that changed was never a day.
+  if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== date) return undefined;
+  if (hour > 23 || minute > 59 || second > 59) return undefined;
+  const offset = (Number(m[9] ?? 0) * 60 + Number(m[10] ?? 0)) * (m[8] === "-" ? -1 : 1);
+  d.setUTCHours(hour, minute - offset, second, Number((m[7] ?? "").slice(0, 3).padEnd(3, "0")));
+  return { ms: d.getTime(), day: m[4] === undefined };
+}
+
+/** A time moved by an interval. As in Postgres, months go first, and a month without that day gives its last one. */
+function moveMoment(from: Moment, interval: IntervalVal, sign: 1 | -1): string {
+  const d = new Date(from.ms);
+  const day = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() + sign * interval.months, 1);
+  const end = new Date(d);
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  d.setUTCDate(Math.min(day, end.getUTCDate()));
+  const text = writeMoment(d.getTime() + sign * interval.ms);
+  return from.day && interval.ms % DAY_MS === 0 ? text.slice(0, 10) : text;
+}
+
+/** Compare a number with text that is one. Undefined for any other two values. */
+function compareNumbers(a: unknown, b: unknown): number | undefined {
+  const text = typeof a === "number" ? b : a;
+  if (typeof text !== "string" || typeof (text === a ? b : a) !== "number") return undefined;
+  const difference = text.trim() === "" ? NaN : Number(a) - Number(b);
+  return Number.isNaN(difference) ? undefined : Math.sign(difference);
+}
+
+function showValue(v: unknown): string {
+  return typeof v === "string" ? `the text "${v}"` : v !== null && typeof v === "object" ? JSON.stringify(v) : String(v);
+}
+
+/** Compare two texts as times. Undefined when they aren't both times, or are both days, which compare as text. */
+function compareMoments(a: unknown, b: unknown): number | undefined {
+  if (a === b) return undefined;
+  const left = readMoment(a);
+  const right = left && readMoment(b);
+  if (!left || !right || (left.day && right.day)) return undefined;
+  return Math.sign(left.ms - right.ms);
+}
+
+function writeMoment(ms: number): string {
+  const text = Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : "";
+  // Outside the years 0 to 9999 the text would start with a sign.
+  if (!/^\d/.test(text)) throw new Error("MemoryBackend: date out of range");
+  return text;
+}
+
+/** `day + n`, `day - n` and `day - day`. Undefined when the values are something else. */
+function dayArithmetic(op: string, l: unknown, r: unknown): string | number | undefined {
+  const left = readMoment(l);
+  const right = readMoment(r);
+  if (left && right && op === "-") {
+    if (left.day && right.day) return Math.round((left.ms - right.ms) / DAY_MS);
+    throw new Error("MemoryBackend: a timestamp minus a timestamp is not supported. Cast both to date for the days between them");
+  }
+  const move = (from: Moment | undefined, by: unknown, sign: number): string | undefined =>
+    from?.day && typeof by === "number" && Number.isInteger(by) ? writeMoment(from.ms + sign * by * DAY_MS).slice(0, 10) : undefined;
+  if (op === "-") return move(left, r, -1);
+  if (op === "+") return move(left, r, 1) ?? move(right, l, 1);
+  return undefined;
 }
 
 /** Strip the given characters (default whitespace) from one or both ends. */
@@ -3121,7 +3619,7 @@ function looseEq(a: unknown, b: unknown): boolean {
  * holds a NULL the result is UNKNOWN (NULL) — so `x NOT IN (.. NULL ..)` yields
  * no rows, the classic Postgres gotcha; FALSE only when there's no match and no NULL.
  */
-function evalInList(v: unknown, items: unknown[], negated: boolean): unknown {
+function evalInList(v: unknown, items: unknown[], negated: boolean, equal: (a: unknown, b: unknown) => boolean): unknown {
   if (v === null || v === undefined) return null;
   let sawNull = false;
   for (const item of items) {
@@ -3129,7 +3627,7 @@ function evalInList(v: unknown, items: unknown[], negated: boolean): unknown {
       sawNull = true;
       continue;
     }
-    if (looseEq(v, item)) return !negated;
+    if (equal(v, item)) return !negated;
   }
   return sawNull ? null : negated;
 }
@@ -3214,15 +3712,78 @@ function jsonAccess(base: unknown, key: unknown): unknown {
   return null;
 }
 
+/**
+ * Match LIKE. What stands between two `%` has a fixed length, so each piece is
+ * taken where it first fits, one after another. As one regular expression with
+ * a `.*` for every `%`, a pattern with many of them could take hours to fail.
+ */
 function likeMatch(value: string, pattern: string, ci: boolean): boolean {
-  let re = "^";
-  for (const ch of pattern) {
-    if (ch === "%") re += ".*";
-    else if (ch === "_") re += ".";
-    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const flags = ci ? "is" : "s";
+  const [first, ...others] = pattern.split("%").map((piece) => ({
+    length: piece.length,
+    source: piece.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/_/g, "."),
+  }));
+  const last = others.pop();
+  if (!last) return new RegExp(`^${first.source}$`, flags).test(value);
+  if (!new RegExp(`^${first.source}`, flags).test(value)) return false;
+  let from = first.length;
+  for (const { source, length } of others) {
+    const next = new RegExp(source, `${flags}g`);
+    next.lastIndex = from;
+    const found = next.exec(value);
+    if (!found) return false;
+    from = found.index + length;
   }
-  re += "$";
-  return new RegExp(re, ci ? "is" : "s").test(value);
+  return value.length - last.length >= from && new RegExp(`${last.source}$`, flags).test(value);
+}
+
+/**
+ * What a GROUP BY entry stands for. `GROUP BY 1` is the first SELECT item, and
+ * a name that isn't a column is the item called that, unless it is an
+ * aggregate, which can't be grouped by.
+ */
+function groupedExpr(entry: Expr, items: SelectItem[], isColumn: (e: ColumnName) => boolean): Expr {
+  if (entry.k === "num" && Number.isInteger(entry.v) && entry.v >= 1 && entry.v <= items.length) {
+    return items[entry.v - 1].expr ?? entry;
+  }
+  if (entry.k === "col" && !entry.table && !isColumn(entry)) {
+    const item = items.find((it) => it.alias?.toLowerCase() === entry.name.toLowerCase());
+    if (item?.expr && !containsAggregate(item.expr)) return item.expr;
+  }
+  return entry;
+}
+
+interface ColumnName {
+  table?: string;
+  name: string;
+}
+
+/** The columns that a name can mean among these sources. One written the same wins over one that differs in case. */
+function columnsNamed({ table, name }: ColumnName, sources: ReadonlyMap<string, readonly string[]>): Required<ColumnName>[] {
+  const named = table === undefined ? undefined : findName([...sources.keys()], table);
+  const holding = (is: (column: string) => boolean): Required<ColumnName>[] =>
+    [...sources].flatMap(([alias, columns]) =>
+      table !== undefined && alias !== named ? [] : columns.filter(is).slice(0, 1).map((column) => ({ table: alias, name: column })));
+  const same = holding((column) => column === name);
+  return same.length > 0 ? same : holding((column) => column.toLowerCase() === name.toLowerCase());
+}
+
+/** The conditions `column = column` that a WHERE or ON can only be true with. */
+function equalities(e: Expr | undefined): Array<{ l: ColumnName; r: ColumnName }> {
+  if (e?.k !== "binary") return [];
+  if (e.op === "and") return [...equalities(e.l), ...equalities(e.r)];
+  return e.op === "=" && e.l.k === "col" && e.r.k === "col" ? [{ l: e.l, r: e.r }] : [];
+}
+
+const columnText = ({ table, name }: ColumnName): string => (table ? `${table}.${name}` : name);
+const ungroupedColumn = (e: ColumnName): Error =>
+  new Error(`MemoryBackend: column "${columnText(e)}" must appear in the GROUP BY clause or be used in an aggregate function`);
+
+/** The name in the list that `name` refers to: the same one, or else one that differs only in case. */
+function findName(names: readonly string[], name: string): string | undefined {
+  if (names.includes(name)) return name;
+  const target = name.toLowerCase();
+  return names.find((n) => n.toLowerCase() === target);
 }
 
 function containsAggregate(expr: Expr): boolean {
@@ -3417,8 +3978,8 @@ function parseSegment(seg: Token[]): Stmt {
 }
 
 /** Tokenize, split on top-level `;`, and parse each segment. */
-function parseStatements(sql: string): Stmt[] {
-  const toks = tokenize(sql);
+function parseStatements(sql: string, options?: TokenizeOptions): Stmt[] {
+  const toks = tokenize(sql, options);
   const out: Stmt[] = [];
   let segment: Token[] = [];
   for (const t of toks) {
@@ -3652,4 +4213,527 @@ export function extractEqualityBindings(
   if (stmt.k === "delete" && stmt.where) conj(stmt.where, stmt.table === alias);
   if (stmt.k === "update" && stmt.where) conj(stmt.where, stmt.table === alias);
   return eq;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Checking a statement without running it
+//
+// The engine notices a missing column only when there is a row to read it from,
+// and ORDER BY never does. So a query that is kept for later is checked here,
+// against the columns of its tables alone. The rules are the engine's own, and
+// stricter where the engine would quietly answer something else than Postgres.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A table as {@link inspectQuery} needs to know it. Any {@link CatalogTable} will do. */
+export interface QueryTable {
+  readonly name: string;
+  readonly columns: ReadonlyArray<{ readonly name: string }>;
+}
+
+/** What {@link inspectQuery} finds out about a statement. */
+export interface QueryShape {
+  /** `select`, `insert`, `explain` and so on. */
+  kind: Stmt["k"];
+  /** The columns it gives back, in order, under the names that {@link SqlResult.fields} has. */
+  columns: string[];
+  /** The tables it reads or changes, each once. A CTE isn't one. */
+  tables: string[];
+  /** The numbers of the parameters it uses, each once, lowest first. */
+  params: number[];
+  /**
+   * Whether it uses a regular expression, in `~` or `regexp_replace`. Some of
+   * those take hours on a short text, and nothing can stop one that has begun,
+   * so a caller that runs other people's queries may want to refuse them.
+   */
+  regularExpressions: boolean;
+}
+
+/**
+ * Check one statement against the tables it is for, without running it and
+ * whether or not they hold any rows. Every name is looked up where it stands:
+ * aliases, joins, CTEs, subqueries and what they take from the query around
+ * them, set operations, `*`, and output names in ORDER BY and GROUP BY. Throws
+ * an error that names the first thing that doesn't exist or can't work.
+ */
+export function inspectQuery(sql: string, tables: ReadonlyArray<QueryTable>): QueryShape {
+  const statements = parseStatements(sql, { strict: true });
+  if (statements.length !== 1) throw new Error(`MemoryBackend: expected one statement and found ${statements.length}`);
+  return new Inspector(tables).inspect(statements[0]);
+}
+
+/**
+ * Turn a query that writes its parameters as `:name` into one with `$1`, `$2`
+ * and so on. `names[0]` is the parameter `$1` stands for, and a name used twice
+ * has one number. The SQL is read as the engine reads it, so `'10:30'`,
+ * `::date` and comments are left alone.
+ */
+export function namedParameters(sql: string): { sql: string; names: string[] } {
+  const names: string[] = [];
+  let numbered = "";
+  let copied = 0;
+  for (const { type, value, named } of tokenize(sql, { strict: true, named: true })) {
+    if (type !== "param") continue;
+    if (!named) throw new Error(`MemoryBackend: this query names its parameters, so write ${value} as :name too`);
+    if (!names.includes(named.name)) names.push(named.name);
+    numbered += `${sql.slice(copied, named.start)}$${names.indexOf(named.name) + 1}`;
+    copied = named.end;
+  }
+  return { sql: numbered + sql.slice(copied), names };
+}
+
+type CteColumns = ReadonlyMap<string, readonly string[]>;
+type FuncCall = Extract<Expr, { k: "func" }>;
+
+/** One part of a SELECT: what its names can refer to, and what may be written there. */
+interface QueryPlace {
+  /** What the part is called in an error, such as `WHERE`. */
+  readonly clause: string;
+  /** The columns of each alias in FROM. */
+  readonly sources: ReadonlyMap<string, readonly string[]>;
+  readonly ctes: CteColumns;
+  /** Where the subquery that this is part of stands, in the query around it. */
+  readonly outer?: QueryPlace;
+  readonly aggregates?: boolean;
+  readonly windows?: boolean;
+  /** Set in a grouped query, outside its aggregates. */
+  readonly grouped?: QueryGrouping;
+}
+
+/** What a query is grouped by: every expression as {@link exprKey} writes it, and those that are columns by alias and name. */
+interface QueryGrouping {
+  readonly expressions: Set<string>;
+  readonly columns: Set<string>;
+}
+
+const noColumn = (e: ColumnName): Error => new Error(`MemoryBackend: column "${columnText(e)}" does not exist`);
+const noRelation = (name: string): Error => new Error(`MemoryBackend: relation "${name}" does not exist`);
+
+function hasSubquery(e: Expr): boolean {
+  let found = false;
+  visitExprSubqueries(e, () => { found = true; });
+  return found;
+}
+
+class Inspector {
+  private readonly used = new Set<string>();
+  private readonly params = new Set<number>();
+  private regularExpressions = false;
+
+  constructor(private readonly tables: ReadonlyArray<QueryTable>) {}
+
+  inspect(stmt: Stmt, ctes: CteColumns = new Map()): QueryShape {
+    const columns = [...this.statement(stmt, ctes)];
+    return {
+      kind: stmt.k,
+      columns,
+      tables: [...this.used],
+      params: [...this.params].sort((a, b) => a - b),
+      regularExpressions: this.regularExpressions,
+    };
+  }
+
+  /** Check a statement, and give the names of its columns. */
+  private statement(stmt: Stmt, ctes: CteColumns): readonly string[] {
+    switch (stmt.k) {
+      case "select":
+        return this.select(stmt, ctes);
+      case "explain":
+        this.statement(stmt.statement, ctes);
+        return ["QUERY PLAN"];
+      case "insert":
+        return this.insert(stmt);
+      case "update":
+      case "delete":
+        return this.change(stmt);
+      case "createTable":
+        if (!stmt.ifNotExists && this.tables.some((t) => t.name === stmt.name)) {
+          throw new Error(`MemoryBackend: relation "${stmt.name}" already exists`);
+        }
+        if (stmt.asSelect) this.select(stmt.asSelect, new Map());
+        return [];
+      case "dropTable":
+        if (this.tables.some((t) => t.name === stmt.name)) this.used.add(stmt.name);
+        else if (!stmt.ifExists) throw noRelation(stmt.name);
+        return [];
+      case "begin":
+      case "commit":
+      case "rollback":
+        return [];
+    }
+  }
+
+  // ── Statements that change a table ────────────────────────────────────────
+
+  private insert(stmt: InsertStmt): readonly string[] {
+    const all = this.table(stmt.table);
+    const into = stmt.columns ?? all;
+    this.declared(into, all, stmt.table);
+    const fits = (count: number): void => {
+      if (count !== into.length) throw new Error(`MemoryBackend: INSERT column/value count mismatch on "${stmt.table}"`);
+    };
+    if (stmt.asSelect) fits(this.select(stmt.asSelect, new Map()).length);
+    for (const row of stmt.rows) {
+      fits(row.length);
+      for (const e of row) this.check(e, { clause: "VALUES", sources: new Map(), ctes: new Map() });
+    }
+    if (stmt.onConflict) {
+      const { target = [], set = [] } = stmt.onConflict;
+      this.declared([...target, ...set.map(({ col }) => col)], all, stmt.table);
+      const sources = new Map([[stmt.table, all], ["excluded", all]]);
+      for (const { value } of set) this.check(value, { clause: "ON CONFLICT", sources, ctes: new Map() });
+    }
+    return this.returning(stmt.returning, stmt.table, all, new Map());
+  }
+
+  private change(stmt: UpdateStmt | DeleteStmt): readonly string[] {
+    const ctes = this.withClauses(stmt.with, new Map());
+    const all = this.table(stmt.table);
+    const sources = new Map([[stmt.table, all]]);
+    if (stmt.k === "update") {
+      this.declared(stmt.set.map(({ col }) => col), all, stmt.table);
+      for (const { value } of stmt.set) this.check(value, { clause: "SET", sources, ctes });
+    }
+    if (stmt.where) this.check(stmt.where, { clause: "WHERE", sources, ctes });
+    return this.returning(stmt.returning, stmt.table, all, ctes);
+  }
+
+  private returning(items: SelectItem[] | undefined, table: string, all: readonly string[], ctes: CteColumns): readonly string[] {
+    const place: QueryPlace = { clause: "RETURNING", sources: new Map([[table, all]]), ctes };
+    return dedupeNames((items ?? []).flatMap((item) => this.item(item, place)));
+  }
+
+  private declared(names: readonly string[], all: readonly string[], table: string): void {
+    for (const name of names) {
+      if (!all.includes(name)) throw new Error(`MemoryBackend: column "${name}" of relation "${table}" does not exist`);
+    }
+  }
+
+  // ── SELECT ────────────────────────────────────────────────────────────────
+
+  private withClauses(clauses: SelectStmt["with"], around: CteColumns, outer?: QueryPlace): CteColumns {
+    if (!clauses) return around;
+    const ctes = new Map(around);
+    for (const { name, select } of clauses) ctes.set(name, this.select(select, ctes, outer));
+    return ctes;
+  }
+
+  private select(stmt: SelectStmt, around: CteColumns, outer?: QueryPlace): readonly string[] {
+    const ctes = this.withClauses(stmt.with, around, outer);
+    const { columns, order } = this.core(stmt, ctes, outer);
+    if (stmt.limitParam !== undefined) this.param(stmt.limitParam);
+    if (stmt.offsetParam !== undefined) this.param(stmt.offsetParam);
+    this.nullsInPlace(stmt.orderBy);
+    if (!stmt.setOps?.length) {
+      for (const { expr } of stmt.orderBy) this.orderBy(expr, columns, order);
+      return columns;
+    }
+    for (const [i, { op, all, select }] of stmt.setOps.entries()) {
+      if (all) throw new Error(`MemoryBackend: ${op.toUpperCase()} ALL is not supported, and ${op.toUpperCase()} leaves repeated rows out`);
+      if (op === "intersect" && stmt.setOps.slice(0, i).some((before) => before.op !== "intersect")) {
+        throw new Error("MemoryBackend: INTERSECT after UNION or EXCEPT is not supported, because Postgres would work it out first. Put it in a WITH of its own");
+      }
+      const { length } = this.select(select, ctes, outer);
+      if (length !== columns.length) {
+        throw new Error(`MemoryBackend: both sides of UNION, INTERSECT or EXCEPT need the same number of columns, and these have ${columns.length} and ${length}`);
+      }
+    }
+    // Once the rows are combined, only the output columns are left to sort by.
+    const combined: QueryPlace = { clause: "ORDER BY after UNION, INTERSECT or EXCEPT", sources: new Map([["", columns]]), ctes, outer };
+    for (const { expr } of stmt.orderBy) {
+      if (this.isPosition(expr, columns.length)) continue;
+      if (hasSubquery(expr)) throw new Error(`MemoryBackend: a subquery is not supported in ${combined.clause}`);
+      this.check(expr, combined);
+    }
+    return columns;
+  }
+
+  /** Everything but ORDER BY, with the place that ORDER BY has. */
+  private core(stmt: SelectStmt, ctes: CteColumns, outer?: QueryPlace): { columns: readonly string[]; order: QueryPlace } {
+    const sources = new Map<string, readonly string[]>();
+    const place = (clause: string): QueryPlace => ({ clause, sources, ctes, outer });
+    if (stmt.from) this.addSource(stmt.from, sources, ctes, outer);
+    else if (stmt.items.some(({ expr }) => expr?.k === "col" && !expr.table && expr.name.toLowerCase() === "from")) {
+      throw new Error("MemoryBackend: there is a comma just before FROM. Take it out");
+    }
+    for (const { type, item, on } of stmt.joins) {
+      // Each ON sees the tables up to its own, and none that come after.
+      this.addSource(item, sources, ctes, outer);
+      if (type === "cross" && on) throw new Error("MemoryBackend: a CROSS JOIN takes no ON");
+      if (type !== "cross" && !on) throw new Error(`MemoryBackend: the JOIN with "${item.alias}" needs ON`);
+      if (on) this.check(on, place("ON"));
+    }
+    if (stmt.where) this.check(stmt.where, place("WHERE"));
+
+    const isGrouped = stmt.groupBy.length > 0 || stmt.items.some((item) => item.expr && containsAggregate(item.expr));
+    const grouped = isGrouped ? this.grouping(stmt, place("GROUP BY")) : undefined;
+    const items: QueryPlace = { ...place("SELECT"), aggregates: isGrouped, windows: true, grouped };
+    const columns = dedupeNames(stmt.items.flatMap((item) => this.item(item, items)));
+    if (stmt.having) {
+      // The engine reads HAVING only when it groups.
+      if (!isGrouped) throw new Error("MemoryBackend: HAVING needs GROUP BY, or an aggregate in the SELECT list");
+      this.check(stmt.having, { ...items, clause: "HAVING", windows: false });
+    }
+    for (const e of stmt.distinctOn ?? []) {
+      // The engine compares output rows here, so only output columns can be used.
+      walkExpr(e, (part) => {
+        const isOutput = part.k === "col" && !part.table && findName(columns, part.name) !== undefined;
+        if (part.k === "num" || (part.k === "col" && !isOutput)) {
+          throw new Error("MemoryBackend: a DISTINCT ON expression must also appear in the SELECT list, and is written by that name");
+        }
+      });
+      this.check(e, { clause: "DISTINCT ON", sources: new Map([["", columns]]), ctes, outer });
+    }
+    return { columns, order: { ...items, clause: "ORDER BY", windows: false } };
+  }
+
+  /** Check a SELECT item, and give the names of the columns it adds. */
+  private item(item: SelectItem, place: QueryPlace): readonly string[] {
+    if (item.expr) {
+      this.check(item.expr, place);
+      return [item.alias ?? inferColName(item.expr)];
+    }
+    if (place.grouped) throw new Error("MemoryBackend: '*' is not valid in an aggregate select");
+    if (item.starQualifier === undefined) {
+      if (place.sources.size === 0) throw new Error("MemoryBackend: SELECT * needs a FROM");
+      return [...place.sources.values()].flat();
+    }
+    const columns = place.sources.get(item.starQualifier);
+    if (!columns) throw noRelation(item.starQualifier);
+    return columns;
+  }
+
+  private addSource(item: FromItem, sources: Map<string, readonly string[]>, ctes: CteColumns, outer?: QueryPlace): void {
+    if (findName([...sources.keys()], item.alias) !== undefined) {
+      throw new Error(`MemoryBackend: FROM has "${item.alias}" more than once. Give each one a name of its own, as in "${item.alias} AS other"`);
+    }
+    sources.set(item.alias, this.sourceColumns(item, ctes, outer));
+  }
+
+  private sourceColumns(item: FromItem, ctes: CteColumns, outer?: QueryPlace): readonly string[] {
+    if (item.kind === "subquery") return this.select(item.select, ctes, outer);
+    if (item.kind === "infoschema") {
+      this.used.add(`information_schema.${item.which}`);
+      return item.which === "tables" ? INFO_TABLE_COLUMNS : INFO_COLUMNS;
+    }
+    return ctes.get(item.name) ?? this.table(item.name);
+  }
+
+  /** The columns of a real table. */
+  private table(name: string): readonly string[] {
+    const found = findName(this.tables.map((t) => t.name), name);
+    if (found === undefined) throw noRelation(name);
+    this.used.add(found);
+    return this.tables.find((t) => t.name === found)!.columns.map((c) => c.name);
+  }
+
+  private grouping(stmt: SelectStmt, place: QueryPlace): QueryGrouping {
+    const grouping: QueryGrouping = { expressions: new Set(), columns: new Set() };
+    const isColumn = (e: ColumnName): boolean => {
+      for (let at: QueryPlace | undefined = place; at; at = at.outer) if (columnsNamed(e, at.sources).length > 0) return true;
+      return false;
+    };
+    for (const entry of stmt.groupBy) {
+      if (entry.k === "num") {
+        this.isPosition(entry, stmt.items.length, "GROUP BY");
+        if (!stmt.items[entry.v - 1].expr) throw new Error("MemoryBackend: '*' is not valid in an aggregate select");
+      }
+      const e = groupedExpr(entry, stmt.items, isColumn);
+      if (e === entry && e.k === "col" && !e.table && !isColumn(e) && stmt.items.some((item) => item.alias?.toLowerCase() === e.name.toLowerCase())) {
+        throw new Error(`MemoryBackend: aggregate functions are not allowed in GROUP BY, and "${e.name}" is one`);
+      }
+      this.check(e, place);
+      grouping.expressions.add(exprKey(e));
+      if (e.k === "col") grouping.columns.add(this.column(e, place));
+    }
+    return grouping;
+  }
+
+  /** The engine would sort as if NULLS FIRST or LAST wasn't there. */
+  private nullsInPlace(keys: readonly OrderKey[]): void {
+    for (const { expr, misplacedNulls } of keys) {
+      if (!misplacedNulls) continue;
+      const column = expr.k === "col" ? columnText(expr) : "x";
+      const [first, dir] = misplacedNulls === "LAST" ? [`${column} IS NULL`, "DESC"] : [`${column} IS NOT NULL`, "ASC"];
+      throw new Error(`MemoryBackend: ${dir} NULLS ${misplacedNulls} is not supported. Write ORDER BY ${first}, ${column} ${dir}`);
+    }
+  }
+
+  private orderBy(e: Expr, columns: readonly string[], place: QueryPlace): void {
+    if (this.isPosition(e, columns.length)) return;
+    const isColumn = (name: string): boolean => columnsNamed({ name }, place.sources).length > 0;
+    if (e.k === "col" && !e.table) {
+      // A plain query sorts by its table's column before an output column of the same name, and a grouped one the other way round.
+      if (columns.includes(e.name) && (place.grouped || !isColumn(e.name))) return;
+      const near = findName(columns, e.name);
+      if (near !== undefined && !isColumn(e.name)) {
+        throw new Error(`MemoryBackend: column "${e.name}" does not exist. ORDER BY finds the output column "${near}" only when it is written the same`);
+      }
+    } else {
+      walkExpr(e, (part) => {
+        if (part.k === "col" && !part.table && columns.includes(part.name) && !isColumn(part.name)) {
+          throw new Error(`MemoryBackend: column "${part.name}" does not exist. ORDER BY can use an output column on its own, but not inside an expression`);
+        }
+      });
+    }
+    this.check(e, place);
+  }
+
+  /** Whether this is the number of a SELECT item. Any other fixed value is refused, because it sorts nothing. */
+  private isPosition(e: Expr, count: number, clause = "ORDER BY"): boolean {
+    if (e.k === "num") {
+      if (Number.isInteger(e.v) && e.v >= 1 && e.v <= count) return true;
+      throw new Error(`MemoryBackend: ${clause} position ${e.v} is not in the SELECT list`);
+    }
+    if (e.k === "param" || e.k === "str" || e.k === "bool") {
+      throw new Error(`MemoryBackend: ${clause} needs a column, and this is one value that is the same for every row`);
+    }
+    return false;
+  }
+
+  // ── Expressions ───────────────────────────────────────────────────────────
+
+  private param(index: number): void {
+    if (index < 1) throw new Error(`MemoryBackend: parameters start at $1, and this has $${index}`);
+    this.params.add(index);
+  }
+
+  /** Check an expression and everything in it. */
+  private check(e: Expr, place: QueryPlace): void {
+    // What a query is grouped by can stand anywhere in it. All subqueries have the same key, so they never count.
+    if (place.grouped?.expressions.has(exprKey(e)) && !hasSubquery(e)) return;
+    const all = (...parts: Array<Expr | undefined>): void => {
+      for (const part of parts) if (part) this.check(part, place);
+    };
+    switch (e.k) {
+      case "num":
+      case "str":
+      case "bool":
+      case "null":
+        return;
+      case "param":
+        return this.param(e.i);
+      case "star":
+        throw new Error("MemoryBackend: '*' can't be part of an expression");
+      case "interval":
+        if (e.text !== undefined && (!e.text.trim() || e.text.replace(INTERVAL_PART, "").trim())) {
+          throw new Error(`MemoryBackend: invalid interval "${e.text}". Write whole numbers of years, months, weeks, days, hours, minutes or seconds, such as '1 month 3 days'`);
+        }
+        return;
+      case "col":
+        this.column(e, place);
+        return;
+      case "cast":
+        if (!CAST_TYPES.has(e.type)) throw new Error(`MemoryBackend: a cast to "${e.type}" is not supported`);
+        return all(e.e);
+      case "unary":
+      case "not":
+      case "is":
+        return all(e.e);
+      case "binary":
+        if (e.op.includes("~")) this.regularExpressions = true;
+        return all(e.l, e.r);
+      case "json":
+        return all(e.l, e.r);
+      case "between":
+        return all(e.e, e.lo, e.hi);
+      case "case":
+        return all(e.operand, ...e.whens.flatMap((w) => [w.when, w.then]), e.els);
+      case "in":
+        if (e.sub) {
+          // The engine works out the left side from one row of the group.
+          if (place.grouped && containsAggregate(e.e)) {
+            throw new Error("MemoryBackend: an aggregate before IN (SELECT …) is not supported. Work it out in a subquery first");
+          }
+          this.oneColumn(e.sub, place);
+        } else if (!e.list?.length) {
+          throw new Error("MemoryBackend: IN needs at least one value");
+        }
+        return all(e.e, ...(e.list ?? []));
+      case "subquery":
+        return this.oneColumn(e.select, place);
+      case "exists":
+        this.select(e.select, place.ctes, place);
+        return;
+      case "func":
+        return e.over ? this.window(e, place) : this.call(e, place);
+    }
+  }
+
+  private oneColumn(select: SelectStmt, place: QueryPlace): void {
+    const { length } = this.select(select, place.ctes, place);
+    if (length !== 1) throw new Error(`MemoryBackend: a subquery used as a value must give one column, and this gives ${length}`);
+  }
+
+  private call(e: FuncCall, place: QueryPlace): void {
+    const { name } = e;
+    if (AGG_FUNCS.has(name)) {
+      if (!place.aggregates) throw new Error(`MemoryBackend: aggregate functions are not allowed in ${place.clause}`);
+      return this.aggregate(e, { ...place, clause: `${name}()`, aggregates: false, windows: false, grouped: undefined });
+    }
+    const takes = SCALAR_FUNCS.get(name);
+    if (!takes) throw WINDOW_FUNCS.has(name) ? new Error(`MemoryBackend: ${name}() is a window function and needs OVER (…)`) : unsupportedFunction(name);
+    if (name === "regexp_replace") this.regularExpressions = true;
+    this.onlyArguments(e);
+    this.argumentCount(e, takes);
+    const [field] = e.args;
+    if ((name === "date_trunc" || name === "date_part") && field.k === "str") {
+      const fields: readonly string[] = DATE_FIELDS[name];
+      if (!fields.includes(field.v.toLowerCase())) throw unsupportedField(name, field.v);
+    }
+    for (const arg of e.args) this.check(arg, place);
+  }
+
+  /** The arguments and FILTER of an aggregate, which read the rows of the group one by one. */
+  private aggregate(e: FuncCall, inside: QueryPlace): void {
+    if (e.star && e.name !== "count") throw new Error(`MemoryBackend: only count() takes '*', and ${e.name}() needs a column`);
+    if (!e.star) this.argumentCount(e, e.name === "string_agg" ? [2, 2] : [1, 1]);
+    for (const part of [...e.args, e.filter]) if (part) this.check(part, inside);
+  }
+
+  private window(e: FuncCall, place: QueryPlace): void {
+    const { name } = e;
+    const takes = WINDOW_FUNCS.get(name);
+    if (!takes && !AGG_FUNCS.has(name)) throw new Error(`MemoryBackend: unsupported window function '${name}()'`);
+    if (!place.windows) throw new Error(`MemoryBackend: window functions are not allowed in ${place.clause}`);
+    if (place.grouped) throw new Error(WINDOW_OVER_GROUPS);
+    const inside: QueryPlace = { ...place, clause: `the window of ${name}()`, aggregates: false, windows: false };
+    if (takes) {
+      this.onlyArguments(e);
+      this.argumentCount(e, takes);
+      for (const arg of e.args) this.check(arg, inside);
+    } else {
+      this.aggregate(e, inside);
+    }
+    this.nullsInPlace(e.over!.orderBy);
+    for (const part of [...e.over!.partitionBy, ...e.over!.orderBy.map((key) => key.expr)]) this.check(part, inside);
+  }
+
+  /** Only an aggregate can have these. The engine would ignore them on anything else. */
+  private onlyArguments(e: FuncCall): void {
+    const extra = e.star ? "'*'" : e.distinct ? "DISTINCT" : e.filter ? "FILTER" : undefined;
+    if (extra) throw new Error(`MemoryBackend: ${extra} is for aggregate functions, and ${e.name}() isn't one`);
+  }
+
+  private argumentCount(e: FuncCall, [least, most]: readonly [number, number]): void {
+    const { length } = e.args;
+    if (length >= least && length <= most) return;
+    const wanted = least === most ? (least === 0 ? "no" : String(least)) : most === Infinity ? `at least ${least}` : `${least} to ${most}`;
+    throw new Error(`MemoryBackend: ${e.name}() takes ${wanted} argument${wanted === "1" ? "" : "s"}, and here it has ${length}`);
+  }
+
+  /** Find what a column name refers to, here or in the queries around, as `alias.name`. */
+  private column(e: ColumnName, place: QueryPlace): string {
+    for (let at: QueryPlace | undefined = place; at; at = at.outer) {
+      const found = columnsNamed(e, at.sources).map(columnText);
+      if (found.length > 1) throw new Error(`MemoryBackend: column reference "${e.name}" is ambiguous. Write ${found.join(" or ")}`);
+      if (found.length === 1) {
+        // A subquery in a grouped query sees one row of the group, so it can only take what all of them share.
+        if (at.grouped && !at.grouped.columns.has(found[0])) throw ungroupedColumn(e);
+        return found[0];
+      }
+      // Once the alias is found, nothing further out is meant.
+      if (e.table !== undefined && findName([...at.sources.keys()], e.table) !== undefined) break;
+    }
+    throw noColumn(e);
+  }
 }

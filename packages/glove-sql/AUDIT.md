@@ -33,7 +33,37 @@ encodes the fixed items below as regression tests (run `pnpm --filter glove-sql 
 - **`%` modulo operator** added; **division/modulo by zero** raises a clear error.
 - **Window functions over GROUP BY** now raise a clear error instead of crashing.
 
+## Fixed behind `strict: true` (`tests/strict.test.ts`)
+
+Fixing these changes what a query answers, so they are an option and the default
+stays as it was:
+
+- **Number vs numeric-string ordering**, and moments written in different ways,
+  compare by value and not letter by letter.
+- **`SELECT *` over `RIGHT/FULL JOIN` with an empty left table** keeps the left columns.
+- **`CAST(float AS int)`** rounds, **`CAST(int AS boolean)`** takes any number but 0 as
+  true, and text that doesn't hold what is asked for is an error.
+- **`sqrt`/`power` of negatives**, `sum` over words and the like are an error and not `NaN`.
+- **Three-valued `NOT`/`AND`/`OR` in a grouped query.** By default they take NULL as
+  false there, so `HAVING NOT (max(x) > 5)` keeps a group whose `x` is all NULL.
+- **Text or a number as a condition** is an error. By default `WHERE flag` finds
+  nothing when `flag` holds the text `true`, and `WHERE NOT flag` finds everything.
+- **JSON in `||`, `concat`, `lower` and the like** is written as JSON and not as
+  `[object Object]`.
+- **`'2026-01-31'::date + interval '1 month'`** is 28 February and not 3 March.
+- **An `ORDER BY` that can't be worked out** is an error and not left out.
+- **Unterminated quoted string / identifier / block comment** is an error.
+
+`inspectQuery` refuses these whichever way the engine is set up, because it is there
+to check a query before it is kept (`tests/inspect-query.test.ts`): `NULLS FIRST/LAST`
+where it has an effect, `INTERSECT` after `UNION`, `INTERSECT ALL` / `EXCEPT ALL`,
+set-op branches with different column counts, a JOIN with no `ON`, a trailing comma in
+the SELECT list, a bare column in a `GROUP BY` query, and an interval such as
+`'1.5 hours'`, of which the engine reads only `5 hours`.
+
 ## Tracked (follow-ups)
+
+What is listed here is how the engine behaves by default.
 
 ### High
 - [ ] Set-op precedence: `INTERSECT` should bind tighter than `UNION`/`EXCEPT`.
