@@ -8,7 +8,7 @@ import { Designer, pictureRule, type Design, type NoDesign } from "./design";
 import type { DataFields, TerminalInput, TerminalProblem } from "./document";
 import { DEFAULT_EXPIRY, expiryTime } from "./expiry";
 import type { StoredFile, TerminalOpened, TerminalsConfig } from "./host";
-import { KeptTerminals, type TerminalFields } from "./kept";
+import { KeptTerminals, pause, type TerminalFields } from "./kept";
 import { personLine } from "./note";
 import { panelsOf, presentTerminal } from "./present";
 import type { TerminalSource } from "./read";
@@ -16,7 +16,7 @@ import { lostWith, type CacheDesign } from "./needs";
 import { readRows, sameRows } from "./rows";
 import type { TerminalFilter } from "./store";
 import { readTemplate, type TerminalTemplate } from "./template";
-import type { ActReply, ActRequest, AnswerVia, StoredTerminal, TerminalObject, TerminalReader, TerminalStatus } from "./terminal";
+import { isCalling, type ActReply, type ActRequest, type AnswerVia, type StoredTerminal, type TerminalObject, type TerminalReader, type TerminalStatus } from "./terminal";
 import { idOf, newToken, sameToken } from "./tokens";
 
 /** Files people can give one terminal. */
@@ -24,6 +24,9 @@ const MOST_FILES = 100;
 
 /** How many things that open terminals would lose are named. */
 const MOST_LOST = 10;
+
+/** How often to look whether a call another process is making has ended. */
+const LOOK_AGAIN_MS = 1_000;
 
 const ENDED: Readonly<Record<Exclude<TerminalStatus, "open">, string>> = {
   resolved: "It has its answer", expired: "Its time has run out", cancelled: "It was closed",
@@ -96,6 +99,12 @@ export interface AgentTerminals extends TerminalBackend {
   checkDesign(design: CacheDesign): Promise<ReadonlyArray<string>>;
   /** Take the link of a terminal away. Nobody can open it by its address again. */
   withdraw(id: string): Promise<boolean>;
+  /**
+   * Make the calls that wait on a terminal, for a host whose other process
+   * hears of the answers. Resolves with the terminal once none is left, and
+   * says nothing to the agent. Undefined when there is no such terminal.
+   */
+  makeCalls(id: string, options?: { readonly signal?: AbortSignal }): Promise<StoredTerminal | undefined>;
   /** Go on with whatever an earlier process left: taps, actions, answers the agent wasn't told of, records that changed. */
   resume(): Promise<void>;
   /** Resolves when nothing is going on in the background. */
@@ -148,7 +157,7 @@ class Terminals implements AgentTerminals {
         ...described(design),
         status: "open", revision: 1, told: 1, created_at: now.toISOString(), expires_at: this.expiry(design, now),
         answers: [], changes: [], changes_from: 1, requests: {},
-        ...(meta ? { meta } : {}),
+        ...(this.config.meta || meta ? { meta: { ...this.config.meta, ...meta } } : {}),
       };
       if (await this.config.store.create(terminal)) return { ok: true, terminal, url: this.config.link(terminal), leftOut: design.leftOut };
     }
@@ -318,6 +327,18 @@ class Terminals implements AgentTerminals {
   }
 
   // ─── In the background ─────────────────────────────────────────────────────
+
+  async makeCalls(id: string, { signal }: { readonly signal?: AbortSignal } = {}): Promise<StoredTerminal | undefined> {
+    if (!this.config.actions?.run) throw new Error("There is no `actions.run` here to make the calls of buttons with.");
+    for (;;) {
+      if (!await this.get(id)) return undefined;
+      await this.delivery.deliver(id);
+      const terminal = await this.get(id);
+      if (!terminal?.answers.some(isCalling) || signal?.aborted) return terminal;
+      // Another process is at one of them, or was when it stopped.
+      await pause(LOOK_AGAIN_MS);
+    }
+  }
 
   async resume(): Promise<void> {
     const { store, agent, caches } = this.config;

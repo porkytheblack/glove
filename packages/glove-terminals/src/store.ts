@@ -12,6 +12,12 @@ export interface TerminalStore {
   list(filter?: TerminalFilter): Promise<StoredTerminal[]>;
   /** Swap in a new version, only if the stored one is still at `revision`. Must be atomic: this is what makes an answer count once. */
   replace(terminal: StoredTerminal, revision: number): Promise<boolean>;
+  /**
+   * Hear of versions that other processes stored, for a store that can tell.
+   * Whoever has the terminal open then sees them at once. Without it, they are
+   * looked for every two seconds. Returns a function that stops it.
+   */
+  watch?(listener: (terminal: StoredTerminal) => void): () => void;
 }
 
 export interface TerminalFilter {

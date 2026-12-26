@@ -457,6 +457,19 @@ replies, for when something else tells it of the answers.
 The web handler needs only the six functions of `TerminalBackend`. If your web server runs apart
 from your agents, write those six as requests to the process that has them.
 
+The work can also be shared between processes that use the same store, for agents that start
+only when there is something for them to do:
+
+- The process that hears of the answers has `wake` and `tell`, and no `actions.run`. When a
+  button has an action, the note says that it hasn't run yet. `actions.handOver` is called for
+  a terminal that has such an action while other tabs still wait for their answer.
+- The process that has the agent's tools has `actions.run`, and no `wake` or `tell`. It calls
+  `makeCalls(id)` first, which makes each call once, and tells the agent `answerNote(terminal)`
+  afterwards.
+
+`glove-foundry` works like this. A store that knows of changes other processes make can say so
+with `watch`. Whoever has the terminal open then sees them at once, and not two seconds later.
+
 ## Clients of your own
 
 The page is one client. An app can draw terminals itself, from the same address:

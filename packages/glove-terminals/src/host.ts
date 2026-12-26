@@ -35,9 +35,15 @@ export interface TerminalActions {
   /**
    * Make the call, checked as if the agent had made it, for the person who
    * pressed. It is asked once and never again, whatever comes of it. Left out
-   * when another process makes these calls.
+   * when another process makes these calls, with `makeCalls`.
    */
   readonly run?: (call: ActionCall, context: { readonly terminal: StoredTerminal; readonly answer: TerminalAnswer }) => Promise<ActionResult>;
+  /**
+   * Without `run`: a call waits on a terminal that still has other tabs to
+   * answer, so nothing else says so to the process that makes them. Asked
+   * again as long as the call waits, so twice has to be the same as once.
+   */
+  readonly handOver?: (terminal: StoredTerminal) => Promise<void>;
 }
 
 export interface ActionResult {
@@ -69,6 +75,8 @@ export interface TerminalsConfig {
   readonly store: TerminalStore;
   /** Whose terminals these are. No other agent's can be seen or changed here. */
   readonly agent: string;
+  /** Stored with every terminal opened here, such as the conversation it belongs to. */
+  readonly meta?: DataFields;
   /** The address of a terminal. */
   readonly link: (terminal: StoredTerminal) => string;
   /** Who a client says is asking. */
@@ -98,13 +106,14 @@ export interface TerminalsConfig {
   readonly describeAction?: DescribeAction;
   /**
    * Tell the agent that a terminal has its answer. Resolves when the agent has
-   * been told, and is asked again later when it rejects.
+   * been told, and is asked again later when it rejects. Leave it out in a
+   * process that doesn't do this: the answer then waits for one that does.
    */
-  readonly wake: (terminal: StoredTerminal, note: string) => Promise<void>;
+  readonly wake?: (terminal: StoredTerminal, note: string) => Promise<void>;
   /** Whether the agent has been told already, asked when the process that was telling it stopped. */
   readonly wasWoken?: (terminal: StoredTerminal) => Promise<boolean>;
-  /** Tell the agent what people did that isn't an answer. `id` is the same when it is told again after a failure. */
-  readonly tell: (terminal: StoredTerminal, told: { readonly id: string; readonly note: string; readonly raised: ReadonlyArray<TerminalRaised> }) => Promise<void>;
+  /** Tell the agent what people did that isn't an answer. `id` is the same when it is told again after a failure. Left out like `wake`. */
+  readonly tell?: (terminal: StoredTerminal, told: { readonly id: string; readonly note: string; readonly raised: ReadonlyArray<TerminalRaised> }) => Promise<void>;
   /** An answer was recorded, with the line it leaves in the chat. A quiet button leaves none. */
   readonly answered?: (answered: { readonly terminal: StoredTerminal; readonly answer: RecordedAnswer; readonly line?: string }) => void | Promise<void>;
   /** A terminal this process opened or changed looks different now. */

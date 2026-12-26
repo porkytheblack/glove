@@ -46,6 +46,7 @@ export class KeptTerminals {
   /** Who watches which terminal, and the last version each of them has. */
   private readonly watchers = new Map<string, Map<Listener, number>>();
   private looking: ReturnType<typeof setTimeout> | undefined;
+  private stopHearing: (() => void) | undefined;
 
   constructor(private readonly options: KeptOptions) {}
 
@@ -112,6 +113,7 @@ export class KeptTerminals {
   watch({ id, revision }: Pick<StoredTerminal, "id" | "revision">, listener: Listener): () => void {
     const own = this.watchers.get(id) ?? new Map<Listener, number>();
     this.watchers.set(id, own.set(listener, revision));
+    this.stopHearing ??= this.options.store.watch?.((terminal) => { this.announce(terminal); });
     this.look();
     return () => {
       own.delete(listener);
@@ -122,6 +124,8 @@ export class KeptTerminals {
   stop(): void {
     clearTimeout(this.looking);
     this.looking = undefined;
+    this.stopHearing?.();
+    this.stopHearing = undefined;
     this.watchers.clear();
   }
 

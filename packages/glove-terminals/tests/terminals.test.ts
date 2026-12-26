@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import type { ActionResult } from "../src/host";
+import { answerNote } from "../src/note";
 import { MemoryTerminalStore } from "../src/store";
 import type { ActionCall, StoredTerminal } from "../src/terminal";
 import { UnknownTerminalError, type AgentTerminals } from "../src/terminals";
@@ -351,6 +352,148 @@ describe("the action of a button", () => {
     await second.terminals.idle();
     assert.equal(tries, 1);
     assert.match(second.woken[0]!, /it isn't known how it ended/);
+  });
+});
+
+describe("two processes: one hears of the answers, the other has the agent's tools", () => {
+  /** What the process with the tools leaves out. */
+  const NO_TELLING = { wake: undefined, tell: undefined };
+  const has = (name: string) => name === "pay_invoice";
+
+  it("the calls are made by the second, and the first tells the agent", async () => {
+    const store = new MemoryTerminalStore();
+    let made = 0;
+    const web = start({ store, actions: { has } });
+    const run = start({ store, ...NO_TELLING, actions: { has, run: async () => { made++; return { ok: true, note: "Paid." }; } } });
+    const terminal = await opened(run.terminals, PAY);
+    await press(web.terminals, terminal, tap("pay", "yes"));
+    await web.terminals.idle();
+    assert.match(web.woken[0]!, /pay_invoice, has not run yet\. The host runs it\. Do not run it yourself\./);
+    assert.equal(made, 0);
+    const [called] = await Promise.all([run.terminals.makeCalls(terminal.id), run.terminals.makeCalls(terminal.id)]);
+    assert.equal(made, 1);
+    assert.match(answerNote(called!), /pay_invoice, has run: Paid\. Do not run it again\./);
+    await run.terminals.makeCalls(terminal.id);
+    await web.terminals.resume();
+    await web.terminals.idle();
+    assert.deepEqual([made, web.woken.length, run.woken.length], [1, 1, 0]);
+    assert.equal(await run.terminals.makeCalls("trm_none"), undefined);
+    await assert.rejects(web.terminals.makeCalls(terminal.id), /no `actions\.run` here/);
+  });
+
+  it("a call on a terminal that has tabs left is handed over, until it is made", async () => {
+    const store = new MemoryTerminalStore();
+    const handed: string[] = [];
+    const web = start({ store, actions: { has, handOver: async ({ id }) => { handed.push(id); } } });
+    const run = start({ store, ...NO_TELLING, actions: { has, run: async () => ({ ok: true }) } });
+    const terminal = await opened(run.terminals, yaml`
+      title: Two invoices
+      mode: multi
+      tabs:
+        - {id: one, label: One, buttons: [{id: pay, label: Pay, action: {tool: pay_invoice, input: {id: 1}}}]}
+        - {id: two, label: Two, buttons: [{id: skip, label: Skip}]}
+    `);
+    await press(web.terminals, terminal, tap("one", "pay"));
+    await web.terminals.idle();
+    assert.deepEqual([handed, web.woken], [[terminal.id], []]);
+    // It may have been lost on the way, so a new process says it again.
+    await web.terminals.resume();
+    await web.terminals.idle();
+    assert.equal(handed.length, 2);
+    const called = await run.terminals.makeCalls(terminal.id);
+    assert.deepEqual([called!.status, called!.answers[0]!.action!.state], ["open", "done"]);
+    await web.terminals.resume();
+    await press(web.terminals, called!, tap("two", "skip"));
+    await web.terminals.idle();
+    assert.equal(handed.length, 2);
+    assert.match(web.woken[0]!, /pay_invoice, has run\./);
+  });
+
+  it("a call whose process stopped is given up once that process has been silent, and never made twice", async () => {
+    let now = new Date("2026-12-26T09:00:00Z");
+    const store = new MemoryTerminalStore();
+    let tries = 0;
+    const first = start({ store, ...NO_TELLING, now: () => now, actions: { has, run: () => { tries++; return new Promise(() => undefined); } } });
+    const terminal = await opened(first.terminals, PAY);
+    await press(first.terminals, terminal, tap("pay", "yes"));
+    await wait(20);
+    first.terminals.stop();
+    const second = start({ store, ...NO_TELLING, now: () => now, actions: { has, run: async () => { tries++; return { ok: true }; } } });
+    const calling = second.terminals.makeCalls(terminal.id);
+    await wait(50);
+    assert.equal((await store.get(terminal.id))!.answers[0]!.action!.state, "running");
+    now = new Date("2026-12-26T09:05:00Z");
+    assert.equal((await calling)!.answers[0]!.action!.state, "unknown");
+    assert.equal(tries, 1);
+  });
+
+  it("an answer in words is told to the one who gave it, where nothing else would tell the agent", async () => {
+    const store = new MemoryTerminalStore();
+    const run = start({ store, ...NO_TELLING, actions: { has, run: async () => ({ ok: true, note: "Paid." }) } });
+    const terminal = await opened(run.terminals, PAY);
+    const said = await run.terminals.answer(terminal.id, { button: "yes" }, owner);
+    assert.match(said.note!, /was answered by Jo, in words\.\n.*\n- The button's action, pay_invoice, has run: Paid\./);
+    await run.terminals.idle();
+    assert.equal((await store.get(terminal.id))!.wake!.state, "done");
+
+    // Without anybody listening, it is left for the process that tells the agent.
+    const other = await opened(run.terminals, PAY);
+    await press(run.terminals, other, tap("pay", "no"));
+    await run.terminals.idle();
+    assert.deepEqual([(await store.get(other.id))!.wake!.state, run.errors], ["pending", []]);
+    const web = start({ store });
+    await web.terminals.resume();
+    await web.terminals.idle();
+    assert.equal(web.woken.length, 1);
+  });
+
+  it("an answer in words doesn't wait for ever when another process tells the agent first", async () => {
+    const store = new MemoryTerminalStore();
+    const run = start({ store, actions: { has, run: async () => ({ ok: true }) } });
+    const terminal = await opened(run.terminals, PAY);
+    const replace = store.replace.bind(store);
+    store.replace = async (next, revision) => {
+      const done = await replace(next, revision);
+      // The other process is faster than this one, each time the terminal settles.
+      if (done && next.wake?.state === "pending") {
+        await replace({ ...next, revision: next.revision + 1, wake: { ...next.wake, state: "waking", attempts: 1 }, busy_until: new Date(Date.now() + 60_000).toISOString() }, next.revision);
+        setTimeout(() => { void replace({ ...next, revision: next.revision + 2, wake: { ...next.wake!, state: "done", attempts: 1 }, busy_until: undefined }, next.revision + 1); }, 100);
+      }
+      return done;
+    };
+    const said = await run.terminals.answer(terminal.id, { button: "no" }, owner);
+    assert.deepEqual([said.outcome, said.note, run.woken], ["answered", undefined, []]);
+  });
+
+  it("what one of them changes is seen at once in the other, when the store can tell", async () => {
+    const memory = new MemoryTerminalStore();
+    const listeners = new Set<(terminal: StoredTerminal) => void>();
+    /** The same terminals as another process sees them: it hears of every change that isn't its own. */
+    const store = Object.assign(Object.create(memory) as MemoryTerminalStore, {
+      watch(listener: (terminal: StoredTerminal) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    });
+    memory.replace = async (terminal, revision) => {
+      const done = await MemoryTerminalStore.prototype.replace.call(memory, terminal, revision);
+      if (done) for (const listener of listeners) listener(terminal);
+      return done;
+    };
+    const run = start({ store: memory });
+    const web = start({ store });
+    const terminal = await opened(run.terminals, BUSES);
+    const seen: number[] = [];
+    const stop = web.terminals.watch(terminal, ({ revision }) => { seen.push(revision); });
+    await run.terminals.update(terminal.id, { text: "title: Which bus today?" });
+    assert.deepEqual(seen, [2]);
+    stop();
+    web.terminals.stop();
+    assert.equal(listeners.size, 0);
+  });
+
+  it("keeps with each terminal what belongs to all of them, and what belongs to one", async () => {
+    const { terminals } = start({ meta: { conversation: "c1", place: "chat" } });
+    const reply = await terminals.open({ text: BUSES }, { meta: { place: "call" } });
+    assert.ok(reply.ok);
+    assert.deepEqual(reply.terminal.meta, { conversation: "c1", place: "call" });
   });
 });
 

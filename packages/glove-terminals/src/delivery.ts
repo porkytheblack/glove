@@ -5,13 +5,15 @@
 // process is at it, it says so again and again. One that no longer does has
 // stopped.
 
-import type { ActionResult, TerminalsConfig } from "./host";
+import type { ActionResult, TerminalActions, TerminalsConfig } from "./host";
 import { unref, type KeptTerminals } from "./kept";
 import { answerNote, raisedNote } from "./note";
 import { isCalling, type AnswerAction, type RecordedAnswer, type StoredTerminal } from "./terminal";
 
 /** Events are held this long, so that a few in a row reach the agent as one. */
 const HELD_MS = 1_500;
+/** How often to look whether another process has told the agent, for somebody here who waits to hear it. */
+const LISTENING_MS = 1_000;
 /** How long a process may be silent before another one takes over. */
 const SILENT_MS = 90_000;
 const FIRST_RETRY_MS = 5_000;
@@ -34,7 +36,7 @@ export class Delivery {
   /** Do what a change left to do. Events wait a moment for others. */
   after(terminal: StoredTerminal): void {
     if (this.isDue(terminal)) void this.deliver(terminal.id);
-    else if (terminal.raised?.length) this.later(terminal.id, HELD_MS);
+    else if (this.config.tell && terminal.raised?.length) this.later(terminal.id, HELD_MS);
   }
 
   /** Do everything a terminal still waits for. One at a time for each terminal. Never rejects. */
@@ -55,8 +57,8 @@ export class Delivery {
 
   /**
    * Give the note to `listener` instead of waking the agent, should this
-   * terminal have its answer now. Undefined when this is stopped first.
-   * Returns a function that takes it back.
+   * terminal have its answer now. Undefined when this is stopped first, or
+   * another process told the agent. Returns a function that takes it back.
    */
   instead(id: string, listener: (note: string | undefined) => void): () => void {
     this.listening.set(id, listener);
@@ -76,8 +78,14 @@ export class Delivery {
     this.listening.clear();
   }
 
+  /** Whether something waits that this process does. The rest is left for the one that does it. */
   private isDue(terminal: StoredTerminal): boolean {
-    return (terminal.wake !== undefined && terminal.wake.state !== "done") || (this.config.actions?.run !== undefined && terminal.answers.some(isCalling));
+    const { run, handOver } = this.config.actions ?? {};
+    return this.isUntold(terminal) || ((run ?? (terminal.wake ? undefined : handOver)) !== undefined && terminal.answers.some(isCalling));
+  }
+
+  private isUntold({ id, wake }: StoredTerminal): boolean {
+    return wake !== undefined && wake.state !== "done" && (this.config.wake !== undefined || this.listening.has(id));
   }
 
   private async carryOn(id: string): Promise<void> {
@@ -87,10 +95,11 @@ export class Delivery {
       if (this.isDue(terminal)) {
         const waits = terminal.busy_until === undefined ? 0 : Date.parse(terminal.busy_until) - this.now().getTime();
         // Another process is at it. Look again when it should have spoken.
-        if (waits > 0) return this.later(id, waits);
+        if (waits > 0) return this.later(id, this.listening.has(id) ? Math.min(waits, LISTENING_MS) : waits);
         if (!await this.nextStep(terminal)) return;
       } else {
-        if (terminal.raised?.length && terminal.status !== "resolved") await this.tell(terminal);
+        if (terminal.wake?.state === "done") this.listening.get(id)?.(undefined);
+        if (this.config.tell && terminal.raised?.length && terminal.status !== "resolved") await this.tell(terminal, this.config.tell);
         return;
       }
     }
@@ -98,16 +107,18 @@ export class Delivery {
 
   /** The next action, or once there is none, the agent. False when there is nothing to do before something else happens. */
   private async nextStep(terminal: StoredTerminal): Promise<boolean> {
-    const action = this.config.actions?.run && terminal.answers.find(isCalling);
-    if (action) {
-      await this.act(terminal.id, action);
+    const { run, handOver } = this.config.actions ?? {};
+    const action = terminal.answers.find(isCalling);
+    if (action && run) {
+      await this.act(terminal.id, action, run);
       return true;
     }
-    if (terminal.status === "resolved" && terminal.wake && terminal.wake.state !== "done") await this.wake(terminal.id);
+    if (this.isUntold(terminal)) await this.wake(terminal.id);
+    else if (action) await handOver?.(terminal);
     return false;
   }
 
-  private async act(id: string, { tab }: RecordedAnswer): Promise<void> {
+  private async act(id: string, { tab }: RecordedAnswer, run: NonNullable<TerminalActions["run"]>): Promise<void> {
     const began = await this.kept.change(id, (terminal) => {
       const state = terminal.answers.find((answer) => answer.tab === tab)?.action?.state;
       if (state === "pending") return { fields: { ...this.withAction(terminal, tab, { state: "running" }), busy_until: this.untilSilent() }, result: "run" as const };
@@ -117,7 +128,7 @@ export class Delivery {
     });
     if (began?.result !== "run") return;
     const answer = began.terminal.answers.find((one) => one.tab === tab)!;
-    const { ok, note } = await this.speaking(id, () => this.config.actions!.run!(answer.call!, { terminal: began.terminal, answer })
+    const { ok, note } = await this.speaking(id, () => run(answer.call!, { terminal: began.terminal, answer })
       .catch((error: unknown): ActionResult => ({ ok: false, note: error instanceof Error ? error.message : String(error) })));
     const said = note?.trim();
     await this.kept.change(id, (terminal) => ({
@@ -139,6 +150,7 @@ export class Delivery {
       fields: { wake: { state, at: this.now().toISOString(), attempts: wake?.attempts ?? 1 }, busy_until: undefined },
       result: undefined,
     }));
+    let told = true;
     try {
       await this.speaking(id, async () => {
         // An earlier try may have reached the agent before it failed.
@@ -146,18 +158,20 @@ export class Delivery {
         const listener = this.listening.get(id);
         this.listening.delete(id);
         if (listener) listener(answerNote(terminal));
-        else await this.config.wake(terminal, answerNote(terminal));
+        else if (this.config.wake) await this.config.wake(terminal, answerNote(terminal));
+        // Whoever was listening has gone, and telling the agent is for another process.
+        else told = false;
       });
     } catch (error) {
       await ended("pending");
       throw error;
     }
-    await ended("done");
+    await ended(told ? "done" : "pending");
   }
 
-  private async tell(terminal: StoredTerminal): Promise<void> {
+  private async tell(terminal: StoredTerminal, tell: NonNullable<TerminalsConfig["tell"]>): Promise<void> {
     const raised = terminal.raised!;
-    await this.config.tell(terminal, { id: `${terminal.id}:${raised.at(-1)!.at}`, note: raisedNote(terminal, raised), raised });
+    await tell(terminal, { id: `${terminal.id}:${raised.at(-1)!.at}`, note: raisedNote(terminal, raised), raised });
     const told = (event: string, at: string) => raised.some((one) => one.event === event && one.at === at);
     await this.kept.change(terminal.id, (now) => {
       const left = now.raised?.filter((one) => !told(one.event, one.at));
@@ -198,7 +212,8 @@ export class Delivery {
       this.timers.delete(id);
       void this.deliver(id);
     }, ms);
-    unref(timer);
+    // Nobody waits for the rest, so it doesn't keep the process.
+    if (!this.listening.has(id)) unref(timer);
     this.timers.set(id, { at, timer });
   }
 
