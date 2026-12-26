@@ -53,6 +53,11 @@ import type {
   FoundryApprovalStatus,
 } from "./approval.js";
 import type { FoundryMeshMessage, FoundryMeshThread, FoundryMeshThreadStatus } from "./mesh.js";
+import type { FoundryCaches } from "./caches.js";
+import { cachesOver } from "./cache-client.js";
+import { readResponse } from "./client-io.js";
+import { terminalsOver } from "./terminal-client.js";
+import type { FoundryTerminals } from "./terminals.js";
 
 export interface FoundryClientOptions {
   baseUrl?: string;
@@ -89,14 +94,6 @@ export interface FoundryHealth {
   readonly agents: number;
   readonly capabilities: number;
   readonly surfaces: number;
-}
-
-async function readResponse<T>(response: Response): Promise<T> {
-  const payload = (await response.json()) as { error?: string } & T;
-  if (!response.ok) {
-    throw new Error(payload.error ?? `Foundry request failed (${response.status}).`);
-  }
-  return payload;
 }
 
 function routePath(route: string): string {
@@ -176,6 +173,10 @@ export class FoundryRunHandle<TOutput> {
 export class FoundryClient<TRoutes extends FoundryRouteMap> {
   private readonly baseUrl: string;
   private readonly fetcher: typeof globalThis.fetch;
+  /** The terminals of every agent. `createTerminalHandler` of `glove-foundry/terminals` serves their links with this. */
+  readonly terminals: FoundryTerminals;
+  /** The caches of every agent. */
+  readonly caches: FoundryCaches;
 
   constructor(options: FoundryClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? "http://127.0.0.1:4141").replace(
@@ -198,6 +199,9 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
           return fetcher(input, { ...init, headers });
         }
       : fetcher;
+    const send = (path: string, init?: RequestInit) => this.fetcher(`${this.baseUrl}${path}`, init);
+    this.terminals = terminalsOver(send);
+    this.caches = cachesOver(send);
   }
 
   /** Resolves with `ok: false` when a subsystem is down (the server answers 503). */

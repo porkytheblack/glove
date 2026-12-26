@@ -22,7 +22,9 @@ export type FoundryBuiltinGroup =
   | "environment"
   | "delegation"
   | "messaging"
-  | "mesh";
+  | "mesh"
+  | "terminals"
+  | "caches";
 
 export interface FoundryBuiltinTool {
   readonly name: string;
@@ -51,12 +53,27 @@ export const FOUNDRY_BUILTIN_TOOLS: ReadonlyArray<FoundryBuiltinTool> = Object.f
   { name: "glove_mesh_send_message", group: "mesh", workspaceWide: false },
   { name: "glove_mesh_broadcast", group: "mesh", workspaceWide: false },
   { name: "glove_mesh_acknowledge", group: "mesh", workspaceWide: false },
+  // Terminals and caches belong to the instance, so these reach every conversation it has.
+  { name: "glove_terminal_open", group: "terminals", workspaceWide: false },
+  { name: "glove_terminal_update", group: "terminals", workspaceWide: true },
+  { name: "glove_terminal_check", group: "terminals", workspaceWide: true },
+  { name: "glove_terminal_answer", group: "terminals", workspaceWide: true },
+  { name: "glove_terminal_save", group: "terminals", workspaceWide: true },
+  { name: "glove_terminal_icons", group: "terminals", workspaceWide: false },
+  { name: "glove_cache_define", group: "caches", workspaceWide: true },
+  { name: "glove_cache_write", group: "caches", workspaceWide: true },
+  { name: "glove_cache_query", group: "caches", workspaceWide: true },
 ].map((tool) => Object.freeze(tool as FoundryBuiltinTool)));
 
 const BY_NAME = new Map(FOUNDRY_BUILTIN_TOOLS.map((tool) => [tool.name, tool]));
 
+function builtinNamed(name: string): FoundryBuiltinTool | undefined {
+  // Each template of a terminal has a tool named after it.
+  return BY_NAME.get(name) ?? (name.startsWith("glove_terminal_") ? { name, group: "terminals", workspaceWide: false } : undefined);
+}
+
 export function isFoundryBuiltin(name: string): boolean {
-  return BY_NAME.has(name);
+  return builtinNamed(name) !== undefined;
 }
 
 /**
@@ -102,7 +119,7 @@ export function builtinAllowed(policy: FoundryBuiltinsPolicy | undefined): (name
     throw new Error("builtins must be a list of names, { allow }, { block } or { filter }.");
   }
   return (name) => {
-    const tool = BY_NAME.get(name);
+    const tool = builtinNamed(name);
     return tool ? Boolean(decide(tool)) : true;
   };
 }

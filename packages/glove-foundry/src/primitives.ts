@@ -4,6 +4,7 @@ import type { ChildInstanceGrants } from "./multiplayer.js";
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import type { ContentPart, Message } from "glove-core";
+import { MemoryTerminalStore, type StoredTerminal, type TerminalFilter } from "glove-terminals";
 import type { EnvSnapshot } from "glove-working-environment";
 import {
   installationKey,
@@ -181,6 +182,8 @@ export interface FoundryActivationRecord {
    * restart resumes from here instead of from the current time.
    */
   readonly nextOccurrenceAt?: string;
+  /** The run that set it up had a part in it that came from outside, so its runs have one too. */
+  readonly outside?: true;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -223,6 +226,22 @@ export interface FoundryDataAdapter {
   putApproval?(approval: FoundryApproval): Effect.Effect<void, unknown, never>;
   getApproval?(id: string): Effect.Effect<FoundryApproval | null, unknown, never>;
   listApprovals?(): Effect.Effect<ReadonlyArray<FoundryApproval>, unknown, never>;
+  /**
+   * Terminals (optional): the screens agents describe and people answer from
+   * a link. An application that sets `terminals` needs all four. A terminal is
+   * kept whole, and its link is opened long after the run that made it.
+   *
+   * `claimTerminal` is an atomic insert-if-absent by `id`: it returns false,
+   * and changes nothing, when the id exists. `replaceTerminal` is an atomic
+   * compare-and-set: the new version takes the place of the stored one only
+   * while that is still at `revision`. That is what makes an answer count
+   * once. `listTerminals` filters by `agent` and `status`, and with
+   * `work: true` gives those `hasWork` of `glove-terminals` is true for.
+   */
+  claimTerminal?(terminal: StoredTerminal): Effect.Effect<boolean, unknown, never>;
+  getTerminal?(id: string): Effect.Effect<StoredTerminal | null, unknown, never>;
+  listTerminals?(filter?: TerminalFilter): Effect.Effect<ReadonlyArray<StoredTerminal>, unknown, never>;
+  replaceTerminal?(terminal: StoredTerminal, revision: number): Effect.Effect<boolean, unknown, never>;
   /**
    * Schedule occurrences (optional). With these, every occurrence of a
    * schedule or sleep is stored before the activation moves past it, survives
@@ -286,8 +305,14 @@ export interface FoundryRequest {
   readonly message: FoundryMessageInput;
   readonly payload?: unknown;
   readonly context?: Readonly<Record<string, unknown>>;
+  /**
+   * What led to this request, oldest first: the tap, outside event, schedule
+   * or turn that began it, and each playbook and agent run since. Set by
+   * Foundry. A playbook never runs twice in one chain.
+   */
+  readonly chain?: ReadonlyArray<string>;
   readonly source?: {
-    readonly kind: "direct" | "transmission" | "activation" | "spawn" | "background" | "delegation" | "agent-message" | "mesh";
+    readonly kind: "direct" | "transmission" | "activation" | "spawn" | "background" | "delegation" | "agent-message" | "mesh" | "terminal";
     readonly id?: string;
     readonly provider?: string;
     readonly eventId?: string;
@@ -296,6 +321,12 @@ export interface FoundryRequest {
     readonly occurrenceId?: string;
     /** For an activation: the time the schedule meant, whenever the run actually starts. */
     readonly scheduledFor?: string;
+    /**
+     * Somebody other than the person the agent works for answered a terminal,
+     * and that led to this run. What the person allowed before doesn't cover
+     * it: they are asked again.
+     */
+    readonly outside?: boolean;
   };
 }
 
@@ -436,6 +467,7 @@ export class MemoryFoundryDataAdapter implements FoundryDataAdapter {
   private readonly events = new Map<string, import("./event-delivery.js").FoundryEventRecord>();
   private readonly pendingInbound = new Map<string, FoundryPendingInbound>();
   private readonly approvals = new Map<string, FoundryApproval>();
+  private readonly terminals = new MemoryTerminalStore();
   private readonly activations = new Map<string, FoundryActivationRecord>();
   private readonly occurrences = new Map<string, import("./schedule-occurrences.js").FoundryScheduleOccurrence>();
   private readonly receipts = new Map<string, import("./event-receipts.js").FoundryEventReceipt>();
@@ -515,7 +547,7 @@ export class MemoryFoundryDataAdapter implements FoundryDataAdapter {
     this.agentsByProvisioningKey.set(input.provisioningKey, created.id);
     return created;
   }); }
-  purgeAgentData(agentId: string) { return Effect.sync(() => {
+  purgeAgentData(agentId: string) { return Effect.promise(async () => {
     this.materializeSeeds();
     const agent = this.agents.get(agentId);
     if (!agent?.durableSubagent || agent.durableSubagent.status !== "archived") throw new Error("Only archived durable workers can be purged.");
@@ -534,6 +566,7 @@ export class MemoryFoundryDataAdapter implements FoundryDataAdapter {
       if (item.scope !== "workspace" && (item.agentId === agentId || conversationIds.has(item.conversationId ?? ""))) this.environment.splice(i, 1);
     }
     for (const key of this.workingEnvironments.keys()) if (key.split("\u0000")[3] === agentId) this.workingEnvironments.delete(key);
+    for (const { id } of await this.terminals.list({ agent: agentId })) await this.terminals.remove(id);
     this.agents.set(agentId, reconstructAgentInstance({ ...agent, context: {}, installations: [], playbooks: [], durableSubagent: { ...agent.durableSubagent, status: "purged" }, updatedAt: new Date().toISOString() }));
   }); }
   getPlaybookSubscription(id: string) { return Effect.sync(() => {
@@ -640,6 +673,10 @@ export class MemoryFoundryDataAdapter implements FoundryDataAdapter {
   }); }
   listApprovals() { return Effect.sync(() =>
     [...this.approvals.values()].map((approval) => structuredClone(approval))); }
+  claimTerminal(terminal: StoredTerminal) { return Effect.promise(() => this.terminals.create(terminal)); }
+  getTerminal(id: string) { return Effect.promise(() => this.terminals.get(id)); }
+  listTerminals(filter?: TerminalFilter) { return Effect.promise(() => this.terminals.list(filter)); }
+  replaceTerminal(terminal: StoredTerminal, revision: number) { return Effect.promise(() => this.terminals.replace(terminal, revision)); }
   getActivation(id: string) { return Effect.succeed(this.activations.get(id) ?? null); }
   putActivation(activation: FoundryActivationRecord) { return Effect.sync(() => {
     this.activations.set(activation.id, reconstructActivation(activation));

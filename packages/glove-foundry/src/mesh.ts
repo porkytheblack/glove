@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { GloveFoldArgs, ToolFilter, ToolInclude } from "glove-core";
 import type { AgentIdentity } from "glove-mesh";
 import { z } from "zod";
+import type { FoundryCause } from "./chain.js";
 import type { AgentAssemblyContext } from "./definition.js";
 import type { AgentInstance } from "./primitives.js";
 
@@ -157,6 +158,8 @@ export interface FoundryMeshMessage {
   readonly to: string;
   readonly content: string;
   readonly inReplyTo?: string;
+  /** What led to the run that sent it. The run that reads it carries this on. */
+  readonly cause?: FoundryCause;
   readonly createdAt: string;
 }
 

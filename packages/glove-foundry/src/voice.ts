@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import type { AgentEvent, IGloveRunnable, Message, Tool } from "glove-core";
+import type { AgentEvent, IGloveRunnable, Message, SubscriberAdapter, Tool } from "glove-core";
 import { RealtimeAgent, type RealtimeAgentConfig } from "glove-voice-s2s";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
-import type { AgentHandlerContext } from "./definition.js";
+import { FOUNDRY_SPOKEN_RUN, type AgentHandlerContext } from "./definition.js";
 import { renderDeliveries, type FoundryDelegationUpdate } from "./delegation.js";
 import { renderMeshMessages, type FoundryMeshMessage } from "./mesh.js";
+import type { FoundryTerminalTold } from "./terminal-run.js";
 import { VoiceEventDelivery, type VoiceCallEvents } from "./voice-events.js";
 
 export { defaultEventTranscript, type VoiceCallEvents, type VoiceEventContext } from "./voice-events.js";
@@ -53,6 +54,8 @@ export interface FoundryVoiceCall {
   left(): void;
   /** The caller typed instead of speaking: saved to the transcript and answered. */
   say(text: string): void;
+  /** Hear of each terminal the agent opens during the call, for a page that can show it: nobody can hear a link. */
+  onTerminalOpened(listener: (terminal: { readonly id: string; readonly url: string }) => void): void;
   /** Hang up now. */
   end(reason: string): void;
 }
@@ -90,10 +93,13 @@ export interface VoiceCallOptions {
   readonly announce?: (update: FoundryDelegationUpdate) => string | null;
   /** How a message from a peer on the mesh Foundry hosts is put to the model. Return null to keep it silent. */
   readonly announceMesh?: (message: FoundryMeshMessage) => string | null;
+  /** How what people did on a terminal is put to the model. Return null to keep it silent. */
+  readonly announceTerminal?: (told: FoundryTerminalTold) => string | null;
   /**
-   * A run that is not a call: a delegation result, or a peer's reply on the
-   * mesh, that arrived after the caller hung up. By default it is saved to the conversation, so the next
-   * call starts knowing it.
+   * A run that is not a call: a delegation result, a peer's reply on the
+   * mesh, or an answer on a terminal, that arrived after the caller hung up.
+   * By default it is saved to the conversation, so the next call starts
+   * knowing it.
    */
   readonly offCall?: (agent: IGloveRunnable, context: AgentHandlerContext) => unknown;
   /**
@@ -112,7 +118,7 @@ export interface VoiceCallResult {
   readonly durationMs: number;
   /** How many times the agent spoke. */
   readonly turns: number;
-  /** Delegation updates and mesh messages put to the caller during the call. */
+  /** Delegation updates, mesh messages and answers on terminals put to the caller during the call. */
   readonly updatesSpoken: number;
   /** Addressed events told on the call (accepted by the provider, which is not proof they were heard). */
   readonly eventsTold?: number;
@@ -163,6 +169,14 @@ export function announceMeshMessage(message: FoundryMeshMessage): string {
   ].join("\n");
 }
 
+/** The default way what people did on a terminal is put to the model mid-call. */
+export function announceTerminal(told: FoundryTerminalTold): string {
+  return `${told.note}\nSay what matters about it, briefly and in plain speech.`;
+}
+
+/** Runs that no call is there for: what they bring is kept for the next one. */
+const NOT_A_CALL: ReadonlySet<string | undefined> = new Set(["delegation", "mesh", "terminal"]);
+
 function gatedTools(agent: IGloveRunnable): string[] {
   return agent.tools
     .filter((tool) => (tool as Tool<unknown>).requiresPermission !== undefined && (tool as Tool<unknown>).requiresPermission !== false)
@@ -178,13 +192,14 @@ const fromAgent = (text: string): Message => ({ sender: "user", framework_contex
  * The agent's prompt, tools and context configure a realtime speech session
  * (its model must be `s2sDrivenModel(...)`, or pass `realtime.adapter`). The
  * room connects callers. What both sides say is saved to the conversation.
- * Delegation results and questions, and messages from peers on the mesh, are
- * spoken at the next pause instead of waiting for the call to end. Foundry's bookkeeping tools and any tool that
+ * Delegation results and questions, messages from peers on the mesh, and
+ * answers on the agent's terminals are spoken at the next pause instead of
+ * waiting for the call to end. Foundry's bookkeeping tools and any tool that
  * needs an approval are kept off the call; delegate that work instead.
  */
 export function voiceCall(options: VoiceCallOptions) {
-  return async (agent: IGloveRunnable, context: AgentHandlerContext): Promise<VoiceCallResult | unknown> => {
-    if (context.request.source?.kind === "delegation" || context.request.source?.kind === "mesh") {
+  const run = async (agent: IGloveRunnable, context: AgentHandlerContext): Promise<VoiceCallResult | unknown> => {
+    if (NOT_A_CALL.has(context.request.source?.kind)) {
       if (options.offCall) return options.offCall(agent, context);
       await agent.store.appendMessages([fromAgent(context.messageText)]);
       return { endedBecause: "not a call", durationMs: 0, turns: 0, updatesSpoken: 0 } satisfies VoiceCallResult;
@@ -250,11 +265,12 @@ export function voiceCall(options: VoiceCallOptions) {
     realtime.on("tool_started", (name) => context.emit({ type: "foundry.voice.tool", data: { name, phase: "start" } }));
     realtime.on("tool_finished", (name) => context.emit({ type: "foundry.voice.tool", data: { name, phase: "done" } }));
 
-    // Delegation updates and mesh messages wait for a pause: never over the
-    // caller or the agent.
+    // Delegation updates, mesh messages and answers on terminals wait for a
+    // pause: never over the caller or the agent.
     const announce = options.announce ?? announceDelegationUpdate;
     const announceMesh = options.announceMesh ?? announceMeshMessage;
-    type Heard = { readonly update: FoundryDelegationUpdate } | { readonly mesh: FoundryMeshMessage };
+    const announceTold = options.announceTerminal ?? announceTerminal;
+    type Heard = { readonly update: FoundryDelegationUpdate } | { readonly mesh: FoundryMeshMessage } | { readonly told: FoundryTerminalTold };
     const queue: Heard[] = [];
     const meshSide = (message: FoundryMeshMessage) => (message.threadId === context.conversationId ? "recipient" as const : "starter" as const);
     /** What a batch adds to the transcript, so later turns can use the details. */
@@ -264,6 +280,7 @@ export function voiceCall(options: VoiceCallOptions) {
       return [
         updates.length ? renderDeliveries(updates) : "",
         messages.length ? renderMeshMessages(messages, meshSide) : "",
+        ...batch.flatMap((item) => ("told" in item ? [item.told.note] : [])),
       ].filter(Boolean).join("\n\n");
     };
     let heldSince = 0;
@@ -284,7 +301,7 @@ export function voiceCall(options: VoiceCallOptions) {
       // The full update joins the transcript, so later turns can use the details.
       save([fromAgent(rendered(batch))]);
       const text = batch
-        .map((item) => ("update" in item ? announce(item.update) : announceMesh(item.mesh)))
+        .map((item) => ("update" in item ? announce(item.update) : "mesh" in item ? announceMesh(item.mesh) : announceTold(item.told)))
         .filter((line): line is string => Boolean(line))
         .join("\n\n");
       if (text) realtime.inject(text, { respond: true });
@@ -294,6 +311,7 @@ export function voiceCall(options: VoiceCallOptions) {
         data: {
           delegationIds: batch.flatMap((item) => ("update" in item ? [item.update.delegationId] : [])),
           threadIds: batch.flatMap((item) => ("mesh" in item ? [item.mesh.threadId] : [])),
+          terminalIds: batch.flatMap((item) => ("told" in item ? [item.told.terminalId] : [])),
         },
       });
     };
@@ -309,9 +327,10 @@ export function voiceCall(options: VoiceCallOptions) {
     };
     const stopUpdates = context.onDelegationUpdate((updates) => hear(updates.map((update) => ({ update }))));
     const stopMesh = context.onMeshMessage((messages) => hear(messages.map((mesh) => ({ mesh }))));
+    const stopTerminals = context.onTerminal((all) => hear(all.map((told) => ({ told }))));
     const stopEvents = eventDelivery ? context.onEvent((handled) => eventDelivery.handle(handled), events!.accept) : undefined;
     const stopListening = async (): Promise<void> => {
-      await Promise.all([stopUpdates(), stopMesh(), stopEvents?.()]);
+      await Promise.all([stopUpdates(), stopMesh(), stopTerminals(), stopEvents?.()]);
     };
 
     const room = typeof options.room === "function" ? await options.room(context) : options.room;
@@ -326,6 +345,7 @@ export function voiceCall(options: VoiceCallOptions) {
         resolveEnded(reason);
       };
     });
+    const subscribers: SubscriberAdapter[] = [];
     let greeted = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     const armIdle = (): void => {
@@ -357,6 +377,17 @@ export function voiceCall(options: VoiceCallOptions) {
         save([{ sender: "user", text }]);
         realtime.inject(text, { respond: true });
       },
+      onTerminalOpened(listener) {
+        const subscriber: SubscriberAdapter = {
+          async record(type, data) {
+            if (type !== "terminal_opened") return;
+            const { id, url } = data as { id: string; url: string };
+            listener({ id, url });
+          },
+        };
+        subscribers.push(subscriber);
+        agent.addSubscriber(subscriber);
+      },
       end: (reason) => finish(reason),
     };
     const onAbort = (): void => finish("cancelled");
@@ -385,6 +416,7 @@ export function voiceCall(options: VoiceCallOptions) {
       if (retry) clearTimeout(retry);
       context.signal.removeEventListener("abort", onAbort);
       callEnded = true;
+      for (const subscriber of subscribers) agent.removeSubscriber(subscriber);
       await stopListening();
       // Events never attempted go to the late-chat policy, or stay pending.
       await eventDelivery?.finish();
@@ -395,6 +427,7 @@ export function voiceCall(options: VoiceCallOptions) {
       await saving;
     }
   };
+  return Object.assign(run, { [FOUNDRY_SPOKEN_RUN]: true as const });
 }
 
 /** An event as its sender wrote it, without Foundry's delivery bookkeeping. */
@@ -418,6 +451,8 @@ export type VoiceRoomServerMessage =
   | { readonly t: "speech"; readonly turnId: number; readonly text: string }
   | { readonly t: "speech_end"; readonly turnId: number }
   | { readonly t: "tool"; readonly name: string; readonly phase: "start" | "done" | "error" }
+  /** The agent opened a terminal: show it, or its link. */
+  | { readonly t: "terminal"; readonly id: string; readonly url: string }
   | { readonly t: "state"; readonly state: "listening" | "thinking" | "speaking" }
   | { readonly t: "clear" }
   | { readonly t: "error"; readonly message: string };
@@ -492,6 +527,7 @@ export function webSocketRoom(options: WebSocketRoomOptions): FoundryVoiceRoom {
       });
       realtime.on("tool_started", (name) => send({ t: "tool", name, phase: "start" }));
       realtime.on("tool_finished", (name) => send({ t: "tool", name, phase: "done" }));
+      call.onTerminalOpened(({ id, url }) => send({ t: "terminal", id, url }));
       realtime.on("error", (error) => send({ t: "error", message: error.message }));
       realtime.adapter.on("audio", (pcm, format) => {
         if (caller?.readyState !== 1) return;

@@ -175,6 +175,7 @@ export {
   type AgentPlaybook,
   type FoundryPlaybookAction,
   type PlaybookActionOptions,
+  type PlaybookCacheWrite,
   type PlaybookDirective,
   type PlaybookDirectiveInput,
   type PlaybookMatch,
@@ -494,3 +495,22 @@ export {
   type SpawnChildOptions,
 } from "./multiplayer.js";
 export { FileRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
+export type {
+  FoundryApplicationTerminals,
+  FoundryTerminal,
+  FoundryTerminalFilter,
+  FoundryTerminals,
+  FoundryTerminalsOptions,
+} from "./terminals.js";
+export type { FoundryTerminalTold } from "./terminal-run.js";
+export type { FoundryCaches } from "./caches.js";
+export {
+  cacheChangedEvent,
+  cacheChangePredicate,
+  cacheTransmission,
+  type CacheChangeFilter,
+} from "./cache-transmission.js";
+export type { FoundryCause, FoundryChain } from "./chain.js";
+// What an application needs in its own file, beside FileFoundryDataAdapter.
+export { FileCacheStore } from "glove-caches/file";
+export { FileTemplateStore, FileTerminalFiles } from "glove-terminals/file";

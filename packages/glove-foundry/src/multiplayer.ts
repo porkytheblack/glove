@@ -23,6 +23,8 @@ import {
 } from "glove-core";
 import type { AgentInstance, FoundryDataAdapter, SharedInboxItem } from "./primitives.js";
 import type { FoundryRequest } from "./primitives.js";
+import { cacheTransmission } from "./cache-transmission.js";
+import { beganOutside } from "./chain.js";
 import type { FoundryDelegation } from "./delegation.js";
 import type { FoundryMeshThread } from "./mesh.js";
 
@@ -118,6 +120,16 @@ export function childToolFilter(child: ChildInstanceGrants, appOf: (toolName: st
   return accessToolFilter([child.access], appOf);
 }
 
+/** Whether all of `grants` give read access to a tool. Conversation tools need none. */
+export function hasAccess(
+  grants: ReadonlyArray<Readonly<Record<string, AccessGrant>>>,
+  toolName: string,
+  appOf: (toolName: string) => string | undefined,
+): boolean {
+  return CHILD_CONVERSATION_TOOLS.has(toolName)
+    || grants.every((access) => (grantFor(access, toolName, appOf)?.read ?? "none") !== "none");
+}
+
 /**
  * Hide every tool that any of `grants` gives no read access to: a child's
  * own grants, a mesh link's policy, or both. Conversation tools stay.
@@ -126,13 +138,7 @@ export function accessToolFilter(
   grants: ReadonlyArray<Readonly<Record<string, AccessGrant>>>,
   appOf: (toolName: string) => string | undefined,
 ): ToolFilter {
-  return (tools) => tools.filter((tool) => {
-    if (CHILD_CONVERSATION_TOOLS.has(tool.name)) return true;
-    return grants.every((access) => {
-      const grant = grantFor(access, tool.name, appOf);
-      return grant !== undefined && grant.read !== "none";
-    });
-  });
+  return (tools) => tools.filter((tool) => hasAccess(grants, tool.name, appOf));
 }
 
 /**
@@ -183,7 +189,7 @@ export function authorityOf(context: {
   readonly thread?: FoundryMeshThread;
 }, child: boolean): ToolCallAuthority {
   const source = context.request.source;
-  const outside = child ? { outside: true } : {};
+  const outside = child || source?.outside ? { outside: true } : {};
   switch (source?.kind) {
     case "mesh":
       return { kind: "instance", id: context.thread?.from.agentId ?? source.id ?? "unknown", via: "mesh", ...outside };
@@ -192,8 +198,15 @@ export function authorityOf(context: {
     case "agent-message":
       return { kind: "instance", id: source.id ?? "unknown", via: "agent-message", ...outside };
     case "transmission":
+      // Records of the agent changed. Nobody wrote to it, but somebody may have written what led to the change.
+      if (source.provider === cacheTransmission.id) {
+        return { kind: "system", ...(source.eventId ? { id: source.eventId } : {}), via: source.provider, ...(beganOutside(context.request.chain) ? { outside: true } : outside) };
+      }
       // A channel carries whoever wrote: someone else, as far as the agent knows.
       return { kind: "person", ...(source.threadKey ?? source.id ? { id: source.threadKey ?? source.id } : {}), outside: true };
+    case "terminal":
+      // Who pressed. Without this case an answer from a link that was passed on would count as the owner's.
+      return { kind: "person", ...(source.id ? { id: source.id } : {}), ...outside };
     case "activation":
     case "spawn":
     case "background":

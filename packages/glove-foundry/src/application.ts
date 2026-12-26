@@ -1,11 +1,13 @@
 import type { FoundryStationDaemonAdapter } from "./station.js";
 import type { Effect, Layer } from "effect";
 import type { StoreAdapter } from "glove-core";
+import { assertApplicationCaches } from "./caches.js";
 import type { FoundryToolCallIds } from "./definition.js";
 import type { AccountReference, AgentBinding, Route } from "./domain.js";
 import type { FoundryDataAdapter } from "./primitives.js";
 import type { AccountDirectory, EventStore, TopologyStore } from "./services.js";
 import type { FoundryInstanceProvisioner } from "./subscription.js";
+import { assertApplicationTerminals } from "./terminals.js";
 
 export const FOUNDRY_APPLICATION_BRAND = Symbol.for(
   "glove-foundry-application",
@@ -111,6 +113,18 @@ export interface FoundryApplicationOptions {
    * Omitted, agents on the mesh see their own workspace, ungated.
    */
   readonly mesh?: import("./mesh.js").FoundryApplicationMesh;
+  /**
+   * Terminals: screens an agent describes and people answer from a link. An
+   * agent has them when its definition says `terminals: true`. They are kept
+   * in `data`, so it takes an adapter that every process shares.
+   */
+  readonly terminals?: import("./terminals.js").FoundryApplicationTerminals;
+  /**
+   * Where agents keep their caches: tables an agent designs for itself, for
+   * records that last longer than a conversation. An agent has them when its
+   * definition says `caches: true`. `FileCacheStore` keeps them in files.
+   */
+  readonly caches?: import("glove-caches").CacheStore;
   readonly services?: Layer.Layer<
     AccountDirectory | TopologyStore | EventStore,
     unknown
@@ -155,6 +169,8 @@ export function defineApplication(
   assertUnique("account", accounts);
   assertUnique("route", routes);
   assertUnique("binding", bindings);
+  assertApplicationTerminals(options);
+  assertApplicationCaches(options);
   return Object.freeze({
     ...options,
     accounts,

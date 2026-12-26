@@ -10,8 +10,11 @@ import type { AddressInfo } from "node:net";
 import { Effect, Schema } from "effect";
 import { renderDashboard } from "./dashboard.js";
 import type { FoundryBrandingConfig } from "./config.js";
+import { MAX_BODY_BYTES, RequestError, eventStream, json, readJson, writeStream, type ApiCall } from "./http-io.js";
+import { serveCaches } from "./cache-api.js";
 import { isLoopbackHost } from "./loopback.js";
 import { isFromAnotherSite, isMeantFor } from "./other-sites.js";
+import { serveTerminals } from "./terminal-api.js";
 import {
   AgentId,
   AgentBinding,
@@ -38,7 +41,6 @@ import type {
   SharedInboxItem,
 } from "./primitives.js";
 
-const MAX_BODY_BYTES = 1024 * 1024;
 
 function isFoundryMessageInput(value: unknown): value is FoundryMessageInput {
   if (typeof value === "string") return true;
@@ -61,58 +63,6 @@ function isFoundryMessageInput(value: unknown): value is FoundryMessageInput {
       (source.url === undefined || typeof source.url === "string")
     );
   });
-}
-
-class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function json(response: ServerResponse, status: number, value: unknown): void {
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
-  response.end(JSON.stringify(value));
-}
-
-async function readJson(
-  request: IncomingMessage,
-  maxBytes = MAX_BODY_BYTES,
-): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += buffer.length;
-    if (size > maxBytes) {
-      throw new RequestError(413, `Request body exceeds the ${maxBytes}-byte limit.`);
-    }
-    chunks.push(buffer);
-  }
-  if (chunks.length === 0) return {};
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-  } catch {
-    throw new RequestError(400, "Request body must be valid JSON.");
-  }
-}
-
-/**
- * Writes to an event stream that may be over already: the server ends every
- * stream when it closes, and a client can leave at any time, while the
- * runtime goes on reporting. A write after the end would raise an error
- * nothing handles. Returns whether the stream is still open.
- */
-function writeStream(response: ServerResponse, chunk: string): boolean {
-  if (response.writableEnded || response.destroyed) return false;
-  response.write(chunk);
-  return true;
 }
 
 function eventFilter(url: URL): EventFilter {
@@ -732,6 +682,8 @@ export class FoundryServer {
               steeringMode: "interrupt-and-restart",
             },
             approvals: { list: true, resolve: true, default: "deny" },
+            terminals: this.runtime.application.terminals !== undefined,
+            caches: this.runtime.application.caches !== undefined,
           },
           runtime: await this.runtime.health(),
         });
@@ -1284,6 +1236,9 @@ export class FoundryServer {
         ));
         return;
       }
+      const call: ApiCall = { request, response, url, method, streams: this.eventStreams };
+      if (await serveTerminals(() => this.runtime.terminals, call, this.options.messageBodyBytes)) return;
+      if (await serveCaches(() => this.runtime.caches, call)) return;
       // Mesh threads: list and read them, and what the application does in them
       // from outside a run (a person's message, a take-over, a held message).
       if (url.pathname === "/api/threads" && method === "GET") {
@@ -1738,45 +1693,24 @@ export class FoundryServer {
     filter: EventFilter,
     options: { readonly closeOnTerminalRun?: boolean } = {},
   ): void {
-    response.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-      connection: "keep-alive",
-      "x-accel-buffering": "no",
+    eventStream({ request, response, streams: this.eventStreams }, (write, end) => {
+      const seen = new Set<string>();
+      let over = false;
+      const emit = (event: FoundryEvent): void => {
+        if (over || !matches(event, filter) || seen.has(event.id)) return;
+        seen.add(event.id);
+        write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+        if (
+          options.closeOnTerminalRun &&
+          ["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.skipped"].includes(event.type)
+        ) {
+          over = true;
+          queueMicrotask(end);
+        }
+      };
+      const unsubscribe = this.runtime.observability.subscribe(emit);
+      for (const event of this.runtime.observability.list(filter)) emit(event);
+      return unsubscribe;
     });
-    this.eventStreams.add(response);
-    response.write(": glove-foundry\n\n");
-    const seen = new Set<string>();
-    let closed = false;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    let unsubscribe = (): void => undefined;
-    const close = (end = false): void => {
-      if (closed) return;
-      closed = true;
-      if (heartbeat) clearInterval(heartbeat);
-      unsubscribe();
-      this.eventStreams.delete(response);
-      if (end && !response.writableEnded) response.end();
-    };
-    // Ended without our close (the server shutting down): stop listening.
-    const write = (chunk: string): void => {
-      if (!closed && !writeStream(response, chunk)) close();
-    };
-    const emit = (event: FoundryEvent): void => {
-      if (!matches(event, filter) || seen.has(event.id) || closed) return;
-      seen.add(event.id);
-      write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
-      if (
-        options.closeOnTerminalRun &&
-        ["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.skipped"].includes(event.type)
-      ) {
-        queueMicrotask(() => close(true));
-      }
-    };
-    unsubscribe = this.runtime.observability.subscribe(emit);
-    for (const event of this.runtime.observability.list(filter)) emit(event);
-    if (!closed) heartbeat = setInterval(() => write(": heartbeat\n\n"), 15_000);
-    request.once("close", () => close());
-    response.once("close", () => close());
   }
 }

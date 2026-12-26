@@ -51,6 +51,8 @@ import type {
   FoundryMeshThread,
 } from "./mesh.js";
 import type { FoundryScheduleDefinition } from "./schedule.js";
+import type { FoundryTerminalTold } from "./terminal-run.js";
+import type { FoundryTerminalsOptions } from "./terminals.js";
 import type { ComposedAgentPlaybook } from "./playbook.js";
 import type {
   FoundryMountedRepl,
@@ -85,6 +87,8 @@ export const FOUNDRY_APPLICATION_ENV = "GLOVE_FOUNDRY_APPLICATION_FILE";
 export const FOUNDRY_AGENT_ROUTE_ENV = "GLOVE_FOUNDRY_AGENT_ROUTE";
 export const FOUNDRY_AGENT_FILE_ENV = "GLOVE_FOUNDRY_AGENT_FILE";
 export const FOUNDRY_EXECUTION_MARKER = "__glove_foundry_execution_v1";
+/** On a definition's `run` whose agent speaks, such as `voiceCall(...)`: nobody reads what it writes. */
+export const FOUNDRY_SPOKEN_RUN = Symbol.for("glove-foundry.spoken-run");
 export type FoundryAgentMode = "agent";
 
 export type Resolvable<T> = T | Promise<T> | Effect.Effect<T, unknown, never>;
@@ -218,6 +222,16 @@ export interface FoundryExecutionContext<TInput = unknown>
    */
   readonly onMeshMessage: (
     handler: (messages: ReadonlyArray<FoundryMeshMessage>) => void | Promise<void>,
+  ) => () => Promise<void>;
+  /**
+   * Hear what people do on this agent's terminals inside this run while it
+   * stays live, such as a voice call. A button's call has been made by then.
+   * Without a handler, it joins the run's turn at its next tool step. Returns
+   * a function that stops listening; anything that arrives after it goes to
+   * that turn, or to a new run.
+   */
+  readonly onTerminal: (
+    handler: (told: ReadonlyArray<FoundryTerminalTold>) => void | Promise<void>,
   ) => () => Promise<void>;
   /**
    * Take addressed events (agent messages and transmissions, not delegation,
@@ -433,6 +447,19 @@ export interface AgentAssemblyOptions<TInput = unknown> {
    * For workers an agent owns, use `durableSubagents` or `delegates`.
    */
   readonly mesh?: true | FoundryMeshOptions | FoundryResolver<FoundryMeshConfig | undefined, TInput>;
+  /**
+   * Terminals: screens this agent describes, in its replies or with a tool,
+   * and people answer from a link. `true`, or `{ templates }` with ones you
+   * designed. An answer reaches the conversation that opened the terminal. The
+   * application says where the links lead, with `terminals` of its own.
+   */
+  readonly terminals?: FoundryResolver<boolean | FoundryTerminalsOptions | undefined, TInput>;
+  /**
+   * Caches: tables this agent designs for itself, for records that last. Its
+   * terminals show them and its playbooks write to them. The application says
+   * where they are kept, with `caches` of its own.
+   */
+  readonly caches?: FoundryResolver<boolean | undefined, TInput>;
   /** Sandboxed persistent files + named script execution, assembled per context. */
   readonly workingEnvironment?: FoundryResolver<
     FoundryWorkingEnvironmentDefinition | undefined,
@@ -584,6 +611,8 @@ export interface FoundryAgentConventionModule {
   readonly schedules?: AgentAssemblyOptions["schedules"];
   readonly playbooks?: AgentAssemblyOptions["playbooks"];
   readonly mesh?: AgentAssemblyOptions["mesh"];
+  readonly terminals?: AgentAssemblyOptions["terminals"];
+  readonly caches?: AgentAssemblyOptions["caches"];
   readonly workingEnvironment?: AgentAssemblyOptions["workingEnvironment"];
   readonly repl?: AgentAssemblyOptions["repl"];
   readonly configure?: AgentAssemblyOptions["configure"];
@@ -672,6 +701,23 @@ function validateDefinition(options: DefineAgentOptions, route?: string): void {
       throw new Error(`Foundry agent "${id ?? "<file route>"}" mesh.waitMs must be a non-negative number.`);
     }
   }
+  if (typeof options.terminals === "object" && options.terminals !== null) {
+    const { templates, speaker, scope } = options.terminals as FoundryTerminalsOptions;
+    if (templates !== undefined && !Array.isArray(templates)) {
+      throw new Error(`Foundry agent "${id ?? "<file route>"}" terminals.templates must be a list of templates.`);
+    }
+    if (speaker !== undefined && typeof speaker !== "function") {
+      throw new Error(`Foundry agent "${id ?? "<file route>"}" terminals.speaker must be a function of the tool call.`);
+    }
+    if (scope !== undefined && scope !== "agent" && scope !== "conversation") {
+      throw new Error(`Foundry agent "${id ?? "<file route>"}" terminals.scope must be "agent" or "conversation".`);
+    }
+  } else if (options.terminals !== undefined && typeof options.terminals !== "boolean" && typeof options.terminals !== "function") {
+    throw new Error(`Foundry agent "${id ?? "<file route>"}" terminals must be true, terminal options, or a resolver.`);
+  }
+  if (options.caches !== undefined && typeof options.caches !== "boolean" && typeof options.caches !== "function") {
+    throw new Error(`Foundry agent "${id ?? "<file route>"}" caches must be true or a resolver. The application's "caches" says where they are kept.`);
+  }
   const filters = options.filterTools === undefined
     ? []
     : typeof options.filterTools === "function" ? [options.filterTools] : options.filterTools;
@@ -708,7 +754,7 @@ const CONVENTION_EXPORTS = [
   "displayManager", "serverMode", "runTimeoutMs", "maxConcurrentRuns", "maxRetries", "maxConsecutiveErrors",
   "compactionLimit", "compactionInstructions", "maxTurns",
   "enableToolResultSummary", "filterTools", "tools", "hooks", "skills", "subagents",
-  "delegates", "durableSubagents", "eventDelivery", "eventFormatter", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh",
+  "delegates", "durableSubagents", "eventDelivery", "eventFormatter", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh", "terminals", "caches",
   "workingEnvironment", "repl", "configure", "build",
   "spawn", "run", "handler",
 ] as const;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { FoundryCause } from "./chain.js";
 import { createExclusiveFile } from "./exclusive-file.js";
 import { waitWithin } from "./run-deadline.js";
 import {
@@ -83,6 +84,8 @@ export interface FoundryApproval {
   readonly resumeRunId?: string;
   /** The run that asked read the decision itself, so no resume is owed. */
   readonly settledInRun?: boolean;
+  /** What had led to the run when it asked. The run that carries the decision out carries this on. */
+  readonly cause?: FoundryCause;
   /**
    * A mesh message the application's gate drafted. Approved, it is
    * delivered; denied (or expired), it is dropped. The sender is not told.
@@ -90,7 +93,7 @@ export interface FoundryApproval {
   readonly mesh?: { readonly threadId: string; readonly messageId: string };
 }
 
-interface ApprovalRequestRecord extends Omit<FoundryApproval, "status" | "resolvedAt" | "url" | "suspendedAt" | "resumedAt" | "resumeRunId" | "settledInRun"> {}
+interface ApprovalRequestRecord extends Omit<FoundryApproval, "status" | "resolvedAt" | "url" | "suspendedAt" | "resumedAt" | "resumeRunId" | "settledInRun" | "cause"> {}
 
 interface ApprovalResolutionRecord {
   readonly id: string;

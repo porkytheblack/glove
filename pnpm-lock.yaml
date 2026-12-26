@@ -2542,6 +2542,9 @@ importers:
       eslint:
         specifier: '>=9'
         version: 9.39.5
+      glove-caches:
+        specifier: workspace:*
+        version: link:../glove-caches
       glove-core:
         specifier: workspace:*
         version: link:../glove
@@ -2566,6 +2569,12 @@ importers:
       glove-python:
         specifier: workspace:*
         version: link:../glove-python
+      glove-terminals:
+        specifier: workspace:*
+        version: link:../glove-terminals
+      glove-vault:
+        specifier: workspace:*
+        version: link:../glove-vault
       glove-voice-s2s:
         specifier: workspace:*
         version: link:../glove-voice-s2s

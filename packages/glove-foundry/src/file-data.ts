@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Effect, Layer, Ref, Schema } from "effect";
+import type { StoredTerminal, TerminalFilter } from "glove-terminals";
+import { FileTerminalStore } from "glove-terminals/file";
 import type { EnvSnapshot } from "glove-working-environment";
 import type { FoundryApproval } from "./approval.js";
 import {
@@ -73,7 +75,10 @@ interface FileFoundryState {
 }
 
 export interface FileFoundryDataAdapterOptions {
-  /** JSON state file. Writes use a same-directory atomic rename. */
+  /**
+   * JSON state file. Writes use a same-directory atomic rename. Terminals are
+   * kept beside it, one file each: `foundry.json` has `foundry.terminals/`.
+   */
   readonly file: string;
   readonly identifier?: string;
   readonly environment?: ReadonlyArray<EnvironmentValue>;
@@ -151,6 +156,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   private readonly lockFile: string;
   private readonly lockTimeoutMs: number;
   private readonly staleLockMs: number;
+  private readonly terminals: FileTerminalStore;
   private readonly seeds: Omit<FileFoundryState, "events" | "occurrences" | "receipts" | "version" | "inboundDeliveries" | "pendingInbound" | "approvals" | "workspaceEntries" | "workingEnvironments" | "inbox" | "tasks">;
   private initialized: Promise<void> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
@@ -162,6 +168,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     this.identifier = options.identifier ?? `foundry-file:${options.file}`;
     this.lockTimeoutMs = options.lockTimeoutMs ?? 10_000;
     this.staleLockMs = options.staleLockMs ?? 30_000;
+    this.terminals = new FileTerminalStore({ directory: `${options.file.replace(/\.json$/, "")}.terminals` });
     this.seeds = {
       agents: [...(options.agents ?? [])],
       subscriptions: [...(options.subscriptions ?? [])],
@@ -344,9 +351,10 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
 
   purgeAgentData(agentId: string) { return effect(async () => {
     await this.ensureInitialized();
-    await this.mutate((state) => {
+    await this.mutate(async (state) => {
       const agent = state.agents.find((item) => item.id === agentId);
       if (!agent?.durableSubagent || agent.durableSubagent.status !== "archived") throw new Error("Only archived durable workers can be purged.");
+      for (const { id } of await this.terminals.list({ agent: agentId })) await this.terminals.remove(id);
       const ids = new Set(state.conversations.filter((item) => item.agentId === agentId).map((item) => item.id));
       state.events = state.events.filter((item) => item.target.agentId !== agentId);
       state.pendingInbound = state.pendingInbound.filter((item) => item.request.agentId !== agentId);
@@ -509,6 +517,14 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
 
   listApprovals() { return effect(async () =>
     structuredClone((await this.snapshot()).approvals)); }
+
+  claimTerminal(terminal: StoredTerminal) { return effect(() => this.terminals.create(terminal)); }
+
+  getTerminal(id: string) { return effect(() => this.terminals.get(id)); }
+
+  listTerminals(filter?: TerminalFilter) { return effect(() => this.terminals.list(filter)); }
+
+  replaceTerminal(terminal: StoredTerminal, revision: number) { return effect(() => this.terminals.replace(terminal, revision)); }
 
   releaseInboundDelivery(key: string) { return effect(async () => {
     await this.ensureInitialized();
