@@ -2874,6 +2874,31 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/glove-terminals:
+    dependencies:
+      glove-core:
+        specifier: workspace:*
+        version: link:../glove
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
+      zod:
+        specifier: ^4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: ^25.2.3
+        version: 25.2.3
+      glove-caches:
+        specifier: workspace:*
+        version: link:../glove-caches
+      tsx:
+        specifier: ^4.19.0
+        version: 4.21.0
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/glove-vfs:
     devDependencies:
       '@types/node':

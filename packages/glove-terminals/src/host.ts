@@ -1,0 +1,122 @@
+// What an application gives the terminals of an agent to work with.
+
+import type { CacheNames } from "./check";
+import type { DataFields, TerminalProblem } from "./document";
+import type { DescribeAction } from "./present";
+import type { TerminalStore } from "./store";
+import type { TemplateStore, TerminalTemplate } from "./template";
+import type { ActionCall, RecordedAnswer, StoredTerminal, TerminalAnswer, TerminalRaised } from "./terminal";
+
+/** The caches of the agent. What `createCaches` of `glove-caches` returns is one. */
+export interface TerminalCaches {
+  definition(cache: string): Promise<CacheNames | undefined>;
+  query(input: { cache: string; query: string; args?: DataFields; limit?: number }): Promise<
+    | { readonly ok: true; readonly rows: ReadonlyArray<Readonly<DataFields>>; readonly truncated?: boolean }
+    | { readonly ok: false; readonly problems: ReadonlyArray<{ readonly at: string; readonly problem: string }> }
+  >;
+  write(
+    input: { cache: string; key: string; write: ReadonlyArray<DataFields> },
+    context: { cause: { kind: string; terminal: string }; chain: ReadonlyArray<string> },
+  ): Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: "condition" | "invalid"; readonly problems: ReadonlyArray<{ readonly at: string; readonly problem: string }> }
+  >;
+  /** What could never work about a write that still has holes in it, with the design as it is or with this one. */
+  check?(input: { cache: string; write: unknown; definition?: CacheNames }): Promise<ReadonlyArray<{ readonly at: string; readonly problem: string }>>;
+  watch(listener: (event: { readonly cache: string }) => void): () => void;
+}
+
+/** How the tool call of a button is made. */
+export interface TerminalActions {
+  /** Whether the agent has this tool. */
+  readonly has: (tool: string) => boolean;
+  /** Whether the tool can be used as this account. */
+  readonly hasAccount?: (tool: string, account: string) => boolean;
+  /**
+   * Make the call, checked as if the agent had made it, for the person who
+   * pressed. It is asked once and never again, whatever comes of it. Left out
+   * when another process makes these calls.
+   */
+  readonly run?: (call: ActionCall, context: { readonly terminal: StoredTerminal; readonly answer: TerminalAnswer }) => Promise<ActionResult>;
+}
+
+export interface ActionResult {
+  readonly ok: boolean;
+  /** What came of it, or why it failed. */
+  readonly note?: string;
+}
+
+export interface StoredFile {
+  readonly name?: string;
+  readonly type: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Where files that people give are kept, and where the ones an agent shows come from. */
+export interface TerminalFiles {
+  /** Keep a file, and return the id it can be read by. */
+  keep(file: StoredFile, terminal: StoredTerminal): Promise<string>;
+  read(id: string, terminal: StoredTerminal): Promise<StoredFile | null>;
+}
+
+/** Named icons, from whichever set the application draws. */
+export interface TerminalIcons {
+  has(name: string): boolean;
+  find(query: string): ReadonlyArray<string> | Promise<ReadonlyArray<string>>;
+}
+
+export interface TerminalsConfig {
+  readonly store: TerminalStore;
+  /** Whose terminals these are. No other agent's can be seen or changed here. */
+  readonly agent: string;
+  /** The address of a terminal. */
+  readonly link: (terminal: StoredTerminal) => string;
+  /** Who a client says is asking. */
+  readonly shownAs?: { readonly name?: string; readonly works_for?: string };
+  readonly templates?: ReadonlyArray<TerminalTemplate>;
+  /** Where templates the agent saves are kept. Without it the agent can't save any. */
+  readonly savedTemplates?: TemplateStore;
+  readonly caches?: TerminalCaches;
+  /**
+   * Keep a secret and return a reference to it. Without it, a document that
+   * asks for one is refused. `key` is the same when the same value is given
+   * again after a failure.
+   */
+  readonly keepSecret?: (value: string, about: { readonly terminal: string; readonly input: string; readonly key: string }) => Promise<string>;
+  readonly actions?: TerminalActions;
+  readonly files?: TerminalFiles;
+  readonly icons?: TerminalIcons;
+  /**
+   * Sites pictures may come from, such as `images.example.com` (its subdomains
+   * count too), or a function that decides. An address can carry words out to
+   * whoever runs the site, so without this no picture is shown.
+   */
+  readonly pictures?: ReadonlyArray<string> | ((url: URL) => boolean);
+  /** Backgrounds of the application's own, such as `acme:floor-plan`. */
+  readonly backgrounds?: ReadonlyArray<string>;
+  /** The application's own sentence for what an action will do. */
+  readonly describeAction?: DescribeAction;
+  /**
+   * Tell the agent that a terminal has its answer. Resolves when the agent has
+   * been told, and is asked again later when it rejects.
+   */
+  readonly wake: (terminal: StoredTerminal, note: string) => Promise<void>;
+  /** Whether the agent has been told already, asked when the process that was telling it stopped. */
+  readonly wasWoken?: (terminal: StoredTerminal) => Promise<boolean>;
+  /** Tell the agent what people did that isn't an answer. `id` is the same when it is told again after a failure. */
+  readonly tell: (terminal: StoredTerminal, told: { readonly id: string; readonly note: string; readonly raised: ReadonlyArray<TerminalRaised> }) => Promise<void>;
+  /** An answer was recorded, with the line it leaves in the chat. A quiet button leaves none. */
+  readonly answered?: (answered: { readonly terminal: StoredTerminal; readonly answer: RecordedAnswer; readonly line?: string }) => void | Promise<void>;
+  /** A terminal this process opened or changed looks different now. */
+  readonly changed?: (terminal: StoredTerminal) => void;
+  /** Told of work that failed in the background. Printed when left out. */
+  readonly failed?: (error: unknown, doing: string) => void;
+  /** The most a document may hold, in bytes. Never less than 256 KiB. */
+  readonly maxBytes?: number;
+  readonly now?: () => Date;
+}
+
+/** What came of opening or changing a terminal. */
+export type TerminalOpened =
+  | { readonly ok: true; readonly terminal: StoredTerminal; readonly url: string; readonly leftOut: ReadonlyArray<TerminalProblem> }
+  | { readonly ok: false; readonly problems: ReadonlyArray<TerminalProblem>; readonly leftOut: ReadonlyArray<TerminalProblem> };
