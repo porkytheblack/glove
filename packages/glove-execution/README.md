@@ -101,7 +101,9 @@ export default defineAgent({
 
 - **Browser operations:** `open`, `sessions`, `navigate`, `back`, `observe` (the accessibility tree or the visible text), `interact` (`click`, `fill`, `select`, `press`, `check`, `uncheck`, `hover`, `wait` on a `{ by: "role" | "label" | "text" | "placeholder" | "title" | "testId" | "css" }` target), `screenshot` and `close`. `handOff` is added with `onHandOff`, and `evaluate` with `allowEvaluate`.
 - **Session options are yours:** `session` is passed to `kuiper.browsers.create()` as it is. It covers profiles, timeouts, `kuiper.onInactive` and recording. The model never chooses them.
-- **`guard`** sees every request the browser makes while the run is connected, before it leaves: pages, form posts, scripts' fetches and WebSockets, with service workers bypassed. Returning false blocks the request, and so does throwing. A blocked page load fails with `blocked`. Requests a click caused come back in that result's `blocked` list.
+- **`guard`** sees every HTTP request the browser makes while the run is connected, before it leaves: pages and popups, each hop of a redirect, form posts, and what scripts and workers fetch, with service workers bypassed. It also sees the WebSockets of the pages loaded since then. Returning false blocks the request, and so does throwing. A blocked page load fails with `blocked`. Requests a click caused come back in that result's `blocked` list.
+  - A browser the guard can't be put in place for can't be used: every call fails with `unguarded` and tries again.
+  - Chrome's DevTools can't stop a worker's WebSocket, a page's speculative prefetches, WebRTC or WebTransport, so the guard isn't asked about them. Nor about a shared worker, or an open page's WebSockets, that were there before the run connected. If a host must stay out of reach, limit the browser's network too.
 - **`handOff`** sends Kuiper's interactive live view to your `onHandOff`, never to the model, and stops the run from using that browser. Use it for a person's step: signing in, a CAPTCHA, a second factor. The live view takes clicks and keys, so treat its URL like a password.
 - **`cleanup`:**
   - `release` (the default) ends the scope's sessions, and a persisted profile is saved.
@@ -113,6 +115,33 @@ export default defineAgent({
   - A gateway refusal (a 4xx) is definitive.
   - A create with no answer counts as an uncertain opening and stops further opens. Reconcile it with `kuiper browsers sessions` or `kuiper sandboxes`.
   - A failed click, fill or press says its outcome is unknown. Look at the page before repeating it.
+
+## Any Chrome over CDP
+
+`cdpBrowser` from `glove-execution/cdp` drives any Chrome that speaks the DevTools Protocol. You give it a source of sessions: something that opens a browser and returns its WebSocket URL, finds one again by id, and lets it go. Kuiper's browser is one such source. A Chrome the host runs on its own machine is another.
+
+```ts
+import { cdpBrowser, type CdpSessionSource } from "glove-execution/cdp";
+
+const sessions: CdpSessionSource = {
+  open: () => daemon.call("browser.open", { threadId }),   // → { id, websocketUrl }
+  get: (id) => daemon.call("browser.get", { id }),         // → { id, websocketUrl, ended? }
+  release: (id) => daemon.call("browser.release", { id }),
+  settle: async () => undefined,                           // keep it for the next run
+};
+
+const adapter = cdpBrowser({
+  sessions,
+  guard: ({ url, navigation, from }) => !navigation || allowed(url) || sameSite(from, url),
+  allowEvaluate: true,
+});
+```
+
+- The operations are `open`, `sessions`, `navigate`, `back`, `observe`, `interact`, `screenshot` and `close`. You get `handOff` when the source can hand a page to a person, and `evaluate` with `allowEvaluate`.
+- `guard` covers what `kuiperBrowser`'s does (above), with the same limits, and is asked once per request. `navigation` marks a page load. `from` is the page being left, or, for a redirect, the URL that redirected. What the guard refuses is blocked and reported in the result.
+- `settle` runs at `close()` for the sessions a scope still holds, so a source can keep, hibernate or release them. Without it, they are released.
+- A session the source reports as `ended` fails with the code `ended`, so the caller can open another. A failure the source doesn't classify with `ExecutionError` counts as an unknown outcome.
+- `descriptions` replaces the text of any operation, and `reconcile` tells the model how to check on openings whose outcome is unknown.
 
 ## Browser scripts
 

@@ -23,6 +23,7 @@ export interface SearchEntry {
 const synonyms: Record<string, string> = {
   "/foundry/docs/openai-compatible": "openai sdk chat completions responses compatible v1 api langchain",
   "/foundry/docs/runtime": "http rest endpoints client sdk createFoundryClient api run handle sse events",
+  "/foundry/docs/multiplayer": "multiplayer child instance spawnChild access grant read write mine all redact report refused actor ledger audit mesh link policy outside trust",
   "/foundry/docs/approvals": "human in the loop permission approve deny confirm redirect interrupt cancel",
   "/foundry/docs/automation": "cron timer setTimeout recurring wake later webhook trigger background spawn",
   "/foundry/docs/persistence": "database postgres sqlite durable restart storage save store",
@@ -39,7 +40,7 @@ const synonyms: Record<string, string> = {
   "/docs/getting-started": "quickstart tutorial hello world",
   "/docs/display-stack": "ui render components generative ui pushAndWait pushAndForget",
   "/docs/mcp": "model context protocol notion gmail linear",
-  "/docs/execution": "browser playwright steel docker sandbox computer use",
+  "/docs/execution": "browser playwright steel docker sandbox computer use chrome cdp devtools cdpBrowser kuiperBrowser",
   "/docs/voice": "speech stt tts elevenlabs deepgram scribe diarization speaker labels turn detection turn detector endpointing transcription batch recordings",
   "/docs/voice-architectures": "voice layered front agent worker speech tags realtime pipeline latency barge-in fast model endpointing turn detection speakers diarization",
   "/docs/goal-oriented-agents": "goals forms facts intake onboarding collect information questionnaire slot filling objective",

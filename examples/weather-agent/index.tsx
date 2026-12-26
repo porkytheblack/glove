@@ -754,8 +754,7 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
   const glove = new Glove({
     store: new MemoryStore("weather-agent"),
     model: new AnthropicAdapter({
-      model: "claude-sonnet-4-5-20250929",
-      maxTokens: 2048,
+      model: "claude-sonnet-5-6",
       stream: true,
       apiKey: process.env.ANTHROPIC_API_KEY,
     }),
@@ -794,7 +793,7 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
         ).trim();
       }
 
-      if (!location) return "No location provided.";
+      if (!location) return { status: "error", data: null, message: "No location provided." };
 
       await display.pushAndForget({
         renderer: "loading",
@@ -808,11 +807,13 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
         input: weather,
       });
 
-      return (
-        `Weather in ${weather.location}: ${weather.temp}°C, ${weather.condition}. ` +
-        `Wind: ${weather.wind}. Humidity: ${weather.humidity}. ` +
-        `Feels like ${weather.feelsLike}°C.`
-      );
+      return {
+        status: "success",
+        data:
+          `Weather in ${weather.location}: ${weather.temp}°C, ${weather.condition}. ` +
+          `Wind: ${weather.wind}. Humidity: ${weather.humidity}. ` +
+          `Feels like ${weather.feelsLike}°C.`,
+      };
     },
   });
 
@@ -867,7 +868,7 @@ function buildAgent(dm: DisplayManager, subscriber: SubscriberAdapter) {
         },
       });
 
-      return `User chose: ${choice}`;
+      return { status: "success", data: `User chose: ${choice}` };
     },
   });
 

@@ -214,6 +214,72 @@ test("when the conversation moved on, the decision arrives as an event and the a
   });
 });
 
+test("a decision delivered again to a later turn, after its call ran, is not told to the agent", async () => {
+  await withSetup(async ({ start: boot, sent, transcript }) => {
+    const runtime = await boot();
+    const { agent, conversation, run } = await start(runtime, "noor", "send the note");
+    await finished(runtime, run.id);
+    const approval = (await runtime.listApprovals({ status: "pending" }))[0]!;
+    const decided = await runtime.resolveApproval(approval.id, "approve");
+    await finished(runtime, decided.resumeRunId!);
+    assert.equal((await sent()).length, 1);
+
+    // The run that resumed the call can fail later (it ran out of time, say).
+    // Its decision then stays pending, and reaches the turn the person's next
+    // message starts: the call has its result, so the agent must not hear
+    // "call it again".
+    await runtime.emitEvent(
+      { agentId: agent.id, conversationId: conversation.id },
+      {
+        id: `approval:${approval.id}:after-a-failed-run`,
+        source: "foundry:approval",
+        kind: "approval.decided",
+        content: "The person approved your earlier request to run send_note. It has not run yet. To do it now, call send_note again with the same input.",
+        metadata: {
+          approval: { id: approval.id, toolName: approval.toolName, toolInput: approval.toolInput, toolCallId: approval.toolCallId, toolCallUid: approval.toolCallUid, status: "approved" },
+        },
+      },
+      { whenIdle: "defer" },
+    );
+    const chat = await finished(runtime, (await runtime.send(agent.id, conversation.id, "what is on Friday?")).id);
+    assert.equal(output(chat)?.value, "ok: what is on Friday?");
+    assert.equal((await sent()).length, 1, "the note went once");
+    assert.ok(!(await transcript(conversation.id)).some((message) => message.text?.includes("call send_note again")), "the agent was never told to send it again");
+  });
+});
+
+test("a decision delivered again while another call of its turn still waits does not end the turn", async () => {
+  await withSetup(async ({ start: boot, sent }) => {
+    const runtime = await boot();
+    const { agent, conversation, run } = await start(runtime, "nia", "send both");
+    await finished(runtime, run.id);
+    const [first] = await runtime.listApprovals({ status: "pending" });
+    const decided = await runtime.resolveApproval(first!.id, "approve");
+    assert.equal(output(await finished(runtime, decided.resumeRunId!))?.suspension?.kind, "approval", "the second note asks in turn");
+    assert.equal((await sent()).length, 1);
+
+    const again = await runtime.emitEvent(
+      { agentId: agent.id, conversationId: conversation.id },
+      {
+        id: `approval:${first!.id}:again`,
+        source: "foundry:approval",
+        kind: "approval.decided",
+        content: "The person approved your earlier request to run send_note.",
+        metadata: { approval: { id: first!.id, toolName: first!.toolName, toolInput: first!.toolInput, toolCallId: first!.toolCallId, toolCallUid: first!.toolCallUid, status: "approved" } },
+      },
+      { whenIdle: "wake" },
+    );
+    const waiting = await finished(runtime, again.runId!);
+    assert.equal(output(waiting)?.status, "suspended", "the turn still waits for its second call");
+    assert.equal((await sent()).length, 1, "the first note went once");
+
+    const [second] = await runtime.listApprovals({ status: "pending" });
+    const last = await runtime.resolveApproval(second!.id, "approve");
+    assert.equal(output(await finished(runtime, last.resumeRunId!))?.value, "sent: success");
+    assert.deepEqual((await sent()).map((line) => (JSON.parse(line) as { to: string }).to), ["lena", "omar"]);
+  });
+});
+
 test("cancelling the run that asked voids its approval", async () => {
   await withSetup(async ({ start: boot, sent }) => {
     const runtime = await boot({ waitMs: 20_000 });

@@ -1,11 +1,11 @@
 import { CodeBlock } from "@/components/code-block";
 import { DocCards } from "@/components/doc-cards";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Quickstart",
+export const metadata = docsMetadata("/docs/getting-started", {
   description:
     "Build a working Glove agent in 15 minutes — the full-stack Next.js path and the server-only path.",
-};
+});
 
 export default function GettingStartedPage() {
   return (
@@ -141,7 +141,7 @@ export default function GettingStartedPage() {
 
 export const POST = createChatHandler({
   provider: "anthropic",              // "openai", "gemini", "ollama", …
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
 });`}
       />
 
@@ -311,8 +311,9 @@ export default function Chat() {
   description: "Book a trip once the user has confirmed the details.",
   inputSchema: z.object({ city: z.string(), nights: z.number() }),
   async do(input, display) {
-    // Renders <ConfirmTrip {...input} /> and suspends here.
-    const confirmed = await display.pushAndWait({
+    // Renders <ConfirmTrip {...input} /> and suspends here. The second type
+    // argument is what the renderer resolves with.
+    const confirmed = await display.pushAndWait<typeof input, { ok: boolean }>({
       renderer: "confirm_trip",
       input,
     });
@@ -364,7 +365,7 @@ import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("local-session"),
-  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
   displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful weather assistant.",
   compaction_config: {
@@ -402,7 +403,7 @@ console.log(result);`}
       <CodeBlock
         filename="scripts/run-agent.ts"
         language="typescript"
-        code={`app.addSubscriber({
+        code={`agent.addSubscriber({
   async record(event, data) {
     if (event === "text_delta") process.stdout.write(data.text);
     if (event === "tool_use") console.log(\`\\n→ \${data.name}\`);

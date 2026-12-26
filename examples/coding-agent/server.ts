@@ -21,7 +21,7 @@ import {
   getAvailableProviders,
 } from "glove-core";
 import { SqliteStore } from "glove-sqlite";
-import { baseTools, planTool, askQuestionTool } from "./tools";
+import { baseTools, planTool, askQuestionTool, textResult } from "./tools";
 import type { ServerEvent, ClientCommand, HistoryTimelineEntry } from "./protocol";
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -348,7 +348,7 @@ class Session {
           if (tool.name.startsWith("git_") && !resolved.cwd) {
             resolved.cwd = cwd;
           }
-          return tool.run(resolved);
+          return textResult(tool.run(resolved));
         },
       });
     }
@@ -364,7 +364,7 @@ class Session {
             renderer: "plan_approval",
             input: { title: input.title, steps: input.steps, summary: input.summary },
           });
-          return JSON.stringify(result);
+          return textResult(JSON.stringify(result));
         },
       });
     }
@@ -379,7 +379,7 @@ class Session {
           renderer: "ask_question",
           input: { questions: input.questions },
         });
-        return JSON.stringify(result);
+        return textResult(JSON.stringify(result));
       },
     });
 

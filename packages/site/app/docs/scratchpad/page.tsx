@@ -272,7 +272,7 @@ COMMIT;`}
         more capability than any prompt instruction. The full study, with all
         transcripts, figures, and the v1→v5 hardening arc, is in the repo:{" "}
         <a
-          href="https://github.com/porkytheblack/glove/blob/main/examples/scratchpad-bench/PAPER.md"
+          href="https://github.com/porkytheblack/glove/blob/main/benches/scratchpad-bench/PAPER.md"
           target="_blank"
           rel="noopener noreferrer"
         >

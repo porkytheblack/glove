@@ -252,6 +252,7 @@ export const foundry = createFoundryClient({
         <li>The runtime forks the daemon at start. The daemon binds loopback only and generates fresh random credentials on every start; keys and backend configuration never enter agent manifests.</li>
         <li>Each run is a separate job process. Agent code, tools and adapters execute there, not in the control process.</li>
         <li>Stopping Foundry gracefully stops the daemon and its jobs. If the daemon loses its connection to the control process, it shuts down too.</li>
+        <li>Runs in progress get about 5 seconds to finish; one that does counts as finished. <code>runtime.stop()</code> then waits until what finished runs left to record is stored, for at most 5 seconds more. A data adapter that does not answer in that time is reported as a <code>runtime.stop.write-timeout</code> event. Allow 30 seconds between <code>SIGTERM</code> and a forced kill.</li>
         <li>The run queue lives in memory inside the daemon; interrupted jobs are not restored. Schedules are armed by the control process from persisted activations, and an occurrence that came due is stored before its run is queued, so a restart delivers it again rather than losing it (see <Link href="/foundry/docs/automation#occurrences">occurrences</Link>).</li>
       </ul>
       <div className="docs-note">
@@ -319,6 +320,7 @@ export default defineConfig({
           <tr><td><code>execution.pollIntervalMs</code></td><td><code>100</code></td><td>Queue polling interval.</td></tr>
           <tr><td><code>execution.idlePollIntervalMs</code></td><td><code>1000</code></td><td>Deprecated; accepted but not forwarded (the daemon owns idle backoff).</td></tr>
           <tr><td><code>observability.maxEvents</code></td><td><code>10000</code></td><td>Size of the in-memory event buffer.</td></tr>
+          <tr><td><code>observability.modelRequests</code></td><td><code>true</code></td><td>Record what each model request was sent (system prompt, messages, runtime context, tools). Set <code>false</code> for systems that must not keep prompts in the event log.</td></tr>
         </tbody>
       </table>
       <p>

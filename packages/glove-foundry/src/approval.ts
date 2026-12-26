@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { waitWithin } from "./run-deadline.js";
 import {
   DisplayManager,
   ToolPermissionDeferred,
@@ -357,6 +358,8 @@ export class FoundryApprovalDisplayManager extends DisplayManager implements Dis
       readonly emit: (event: { readonly type: string; readonly data?: unknown }) => void;
       /** With durable approvals the run suspends after `waitMs` instead of the approval expiring. */
       readonly policy?: FoundryApprovalPolicy;
+      /** When the run's waits must end (epoch ms), so it suspends before its time limit. */
+      readonly deadline?: number;
     },
   ) {
     super();
@@ -449,7 +452,7 @@ export class FoundryApprovalDisplayManager extends DisplayManager implements Dis
       return false as O;
     }
     this.context.emit({ type: "foundry.approval.requested", data: approval });
-    let resolution = await waitForDecision(directory, approval, this.context.signal, policy.waitMs);
+    let resolution = await waitForDecision(directory, approval, this.context.signal, waitWithin(policy.waitMs, this.context.deadline));
     if (!resolution) {
       await markFoundryApprovalSuspended(directory, approval.id);
       // A decision that landed just before the mark is still this run's to use.

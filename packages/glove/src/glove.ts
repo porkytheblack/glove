@@ -5,7 +5,7 @@
 // how do you achieve undos? include something in the do, that can be undone
 
 import z from "zod";
-import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
+import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelRetryOptions, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
 import {
   AgentEvent,
   defaultEventFormatter,
@@ -19,6 +19,7 @@ import {
   MemoryEventQueue,
 } from "./events";
 import { MemoryStore } from "./utils";
+import type { RecordOwnerStore, ToolAccessKind, ToolCallActorSource, ToolRedact } from "./actor";
 import { createTaskTool } from "./tools/task-tool";
 import { createInboxTool } from "./tools/inbox-tool";
 import { DisplayManager, DisplayManagerAdapter } from "./display-manager";
@@ -78,6 +79,19 @@ export interface GloveFoldArgs<I> {
    * the same call.
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>),
+  /**
+   * Whether a call reads records or changes them, for the actor's access
+   * dials (see `ToolCallActor.access`). Glove refuses a `write` call while
+   * the call's write dial is `none`, and every call while its read dial is.
+   */
+  access?: ToolAccessKind | ((input: I, call: ToolCallContext) => ToolAccessKind | Promise<ToolAccessKind>),
+  /**
+   * Filter what `do` returns before the model sees it, with the input and
+   * the call (`call.actor` says who it runs for). Use it to show, redact or
+   * omit records that are not the actor's own. A redaction that throws
+   * withholds the result.
+   */
+  redact?: ToolRedact<I>,
   unAbortable?: boolean,
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:
@@ -157,6 +171,25 @@ export type RuntimeContextProvider = (signal?: AbortSignal) => RuntimeContextVal
  *   compaction removes it, the next request saves it again. Text only.
  */
 export type RuntimeContextDelivery = "iteration" | "request" | "history";
+
+/** How {@link Glove.processRequest} takes a request. */
+export interface RequestOptions {
+  /** Who the request is from: the person (the default), or the application itself. */
+  readonly from?: "person" | "host";
+}
+
+/** A request the application sends the agent, stored as framework context. */
+function hostMessage(request: string | ContentPart[]): Message {
+  if (typeof request === "string") return { sender: "user", text: request, framework_context: "host" };
+  const text = request.filter((part) => part.type === "text" && part.text).map((part) => part.text!).join("\n");
+  const media = request.filter((part) => part.type !== "text");
+  return {
+    sender: "user",
+    text: text || "[multimodal message]",
+    ...(media.length ? { content: request } : {}),
+    framework_context: "host",
+  };
+}
 
 export interface RuntimeContextOptions {
   delivery?: RuntimeContextDelivery;
@@ -277,7 +310,7 @@ export interface IGloveRunnable {
    * A failure before history saves the event leaves it queued for the next turn.
    * Failed wakes are not automatically retried in a loop. */
   processEvents: (signal?: AbortSignal) => Promise<ModelPromptResult | Message | undefined>
-  processRequest: (request: string | ContentPart[], signal?: AbortSignal) => Promise<ModelPromptResult | Message>
+  processRequest: (request: string | ContentPart[], signal?: AbortSignal, options?: RequestOptions) => Promise<ModelPromptResult | Message>
   /** Carry on a turn that stopped at a deferred permission (`TurnSuspended`). Undefined when there is nothing to resume. */
   resumeToolCalls?: (signal?: AbortSignal) => Promise<ModelPromptResult | undefined>
   /**
@@ -382,7 +415,22 @@ interface GloveConfig {
    * ambiguity policy. Treat as the canonical "I am headless" flag.
    */
   serverMode?: boolean,
+  /** Times a tool that throws is run again before its call fails. Default 3. */
   maxRetries?: number,
+  /**
+   * Model requests that fail on a transient error (a dropped connection or
+   * stream, HTTP 408, 429 or 5xx) are sent again: this many times (default
+   * 2; 0 turns it off), or as `{ retries, delayMs }`. Errors an adapter's
+   * SDK already retried are not retried again. Subscribers get
+   * `model_request_retry` and drop what the failed attempt streamed.
+   */
+  modelRetries?: number | ModelRetryOptions,
+  /**
+   * The most times one request sends the model back when its reply stopped
+   * at the output token limit or was empty, with a note saying so. Default
+   * 2; 0 ends the turn with such a reply, as before.
+   */
+  maxContinuations?: number,
   maxConsecutiveErrors?: number,
   /** The compaction config, or a sync function that returns one — called each time a setting is read. */
   compaction_config: CompactionConfigSource,
@@ -393,6 +441,20 @@ interface GloveConfig {
    * implements `newToolCallUid`; otherwise uids are random (`tc_…`).
    */
   toolCallIds?: ToolCallIdAdapter
+  /**
+   * Who each tool call runs for: a value, or a function asked once per call.
+   * Tools get it as `call.actor`, events carry it, and its `access` dials are
+   * checked before the permission gate. Leave it out for a single-player
+   * agent.
+   */
+  actor?: ToolCallActorSource
+  /**
+   * Where Glove keeps who created each external record. Every record a call
+   * reports in `result.records` with `action: "created"` is claimed for the
+   * acting instance, and tools ask with `recordOwnershipOf(call, refs)`, so
+   * they need not stamp records themselves. Needs `actor`.
+   */
+  recordOwners?: RecordOwnerStore
 }
 
 export interface GloveEventsConfig {
@@ -529,6 +591,10 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   private built = false
   /** The id source the config named, kept so a new store does not replace it. */
   private givenToolCallIds: ToolCallIdAdapter | undefined
+  private modelRetries: Required<ModelRetryOptions>
+  private maxContinuations: number
+  private givenActor: ToolCallActorSource | undefined
+  private givenRecordOwners: RecordOwnerStore | undefined
 
 
   constructor(config: GloveConfig) {
@@ -549,8 +615,13 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
     this.context = new Context(this.store)
     this.givenToolCallIds = config.toolCallIds
-    this.promptMachine = new PromptMachine(config.model, this.context,config.systemPrompt, config.enableToolResultSummary, config.toolCallIds)
-    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds)
+    const retry = typeof config.modelRetries === "number" ? { retries: config.modelRetries } : config.modelRetries ?? {}
+    this.modelRetries = { retries: retry.retries ?? 2, delayMs: retry.delayMs ?? 1000 }
+    this.maxContinuations = config.maxContinuations ?? 2
+    this.promptMachine = this.createPromptMachine(config.model, config.systemPrompt, config.enableToolResultSummary)
+    this.givenActor = config.actor
+    this.givenRecordOwners = config.recordOwners
+    this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds, config.actor, config.recordOwners)
     this.registerTaskTool()
     this.registerInboxTool()
 
@@ -558,6 +629,13 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
     this.agent = this.createAgent()
 
+  }
+
+  private createPromptMachine(model: ModelSource, systemPrompt: string, enableToolResultSummary?: boolean): PromptMachine {
+    const machine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary, this.givenToolCallIds)
+    machine.modelRetries = this.modelRetries.retries
+    machine.modelRetryDelayMs = this.modelRetries.delayMs
+    return machine
   }
 
   private createAgent(): Agent {
@@ -576,7 +654,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
         }
       },
     }
-    return new Agent(
+    const agent = new Agent(
       this.store,
       this.executor,
       this.context,
@@ -585,6 +663,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       (signal) => this.getRuntimeContext(signal, "iteration"),
       framework,
     )
+    agent.maxContinuations = this.maxContinuations
+    return agent
   }
 
   private notifyExtensionEvent: NotifySubscribersFunction = async (event_name, event_data) => {
@@ -1005,6 +1085,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       input_schema: args.inputSchema,
       jsonSchema: args.jsonSchema,
       requiresPermission: args.requiresPermission,
+      access: args.access,
+      redact: args.redact as ToolRedact<I> | undefined,
       unAbortable: args.unAbortable,
       deferred: args.deferred,
       include: includeFor(args),
@@ -1198,8 +1280,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
       this._store = store;
       this.context = new Context(this.store)
-      this.promptMachine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary, this.givenToolCallIds)
-      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds)
+      this.promptMachine = this.createPromptMachine(model, systemPrompt, enableToolResultSummary)
+      this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds, this.givenActor, this.givenRecordOwners)
       this.registerTaskTool()
       this.registerInboxTool()
 
@@ -1281,10 +1363,18 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     }, signal)
   }
 
-  async processRequest(request: string | ContentPart[], signal?: AbortSignal) {
+  /**
+   * Runs one request. With `from: "host"` the request is the application's
+   * own (a note that sends the agent back to work, say), not the person's:
+   * the model reads it the same, but it is stored as framework context, so
+   * whatever looks for what the person asked (compaction, an approval
+   * reviewer) passes over it, and its text runs no `/hook` or `/skill`.
+   */
+  async processRequest(request: string | ContentPart[], signal?: AbortSignal, options: RequestOptions = {}) {
     if (!this.built) throw new Error("Call build before processRequest");
     return this.runTurn(() => this.reportTurn("request", async () => {
       await this.prepareTurn(signal)
+      if (options.from === "host") return this.agent.ask(hostMessage(request), this.handOver, signal)
       return this.runRequest(request, signal)
     }, signal), signal)
   }

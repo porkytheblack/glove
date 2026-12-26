@@ -22,7 +22,18 @@ import type {
   PromptCacheTTL,
   ResolvedPromptCache,
 } from "../core";
-import { getToolJsonSchema, promptCacheAnchors, resolvePromptCache } from "../core";
+import { getToolJsonSchema, isOutputLimitStop, markRetriedByTransport, promptCacheAnchors, resolvePromptCache, wholePrompt } from "../core";
+import { isBlankAgentMessage } from "../utils";
+
+/**
+ * The AWS SDK retries a request on its own (throttling, 5xx, dropped
+ * connections) until the response arrives. What `send` throws has had those
+ * retries, so it is marked and Glove does not retry it again; a stream that
+ * breaks after it started is Glove's to retry.
+ */
+function retriedBySdk(error: unknown): never {
+  throw markRetriedByTransport(error);
+}
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -35,7 +46,7 @@ export interface BedrockAdapterConfig {
   secretAccessKey?: string;
   /** AWS session token for temporary credentials (defaults to AWS_SESSION_TOKEN env var) */
   sessionToken?: string;
-  /** Bedrock model ID (e.g., "anthropic.claude-3-5-sonnet-20241022-v2:0") */
+  /** Bedrock model or inference profile ID (e.g., "global.anthropic.claude-sonnet-5-6") */
   model: string;
   /** Maximum tokens for response */
   maxTokens?: number;
@@ -251,7 +262,8 @@ function formatMessage(msg: Message): BedrockMessage[] {
   if (role === "assistant" && msg.tool_calls?.length) {
     const content: ContentBlock[] = [];
 
-    if (msg.text?.length) {
+    // Converse rejects a blank text block.
+    if (msg.text?.trim()) {
       content.push({ text: msg.text });
     }
 
@@ -282,9 +294,12 @@ function formatMessage(msg: Message): BedrockMessage[] {
 /**
  * Convert Glove messages to Bedrock Converse messages. With `cache` enabled,
  * conversation checkpoints follow the messages {@link promptCacheAnchors}
- * picks, never transient runtime context.
+ * picks, never transient runtime context. Converse rejects a blank assistant
+ * message, and a conversation saved by an earlier version can hold one: it is
+ * left out.
  */
 export function formatBedrockMessages(messages: Array<Message>, cache?: ResolvedPromptCache): BedrockMessage[] {
+  messages = messages.filter((msg) => !isBlankAgentMessage(msg));
   const result: BedrockMessage[] = [];
   const anchors = new Set(cache?.enabled ? promptCacheAnchors(messages) : []);
 
@@ -472,7 +487,7 @@ export class BedrockAdapter implements ModelAdapter {
     const command = new ConverseCommand(params);
     const response = await this.client.send(command, {
       abortSignal: signal,
-    });
+    }).catch(retriedBySdk);
 
     const content = response.output?.message?.content ?? [];
     const message = parseResponse(content);
@@ -491,6 +506,10 @@ export class BedrockAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: response.usage?.inputTokens ?? 0,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(response.usage?.inputTokens ?? 0, cacheRead, cacheCreate),
+      stop_reason: response.stopReason,
+      output_limit_reached: isOutputLimitStop(response.stopReason),
       tokens_out: response.usage?.outputTokens ?? 0,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),
@@ -505,7 +524,7 @@ export class BedrockAdapter implements ModelAdapter {
     const command = new ConverseStreamCommand(params);
     const response = await this.client.send(command, {
       abortSignal: signal,
-    });
+    }).catch(retriedBySdk);
 
     let fullText = "";
     const toolCallAccumulator = new Map<
@@ -602,6 +621,10 @@ export class BedrockAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: tokensIn,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(tokensIn, cacheRead, cacheCreate),
+      stop_reason: stopReason,
+      output_limit_reached: isOutputLimitStop(stopReason),
       tokens_out: tokensOut,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),

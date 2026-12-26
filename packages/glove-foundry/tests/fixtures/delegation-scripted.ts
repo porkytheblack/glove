@@ -7,9 +7,8 @@ export function log(event: string, detail: Record<string, unknown> = {}): void {
   if (file) appendFileSync(file, `${JSON.stringify({ t: Date.now(), pid: process.pid, event, ...detail })}\n`);
 }
 
-type Step =
-  | { readonly say: string }
-  | { readonly call: string; readonly input: Record<string, unknown> };
+type Call = { readonly call: string; readonly input: Record<string, unknown> };
+type Step = { readonly say: string } | Call | { readonly calls: ReadonlyArray<Call> };
 
 /** A model that answers from the last user message, or finishes after a tool result. */
 export class ScriptedModel implements ModelAdapter {
@@ -29,10 +28,11 @@ export class ScriptedModel implements ModelAdapter {
     const text = eventText(last);
     const step = this.script(text);
     if ("say" in step) return reply({ sender: "agent", text: step.say });
+    const calls = "calls" in step ? step.calls : [step];
     return reply({
       sender: "agent",
       text: "",
-      tool_calls: [{ tool_name: step.call, input_args: step.input, id: `call-${Date.now()}` }],
+      tool_calls: calls.map((item, index) => ({ tool_name: item.call, input_args: item.input, id: `call-${Date.now()}${index ? `-${index}` : ""}` })),
     });
   }
 }

@@ -89,6 +89,73 @@ test("Foundry delegates HTTP authorization without retaining credentials", async
   }
 });
 
+test("Foundry's event stream outlives a server that ends it while events still arrive", async () => {
+  const runtime = await FoundryRuntime.discover({ rootDir, agentsDir });
+  const server = new FoundryServer(runtime, { host: "127.0.0.1", port: 0 });
+  await runtime.start();
+  const writeErrors: unknown[] = [];
+  const onUncaught = (error: unknown) => writeErrors.push(error);
+  process.on("uncaughtException", onUncaught);
+  try {
+    const listening = await server.listen();
+    const stream = await fetch(`${listening.url}/api/events`, { headers: { accept: "text/event-stream" } });
+    assert.equal(stream.status, 200);
+    const reader = stream.body!.getReader();
+    await reader.read();
+
+    // Shutting down ends every stream at once, but the runtime keeps
+    // reporting (runs being cancelled) until it stops too.
+    const closing = server.close();
+    runtime.observability.append({ type: "test.after-close", category: "system", data: {} });
+    await closing;
+    await new Promise((resolveTick) => setTimeout(resolveTick, 20));
+    await reader.cancel().catch(() => undefined);
+
+    assert.deepEqual(writeErrors, []);
+  } finally {
+    process.off("uncaughtException", onUncaught);
+    await server.close();
+    await runtime.stop();
+  }
+});
+
+test("a host can serve Foundry's API from its own HTTP server, and close() still ends the streams it opened", async () => {
+  const { createServer } = await import("node:http");
+  const runtime = await FoundryRuntime.discover({ rootDir, agentsDir });
+  const foundry = new FoundryServer(runtime, { messageBodyBytes: 4 * 1024 * 1024 });
+  const host = createServer((request, response) => {
+    if (request.url === "/own") return void response.end("the host's own route");
+    void foundry.handleRequest(request, response);
+  });
+  await runtime.start();
+  await new Promise<void>((resolveListen) => host.listen(0, "127.0.0.1", resolveListen));
+  const address = host.address();
+  const url = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  try {
+    assert.equal(await (await fetch(`${url}/own`)).text(), "the host's own route");
+    assert.equal((await createFoundryClient({ baseUrl: url }).health()).ok, true);
+
+    // An event may carry as much as a message: past the default limit, within the host's.
+    const event = await fetch(`${url}/api/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target: { agentId: "missing", conversationId: "missing" }, event: { source: "test", kind: "note", payload: { text: "x".repeat(2 * 1024 * 1024) } } }),
+    });
+    assert.notEqual(event.status, 413);
+
+    const stream = await fetch(`${url}/api/events`, { headers: { accept: "text/event-stream" } });
+    const reader = stream.body!.getReader();
+    await reader.read();
+    // Never listened, yet closing ends the stream it served, so the host can close too.
+    await foundry.close();
+    for (;;) if ((await reader.read()).done) break;
+  } finally {
+    await foundry.close();
+    await new Promise<void>((resolveClose) => host.close(() => resolveClose()));
+    await runtime.stop();
+  }
+});
+
 test("Foundry health answers 503 when a subsystem is down", async () => {
   const runtime = await FoundryRuntime.discover({ rootDir, agentsDir });
   const server = new FoundryServer(runtime, { port: 0 });
@@ -434,7 +501,8 @@ test("Foundry serves a typed run and a complete observable trace", async () => {
     assert.match(dashboard, /href="\/chat"/);
     assert.match(dashboard, /function renderChat\(\)/);
     assert.match(dashboard, /function liveAssistantMessage\(run\)/);
-    assert.match(dashboard, /agent\.text_delta/);
+    assert.match(dashboard, /function streamedText\(events\)/);
+    assert.match(dashboard, /streamedText\(eventsFor\(run\.id\)\)/);
     assert.match(dashboard, /function sendChat\(event,agent,conversation,activeRun\)/);
     assert.match(dashboard, /History comes from the agent's StoreAdapter/);
     assert.match(dashboard, /\/api\/conversations\//);

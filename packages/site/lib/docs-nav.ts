@@ -370,6 +370,12 @@ export const docsSections: DocsNavSection[] = [
           "glove-env-media",
           "glove-env-fetch",
           "glove-env-secret",
+          "glove-env-render",
+          "glove-env-motion",
+          "glove-env-ocr",
+          "glove-env-email",
+          "glove-env-base",
+          "glove-env-unlock",
         ],
       },
       {
@@ -449,7 +455,7 @@ export const docsSections: DocsNavSection[] = [
         label: "Realtime Agents",
         href: "/docs/realtime",
         summary:
-          "Run an agent on OpenAI Realtime, Gemini Live or GPT-Live with its tools, permissions, store, context and goals intact.",
+          "Run an agent on OpenAI Realtime, Gemini Live, GPT-Live or ElevenLabs Realtime with its tools, permissions, store, context and goals intact.",
         packages: ["glove-realtime"],
       },
     ],
@@ -566,7 +572,8 @@ export const docsSections: DocsNavSection[] = [
         packages: ["glove-core"],
       },
     ],
-  },  {
+  },
+  {
     title: "Resources",
     blurb: "Everything else.",
     items: [
@@ -584,7 +591,7 @@ export const docsSections: DocsNavSection[] = [
         label: "v4 Release Notes",
         href: "/docs/v4",
         summary:
-          "What changed in glove-core 4.0 through 4.9: live runtime context, the 4.0 migration, and the highlights of each minor release since.",
+          "What changed in glove-core 4.0 through 4.11: live runtime context, the 4.0 migration, and the highlights of each minor release since, through deferred tools and tool call identity.",
         packages: ["glove-core"],
       },
       {
@@ -593,7 +600,8 @@ export const docsSections: DocsNavSection[] = [
         summary: "What changed in Glove v3 and how to upgrade.",
       },
     ],
-  },];
+  },
+];
 
 export interface DocsOrderEntry {
   href: string;
@@ -607,7 +615,7 @@ export const docsOrder: DocsOrderEntry[] = docsSections.flatMap((section) =>
     href: item.href,
     label: item.label,
     section: section.title,
-  })).filter((item) => item.href.startsWith("/docs/")),
+  })).filter((item) => item.href === "/docs" || item.href.startsWith("/docs/")),
 );
 
 /** Look up the section a page belongs to. */
@@ -617,13 +625,20 @@ export function sectionFor(href: string): DocsNavSection | undefined {
 
 /**
  * Page metadata from the nav entry, so a page's title and description match
- * what the sidebar, search and llms.txt already say about it.
+ * what the sidebar, search and llms.txt already say about it. A page whose
+ * title or description should read differently from its nav entry (a longer
+ * description, a gallery's own name) passes `overrides`; the canonical URL
+ * and the docs card stay the same either way.
  */
-export function docsMetadata(href: string): Metadata {
+export function docsMetadata(
+  href: string,
+  overrides: { title?: string; description?: string } = {},
+): Metadata {
   for (const section of docsSections) {
-    const item = section.items.find((entry) => entry.href === href);
-    if (!item) continue;
-    const description = item.summary;
+    const entry = section.items.find((candidate) => candidate.href === href);
+    if (!entry) continue;
+    const item = { ...entry, label: overrides.title ?? entry.label };
+    const description = overrides.description ?? item.summary;
     // Without these a shared docs link shows the site's card and the site's
     // name; with them it shows the page's own title over the docs card.
     return {

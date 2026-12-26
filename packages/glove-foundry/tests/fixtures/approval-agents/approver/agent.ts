@@ -8,7 +8,7 @@ import { ScriptedModel } from "../../delegation-scripted.js";
 interface Saved { messages: Message[]; permissions: Record<string, PermissionStatus>; tokens: number; turns: number; issued?: number }
 
 /** Transcripts and permission decisions on disk, so a restarted runtime finds them. */
-class FileStore implements StoreAdapter {
+export class FileStore implements StoreAdapter {
   readonly identifier: string;
   private readonly file: string;
   constructor(conversationId: string) {
@@ -70,6 +70,7 @@ export default defineAgent({
   // moved on reads as an event: approved, it sends again; denied, it lets go.
   model: () => new ScriptedModel(
     (last) => last.includes("denied your earlier request") ? { say: "understood: not sending" }
+      : last === "send both" ? { calls: [{ call: "send_note", input: note }, { call: "send_note", input: { ...note, to: "omar" } }] }
       : last.includes("approved your earlier request") || last.includes("send") ? { call: "send_note", input: note }
       : { say: `ok: ${last}` },
     (result) => `sent: ${(JSON.parse(result) as { status: string }).status}`,

@@ -175,7 +175,7 @@ describe("glove-mesh end-to-end with real Glove agent loop", () => {
       // turn 2: end turn (no tool calls)
       { text: "Sent. Waiting for B." },
       // turn 3 (after "Continue"): end turn — the prompt at this point
-      // should contain the [Inbox: ... resolved] notification for B's ack.
+      // should contain the <inbox status="resolved"> notice for B's ack.
       { text: "Acknowledged. Done." },
     ];
 
@@ -255,19 +255,19 @@ describe("glove-mesh end-to-end with real Glove agent loop", () => {
     );
 
     // CRITICAL ASSERTION: at the time B's mock model was first prompted,
-    // the [Inbox: ... resolved] notification must have been present in the
+    // the <inbox status="resolved"> notice must have been present in the
     // message list it saw. That's the end-to-end proof that
     // injectResolvedInboxItems actually fed mesh-delivered content into the
     // model's view.
     const bFirstPromptMessages = b.handle.promptCalls[0]!.messages;
     const inboxBannerOnB = bFirstPromptMessages.find(
-      (m) => m.sender === "user" && m.text.startsWith("[Inbox:"),
+      (m) => m.sender === "user" && m.text.startsWith("<inbox "),
     );
     assert.ok(
       inboxBannerOnB,
-      "B's first prompt should contain an [Inbox: ...] banner injected from the resolved mesh message",
+      "B's first prompt should contain an <inbox> notice injected from the resolved mesh message",
     );
-    assert.match(inboxBannerOnB.text, /\[Inbox: 1 item\(s\) resolved\]/);
+    assert.match(inboxBannerOnB.text, /<inbox status="resolved" count="1">/);
     assert.match(inboxBannerOnB.text, /hello B/, "inbox banner should include the message body");
     assert.match(
       inboxBannerOnB.text,
@@ -314,12 +314,12 @@ describe("glove-mesh end-to-end with real Glove agent loop", () => {
     const ackBanner = aThirdPromptMessages.find(
       (m) =>
         m.sender === "user" &&
-        m.text.startsWith("[Inbox:") &&
+        m.text.startsWith("<inbox ") &&
         m.text.includes(`mesh:waiting:${sentMsgId}`),
     );
     assert.ok(
       ackBanner,
-      "A's third prompt should contain an [Inbox: ...] banner for the ack-resolved waiting item",
+      "A's third prompt should contain an <inbox> notice for the ack-resolved waiting item",
     );
     assert.match(ackBanner.text, /ack from B/);
 

@@ -1,7 +1,21 @@
 import { Effect, Either } from "effect";
 import z from "zod";
-import { splitAtLastCompaction, abortablePromise } from "./utils";
-import { escapeXml } from "./events";
+import { splitAtLastCompaction, abortablePromise, isBlankAgentMessage } from "./utils";
+import { defaultEventFormatter, escapeXml } from "./events";
+import {
+  createdRecordClaims,
+  isToolCallRefused,
+  recordOwnership,
+  resolveToolCallActor,
+  type ExternalRecordRef,
+  type RecordOwnerStore,
+  type RecordOwnershipLookup,
+  type ToolAccessKind,
+  type ToolCallActor,
+  type ToolCallActorSource,
+  type ToolRedact,
+  type ToolRefusalReason,
+} from "./actor";
 
 // call model
 // model may return tool call requests or text
@@ -31,11 +45,18 @@ import { escapeXml } from "./events";
  * - `tool_use` — Model is invoking a tool
  * - `model_response` — Complete model response (sync/non-streaming adapters)
  * - `model_response_complete` — Final model response after streaming completes
+ * - `model_request_retry` — (emitted by Glove) A request failed on a transient
+ *   error and is sent again; what its failed attempt streamed (by `request_id`)
+ *   is discarded
+ * - `model_response_incomplete` — (emitted by Glove) A reply stopped at the
+ *   output token limit, was empty or was declined, and whether the model was
+ *   sent back
  *
  * **Executor events** (emitted during tool execution):
  * - `tool_use_deferred` — A call to a `deferred` tool was queued until the turn ends
  * - `tool_use_start` — A tool began running, after its permission check and input validation
  * - `tool_use_result` — Result of a tool execution (success, error, or aborted)
+ * - `tool_use_refused` — A call was refused: by the permission gate, the actor's access, the request's tool set, or the tool itself
  *
  * **Context events** (emitted when something outside the loop joins history):
  * - `inbox_injected` — Resolved inbox items were saved to history for the model to read
@@ -121,6 +142,45 @@ export type SubscriberEvent =
   | { type: "model_response"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[]; stop_reason?: string; tokens_in?: number; tokens_out?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; request_id?: string }
   /**
+   * A model request failed on a transient error (a dropped connection or
+   * stream, a 429 or a 5xx) and Glove sends it again after `delay_ms`.
+   * Everything the failed attempt streamed is discarded: its `text_delta`
+   * and `tool_use` events all carry this `request_id`, and the retry streams
+   * the reply again from the start under a new one. A subscriber that adds
+   * up `text_delta` should drop what it collected for `request_id`
+   * (`discarded_text` is that text) and remove the tool entries in
+   * `discarded_tool_calls`: those calls never run and get no result.
+   * Sent to every subscriber.
+   */
+  | {
+      type: "model_request_retry";
+      request_id: string;
+      /** Which retry this is, from 1. */
+      attempt: number;
+      /** The most retries the request gets. */
+      max_retries: number;
+      delay_ms: number;
+      error: string;
+      discarded_text: string;
+      discarded_tool_calls: Array<{ id: string; uid?: string; name: string }>;
+    }
+  /**
+   * The model's reply was incomplete: it stopped at the output token limit
+   * (`output_limit`), had no text and no tool calls (`empty`), or the model
+   * or a safety filter declined to answer (`declined`). `continued` says
+   * Glove sent the model back to go on; false means the turn ends with this
+   * reply: the request's budget for that is used up, or the reply was
+   * declined, since asking the same again usually gets the same answer. When
+   * the reply was cut off inside a tool call, `call_uid` names it: the call
+   * does not run, its result tells the model why, and the turn goes on.
+   *
+   * Nothing of a declined reply enters history, apart from the text a Bedrock
+   * guardrail puts in the reply's place: a UI drops what it streamed. Its
+   * tool calls do not run, and each gets an error `tool_use_result`.
+   * `stop_reason` is the provider's own word for why the reply ended.
+   */
+  | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty" | "declined"; continued: boolean; call_uid?: string; stop_reason?: string }
+  /**
    * A tool began running. `tool_use` fires when the model asks for a call,
    * often while it is still streaming; this fires when the call actually
    * starts, after the calls ahead of it in the step. `waited_ms` is the time
@@ -128,7 +188,7 @@ export type SubscriberEvent =
    * and input validation. Calls that never run (denied, invalid, unknown,
    * aborted) get a `tool_use_result` without one.
    */
-  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number }
+  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number; actor?: ToolCallActor }
   /**
    * A call to a `deferred` tool passed its permission check and input
    * validation and was queued. It runs when the turn ends, which is when its
@@ -159,7 +219,15 @@ export type SubscriberEvent =
    * `uid` and `call_uid` are the same pair for Glove's own id for the call:
    * `uid` as the call's events spell it, `call_uid` as the stored result does.
    */
-  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
+  | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number; deferred?: boolean; actor?: ToolCallActor; redacted?: boolean }
+  /**
+   * A call did not run, or its tool refused it: the permission gate said no
+   * (`permission`), the actor's access dials ruled it out (`access`), the
+   * tool was not offered to the request (`unavailable`), or the tool threw
+   * `ToolCallRefused` (`tool`). Its `tool_use_result` follows, as an error.
+   * A host that acts for someone else turns these into reports to the owner.
+   */
+  | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown; reason: ToolRefusalReason; message: string; actor?: ToolCallActor }
   | { type: "compaction_start"; current_token_consumption: number }
   | {
       type: "compaction_end";
@@ -349,6 +417,13 @@ export interface ToolResultData {
   summary?: string
   // 
   generateSummaryArgs?: unknown
+  /**
+   * External records this call touched, by the app's own ids: the event it
+   * created, the file it shared. Saved with the result and written to the
+   * tool call ledger, so a record can be traced to the call and the instance
+   * that made it.
+   */
+  records?: ReadonlyArray<ExternalRecordRef>
 }
 
 export interface ToolResult {
@@ -404,6 +479,22 @@ export interface Tool<I> {
    * and the tool can find it.
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>);
+  /**
+   * Whether a call reads records or changes them, for the actor's access
+   * dials. When the call's actor carries `access`, Glove refuses every call
+   * while `read` is `none`, and a `write` call while `write` is `none`.
+   * Undeclared, only the first rule applies: telling a read from a write is
+   * then the tool's own job.
+   */
+  access?: ToolAccessKind | ((input: I, call: ToolCallContext) => ToolAccessKind | Promise<ToolAccessKind>);
+  /**
+   * Filter what the tool returns before the model sees it: show, redact or
+   * omit records the actor may not read in full. Runs on every result the
+   * tool's run produced, with the input and the call, `call.actor`
+   * included. If it throws, the result is withheld and the model gets an
+   * error. What is saved to history and the ledger is what it returns.
+   */
+  redact?: ToolRedact<I>;
   unAbortable?: boolean;
   /**
    * Run this tool when the turn ends instead of when the model calls it: for
@@ -506,6 +597,18 @@ export interface ToolCallContext {
   id?: string;
   /** The tool name as the model called it. */
   name: string;
+  /**
+   * Who the call runs for: the acting instance, its parents, who asked, the
+   * mesh thread, and the access dials for this tool. Present when the host
+   * gave the Glove an `actor`.
+   */
+  actor?: ToolCallActor;
+  /**
+   * Whose records these are, to this call, from the record owner store:
+   * present when the Glove has `recordOwners` and an actor. Use
+   * `recordOwnershipOf(call, refs)`, which also handles its absence.
+   */
+  ownership?: RecordOwnershipLookup;
 }
 
 /** What tool selection sees before a model request. */
@@ -631,8 +734,13 @@ export interface InboxItem {
 
 export interface Message {
   sender: "user" | "agent";
-  /** Framework-supplied state, not a human turn. Wire roles remain adapter-compatible. */
-  framework_context?: "runtime" | "inbox" | "event" | "deferred_tools";
+  /**
+   * Framework-supplied state, not a human turn. Wire roles remain adapter-compatible.
+   * `host` is a request the application sent the agent itself, such as a note
+   * that sends it back to work after checks fail: the model reads it like any
+   * request, but no person wrote it.
+   */
+  framework_context?: "runtime" | "inbox" | "event" | "deferred_tools" | "host";
   /**
    * Model input only, never persisted (runtime snapshots, the blocking-inbox
    * reminder). Adapters keep prompt-cache breakpoints off these messages so
@@ -683,6 +791,13 @@ export interface ModelPromptResult {
   tokens_in: number;
   tokens_out: number;
   /**
+   * Every token of the request's prompt, whether served from the prompt cache
+   * or not: how full the context was. Adapters whose `tokens_in` leaves cached
+   * tokens out (Anthropic, Bedrock) set it; when it is absent, `tokens_in` is
+   * the whole prompt, as OpenAI-compatible providers count it.
+   */
+  prompt_tokens?: number;
+  /**
    * Tokens written to the prompt cache this request (the cache-write premium).
    * Populated by adapters that surface prompt-cache usage (Anthropic, Bedrock,
    * and OpenAI-compatible providers that report `cached_tokens`). Undefined
@@ -694,7 +809,165 @@ export interface ModelPromptResult {
    * cache-read rate). See {@link ModelPromptResult.cache_creation_input_tokens}.
    */
   cache_read_input_tokens?: number;
-  // TODO: other info
+  /**
+   * Why the reply ended, as the provider said it (`end_turn`, `stop`,
+   * `tool_calls`, `length`, `max_tokens`, …). When an adapter leaves it out,
+   * Glove takes the `stop_reason` of the adapter's `model_response` /
+   * `model_response_complete` event.
+   */
+  stop_reason?: string;
+  /**
+   * True when the reply stopped because it reached the output token limit
+   * (the adapter's `maxTokens`), so it is incomplete. The built-in adapters
+   * set it; when it is absent, Glove reads `stop_reason` with
+   * {@link isOutputLimitStop}. An adapter whose provider spells this some
+   * other way sets it.
+   */
+  output_limit_reached?: boolean;
+  /** Set by Glove: the `request_id` of the model request this result answers. */
+  request_id?: string;
+}
+
+/**
+ * True for a stop reason that means the reply reached the output token
+ * limit: `length` (OpenAI-compatible APIs, Gemini's and OpenRouter's
+ * included), `max_tokens` (Anthropic, Bedrock), `MAX_TOKENS` (Gemini) and
+ * `max_output_tokens` (the OpenAI Responses API's incomplete reason).
+ */
+export function isOutputLimitStop(stop_reason: string | null | undefined): boolean {
+  if (!stop_reason) return false;
+  const reason = stop_reason.toLowerCase();
+  return reason === "length" || reason === "max_tokens" || reason === "max_output_tokens";
+}
+
+/**
+ * True for a stop reason that means the model, or the provider's safety
+ * filter, declined to answer: `refusal` (Anthropic), `content_filter`
+ * (OpenAI-compatible APIs), `content_filtered` and `guardrail_intervened`
+ * (Bedrock) and `sensitive` (GLM). An adapter whose provider spells this some
+ * other way reports `refusal`.
+ */
+export function isDeclinedStop(stop_reason: string | null | undefined): boolean {
+  if (!stop_reason) return false;
+  const reason = stop_reason.toLowerCase();
+  return reason === "refusal" || reason.startsWith("content_filter") || reason === "guardrail_intervened" || reason === "sensitive";
+}
+
+/** Whether `result` stopped at the output token limit: the adapter's flag, else its stop reason. */
+export function outputLimitReached(result: Pick<ModelPromptResult, "stop_reason" | "output_limit_reached">): boolean {
+  return result.output_limit_reached ?? isOutputLimitStop(result.stop_reason);
+}
+
+/**
+ * The whole prompt, for a provider whose input count leaves out the tokens
+ * read from or written to its prompt cache (Anthropic, Bedrock): what an
+ * adapter reports as {@link ModelPromptResult.prompt_tokens}.
+ */
+export function wholePrompt(input: number, cacheRead?: number, cacheWrite?: number): number {
+  return input + (cacheRead ?? 0) + (cacheWrite ?? 0);
+}
+
+// ─── Transient model errors ──────────────────────────────────────────────────
+
+/** How Glove resends a model request that failed on a transient error. */
+export interface ModelRetryOptions {
+  /** The most times one request is sent again. Default 2; 0 turns retrying off. */
+  retries?: number;
+  /** The wait before the first retry, doubled for each one after it (up to 30 s). Default 1000 ms. */
+  delayMs?: number;
+}
+
+const RETRIED_BY_TRANSPORT = Symbol.for("glove.model-error.retried-by-transport");
+
+/**
+ * Mark an error that the adapter's own transport has already retried (an
+ * SDK with retries of its own, such as the OpenAI, Anthropic and AWS SDKs
+ * before a response starts), so Glove does not send the request again on
+ * top of that. Returns the error. The built-in adapters mark what their SDK
+ * retried; a custom adapter whose transport retries can do the same.
+ */
+export function markRetriedByTransport<E>(error: E): E {
+  if (error && typeof error === "object") {
+    try {
+      Object.defineProperty(error, RETRIED_BY_TRANSPORT, { value: true, configurable: true });
+    } catch {
+      // A frozen error stays unmarked and may be retried once more.
+    }
+  }
+  return error;
+}
+
+/** True for an error {@link markRetriedByTransport} marked. */
+export function isRetriedByTransport(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as Record<symbol, unknown>)[RETRIED_BY_TRANSPORT]);
+}
+
+const TRANSIENT_CODES = new Set([
+  "ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNABORTED", "EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "EHOSTUNREACH",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ERR_STREAM_PREMATURE_CLOSE",
+]);
+const TRANSIENT_MESSAGES = [
+  "fetch failed", "socket hang up", "other side closed", "premature close", "connection reset",
+  "network error", "networkerror", "failed to fetch", "load failed", "network connection was lost",
+];
+/** Error types an API reports inside a stream that broke off (Anthropic, OpenAI-compatible). */
+const TRANSIENT_ERROR_TYPES = new Set(["overloaded_error", "api_error", "rate_limit_error", "server_error", "internal_server_error", "service_unavailable"]);
+/** AWS exceptions a Bedrock stream can end with. */
+const TRANSIENT_ERROR_NAMES = new Set(["ThrottlingException", "ModelStreamErrorException", "ServiceUnavailableException", "InternalServerException"]);
+
+/**
+ * The HTTP status an error carries, when it is an error status. A numeric
+ * `code` counts: an error event inside a stream (OpenRouter's, for one) puts
+ * the upstream status there, and Node's own codes are strings.
+ */
+function httpStatus(error: Record<string, any>): number | undefined {
+  for (const status of [error.status, error.statusCode, error.$metadata?.httpStatusCode, error.response?.status, error.code, error.error?.code]) {
+    if (typeof status === "number" && status >= 400 && status <= 599) return status;
+  }
+  return undefined;
+}
+
+/**
+ * True when a failed model request is worth sending again: a dropped
+ * connection or stream (undici's `fetch failed` / `terminated`, `socket hang
+ * up`, ECONNRESET, ETIMEDOUT, EPIPE, …), HTTP 408, 429 or 5xx, or an error
+ * event that broke off a stream (`overloaded_error`, `server_error`, AWS
+ * throttling and stream exceptions). Never an abort, any other 4xx, or an
+ * error the adapter's transport already retried ({@link markRetriedByTransport}).
+ * The error and its `cause` chain are read.
+ */
+export function isTransientModelError(error: unknown): boolean {
+  if (!error || typeof error !== "object" || isRetriedByTransport(error)) return false;
+  let current: unknown = error;
+  for (let depth = 0; current && typeof current === "object" && depth < 6; depth++) {
+    const e = current as Record<string, any>;
+    if (e.name === "AbortError" || e.name === "APIUserAbortError") return false;
+    const status = httpStatus(e);
+    if (status !== undefined) return status === 408 || status === 429 || (status >= 500 && status <= 599);
+    if (TRANSIENT_ERROR_NAMES.has(e.name) || e.$fault === "server" || e.$retryable) return true;
+    if (typeof e.code === "string" && TRANSIENT_CODES.has(e.code)) return true;
+    const type = e.error?.error?.type ?? e.error?.type ?? e.type;
+    if (typeof type === "string" && TRANSIENT_ERROR_TYPES.has(type)) return true;
+    const message = typeof e.message === "string" ? e.message.toLowerCase() : "";
+    if (message === "terminated" || TRANSIENT_MESSAGES.some((text) => message.includes(text))) return true;
+    current = e.cause;
+  }
+  return false;
+}
+
+function retryDelay(baseMs: number, attempt: number): number {
+  const delay = Math.min(Math.max(0, baseMs) * 2 ** attempt, 30_000);
+  return Math.round(delay * (0.8 + Math.random() * 0.4));
+}
+
+/** Resolve after `ms`, or reject with an AbortError as soon as `signal` aborts. */
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new AbortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(new AbortError()); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 // ─── Prompt caching ────────────────────────────────────────────────────────
@@ -850,6 +1123,16 @@ export interface StoreAdapter {
 
   resetCounters(): Promise<void> // reset token and turn counts without deleting messages
 
+  /**
+   * Optional. How many tokens the context held at the latest model request:
+   * its prompt and its reply. Compaction is decided on this, so a store that
+   * keeps it lets a later process (a new run of the same conversation) decide
+   * before its first request. Without it, the observer keeps the number in
+   * memory. `MemoryStore` implements both.
+   */
+  getContextTokens?(): Promise<number | undefined>
+  setContextTokens?(tokens: number): Promise<void>
+
   // Tasks (optional)
   getTasks?(): Promise<Array<Task>>
   addTasks?(tasks: Array<Task>): Promise<void>
@@ -960,6 +1243,10 @@ export class PromptMachine {
   systemPrompt: string;
   subscribers: Array<SubscriberAdapter> = [];
   enableToolResultSummary: boolean = false
+  /** The most times a request that failed on a transient error is sent again. 0 turns retrying off. */
+  modelRetries: number = 2
+  /** The wait before the first retry of a request, doubled for each one after it (up to 30 s). */
+  modelRetryDelayMs: number = 1000
   /** Where the uid of each call the model makes comes from. */
   toolCallIds: ToolCallIdAdapter;
   private source: ModelSource;
@@ -1054,10 +1341,54 @@ export class PromptMachine {
     
   }
 
-  async run(messages: Array<Message>, tools?: Array<Tool<unknown>>, signal?: AbortSignal) {
+  /**
+   * Send one request, and send it again when it fails on a transient error
+   * ({@link isTransientModelError}): up to `modelRetries` times, waiting
+   * `modelRetryDelayMs` before the first retry and twice as long before each
+   * one after it. Each attempt is a request of its own, with its own
+   * `request_id`; `model_request_retry` tells subscribers that what the
+   * failed attempt streamed is discarded. An abort is never retried.
+   */
+  async run(messages: Array<Message>, tools?: Array<Tool<unknown>>, signal?: AbortSignal): Promise<ModelPromptResult> {
     const prunedMessages = this.enableToolResultSummary ? this.summarizeOlderToolResults(messages) : messages
     const request = { messages: prunedMessages, tools };
-    const request_id = newRequestId();
+    // Retries go to the adapter the request was first sent to.
+    const adapter = this.model;
+    const retries = Math.max(0, Math.floor(this.modelRetries || 0));
+    for (let attempt = 0; ; attempt++) {
+      const streamed: StreamedOutput = { text: "", calls: [] };
+      const request_id = newRequestId();
+      try {
+        return await this.attempt(adapter, request, request_id, streamed, signal);
+      } catch (error) {
+        const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
+        if (aborted || attempt >= retries || !isTransientModelError(error)) throw error;
+        const delay_ms = retryDelay(this.modelRetryDelayMs, attempt);
+        // A subscriber's failure must not turn a recoverable request into a failed one.
+        await this.notifySubscribers("model_request_retry", {
+          request_id,
+          attempt: attempt + 1,
+          max_retries: retries,
+          delay_ms,
+          error: error instanceof Error ? error.message : String(error),
+          discarded_text: streamed.text,
+          discarded_tool_calls: streamed.calls,
+        }).catch(() => undefined);
+        await wait(delay_ms, signal);
+      }
+    }
+  }
+
+  /** One attempt at a request: what `run` did before requests were retried. */
+  private async attempt(
+    adapter: ModelAdapter,
+    request: PromptRequest,
+    request_id: string,
+    streamed: StreamedOutput,
+    signal?: AbortSignal,
+  ): Promise<ModelPromptResult> {
+    const prunedMessages = request.messages;
+    const tools = request.tools;
     // What the adapter streams says which request it belongs to: a subagent's
     // requests run while its parent's tool call waits, on the same subscribers.
     // A call is given its uid when the adapter first reports it, so the
@@ -1082,9 +1413,17 @@ export class PromptMachine {
       }
       const uids = announced.get(call.id);
       if (uids) uids.push(uid); else announced.set(call.id, [uid]);
+      streamed.calls.push({ id: call.id, uid, name: call.name });
       await emit("tool_use", { ...call, uid });
     };
     const stream: NotifySubscribersFunction = (event_name, event_data) => {
+      // Kept so a retry can say what this attempt streamed, and so a stop
+      // reason reported only on the response event still reaches the loop.
+      if (event_name === "text_delta") {
+        streamed.text += (event_data as SubscriberEventDataMap["text_delta"]).text ?? "";
+      } else if (event_name === "model_response" || event_name === "model_response_complete") {
+        streamed.stop_reason = (event_data as SubscriberEventDataMap["model_response"]).stop_reason ?? streamed.stop_reason;
+      }
       if (event_name !== "tool_use") {
         if (!waiting) return emit(event_name, event_data);
         const sent = waiting.then(() => emit(event_name, event_data));
@@ -1102,19 +1441,27 @@ export class PromptMachine {
       if (!waiting && typeof issued === "string" && issued) {
         const uids = announced.get(call.id);
         if (uids) uids.push(issued); else announced.set(call.id, [issued]);
+        streamed.calls.push({ id: call.id, uid: issued, name: call.name });
         return emit("tool_use", { ...call, uid: issued });
       }
       const sent = (waiting ?? Promise.resolve()).then(() => announce(call, issued));
       waiting = sent.catch(() => undefined);
       return sent;
     };
-    const adapter = this.model;
-    const send = async () => {
-      const result = await this.send(adapter, request, stream, signal);
+    const send = async (): Promise<ModelPromptResult> => {
+      let result: ModelPromptResult;
+      try {
+        result = await this.send(adapter, request, stream, signal);
+      } catch (error) {
+        // Everything this attempt streamed reaches subscribers before anything a retry sends.
+        await waiting;
+        throw error;
+      }
       await waiting;
       if (failure) throw failure.error;
       await identifyToolCalls(result.messages, ids, announced);
-      return result;
+      const stop_reason = result.stop_reason ?? streamed.stop_reason;
+      return { ...result, request_id, ...(stop_reason !== undefined && { stop_reason }) };
     };
     const observers = this.subscribers.filter((s) => s.modelRequests);
     if (!observers.length) return await send();
@@ -1171,6 +1518,13 @@ function requestTool(tool: Tool<unknown>): ModelRequestTool {
     requestTools.set(tool, described);
   }
   return described;
+}
+
+/** What one attempt at a request streamed to subscribers. */
+interface StreamedOutput {
+  text: string;
+  calls: Array<{ id: string; uid?: string; name: string }>;
+  stop_reason?: string;
 }
 
 /** Events an adapter emits during a request, tagged with its `request_id`. */
@@ -1334,11 +1688,76 @@ export class Executor {
   private store?: StoreAdapter;
   /** Where the uid comes from for a call that reaches the executor without one. */
   toolCallIds: ToolCallIdAdapter;
+  /**
+   * Who each call runs for. Asked once per call; the result is the
+   * `actor` on the call's context and events, and its `access` is checked
+   * before the permission gate.
+   */
+  actor?: ToolCallActorSource;
+  /** Who created each external record; claimed from results, looked up through `call.ownership`. */
+  recordOwners?: RecordOwnerStore;
 
-  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter) {
+  constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter, actor?: ToolCallActorSource, recordOwners?: RecordOwnerStore) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
     this.store = store;
     this.toolCallIds = resolveToolCallIds(toolCallIds, store);
+    this.actor = actor;
+    this.recordOwners = recordOwners;
+  }
+
+  /** The context a tool is given for `call`: its ids, and its actor when there is one. */
+  private async contextFor(call: ToolCall): Promise<ToolCallContext> {
+    const context = toolCallContext(call);
+    const actor = await resolveToolCallActor(this.actor, {
+      tool_name: call.tool_name,
+      input_args: call.input_args,
+      uid: context.uid,
+      ...(call.id !== undefined ? { id: call.id } : {}),
+    });
+    if (!actor) return context;
+    const owners = this.recordOwners;
+    if (!owners) return { ...context, actor };
+    const ownership: RecordOwnershipLookup = async (refs) => {
+      const stamps = await owners.owners(refs);
+      return refs.map((_, index) => stamps[index] ? recordOwnership(actor, stamps[index]) : "undetermined");
+    };
+    return { ...context, actor, ownership };
+  }
+
+  /** Keep who created the records a call reports as created. A failed claim leaves them undetermined: less reach, never more. */
+  private async claimCreatedRecords(result: ToolResultData, call: ToolCallContext): Promise<void> {
+    if (!this.recordOwners) return;
+    const claims = createdRecordClaims(result, call);
+    if (!claims.length) return;
+    try {
+      await this.recordOwners.claim(claims);
+    } catch {
+      // Unclaimed records read as undetermined, which only "all" reaches.
+    }
+  }
+
+  /** Why the actor's access rules this call out, or undefined when it does not. */
+  private async accessRefusal(tool: Tool<any>, input: unknown, call: ToolCallContext): Promise<string | undefined> {
+    const access = call.actor?.access;
+    if (!access) return undefined;
+    if (access.read === "none") return `Refused: you have no access to "${tool.name}".`;
+    if (access.write !== "none" || tool.access === undefined) return undefined;
+    const kind = typeof tool.access === "function" ? await tool.access(input, call) : tool.access;
+    return kind === "write" ? `Refused: you may read with "${tool.name}" but not change anything.` : undefined;
+  }
+
+  /** Run the tool's `redact` on a result its run produced. A redaction that throws withholds the result. */
+  private async redactResult(tool: Tool<any>, result: ToolResultData, input: unknown, call: ToolCallContext): Promise<ToolResultData> {
+    if (!tool.redact) return result;
+    try {
+      return await tool.redact(result, { input, call });
+    } catch (error) {
+      return {
+        status: "error",
+        data: null,
+        message: `The result of "${tool.name}" was withheld because filtering it failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   }
 
   private async checkPermission(tool: Tool<any>, input: unknown, handOver: HandOverFunction | undefined, call: ToolCallContext): Promise<boolean> {
@@ -1482,6 +1901,9 @@ export class Executor {
     // pushed: the duration belongs to the call, not to the outcome, and
     // attaching it per-branch is how one branch ends up missing it.
     let startedAt = Date.now();
+    // Set per call before its result is emitted.
+    let actor: ToolCallActor | undefined;
+    let redacted = false;
     const emitResult = () => {
       const latest = toolResults.at(-1)!;
       latest.duration_ms = Date.now() - startedAt;
@@ -1491,11 +1913,28 @@ export class Executor {
       // store. The event is where the two spellings are useful, because it is
       // the only place a consumer has to line results up against `tool_use`
       // (which carries `id`/`name`).
-      return this.notifySubscribers("tool_use_result", { ...latest, id: latest.call_id, uid: latest.call_uid, name: latest.tool_name });
+      return this.notifySubscribers("tool_use_result", {
+        ...latest, id: latest.call_id, uid: latest.call_uid, name: latest.tool_name,
+        ...(actor ? { actor } : {}),
+        ...(redacted ? { redacted: true } : {}),
+      });
+    };
+    const refuse = async (call: ToolCall, reason: ToolRefusalReason, message: string) => {
+      await this.notifySubscribers("tool_use_refused", {
+        ...(call.id ? { id: call.id } : {}),
+        uid: call.uid!,
+        name: call.tool_name,
+        input: call.input_args,
+        reason,
+        message,
+        ...(actor ? { actor } : {}),
+      });
     };
 
     for (const [index, call] of this.toolCallStack.entries()) {
       startedAt = Date.now();
+      actor = undefined;
+      redacted = false;
       // The model's calls arrive with a uid. One built by hand may not have one yet.
       call.uid ??= await issueToolCallUid(this.toolCallIds, call);
       const tool = callable().find(
@@ -1530,14 +1969,22 @@ export class Executor {
         const near = available.filter(
           (n) => n.includes(call.tool_name) || call.tool_name.includes(n),
         );
+        const message =
+          `No tool called ${call.tool_name} exists.` +
+          (near.length ? ` Did you mean ${near.join(" or ")}?` : "") +
+          (available.length ? ` Available tools: ${available.join(", ")}.` : " No tools are registered.");
+        // It exists but this request was not given it: hidden or filtered
+        // out. The model is told only what it would be told of any unknown
+        // name; the host hears it was refused.
+        if (offeredNames && this.tools.some((t) => t.name.toLowerCase() == call.tool_name.toLowerCase())) {
+          actor = (await this.contextFor(call)).actor;
+          await refuse(call, "unavailable", message);
+        }
         toolResults.push({
           result: {
             status: "error",
             data: null,
-            message:
-              `No tool called ${call.tool_name} exists.` +
-              (near.length ? ` Did you mean ${near.join(" or ")}?` : "") +
-              (available.length ? ` Available tools: ${available.join(", ")}.` : " No tools are registered."),
+            message,
           },
           tool_name: call.tool_name,
           call_id: call.id,
@@ -1567,9 +2014,28 @@ export class Executor {
         continue;
       }
 
+      // One object for every check and attempt, so a retried run sees the same call.
+      const context = await this.contextFor(call);
+      actor = context.actor;
+
+      if (!deferral?.settling) {
+        const refusal = await this.accessRefusal(tool, call.input_args, context);
+        if (refusal) {
+          await refuse(call, "access", refusal);
+          toolResults.push({
+            tool_name: call.tool_name,
+            call_id: call.id,
+            call_uid: call.uid,
+            result: { status: "error", data: null, message: refusal },
+          });
+          await emitResult();
+          continue;
+        }
+      }
+
       let permitted: boolean;
       try {
-        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, toolCallContext(call));
+        permitted = deferral?.settling || await this.checkPermission(tool, call.input_args, handOver, context);
       } catch (error) {
         if (!isToolPermissionDeferred(error)) throw error;
         // Nothing past this call runs. The ones before it keep their results.
@@ -1578,13 +2044,15 @@ export class Executor {
         throw new TurnSuspended(error, toolResults, pending);
       }
       if (!permitted) {
+        const message = `Permission denied for tool "${call.tool_name}". The user has not granted permission to run this tool.`;
+        await refuse(call, "permission", message);
         toolResults.push({
           tool_name: call.tool_name,
           call_id: call.id,
           call_uid: call.uid,
           result: {
             status: "error",
-            message: `Permission denied for tool "${call.tool_name}". The user has not granted permission to run this tool.`,
+            message,
             data: null,
           },
         });
@@ -1665,10 +2133,9 @@ export class Executor {
         name: call.tool_name,
         input: validatedInput,
         waited_ms: Date.now() - startedAt,
+        ...(actor ? { actor } : {}),
       });
 
-      // One object for every attempt, so a retried run sees the same call.
-      const context = toolCallContext(call);
       let toolRunEffect = Effect.tryPromise({
         try: async () => {
           // Only check abort signal for abortable tools
@@ -1691,9 +2158,17 @@ export class Executor {
       let retriedEffect = Effect.retry(toolRunEffect, {
         times: this.MAX_RETRIES,
         // Allow retries for unAbortable tools even when signal is aborted
-        while: () => !signal?.aborted || !!tool.unAbortable,
+        // A refusal is the tool's answer, not a failure: asking again changes nothing.
+        while: (error) => !isToolCallRefused(error) && (!signal?.aborted || !!tool.unAbortable),
       })
       let toolResult = await Effect.runPromise(Effect.either(retriedEffect))
+      if (Either.isRight(toolResult)) await this.claimCreatedRecords(toolResult.right, context);
+      if (Either.isRight(toolResult) && tool.redact) {
+        toolResult = Either.right(await this.redactResult(tool, toolResult.right, validatedInput, context));
+        redacted = true;
+      } else if (Either.isLeft(toolResult) && isToolCallRefused(toolResult.left)) {
+        await refuse(call, "tool", toolResult.left.message);
+      }
 
       let wasAborted = false;
 
@@ -1719,6 +2194,18 @@ export class Executor {
             });
             emitResult();
             this.maybeCloseSubagentBracket(call, "error", "Subagent run aborted by the user.");
+            return;
+          }
+
+          if (isToolCallRefused(error)) {
+            toolResults.push({
+              tool_name: call.tool_name,
+              call_id: call.id,
+              call_uid: call.uid,
+              result: { status: "error", data: null, message: error.message },
+            });
+            emitResult();
+            this.maybeCloseSubagentBracket(call, "error", error.message);
             return;
           }
 
@@ -1890,23 +2377,57 @@ export class Observer {
     })
   }
 
+  /**
+   * Tokens consumed since the counters were last reset: every request's whole
+   * prompt and reply added up. This is what the conversation cost, not how
+   * full its context is; compaction reads {@link getContextTokens}.
+   */
   async getCurrentTokenConsumption() {
     const res = await this.store.getTokenCount() 
     return res
   }
 
-  async isCompactionImminent() {
-    const current_token_consumption = await this.getCurrentTokenConsumption()
+  /** How full the context was at the latest model request, in memory when the store doesn't keep it. */
+  private contextTokens: number | undefined;
 
-    if (current_token_consumption >= (this.CONTEXT_COMPACTION_LIMIT * this.ESCAPE_COMPACTION_THRESHOLD)/100) return true;
+  /**
+   * How many tokens the context held at the latest model request: its whole
+   * prompt and its reply. Undefined before the conversation's first request
+   * that reported usage.
+   */
+  async getContextTokens(): Promise<number | undefined> {
+    if (this.contextTokens === undefined && this.store.getContextTokens) this.contextTokens = await this.store.getContextTokens();
+    return this.contextTokens;
+  }
+
+  /**
+   * Notes how full the context was at a model request, from its usage. A
+   * request whose adapter reported no usage leaves the last reading as it was.
+   */
+  async recordContext(result: Pick<ModelPromptResult, "tokens_in" | "tokens_out" | "prompt_tokens">): Promise<void> {
+    const prompt = result.prompt_tokens ?? result.tokens_in ?? 0;
+    const tokens = prompt + (result.tokens_out ?? 0);
+    if (tokens <= 0) return;
+    await this.setContextTokens(tokens);
+  }
+
+  private async setContextTokens(tokens: number): Promise<void> {
+    this.contextTokens = tokens;
+    await this.store.setContextTokens?.(tokens);
+  }
+
+  async isCompactionImminent() {
+    const tokens = await this.getContextTokens() ?? 0;
+
+    if (tokens >= (this.CONTEXT_COMPACTION_LIMIT * this.ESCAPE_COMPACTION_THRESHOLD)/100) return true;
 
     return false;
   }
 
   async tryCompaction(current?: Message) {
-    const current_token_consumption = await this.getCurrentTokenConsumption();
+    const tokens = await this.getContextTokens() ?? 0;
 
-    if (current_token_consumption < this.CONTEXT_COMPACTION_LIMIT) return;
+    if (tokens < this.CONTEXT_COMPACTION_LIMIT) return;
 
     return this.runCompactionNow(current);
   }
@@ -1914,64 +2435,49 @@ export class Observer {
   /**
    * Summarise the conversation and continue from the summary. `current` is the
    * request being worked on when compaction runs partway through one. The
-   * model sees nothing from before the summary, so the summary carries that
-   * request word for word; otherwise only the summary's retelling of it is
-   * left, and the model can lose what it was asked.
+   * model sees nothing from before the summary, so the summary carries the
+   * person's request word for word, and the host's note too when the agent is
+   * working from one; otherwise only the summary's retelling of them is left,
+   * and the model can lose what it was asked.
    */
   async runCompactionNow(current?: Message) {
-    const current_token_consumption = await this.getCurrentTokenConsumption();
+    const current_token_consumption = await this.getContextTokens() ?? await this.getCurrentTokenConsumption();
 
     await this.notifySubscribers("compaction_start", {
       current_token_consumption
     })
 
     const history = await this.context.getMessages()
-
-    const compactionRequest: Message = {
-      sender: 'user',
-      text: this.COMPACTION_INSTRUCTIONS,
-      is_compaction_request: true
-    }
-
-    const combinedMessages = [...history, compactionRequest]
-
-    await this.store.resetCounters()
-
-    const result = await this.prompt.run(combinedMessages);
-
-
-    const summaryText = result.messages.filter((m)=> m.sender == "agent").map(m => m.text)?.join("\n") || "No summary was generated"
+    const written = await this.writeSummary(history)
+    const summaryText = written.text || fallbackSummary(await this.store.getMessages(), history)
 
     // Preserve pending inbox items across compaction
     const pendingInbox = (await this.context.getInboxItems()).filter(
       (item) => item.status === "pending"
     );
-    let inboxBlock = "";
+    const blocks = [compactionSummaryText(summaryText)];
     if (pendingInbox.length > 0) {
-      const lines = pendingInbox.map(
-        (item) => `- [${item.tag}] ${item.blocking ? "BLOCKING" : "non-blocking"}: ${item.request}`
-      );
-      inboxBlock =
-        `\n\n[Pending inbox items — being monitored by external services]\n` +
-        lines.join("\n") + "\n";
+      const items = pendingInbox.map((item) =>
+        frameworkBlock("item", item.request, { tag: item.tag, blocking: item.blocking ? "true" : "false" }));
+      blocks.push(frameworkBlock("inbox", items.join("\n"), { status: "pending", note: "Being monitored by external services" }));
     }
-
-    const request = current?.text.trim()
-      ? `\n\n[The request being worked on, word for word]\n${current.text}\n`
-      : "";
+    if (current) blocks.push(...await this.requestBlocks(current));
 
     const summaryMessage: Message = {
       sender: "user",
-      text: `[Conversation summary from compaction]\n\n${summaryText}${inboxBlock}${request}\n\n` +
-        `[End of summary - the conversation continues from here]`,
+      text: blocks.join("\n\n"),
       is_compaction: true
     }
 
+    await this.store.resetCounters()
     await this.context.appendMessages([summaryMessage])
     await this.store.addTokens({
       tokens_in: 0,
-      tokens_out: result.tokens_out
+      tokens_out: written.result.tokens_out
     })
+    // Until the next request measures it, the context is about the summary's size.
+    await this.setContextTokens(Math.max(1, Math.ceil(summaryMessage.text.length / 4)))
+    const result = written.result
     
     await this.notifySubscribers("compaction_end", {
       current_token_consumption: result.tokens_out,
@@ -1993,6 +2499,134 @@ export class Observer {
     })
     
   }
+
+  /**
+   * Asks the model for the summary. A summary cut off at the output limit is
+   * continued, and an empty one (a reasoning model can spend the whole limit
+   * thinking) is asked for again, briefly. A declined one is not: the answer
+   * would be the same, and its text is no summary. Returns the text, empty
+   * when no attempt wrote one, and the usage of every request added up.
+   */
+  private async writeSummary(history: Array<Message>): Promise<{ text: string; result: ModelPromptResult }> {
+    const request: Message = { sender: "user", text: this.COMPACTION_INSTRUCTIONS, is_compaction_request: true };
+    const parts: string[] = [];
+    let total: ModelPromptResult = { messages: [], tokens_in: 0, tokens_out: 0 };
+    let messages: Array<Message> = [...history, request];
+    for (let attempt = 0; attempt < SUMMARY_ATTEMPTS; attempt++) {
+      const result = await this.prompt.run(messages);
+      total = addUsage(total, result);
+      if (isDeclinedStop(result.stop_reason)) break;
+      const text = result.messages.filter((m) => m.sender == "agent").map((m) => m.text).join("\n").trim();
+      if (text) parts.push(text);
+      const cut = outputLimitReached(result);
+      if (text && !cut) break;
+      messages = [
+        ...history,
+        request,
+        ...(parts.length ? [{ sender: "agent" as const, text: parts.join("\n") }] : []),
+        {
+          sender: "user",
+          is_compaction_request: true,
+          text: parts.length
+            ? "Your summary stopped at the output limit. Continue it from exactly where it stopped, without repeating anything."
+            : "No summary came back. Write the summary now, as plain text, and keep it brief: what the work is, what is done, what is left.",
+        },
+      ];
+    }
+    return { text: parts.join("\n"), result: total };
+  }
+
+  /**
+   * The request being worked on, word for word, for a summary. When `current`
+   * is a note the host sent the agent back with, the person's own latest
+   * request goes first: it may sit before the last compaction, outside the
+   * history the model sees.
+   */
+  private async requestBlocks(current: Message): Promise<string[]> {
+    const note = current.framework_context === "host" && current.text.trim() ? current : undefined;
+    const person = note ? latestTrigger(await this.store.getMessages()) : current;
+    const blocks: string[] = [];
+    if (person?.text.trim()) blocks.push(frameworkBlock("request", person.text, { note: "The request being worked on, word for word" }));
+    if (note) blocks.push(frameworkBlock("host-note", note.text, { note: "The note the agent was sent back to work with, word for word" }));
+    return blocks;
+  }
+}
+
+/** How many times compaction asks for a summary before it writes one of its own. */
+const SUMMARY_ATTEMPTS = 3;
+
+/** Two requests' usage, added up. */
+function addUsage(a: ModelPromptResult, b: ModelPromptResult): ModelPromptResult {
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  const cacheRead = sum(a.cache_read_input_tokens, b.cache_read_input_tokens);
+  const cacheWrite = sum(a.cache_creation_input_tokens, b.cache_creation_input_tokens);
+  return {
+    messages: b.messages,
+    tokens_in: a.tokens_in + (b.tokens_in ?? 0),
+    tokens_out: a.tokens_out + (b.tokens_out ?? 0),
+    ...(cacheRead !== undefined ? { cache_read_input_tokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cache_creation_input_tokens: cacheWrite } : {}),
+  };
+}
+
+/**
+ * Text Glove writes into the conversation itself, as an XML element, so the
+ * model can tell it from anything a person wrote: `<tag a="1">\nbody\n</tag>`.
+ * Attribute values are escaped; the body is kept as written.
+ */
+export function frameworkBlock(tag: string, body: string, attributes: Readonly<Record<string, string | number | undefined>> = {}): string {
+  return `${frameworkTag(tag, attributes)}\n${body}\n</${tag}>`;
+}
+
+/** The opening tag of a {@link frameworkBlock}, for content that holds media between the tags. */
+export function frameworkTag(tag: string, attributes: Readonly<Record<string, string | number | undefined>> = {}): string {
+  const attrs = Object.entries(attributes)
+    .filter((entry): entry is [string, string | number] => entry[1] !== undefined)
+    .map(([key, value]) => ` ${key}="${String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`)
+    .join("");
+  return `<${tag}${attrs}>`;
+}
+
+/** A compaction summary as the model reads it. */
+export function compactionSummaryText(summary: string): string {
+  return frameworkBlock("conversation-summary", summary, { note: "Earlier work in this conversation, summarised. The conversation continues from here." });
+}
+
+/** Inbox items that came back, as the agent is told of them. */
+export function resolvedInboxText(items: ReadonlyArray<InboxItem>): string {
+  return frameworkBlock("inbox", items.map((item) =>
+    frameworkBlock("item", `Request: ${item.request}\nResponse: ${item.response ?? ""}`, { tag: item.tag, resolved_at: item.resolved_at ?? undefined })
+  ).join("\n"), { status: "resolved", count: items.length });
+}
+
+/** Blocking inbox items still out, as the agent is reminded of them. */
+export function pendingBlockingInboxText(items: ReadonlyArray<InboxItem>): string {
+  return frameworkBlock("inbox", items.map((item) =>
+    frameworkBlock("item", item.request, { tag: item.tag, posted: item.created_at })
+  ).join("\n"), { status: "pending", blocking: items.length, note: "You cannot proceed with actions that depend on these results" });
+}
+
+/** Characters kept of each of the person's requests in a summary Glove writes itself. */
+const FALLBACK_REQUEST_CHARS = 2_000;
+/** How many of the person's latest requests that summary keeps. */
+const FALLBACK_REQUESTS = 10;
+
+/**
+ * The summary when the model wrote none: the person's latest requests and the
+ * agent's last words before compaction. Much is lost, but not what was asked.
+ */
+function fallbackSummary(stored: ReadonlyArray<Message>, history: ReadonlyArray<Message>): string {
+  const clip = (text: string) => (text.length > FALLBACK_REQUEST_CHARS ? `${text.slice(0, FALLBACK_REQUEST_CHARS)}…` : text);
+  const requests = stored
+    .filter((m) => m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request && m.text.trim())
+    .slice(-FALLBACK_REQUESTS)
+    .map((m) => `- ${clip(m.text.trim())}`);
+  const said = [...history].reverse().find((m) => m.sender === "agent" && m.text.trim())?.text.trim();
+  return [
+    "The summary could not be written, so this is what Glove kept: read the files again for anything else.",
+    ...(requests.length ? ["", "The person's latest requests, oldest first:", ...requests] : []),
+    ...(said ? ["", "What the agent last said:", clip(said)] : []),
+  ].join("\n");
 }
 
 /**
@@ -2107,6 +2741,66 @@ function latestTrigger(messages: ReadonlyArray<Message>): Message | undefined {
     m.sender === "user" && !m.tool_results?.length && !m.framework_context && !m.is_compaction && !m.is_compaction_request);
 }
 
+/** A reply with no text and no tool calls, including one with no message at all. */
+function isEmptyReply(messages: ReadonlyArray<Message>): boolean {
+  return !messages.some((m) => m.sender === "agent" && !isBlankAgentMessage(m));
+}
+
+/**
+ * A declined reply as the turn keeps it: without its tool calls, which must
+ * not run (Anthropic can refuse after a complete one), and without the text
+ * written before the refusal, which is incomplete and would go back to a
+ * model that declined it. A Bedrock guardrail's text stays: it is the message
+ * the guardrail puts in the reply's place.
+ */
+function declinedReply(result: ModelPromptResult): ModelPromptResult {
+  const replaced = result.stop_reason?.toLowerCase() === "guardrail_intervened";
+  const text = replaced ? result.messages.filter((m) => m.sender === "agent").map((m) => m.text).join("") : "";
+  return { ...result, messages: [{ sender: "agent", text }] };
+}
+
+const CONTINUATION_NOTES = {
+  cut: "Your last reply stopped at the output token limit before it was finished. Continue it from exactly where it stopped, without repeating what you already wrote. " +
+    "Keep each reply well under the limit: put long content such as files, documents or code into files through your tools, in parts, instead of writing it out in a reply.",
+  cutBeforeText: "Your last reply reached the output token limit before any of its text was written, so nothing of it was kept. Reply again, more briefly. " +
+    "Put long content such as files, documents or code into files through your tools, in parts, instead of writing it out in a reply.",
+  empty: "Your last reply was empty: it had no text and no tool calls. Reply again: answer, or call a tool.",
+};
+
+/**
+ * The note that sends the model back after an incomplete reply. It is
+ * framework input in the events envelope (`source="glove"`), so a UI does
+ * not show it as something the person typed.
+ */
+function continuationNote(reason: "output_limit" | "empty", kept: boolean): Message {
+  const content = reason === "empty" ? CONTINUATION_NOTES.empty : kept ? CONTINUATION_NOTES.cut : CONTINUATION_NOTES.cutBeforeText;
+  return defaultEventFormatter([{
+    id: `glove-${reason}-${newRequestId()}`,
+    source: "glove",
+    kind: reason === "empty" ? "empty_reply" : "output_limit",
+    content,
+    receivedAt: new Date().toISOString(),
+  }], "loop");
+}
+
+/**
+ * The turn's result when its reply came in parts (cut off, then
+ * continued): the last reply's text with the earlier parts before it, so a
+ * host that reads the final message gets the whole answer. History keeps
+ * each part as its own message.
+ */
+function joinReply(parts: ReadonlyArray<string>, result: ModelPromptResult): ModelPromptResult {
+  if (!parts.length) return result;
+  const head = parts.join("");
+  const messages = [...result.messages];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].sender !== "agent") continue;
+    messages[i] = { ...messages[i], text: head + (messages[i].text ?? "") };
+    return { ...result, messages };
+  }
+  return { ...result, messages: [...messages, { sender: "agent", text: head }] };
+}
+
 function insertBeforeTrigger(messages: Array<Message>, trigger: Message | undefined, frozen: Array<Message>): Array<Message> {
   let index = -1;
   for (let i = messages.length - 1; trigger && i >= 0; i--) {
@@ -2125,6 +2819,12 @@ export class Agent {
   prompt_machine: PromptMachine;
   /** Calls to `deferred` tools the current turn has queued, in call order. */
   private deferredCalls: Array<ToolCall> = [];
+  /**
+   * The most times one request sends the model back after a reply that
+   * stopped at the output token limit or was empty. 0 ends the turn with
+   * such a reply, as before.
+   */
+  maxContinuations: number = 2;
 
   constructor(
     store: StoreAdapter,
@@ -2301,11 +3001,17 @@ export class Agent {
     // Per-request turn counter to prevent runaway loops.
     // The observer's session-level counter is still incremented for stats.
     let requestTurns = 0;
+    // Times this request sent the model back after an incomplete reply, and
+    // the text of the cut-off replies the next one continues.
+    let continuations = 0;
+    let parts: string[] = [];
 
     while (true) {
       if (signal?.aborted) throw new AbortError();
       // The tools this step's model call was offered; its calls may use only these.
       let offered: ToolSelection | undefined;
+      // The call a reply was cut off in: it does not run.
+      let cutOff: ToolCall | undefined;
 
       if (!toolsFirst) {
         let messages = await this.context.getMessages();
@@ -2341,7 +3047,14 @@ export class Agent {
 
         if (signal?.aborted) throw new AbortError();
 
+        // How full the context is: this request's whole prompt and its reply.
+        await this.observer.recordContext(results)
         let should_compact = await this.observer.isCompactionImminent()
+
+        // The model or a safety filter declined: the turn ends here.
+        const declined = isDeclinedStop(results.stop_reason);
+        const declinedCalls = declined ? results.messages.flatMap((m) => m.tool_calls ?? []) : [];
+        if (declined) results = declinedReply(results);
 
         const messages_with_tool_calls = results.messages.filter(
           (m) => (m.tool_calls?.length ?? 0) > 0,
@@ -2349,11 +3062,29 @@ export class Agent {
 
         const has_tool_calls = messages_with_tool_calls.length != 0 
 
+        // A reply that stopped at the output token limit is incomplete. With
+        // tool calls, the last one is where it stopped: its input may be cut
+        // short even when it parses (some SDKs parse partial JSON).
+        const limited = outputLimitReached(results);
+        cutOff = limited ? messages_with_tool_calls.at(-1)?.tool_calls?.at(-1) : undefined;
+        // Unparsed JSON would go back to the provider as the call's input, and some reject it.
+        if (cutOff && typeof cutOff.input_args === "string") cutOff.input_args = {};
+        const incomplete = declined ? "declined" as const
+          : has_tool_calls ? undefined
+          : limited ? "output_limit" as const
+          : isEmptyReply(results.messages) ? "empty" as const : undefined;
+        // Not after a declined reply: asking the same again usually gets the same answer.
+        const continuing = incomplete !== undefined && incomplete !== "declined" && continuations < Math.max(0, this.maxContinuations);
+        // A blank assistant message gives the model nothing to go on from, and
+        // Anthropic and Bedrock reject one in a later request, also when the
+        // turn ends with it.
+        const saved = results.messages.filter((m) => !isBlankAgentMessage(m));
+
         if (should_compact && has_tool_calls) {
           // so that model results with tool calls are fully resolved, and the model has the full information to make decisions
           await this.observer.runCompactionNow(trigger)
         }
-        await this.context.appendMessages(results.messages);
+        if (saved.length) await this.context.appendMessages(saved);
         await this.observer.addTokensConsumed({
           tokens_in: results.tokens_in ?? 0,
           tokens_out: results.tokens_out ?? 0,
@@ -2367,15 +3098,45 @@ export class Agent {
         await this.observer.turnComplete();
         requestTurns++;
 
-      
-
         if (messages_with_tool_calls.length == 0) {
-          return results;
+          if (incomplete) {
+            await this.observer.notifySubscribers("model_response_incomplete", {
+              ...(results.request_id ? { request_id: results.request_id } : {}),
+              reason: incomplete,
+              continued: continuing,
+              ...(results.stop_reason ? { stop_reason: results.stop_reason } : {}),
+            });
+          }
+          // Subscribers were told of these calls while the reply streamed.
+          for (const call of declinedCalls) {
+            await this.answerUnrunCall(call, `This call to ${call.tool_name} did not run: the reply that made it was declined (${results.stop_reason}).`);
+          }
+          if (continuing) {
+            // Send the model back with a note that says what happened. It is
+            // saved, so the conversation keeps alternating roles.
+            continuations++;
+            const kept = saved.filter((m) => m.sender === "agent").map((m) => m.text).join("");
+            if (kept) parts.push(kept);
+            await this.context.appendMessages([continuationNote(incomplete, Boolean(kept))]);
+            continue;
+          }
+          return joinReply(parts, results);
         }
+        // A tool step ends a run of cut-off replies: the answer comes after it.
+        parts = [];
 
+        if (cutOff) {
+          await this.observer.notifySubscribers("model_response_incomplete", {
+            ...(results.request_id ? { request_id: results.request_id } : {}),
+            reason: "output_limit",
+            continued: true,
+            ...(cutOff.uid ? { call_uid: cutOff.uid } : {}),
+            ...(results.stop_reason ? { stop_reason: results.stop_reason } : {}),
+          });
+        }
         for (const message of messages_with_tool_calls) {
           for (const tool_call of message.tool_calls ?? []) {
-            this.executor.addToolCallToStack(tool_call);
+            if (tool_call !== cutOff) this.executor.addToolCallToStack(tool_call);
           }
         }
       }
@@ -2383,15 +3144,24 @@ export class Agent {
       // A resumed turn made no model call here: select against history as it stands.
       offered ??= await this.selectTools(await this.context.getMessages(), signal);
 
+      // Answered at once, so a turn that suspends below does not leave it to be run on resume.
+      const cutOffResults = cutOff ? [await this.answerUnrunCall(cutOff,
+        `This call to ${cutOff.tool_name} was cut off at the output token limit before its input was complete, so it did not run. ` +
+          "Send large content in smaller parts: split it over several calls (for example, write a file in sections or append to it), each well under the limit.",
+      )] : [];
       let tool_results: Array<ToolResult>;
       try {
-        tool_results = await this.executor.executeToolStack(handOver, signal, offered.tools.map((tool) => tool.name), offered.context, {
-          queue: (call) => { this.deferredCalls.push(call); },
-        });
+        tool_results = [
+          ...await this.executor.executeToolStack(handOver, signal, offered.tools.map((tool) => tool.name), offered.context, {
+            queue: (call) => { this.deferredCalls.push(call); },
+          }),
+          ...cutOffResults,
+        ];
       } catch (error) {
         // The calls that ran before the deferred one keep their results in history.
-        if (isTurnSuspended(error) && error.completed.length) {
-          await this.context.appendMessages([{ sender: "user", text: "tool results", tool_results: [...error.completed] }]);
+        const completed = isTurnSuspended(error) ? [...error.completed, ...cutOffResults] : [];
+        if (completed.length) {
+          await this.context.appendMessages([{ sender: "user", text: "tool results", tool_results: completed }]);
         }
         throw error;
       }
@@ -2422,6 +3192,32 @@ export class Agent {
     }
   }
 
+  /**
+   * The result of a call that never runs: the one a reply was cut off in,
+   * whose input may be incomplete even when it parsed, or one in a declined
+   * reply. Reported to subscribers like any other result.
+   */
+  private async answerUnrunCall(call: ToolCall, message: string): Promise<ToolResult> {
+    const result: ToolResult = {
+      tool_name: call.tool_name,
+      call_id: call.id,
+      call_uid: call.uid,
+      result: { status: "error", data: null, message },
+      duration_ms: 0,
+    };
+    const actor = call.uid === undefined ? undefined : await resolveToolCallActor(this.executor.actor, {
+      tool_name: call.tool_name,
+      input_args: call.input_args,
+      uid: call.uid,
+      ...(call.id !== undefined ? { id: call.id } : {}),
+    });
+    await this.executor.notifySubscribers("tool_use_result", {
+      ...result, id: result.call_id, uid: result.call_uid, name: result.tool_name,
+      ...(actor ? { actor } : {}),
+    });
+    return result;
+  }
+
   private async injectResolvedInboxItems(phase: "request" | "loop"): Promise<boolean> {
     const resolved = await this.context.getResolvedInboxItems();
     if (resolved.length === 0) return false;
@@ -2429,10 +3225,7 @@ export class Agent {
     const inboxMessage: Message = {
       sender: "user",
       framework_context: "inbox",
-      text: `[Inbox: ${resolved.length} item(s) resolved]\n` +
-        resolved.map((item) =>
-          `- [${item.tag}] Request: "${item.request}" -> Response: "${item.response}" (resolved ${item.resolved_at})`
-        ).join("\n"),
+      text: resolvedInboxText(resolved),
     };
 
     await this.context.appendMessages([inboxMessage]);
@@ -2460,11 +3253,7 @@ export class Agent {
       sender: "user",
       framework_context: "inbox",
       transient: true,
-      text: `[Inbox: ${pendingBlocking.length} blocking item(s) still pending — ` +
-        `you cannot proceed with actions that depend on these results]\n` +
-        pendingBlocking.map((item) =>
-          `- [${item.tag}] ${item.request} (posted ${item.created_at})`
-        ).join("\n"),
+      text: pendingBlockingInboxText(pendingBlocking),
     };
   }
 }

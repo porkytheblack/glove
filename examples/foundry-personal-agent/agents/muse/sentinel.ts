@@ -8,10 +8,11 @@ import { claudeModel, hasModelKey } from "../../lib/claude.js";
 import whatsapp from "./transmissions/whatsapp.transmission.js";
 
 /**
- * The Sentinel. Nothing Muse's browser sends leaves unless the Sentinel lets
- * it: glove-execution/kuiper calls `guard` for every request the browser
- * makes while Muse is connected (pages, form posts, a page's own fetches,
- * WebSockets), outside the page and outside Muse's model, before it leaves.
+ * The Sentinel. Nothing Muse's browser sends over HTTP leaves unless the
+ * Sentinel lets it: glove-execution/kuiper calls `guard` for every request the
+ * browser makes while Muse is connected (pages, redirects, form posts, a
+ * page's own fetches), and for its pages' WebSockets, outside the page and
+ * outside Muse's model, before it leaves.
  *
  * It is kept apart from Muse on purpose. It never sees Muse's conversation,
  * its reasoning or the pages it read, so a page that tells Muse what to do

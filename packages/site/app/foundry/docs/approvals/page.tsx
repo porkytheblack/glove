@@ -246,7 +246,7 @@ curl -s -X POST http://127.0.0.1:4141/v1/approvals/APPROVAL_ID \\
   },
 });`} />
       <ol>
-        <li><strong>The run waits</strong> <code>waitMs</code>. A decision in that time works as above.</li>
+        <li><strong>The run waits</strong> <code>waitMs</code>. A decision in that time works as above. The wait also ends shortly before the run&apos;s own time limit (<code>runTimeoutMs</code>), so a run close to it suspends instead of timing out.</li>
         <li><strong>The run suspends.</strong> The turn stops at the waiting call. Calls the model made before it in the same step keep their results; no result is recorded for the waiting call or any after it. The run ends with <code>status: &quot;suspended&quot;</code> and <code>{'suspension: { kind: "approval", approvalId, toolName }'}</code>, and the conversation is free for new messages.</li>
         <li><strong>The approval waits</strong> until it is decided or <code>expiresAfterMs</code> passes. A restart changes nothing.</li>
         <li><strong>The decision resumes it.</strong> Foundry hands the decision to the conversation as a durable event, and the run that takes it carries on from the waiting call: approved, the call runs and its real result is saved; denied, it is refused. Then the turn continues as if it had never stopped. The approval records <code>resumedAt</code> and <code>resumeRunId</code>.</li>
@@ -335,6 +335,25 @@ setInterval(async () => {
         the client. If the inbox runs on another machine, Foundry must be reachable there — and a
         non-loopback Foundry requires <code>requestAuthorization</code>, so pass{" "}
         <code>authorization</code> to <code>createFoundryClient</code>.
+      </p>
+
+      <h2 id="reports">When a run acts on a child&apos;s report</h2>
+      <p>
+        A saved decision (a standing grant) normally lets a tool run without asking again. A
+        report from a <a href="/foundry/docs/multiplayer">child instance</a> changes that. A
+        report carries the words of someone outside the owner&apos;s trust boundary, so it can
+        inform the parent but never authorize anything:
+      </p>
+      <ul>
+        <li>A parent run that has pending reports in front of it runs with authority <code>{"{ kind: \"report\" }"}</code>. Every saved <code>granted</code> decision reads as unset for that run, so each call that needs permission creates a new approval for the owner, whatever they granted before. Saved <code>denied</code> decisions still deny. The owner&apos;s answer to that approval is a decision made for this run, so the resumed run carries the call out.</li>
+        <li>Once the owner resolves or dismisses the reports (<code>runtime.updateSharedInbox</code>, or <code>PATCH /api/workspaces/:id/inbox/:item</code>), the standing grants apply again.</li>
+        <li>A child itself never asks. A call of a child that needs permission and has no saved decision is denied, not put to anyone, and the refusal is reported to the parent (reason <code>permission</code>) instead of being put to the person the child talks with. <code>listApprovals</code> stays empty for children.</li>
+      </ul>
+      <p>
+        This keeps one rule simple: only the owner, in a conversation of their own, approves
+        what their agent does for someone else. Raising a child&apos;s grants is an edit to its
+        data (<code>runtime.setChildAccess</code> or <code>client.setChildAccess</code>), not an
+        approval.
       </p>
 
       <h2 id="programmatic-tools">Programmatic tools cannot bypass approvals</h2>

@@ -353,14 +353,32 @@ agent.addContextProvider(() => GUIDANCE[user.stage]);`}
 const wants = { onboarding: 0, setup: 0, everyday: 1, power: 3 };
 const allows = { free: 0, pro: 1, max: 2, ultra: 3 };
 
-new Glove({
+// The REPL is for power users on max and above. mountJs's include/filter only
+// scope the functions inside the REPL, so hide the REPL's own tools here.
+const canRunCode = () => user.stage === "power" && allows[user.plan] >= 2;
+const REPL_TOOLS = new Set([jsToolName(), "search_functions", "list_servers", "list_functions", "describe_function"]);
+
+const glove = new Glove({
   model: () => TIERS[Math.min(wants[user.stage], allows[user.plan])],
   compaction_config: () => ({ compaction_instructions, compaction_context_limit: budget[user.plan] }),
   systemPrompt,
-});
+})
+  .filterTools((tools) => (canRunCode() ? tools : tools.filter((tool) => !REPL_TOOLS.has(tool.name))))
+  .build();
 
-mountJs(glove, { session, include: () => user.stage === "power" && allows[user.plan] >= 2 });`}
+mountJs(glove, { session }); // execute_js + discovery tools, offered only when canRunCode()`}
       />
+
+      <p>
+        The gate is a <code>filterTools</code> filter, not <code>mountJs</code>&apos;s <code>include</code>: on a
+        REPL mount, <code>include</code> and <code>filter</code> choose the <em>functions</em> in the REPL&apos;s
+        scope (see <a href="#the-repl">The REPL&apos;s scope</a>), and <code>execute_js</code> stays offered. The
+        filter is asked before every model request, so a user who reaches the power stage mid-turn gets the REPL
+        on the next request. <code>jsToolName(frame)</code> from <code>glove-js</code> names the eval tool for the
+        frame you mount (<code>execute_js</code> by default). <code>mountJs</code> also puts its preamble in the
+        system prompt; pass <code>prime: false</code> if the prompt should not mention a tool the user may not
+        have.
+      </p>
 
       <p>
         Goals and forms are a good source for the stage: a <Link href="/docs/goals">goal</Link> hook can record

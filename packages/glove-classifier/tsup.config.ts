@@ -16,6 +16,7 @@ export default defineConfig({
     "src/browser.ts",
     "src/env.ts",
     "src/foundry.ts",
+    "src/approvals.ts",
   ],
   format: ["esm"],
   dts: true,

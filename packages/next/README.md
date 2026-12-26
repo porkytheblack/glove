@@ -18,9 +18,9 @@ import { createChatHandler } from "glove-next";
 
 export const POST = createChatHandler({
   provider: "anthropic",           // openai | anthropic | openrouter | gemini | minimax | kimi | glm
-  model: "claude-sonnet-4-20250514", // optional — uses provider default
+  model: "claude-sonnet-5-6",      // optional — uses provider default
   apiKey: process.env.ANTHROPIC_API_KEY, // optional — defaults to env var
-  maxTokens: 4096,
+  maxTokens: 16000,                // optional — uses provider default
 });
 ```
 
@@ -43,23 +43,28 @@ Each SSE line contains a `RemoteStreamEvent`:
 type RemoteStreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "done"; message: Message; tokens_in: number; tokens_out: number };
+  | { type: "done"; message: Message; tokens_in: number; tokens_out: number; stop_reason?: string };
 ```
+
+`stop_reason` is the provider's own word for why the reply ended. With it the agent in the browser continues a reply that was cut off at `maxTokens`, and ends the turn when the model declined.
 
 ## Supported providers
 
 | Provider | Env Variable | Default Model |
 |----------|-------------|---------------|
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
-| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4` |
-| `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-6` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.6` |
+| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-5.6` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.6-flash` |
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` |
+| `mimo` | `MIMO_API_KEY` | `mimo-v2.5` |
 | `ollama` | _(none)_ | _(user-specified)_ |
 | `lmstudio` | _(none)_ | _(user-specified)_ |
-| `bedrock` | `AWS_ACCESS_KEY_ID` | `anthropic.claude-3-5-sonnet-20241022-v2:0` |
+
+Amazon Bedrock needs the AWS SDK, which this handler doesn't use, so `provider: "bedrock"` throws. Run the agent on your server with glove-core's `BedrockAdapter` instead.
 
 ## Pair with glove-react
 

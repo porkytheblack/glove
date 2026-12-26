@@ -517,7 +517,7 @@ export const primitives: Primitive[] = [
     part: "workspace",
     api: "mountBrowser(glove, { adapter })",
     pkg: "glove-execution",
-    gives: "execute_browser: the model scripts observe, act and verify in one call, and screenshots arrive as images. Backends for Station (glove-execution/station) and Kuiper (glove-execution/kuiper).",
+    gives: "execute_browser: the model scripts observe, act and verify in one call, and screenshots arrive as images. Backends for Station (glove-execution/station), Kuiper (glove-execution/kuiper) and any other Chrome (glove-execution/cdp).",
     insteadOf: "Playwright wrapped in click/type/screenshot tools",
     href: "/docs/execution",
   },

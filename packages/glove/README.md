@@ -21,7 +21,7 @@ import { z } from "zod";
 
 const model = createAdapter({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   stream: true, // default
 });
 
@@ -98,16 +98,17 @@ const model = createAdapter({
 | Provider | Env Variable | Default Model |
 |----------|-------------|---------------|
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
-| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4` |
-| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-4` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-6` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.6` |
+| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-5.6` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-3.6-flash` |
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` |
+| `mimo` | `MIMO_API_KEY` | `mimo-v2.5` |
 | `ollama` | _(none)_ | _(user-specified)_ |
 | `lmstudio` | _(none)_ | _(user-specified)_ |
-| `bedrock` | `AWS_ACCESS_KEY_ID` | `anthropic.claude-3-5-sonnet-20241022-v2:0` |
+| `bedrock` | `AWS_ACCESS_KEY_ID` | `global.anthropic.claude-sonnet-5-6` |
 
 ### Browser-safe imports
 
@@ -163,9 +164,9 @@ manual registration.
 The core defines four pluggable adapter interfaces:
 
 - **`ModelAdapter`** — LLM provider (`prompt`, `setSystemPrompt`)
-- **`StoreAdapter`** — Persistence layer (`getMessages`, `appendMessages`, `getTokenCount`, `resetCounters`, etc.). Full message history is preserved across compaction — `resetCounters()` resets token and turn counts without deleting messages.
+- **`StoreAdapter`** — Persistence layer (`getMessages`, `appendMessages`, `getTokenCount`, `resetCounters`, etc.). Full message history is preserved across compaction — `resetCounters()` resets token and turn counts without deleting messages. Compaction runs when the context nears its limit: the latest request's prompt and reply, kept by stores that implement the optional `getContextTokens` / `setContextTokens`.
 - **`DisplayManagerAdapter`** — UI slot management (`pushAndWait`, `pushAndForget`, `subscribe`)
-- **`SubscriberAdapter`** — Typed event observer. The `record` method is generic over a `SubscriberEvent` discriminated union (`turn_start`, `turn_end`, `text_delta`, `tool_use`, `tool_use_start`, `tool_use_result`, `model_response`, `model_response_complete`, `compaction_start`, `compaction_end`, and more). Streamed events carry the `request_id` of the model request they came from. A subscriber that sets `modelRequests: true` also gets `model_request` (the system prompt, messages and tools a model call is sent) and `model_request_end` (its outcome, response and tokens), for tracing what a model saw at each step.
+- **`SubscriberAdapter`** — Typed event observer. The `record` method is generic over a `SubscriberEvent` discriminated union (`turn_start`, `turn_end`, `text_delta`, `tool_use`, `tool_use_start`, `tool_use_result`, `model_response`, `model_response_complete`, `compaction_start`, `compaction_end`, and more). Streamed events carry the `request_id` of the model request they came from. A subscriber that sets `modelRequests: true` also gets `model_request` (the system prompt, messages and tools a model call is sent) and `model_request_end` (its outcome, response and tokens), for tracing what a model saw at each step. A model request that fails on a transient error (a dropped connection or stream, HTTP 408, 429 or 5xx) is sent again, twice by default (`modelRetries`); before each retry every subscriber gets `model_request_retry`, naming the failed attempt's `request_id` and the text and tool calls it streamed, which a UI that adds up `text_delta` drops. A reply that stops at the output token limit, or is empty, is sent back to the model with a framework note (at most twice per request, `maxContinuations`), and subscribers get `model_response_incomplete`. When the model or a safety filter declines a request, the turn ends at once with that event (`reason: "declined"`).
 
 ## Documentation
 

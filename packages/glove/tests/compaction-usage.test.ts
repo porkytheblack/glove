@@ -102,7 +102,7 @@ describe("Compaction partway through a request", () => {
     const [summary, ...rest] = seen[1]!;
     assert.ok(summary?.is_compaction, "the model sees the summary first");
     assert.match(summary.text, /Rosa has dinner with Leo on Friday\./);
-    assert.ok(summary.text.includes(`[The request being worked on, word for word]\n${request}`));
+    assert.ok(summary.text.includes(`<request note="The request being worked on, word for word">\n${request}\n</request>`));
     assert.ok(rest.some((message) => message.tool_results?.length), "then the tool call and its result");
     // The request is stored once; the copy lives in the summary, which displays skip.
     assert.equal((await store.getMessages()).filter((message) => message.text === request).length, 1);
@@ -115,6 +115,6 @@ describe("Compaction partway through a request", () => {
     const context = new Context(store);
     await new Observer(store, context, new PromptMachine(model, context, "system"), "Summarize").runCompactionNow();
     const [summary] = await context.getMessages();
-    assert.equal(summary?.text, "[Conversation summary from compaction]\n\nSummary\n\n[End of summary - the conversation continues from here]");
+    assert.equal(summary?.text, '<conversation-summary note="Earlier work in this conversation, summarised. The conversation continues from here.">\nSummary\n</conversation-summary>');
   });
 });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PostTitle } from "@/components/blog-post-header";
 import { sortedPosts, formatDate } from "@/lib/blog";
 
 const description =
@@ -46,7 +47,9 @@ export default function BlogIndexPage() {
               <span className="blog-dot" />
               <span>{post.readingTime} min read</span>
             </div>
-            <h2>{post.title}</h2>
+            <h2>
+              <PostTitle post={post} />
+            </h2>
             <p>{post.summary}</p>
             <div className="blog-tags">
               {post.tags.map((tag) => (

@@ -109,8 +109,8 @@ export default function NextPage() {
 
 export const POST = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
-  maxTokens: 4096,
+  model: "claude-sonnet-5-6",
+  maxTokens: 16000,
 });`}
         language="typescript"
       />
@@ -141,12 +141,12 @@ export const POST = createChatHandler({
           [
             "provider",
             "string",
-            'The provider ID. Required. One of: "openai", "anthropic", "openrouter", "vercel", "gemini", "minimax", "kimi", "glm", "mimo", "ollama", "lmstudio", "bedrock".',
+            'The provider ID. Required. One of: "openai", "anthropic", "openrouter", "vercel", "gemini", "minimax", "kimi", "glm", "mimo", "ollama", "lmstudio".',
           ],
           [
             "model?",
             "string",
-            "The model name to use. Defaults to the provider's default model (e.g., \"gpt-4o\" for openai, \"claude-sonnet-4-20250514\" for anthropic).",
+            "The model name to use. Defaults to the provider's default model (e.g., \"gpt-4.1\" for openai, \"claude-sonnet-5-6\" for anthropic).",
           ],
           [
             "apiKey?",
@@ -178,6 +178,11 @@ export const POST = createChatHandler({
             "boolean",
             "When true, wrap reasoning in <think>…</think> and stream alongside the visible text. Defaults to false — the trace stays on Message.reasoning_content and isn't streamed to the client. Honoured by the OpenAI-compat and MiMo handlers; the Anthropic handler ignores it.",
           ],
+          [
+            "cache?",
+            'boolean | { ttl?: "5m" | "1h" }',
+            "Prompt caching. Off by default. Pass true to enable with defaults or an object to set the cache lifetime (ttl, default \"5m\"). The Anthropic handler places cache_control breakpoints on the tool + system prefix and the latest turn, and honours ttl. On openrouter and vercel the OpenAI-compat handler forwards cache_control breakpoints to the upstream model. Other OpenAI-compatible providers cache automatically, so enabling it changes nothing in the request; cached token counts are still reported either way.",
+          ],
         ]}
       />
 
@@ -187,26 +192,28 @@ export const POST = createChatHandler({
       <h2 id="supported-providers">Supported Providers</h2>
 
       <p>
-        Any provider registered in <code>glove-core</code> can be used. Each
-        provider maps to an SDK format (either OpenAI-compatible or
+        Any provider registered in <code>glove-core</code> that has an HTTP API
+        can be used. Each maps to an SDK format (either OpenAI-compatible or
         Anthropic-compatible), which determines which SDK is loaded at runtime.
+        Amazon Bedrock needs the AWS SDK, so <code>provider: &quot;bedrock&quot;</code>{" "}
+        throws: run the agent on your server with glove-core&apos;s{" "}
+        <code>BedrockAdapter</code> instead.
       </p>
 
       <PropTable
         headers={["Provider", "SDK Format", "Default Model"]}
         rows={[
-          ["openai", "openai", "gpt-4o"],
-          ["anthropic", "anthropic", "claude-sonnet-4-20250514"],
-          ["openrouter", "openai", "openai/gpt-4o"],
-          ["vercel", "openai", "anthropic/claude-sonnet-4"],
-          ["gemini", "openai", "gemini-2.0-flash"],
-          ["minimax", "openai", "MiniMax-Text-01"],
-          ["kimi", "openai", "moonshot-v1-auto"],
+          ["openai", "openai", "gpt-4.1"],
+          ["anthropic", "anthropic", "claude-sonnet-5-6"],
+          ["openrouter", "openai", "anthropic/claude-sonnet-5.6"],
+          ["vercel", "openai", "anthropic/claude-sonnet-5.6"],
+          ["gemini", "openai", "gemini-3.6-flash"],
+          ["minimax", "openai", "MiniMax-M2.5"],
+          ["kimi", "openai", "kimi-k2.5"],
           ["glm", "openai", "glm-4-plus"],
           ["mimo", "mimo", "mimo-v2.5"],
           ["ollama", "openai", "(user-specified)"],
           ["lmstudio", "openai", "(user-specified)"],
-          ["bedrock", "bedrock", "anthropic.claude-3-5-sonnet-20241022-v2:0"],
         ]}
       />
 
@@ -241,7 +248,6 @@ export const POST = createChatHandler({
           ["mimo", "MIMO_API_KEY", "Xiaomi MiMo API key. Override the gateway with MIMO_BASE_URL or the baseURL config (defaults to https://api.xiaomimimo.com/v1)."],
           ["ollama", "(none)", "No API key needed. Runs locally on port 11434 by default."],
           ["lmstudio", "(none)", "No API key needed. Runs locally on port 1234 by default."],
-          ["bedrock", "AWS_ACCESS_KEY_ID", "AWS credentials (also needs AWS_SECRET_ACCESS_KEY)."],
         ]}
       />
 
@@ -314,7 +320,7 @@ export const POST = createChatHandler({
         code={`type RemoteStreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "done"; message: Message; tokens_in: number; tokens_out: number };`}
+  | { type: "done"; message: Message; tokens_in: number; tokens_out: number; stop_reason?: string };`}
         language="typescript"
       />
 
@@ -333,8 +339,8 @@ export const POST = createChatHandler({
           ],
           [
             "done",
-            "message: Message, tokens_in: number, tokens_out: number",
-            "The stream is complete. Contains the final Message object and token usage counts.",
+            "message: Message, tokens_in: number, tokens_out: number, stop_reason?: string",
+            "The stream is complete. Contains the final Message object, token usage counts and the provider's own word for why the reply ended. With it the agent in the browser continues a reply cut off at maxTokens, and ends the turn when the model declined.",
           ],
         ]}
       />
@@ -350,7 +356,7 @@ data: {"type":"text_delta","text":", how"}
 
 data: {"type":"text_delta","text":" can I help?"}
 
-data: {"type":"done","message":{"sender":"agent","text":"Hello, how can I help?"},"tokens_in":42,"tokens_out":8}`}
+data: {"type":"done","message":{"sender":"agent","text":"Hello, how can I help?"},"tokens_in":42,"tokens_out":8,"stop_reason":"end_turn"}`}
         language="text"
       />
 

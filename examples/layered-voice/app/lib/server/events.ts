@@ -68,8 +68,7 @@ export function frameSpeechFailure(detail?: string): string {
 
 /**
  * The §5 wakeup notice: the worker finished a delegated request. The actual
- * findings arrive alongside this via the framework's `[Inbox: N item(s)
- * resolved]` injection; the tag tells Nova what kind of moment this is.
+ * findings arrive alongside this via the framework's `<inbox status="resolved">` injection; the tag tells Nova what kind of moment this is.
  */
 export function frameWorkerResult(): string {
   return (

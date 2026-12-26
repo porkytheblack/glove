@@ -827,7 +827,9 @@ mountWorkingEnvironment(agent, { env });`}
         language="typescript"
         code={`export const travelClaim = defineForm({
   id: "travel-claim",
+  version: 1,
   name: "Travel reimbursement claim",
+  description: "Collect a staff travel claim and check it against the expense policy.",
   conduct: "Conversational — one or two questions at a time. Don't read the field list aloud.",
 })
   .step("claimant", { title: "Claimant", preview: "name, staff id, email" }, (s) =>
@@ -842,10 +844,11 @@ mountWorkingEnvironment(agent, { env });`}
         schema: z.number().int().min(1).optional(),
         label: "Miles driven",
         when: (v) => v.mode === "car",     // applicability, not ask-order
-      }),
+      })
+      .field("total", { schema: z.number().min(0), label: "Total claimed" }),
   )
   .checkpoint("policy-cap", {
-    when: (v) => v.total > 750,
+    when: (v) => (v.total ?? 0) > 750,
     blocking: true,
     run: () => ({ fail: "Over the limit — needs Finance pre-approval." }),
   })
@@ -1007,7 +1010,10 @@ later: Travel (mode, mileage or ticket) · Approval (cost centre, manager)`}
   displayManager: new DisplayManager(),
   systemPrompt: "...",
   serverMode: true,
-}).fold(bookTableTool);                  // tools work exactly as before
+  compaction_config: { compaction_instructions: "Summarise the call so far." },
+})
+  .fold(bookTableTool)                   // tools work exactly as before
+  .build();
 
 const rt = new RealtimeAgent({ agent });
 await rt.start();

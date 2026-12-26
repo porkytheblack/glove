@@ -193,7 +193,7 @@ When the cursor comes due, under the activation lock, the controller:
 4. admits it to the conversation gate like any other message and records `accepted` with the run id;
 5. when that run settles, records `completed`, `failed` or `cancelled`.
 
-On startup the controller first hands over every `pending` or `accepted` occurrence whose activation is still active under the same revision (others become `cancelled` with reason `paused`, `cancelled` or `superseded`), then re-arms activations from their stored cursor. A crash after a run's side effect but before its outcome is stored delivers the occurrence again with the same id, so delivery is at least once and effects should key on `source.occurrenceId`. A run stopped by a clean shutdown is not an outcome either: the next start delivers its occurrence again.
+On startup the controller first hands over every `pending` or `accepted` occurrence whose activation is still active under the same revision (others become `cancelled` with reason `paused`, `cancelled` or `superseded`), then re-arms activations from their stored cursor. A crash after a run's side effect but before its outcome is stored delivers the occurrence again with the same id, so delivery is at least once and effects should key on `source.occurrenceId`. A run stopped by a clean shutdown is not an outcome either: the next start delivers its occurrence again. A run that finishes during the shutdown is one, and is recorded before `stop()` resolves.
 
 Pause, cancel and update cancel the activation's `pending` occurrences under the same lock that fires them, so a stale configuration never fires after it was replaced; an `accepted` recurring run finishes, and a one-shot's run is cancelled with it. Resume starts the cursor again from now.
 
@@ -233,6 +233,29 @@ See [guidance](./guidance.md) for preparation and persistence boundaries.
 Every run resolves model, system prompt, tools, memory, inboxes, subscribers, layers, calls, playbooks, schedules, mesh, working environment, REPL, and custom build/run functions against `AgentAssemblyContext`. Resolvers can use both the instance and the current message, which makes message-dependent provisioning a first-class behavior rather than an environment switch.
 
 Installable applications, shared tools, and MCPs are filtered by the current instance desired state. Memory belongs to the definition but can be selected lazily. Inboxes must always be lazy functions.
+
+## Multiplayer: what lives where
+
+Who a call runs for, what it may touch and the record of what it did are
+split between the agent process (a fresh process per run) and the controller
+(`FoundryRuntime`, which owns data):
+
+| Piece | Where it is decided | How |
+| --- | --- | --- |
+| Child grants (`AgentInstance.child`) | Controller data | Set by `spawnChild`, changed by `setChildAccess`; the run envelope carries the instance |
+| Grants of child ancestors, memory intersection | Controller, per run | `ancestorLimits` walks the parent chain when the envelope is built (`envelope.limits`), so a lowered grant applies from the next run |
+| Mesh link policy | Controller, per run | `mesh.link(self, peer)` for the thread being answered; the envelope carries `link` |
+| `call.actor` (instance, parents, authority, thread, access) | Agent process | Built from the envelope for every call; access is the narrowest of the child's, its child ancestors' and the link's grants |
+| Tool hiding | Agent process | `accessToolFilter` over the same grant sets; conversation tools (`CHILD_CONVERSATION_TOOLS`) stay |
+| Access checks, `redact`, `ToolCallRefused` | Agent process | glove-core's executor |
+| Permissions for children and everything under one | Agent process | `childPermissions`: unset reads as denied, nothing is asked |
+| Report-tainted parent runs | Controller, then agent process | The controller puts pending reports in the envelope; while there are any, `reportPermissions` reads granted as unset |
+| Reports | Controller | The agent emits a `report` core command; the controller verifies the sender is a child and posts to the parent's shared inbox |
+| Record owners | Controller | The agent's Glove claims created records and looks owners up through a `records` core command; the controller checks the run's agent, scopes by workspace and uses the application's `recordOwners` |
+| Ledger | Controller | Written from the `tool_use*` events each run streams, with the app of each tool from `foundry.assembly.composed` |
+
+Both new core commands follow the existing pattern (request file, emitted
+command event, settled result), so they work with every execution backend.
 
 ## Observability
 

@@ -315,6 +315,53 @@ export default defineConfig({
         steering</Link>.
       </p>
 
+      <h2 id="multiplayer">Agents among other people</h2>
+
+      <h3 id="child-cannot-see">My child instance can’t see a tool, or a call is refused</h3>
+      <p>
+        A child runs with the access its parent granted, per app or connection:{" "}
+        <code>none</code> hides that app’s tools, <code>mine</code> lets a call see only records the
+        child owns, and <code>all</code> lets it see every record. Writes are never wider than
+        reads. Anything under a child (its own children, durable workers it owns) is held to the
+        narrowest grants along the chain, read again at each run. A refused call emits{" "}
+        <code>tool_use_refused</code> with a reason (<code>access</code>,{" "}
+        <code>permission</code>, <code>unavailable</code> or <code>tool</code>) and appears in the
+        ledger. Raise a grant with <code>{"client.setChildAccess(id, { access })"}</code> or{" "}
+        <code>PUT /api/agent-instances/:id/child-access</code>; a child never asks anyone for
+        approval. See <Link href="/foundry/docs/multiplayer">Multiplayer instances</Link>.
+      </p>
+
+      <h3 id="mine-sees-nothing">With <code>mine</code> access, a child sees none of its own records</h3>
+      <p>
+        A record is the child’s when the child created it: a successful call that lists a record
+        in <code>result.records</code> with <code>action: &quot;created&quot;</code> has it claimed
+        for the acting instance, and the first claim wins. Records created before ownership was kept, or by
+        another instance, are not the child’s. Your tool’s <code>redact</code> decides with{" "}
+        <code>recordOwnershipOf(call, refs)</code>; give it the record’s <code>app</code> and{" "}
+        <code>id</code> exactly as the creating call returned them. Claims live in the
+        application’s <code>recordOwners</code> store, which defaults to memory: use{" "}
+        <code>FileRecordOwnerStore</code> (or your own store) so they survive a restart. See{" "}
+        <Link href="/foundry/docs/multiplayer#record-owners">Where ownership is kept</Link>.
+      </p>
+
+      <h3 id="parent-stopped-asking">After a child reported, my agent asks for approval again</h3>
+      <p>
+        A run that acts on a child’s report runs with report authority: until the reports in it
+        are resolved, tools the owner granted ask again, and tools the owner denied stay denied.
+        Resolve the report (from the inbox, <code>runtime.updateSharedInbox</code> or{" "}
+        <code>PATCH /api/workspaces/:id/inbox/:item</code>) and later runs use the standing
+        grants. See <Link href="/foundry/docs/approvals#reports">Approvals</Link>.
+      </p>
+
+      <h3 id="who-did-what">How do I see who did what?</h3>
+      <p>
+        Give the application a <code>ledger</code>. Every tool call, refusal included, is recorded
+        with the acting instance, its chain of parents and its authority. Read it with{" "}
+        <code>client.ledger()</code>, <code>GET /api/ledger</code> or the inspector’s{" "}
+        <strong>Tool calls</strong> card. See{" "}
+        <Link href="/foundry/docs/observability#ledger">Observability</Link>.
+      </p>
+
       <h2 id="choosing">Choosing Foundry</h2>
 
       <h3 id="foundry-vs-core">Do I need Foundry, or is glove-core enough?</h3>

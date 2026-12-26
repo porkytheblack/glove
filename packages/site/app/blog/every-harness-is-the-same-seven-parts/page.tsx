@@ -155,7 +155,7 @@ import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
 
 const agent = new Glove({
-  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-5" }),
   displayManager: new DisplayManager(),
   systemPrompt: "You help a team ship releases. Use tools for facts.",
   compaction_config: { compaction_instructions: "Summarise the release work so far." },

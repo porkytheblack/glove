@@ -24,7 +24,7 @@ function completionResponse(): Response {
       id: "c1",
       object: "chat.completion",
       created: 1,
-      model: "anthropic/claude-sonnet-4",
+      model: "anthropic/claude-sonnet-5.6",
       choices: [{ index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" }],
       usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
     }),
@@ -76,7 +76,7 @@ describe("vercel AI Gateway provider", () => {
       assert.equal(seen.length, 1);
       assert.equal(seen[0]!.url, "https://ai-gateway.vercel.sh/v1/chat/completions");
       assert.equal(seen[0]!.auth, "Bearer oidc-token");
-      assert.equal(seen[0]!.body.model, "anthropic/claude-sonnet-4");
+      assert.equal(seen[0]!.body.model, "anthropic/claude-sonnet-5.6");
       // Message-level cache breakpoints on the system prompt and latest user turn.
       const [system, user] = seen[0]!.body.messages;
       assert.deepEqual(system.cache_control, { type: "ephemeral", ttl: "5m" });

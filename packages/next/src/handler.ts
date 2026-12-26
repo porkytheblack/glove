@@ -48,8 +48,10 @@ function toAnthropicTools(tools?: SerializedTool[]) {
  * });
  * ```
  *
- * Supports all providers from `glove-core/models/providers`:
- * openai, anthropic, openrouter, vercel, gemini, minimax, kimi, glm, mimo, ollama, lmstudio, bedrock.
+ * Supports the providers from `glove-core/models/providers` that have an HTTP API:
+ * openai, anthropic, openrouter, vercel, gemini, minimax, kimi, glm, mimo, ollama, lmstudio.
+ * Amazon Bedrock needs the AWS SDK: run the agent on your server with
+ * glove-core's `BedrockAdapter` instead.
  *
  * The handler receives `RemotePromptRequest` and streams `RemoteStreamEvent`s
  * compatible with `glove-react`'s `useGlove({ endpoint })` mode.
@@ -61,6 +63,14 @@ export function createChatHandler(
   if (!providerDef) {
     throw new Error(
       `Unknown provider "${config.provider}". Available: ${Object.keys(providers).join(", ")}`,
+    );
+  }
+
+  // It has no HTTP address: a request would go to OpenAI's, with the AWS key id.
+  if (providerDef.format === "bedrock") {
+    throw new Error(
+      `createChatHandler does not support "${config.provider}": ${providerDef.name} needs the AWS SDK. ` +
+      `Run the agent on your server with glove-core's BedrockAdapter instead.`,
     );
   }
 
@@ -203,6 +213,7 @@ function createOpenAIHandler(
       let tokensIn = 0;
       let tokensOut = 0;
       let cacheRead: number | undefined;
+      let stopReason: string | undefined;
 
       for await (const chunk of stream) {
         if (chunk.usage) {
@@ -213,6 +224,7 @@ function createOpenAIHandler(
 
         const choice = chunk.choices?.[0];
         if (!choice) continue;
+        if (choice.finish_reason) stopReason = choice.finish_reason;
 
         if (reasoning.enabled) {
           const reasoningDelta = readReasoningDelta(choice.delta);
@@ -275,6 +287,7 @@ function createOpenAIHandler(
         tokens_in: tokensIn,
         tokens_out: tokensOut,
         ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
+        ...(stopReason && { stop_reason: stopReason }),
       });
     });
 
@@ -303,7 +316,7 @@ function createAnthropicHandler(
             `No API key for ${providerDef.name}. Set ${providerDef.envVar} env var or pass apiKey.`,
           );
         }
-        return new Anthropic({ apiKey });
+        return new Anthropic({ apiKey, ...(config.baseURL ? { baseURL: config.baseURL } : {}) });
       });
     }
     return clientPromise;
@@ -387,6 +400,7 @@ function createAnthropicHandler(
         ...(finalMessage.usage.cache_creation_input_tokens != null && {
           cache_creation_input_tokens: finalMessage.usage.cache_creation_input_tokens,
         }),
+        ...(finalMessage.stop_reason && { stop_reason: finalMessage.stop_reason }),
       });
     });
 
@@ -469,6 +483,7 @@ function createMimoHandler(
       let tokensIn = 0;
       let tokensOut = 0;
       let cacheRead: number | undefined;
+      let stopReason: string | undefined;
 
       for await (const chunk of stream) {
         if (chunk.usage) {
@@ -479,6 +494,7 @@ function createMimoHandler(
 
         const choice = chunk.choices?.[0];
         if (!choice) continue;
+        if (choice.finish_reason) stopReason = choice.finish_reason;
 
         const delta = choice.delta as {
           content?: string | null;
@@ -542,6 +558,7 @@ function createMimoHandler(
         tokens_in: tokensIn,
         tokens_out: tokensOut,
         ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
+        ...(stopReason && { stop_reason: stopReason }),
       });
     });
 

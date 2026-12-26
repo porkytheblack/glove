@@ -203,6 +203,7 @@ if (transcript.page.hasEarlier) {
           <tr><td><code>conversation</code></td><td>The conversation record.</td></tr>
           <tr><td><code>messages</code></td><td>Native Glove <code>Message[]</code> for the requested page.</td></tr>
           <tr><td><code>turnCount</code>, <code>tokenCount</code>, <code>tokenConsumption?</code></td><td>The store&apos;s own counters.</td></tr>
+          <tr><td><code>contextTokens?</code></td><td>How full the context was at the latest model request, when the store implements <code>getContextTokens</code>. Compaction decides on this, not on <code>tokenCount</code>.</td></tr>
           <tr><td><code>page</code></td><td><code>{"{ offset, limit, total, hasEarlier, hasLater }"}</code>. <code>limit</code> defaults to 100 (1–500). Without <code>offset</code> you get the <em>latest</em> page.</td></tr>
           <tr><td><code>persisted</code></td><td><code>false</code> when neither the definition&apos;s <code>store</code> nor the application&apos;s <code>conversationStore</code> is set; <code>messages</code> is then empty.</td></tr>
         </tbody>

@@ -266,6 +266,18 @@ test("an inbound event that misses the running turn starts the thread's next run
   });
 });
 
+test("an inbound event whose run finishes while the runtime stops is done with", async () => {
+  const data = new MemoryFoundryDataAdapter();
+  await withRuntime({ data, inbound: true }, async (runtime, logFile, route) => {
+    await runtime.dispatchInbound({ routeId: route, eventId: "s1", threadKey: "t4", raw: { type: "ticket", text: "linger" } });
+    await eventually(async () =>
+      (await entries(logFile)).some((entry) => entry.event === "threader-lingering") ? true : undefined, "the final answer to start");
+    assert.equal((await Effect.runPromise(data.listPendingInbound())).length, 1);
+    await runtime.stop();
+    assert.equal((await Effect.runPromise(data.listPendingInbound())).length, 0, "the next start has nothing to deliver again");
+  });
+});
+
 test("an inbound event no run finished with is delivered again after a restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "glove-foundry-gate-data-"));
   try {

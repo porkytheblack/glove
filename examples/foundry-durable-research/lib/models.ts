@@ -9,7 +9,8 @@ export function researchProvider(): "gemini" | "openai" {
 export const frontModel = () => realtimeModel({ provider: researchProvider() });
 export const textModel = () => createAdapter({
   provider: researchProvider(),
-  model: process.env.RESEARCH_TEXT_MODEL ?? (researchProvider() === "openai" ? "gpt-4.1-mini" : "gemini-2.5-flash"),
+  model: process.env.RESEARCH_TEXT_MODEL ?? (researchProvider() === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash"),
   apiKey: researchProvider() === "openai" ? process.env.OPENAI_API_KEY : process.env.GEMINI_API_KEY,
-  maxTokens: 2048,
+  // Gemini's thinking counts toward this as well as the answer.
+  maxTokens: 8192,
 });

@@ -14,7 +14,7 @@ export default async function Post() {
       <p className="blog-lede">
         Realtime voice and avatars, agentic image generation, a working
         environment that can look at what it made, and memory that knows what to
-        withhold. Eight packages landed this week. Here is what each one is for.
+        withhold. Nine packages landed this week. Here is what each one is for.
       </p>
 
       <p>
@@ -61,7 +61,10 @@ export default async function Post() {
   }),
   displayManager: new DisplayManager(),
   systemPrompt: "...",
-}).fold(bookTableTool);
+  compaction_config: { compaction_instructions: "Summarise the call so far." },
+})
+  .fold(bookTableTool)
+  .build();
 
 const rt = new RealtimeAgent({ agent });
 await rt.start();`}
@@ -286,7 +289,7 @@ await rt.start();`}
       <h2 id="docs">And the docs were rebuilt</h2>
 
       <p>
-        Eight new packages is also eight new ways to be lost. The documentation
+        Nine new packages is also nine new ways to be lost. The documentation
         was restructured around what you are trying to <em>do</em> rather than
         which package does it, every package got covered, and two
         machine-readable surfaces landed:{" "}

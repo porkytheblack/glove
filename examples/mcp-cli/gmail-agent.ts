@@ -98,7 +98,7 @@ class InMemoryMcpAdapter implements McpAdapter {
 // Catalogue (single entry — gmail)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-function gmailEntries(): McpCatalogueEntry[] {
+function gmailEntries(): Array<McpCatalogueEntry & { url: string }> {
   return [
     {
       id: "gmail",
@@ -116,7 +116,7 @@ function gmailEntries(): McpCatalogueEntry[] {
 // Preflight
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-async function preflight(entry: McpCatalogueEntry, adapter: McpAdapter) {
+async function preflight(entry: McpCatalogueEntry & { url: string }, adapter: McpAdapter) {
   const conn = await connectMcp({
     namespace: entry.id,
     url: entry.url,
@@ -169,7 +169,7 @@ async function main() {
   const glove = new Glove({
     store: new MemoryStore(conversationId),
     model: new OpenRouterAdapter({
-      model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-4.5",
+      model: process.env.ANTHROPIC_MODEL ?? "anthropic/claude-sonnet-5.6",
       stream: true,
     }),
     displayManager: new DisplayManager(),

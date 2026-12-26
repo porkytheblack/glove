@@ -28,7 +28,7 @@ import {
   Glove,
   OpenRouterAdapter,
 } from "glove-core";
-import { codingTools } from "./tools";
+import { codingTools, textResult } from "./tools";
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Timeline
@@ -829,7 +829,7 @@ function buildAgent(
             String(result),
             Date.now() - start,
           );
-          return result;
+          return textResult(result);
         } catch (err: any) {
           bridge.updateTool(
             entryId,

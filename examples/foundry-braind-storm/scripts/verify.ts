@@ -90,7 +90,7 @@ assert.equal(typeof briefingLine.model, "function");
 const modelResolver = briefingLine.model;
 if (typeof modelResolver !== "function") throw new Error("Briefing line model must be lazy.");
 const voiceModel = await settle(modelResolver(briefingLine, context));
-assert.ok(isS2SDrivenModel(voiceModel));
+assert.ok(typeof voiceModel !== "function" && isS2SDrivenModel(voiceModel));
 assert.equal(voiceModel.s2s.provider, "gemini");
 
 assert.equal(typeof briefingLine.tools, "function");

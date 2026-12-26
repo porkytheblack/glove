@@ -418,14 +418,19 @@ await rt.start();`,
       {/* ------------------------------------------------------------------ */}
       <h2 id="events">Events</h2>
 
-      <p>Each call still has exactly one result, so a tool timeline needs no special case.</p>
+      <p>
+        Each call still has exactly one result, so a tool timeline needs no special case. Key it on{" "}
+        <code>uid</code>, Glove&apos;s own id for the call: it is the same on all three events and on the result
+        (<code>call_uid</code>), while the provider&apos;s <code>id</code> can repeat from turn to turn. See{" "}
+        <Link href="/docs/core#tool-call-identity">Tool call identity</Link>.
+      </p>
 
       <Table
         headers={["Event", "When", "Data"]}
         rows={[
-          ["tool_use_deferred", "The call passed its checks and was queued", "{ id?, name, input }"],
-          ["tool_use_start", "The queued call starts to run, at turn end", "{ id?, name, input }"],
-          ["tool_use_result", "It finished, or was dropped (status aborted, with no start before it)", "{ id?, name, result }"],
+          ["tool_use_deferred", "The call passed its checks and was queued", "{ id?, uid?, name, input }"],
+          ["tool_use_start", "The queued call starts to run, at turn end", "{ id?, uid?, name, input, waited_ms }"],
+          ["tool_use_result", "It finished, or was dropped (status aborted, with no start before it)", "{ tool_name, call_id?, call_uid?, result, id?, uid?, name?, duration_ms? }"],
         ]}
       />
 
@@ -434,9 +439,10 @@ await rt.start();`,
         language="typescript"
         code={`agent.addSubscriber({
   async record(type, data) {
-    if (type === "tool_use_deferred") ui.mark(data.id, "queued");
-    if (type === "tool_use_start") ui.mark(data.id, "running");
-    if (type === "tool_use_result") ui.mark(data.id, data.result.status);
+    // uid is Glove's id for the call (call_uid on the stored result); the provider's id can repeat.
+    if (type === "tool_use_deferred") ui.mark(data.uid, "queued");
+    if (type === "tool_use_start") ui.mark(data.uid, "running");
+    if (type === "tool_use_result") ui.mark(data.uid, data.result.status);
   },
 });`}
       />

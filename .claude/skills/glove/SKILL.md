@@ -135,7 +135,7 @@ import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),          // implement StoreAdapter for durability
-  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
   displayManager: new DisplayManager(),         // lowercase "m"
   systemPrompt: "You help a team ship releases. Use tools for facts.",
   compaction_config: { compaction_instructions: "Summarise the work so far." },

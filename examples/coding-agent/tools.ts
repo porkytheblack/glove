@@ -2,7 +2,14 @@ import z from "zod";
 import { readFile, writeFile, readdir, mkdir, lstat } from "fs/promises";
 import { exec } from "child_process";
 import { join, resolve, relative } from "path";
-import type { Tool } from "glove-core";
+import type { Tool, ToolResultData } from "glove-core";
+
+/** The tools here answer in plain text. `textResult` makes it the result that Glove shows the model. */
+type TextTool<I> = Omit<Tool<I>, "run"> & { run(input: I, handOver?: Parameters<Tool<I>["run"]>[1]): Promise<string> };
+
+export async function textResult(text: string | Promise<string>): Promise<ToolResultData> {
+  return { status: "success", data: await text };
+}
 
 function execAsync(
   cmd: string,
@@ -28,9 +35,17 @@ function execAsync(
   });
 }
 
+/**
+ * One shell argument, whatever is in it. Only `bash` asks before it runs, so
+ * nothing the model passes to another tool may start a command of its own.
+ */
+function quoted(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
 // ─── ReadFile ─────────────────────────────────────────────────────────────────
 
-export const readFileTool: Tool<{
+export const readFileTool: TextTool<{
   path: string;
   start_line?: number;
   end_line?: number;
@@ -74,7 +89,7 @@ If the file does not exist, returns an error.`,
 
 // ─── WriteFile ────────────────────────────────────────────────────────────────
 
-export const writeFileTool: Tool<{
+export const writeFileTool: TextTool<{
   path: string;
   content: string;
   create_dirs?: boolean;
@@ -107,7 +122,7 @@ Set create_dirs to true to automatically create parent directories if they don't
 
 // ─── EditFile ─────────────────────────────────────────────────────────────────
 
-export const editFileTool: Tool<{
+export const editFileTool: TextTool<{
   path: string;
   old_string: string;
   new_string: string;
@@ -174,7 +189,7 @@ Tips:
 
 // ─── ListDir ──────────────────────────────────────────────────────────────────
 
-export const listDirTool: Tool<{
+export const listDirTool: TextTool<{
   path: string;
   max_depth?: number;
 }> = {
@@ -247,7 +262,7 @@ Use max_depth to control how deep to recurse (default: 2).`,
 
 // ─── Search (grep) ────────────────────────────────────────────────────────────
 
-export const searchTool: Tool<{
+export const searchTool: TextTool<{
   pattern: string;
   path: string;
   file_glob?: string;
@@ -277,9 +292,9 @@ Searches recursively. Skips binary files, node_modules, and .git.`,
     const maxResults = input.max_results ?? 50;
 
     return new Promise<string>((resolve) => {
-      const globArg = input.file_glob ? `--glob '${input.file_glob}'` : "";
-      const rgCmd = `rg --line-number --no-heading --max-count ${maxResults} ${globArg} '${input.pattern}' '${input.path}' 2>/dev/null`;
-      const grepCmd = `grep -rn --max-count=${maxResults} ${input.file_glob ? `--include='${input.file_glob}'` : ""} '${input.pattern}' '${input.path}' 2>/dev/null`;
+      const files = `-- ${quoted(input.pattern)} ${quoted(input.path)} 2>/dev/null`;
+      const rgCmd = `rg --line-number --no-heading --max-count ${maxResults} ${input.file_glob ? `--glob=${quoted(input.file_glob)}` : ""} ${files}`;
+      const grepCmd = `grep -rn --max-count=${maxResults} ${input.file_glob ? `--include=${quoted(input.file_glob)}` : ""} ${files}`;
 
       exec(rgCmd, { maxBuffer: 1024 * 1024 }, (rgErr, rgOut) => {
         if (!rgErr && rgOut.trim()) {
@@ -308,7 +323,7 @@ Searches recursively. Skips binary files, node_modules, and .git.`,
 
 // ─── Bash ─────────────────────────────────────────────────────────────────────
 
-export const bashTool: Tool<{
+export const bashTool: TextTool<{
   command: string;
   working_dir?: string;
   timeout?: number;
@@ -377,7 +392,7 @@ IMPORTANT: Commands that require interactive input will hang — avoid them.`,
 
 // ─── Glob ────────────────────────────────────────────────────────────────────
 
-export const globTool: Tool<{
+export const globTool: TextTool<{
   pattern: string;
   path?: string;
   max_results?: number;
@@ -404,11 +419,11 @@ Skips node_modules, .git, dist, and other common ignore directories.`,
     const maxResults = input.max_results ?? 100;
     const searchPath = input.path ?? ".";
     const { stdout } = await execAsync(
-      `find ${JSON.stringify(searchPath)} ` +
+      `find ${quoted(searchPath.startsWith("-") ? `./${searchPath}` : searchPath)} ` +
         `-not -path '*/node_modules/*' -not -path '*/.git/*' ` +
         `-not -path '*/dist/*' -not -path '*/__pycache__/*' ` +
         `-not -path '*/.next/*' -not -path '*/.cache/*' ` +
-        `-name ${JSON.stringify(input.pattern)} -type f 2>/dev/null | head -n ${maxResults}`,
+        `-name ${quoted(input.pattern)} -type f 2>/dev/null | head -n ${maxResults}`,
     );
 
     const files = stdout.trim().split("\n").filter(Boolean);
@@ -421,7 +436,7 @@ Skips node_modules, .git, dist, and other common ignore directories.`,
 
 // ─── Grep (enhanced) ─────────────────────────────────────────────────────────
 
-export const grepTool: Tool<{
+export const grepTool: TextTool<{
   pattern: string;
   path: string;
   output_mode?: "content" | "files" | "count";
@@ -465,7 +480,7 @@ Skips binary files, node_modules, and .git.`,
 
     const flags: string[] = ["--line-number", "--no-heading"];
     if (input.case_insensitive) flags.push("-i");
-    if (input.file_glob) flags.push(`--glob '${input.file_glob}'`);
+    if (input.file_glob) flags.push(`--glob=${quoted(input.file_glob)}`);
 
     switch (mode) {
       case "files":
@@ -479,20 +494,21 @@ Skips binary files, node_modules, and .git.`,
         break;
     }
 
-    const rgCmd = `rg ${flags.join(" ")} -- ${JSON.stringify(input.pattern)} ${JSON.stringify(input.path)} 2>/dev/null`;
+    const files = `-- ${quoted(input.pattern)} ${quoted(input.path)} 2>/dev/null`;
+    const rgCmd = `rg ${flags.join(" ")} ${files}`;
     const { stdout, code } = await execAsync(rgCmd);
 
     if (code !== 0 || !stdout.trim()) {
       // Fallback to grep
       const gFlags: string[] = ["-rn"];
       if (input.case_insensitive) gFlags.push("-i");
-      if (input.file_glob) gFlags.push(`--include='${input.file_glob}'`);
+      if (input.file_glob) gFlags.push(`--include=${quoted(input.file_glob)}`);
       if (mode === "files") gFlags.push("-l");
       if (mode === "count") gFlags.push("-c");
       if (mode === "content" && input.context_lines != null)
         gFlags.push(`-C ${input.context_lines}`);
 
-      const grepCmd = `grep ${gFlags.join(" ")} -- ${JSON.stringify(input.pattern)} ${JSON.stringify(input.path)} 2>/dev/null`;
+      const grepCmd = `grep ${gFlags.join(" ")} ${files}`;
       const fallback = await execAsync(grepCmd);
 
       if (!fallback.stdout.trim()) {
@@ -507,7 +523,7 @@ Skips binary files, node_modules, and .git.`,
 
 // ─── FileInfo ────────────────────────────────────────────────────────────────
 
-export const fileInfoTool: Tool<{ path: string }> = {
+export const fileInfoTool: TextTool<{ path: string }> = {
   name: "file_info",
   description: `Get metadata about a file or directory: size, modification date, type, permissions, and line count (for files).`,
   input_schema: z.object({
@@ -545,7 +561,7 @@ export const fileInfoTool: Tool<{ path: string }> = {
 
 // ─── Git Status ──────────────────────────────────────────────────────────────
 
-export const gitStatusTool: Tool<{ cwd?: string }> = {
+export const gitStatusTool: TextTool<{ cwd?: string }> = {
   name: "git_status",
   description: `Show the current git working tree status: modified, staged, and untracked files.`,
   input_schema: z.object({
@@ -562,7 +578,7 @@ export const gitStatusTool: Tool<{ cwd?: string }> = {
 
 // ─── Git Diff ────────────────────────────────────────────────────────────────
 
-export const gitDiffTool: Tool<{
+export const gitDiffTool: TextTool<{
   file?: string;
   staged?: boolean;
   cwd?: string;
@@ -585,7 +601,7 @@ Optionally specify a file path to limit the diff.`,
   async run(input) {
     const parts = ["git", "diff"];
     if (input.staged) parts.push("--cached");
-    if (input.file) parts.push(JSON.stringify(input.file));
+    if (input.file) parts.push("--", quoted(input.file));
 
     const { stdout, stderr, code } = await execAsync(parts.join(" ") + " 2>&1", { cwd: input.cwd });
     if (code !== 0) {
@@ -597,7 +613,7 @@ Optionally specify a file path to limit the diff.`,
 
 // ─── Git Log ─────────────────────────────────────────────────────────────────
 
-export const gitLogTool: Tool<{
+export const gitLogTool: TextTool<{
   max_count?: number;
   file?: string;
   oneline?: boolean;
@@ -627,9 +643,9 @@ Use oneline=true for a compact single-line-per-commit format.`,
     if (input.oneline) {
       parts.push("--oneline");
     } else {
-      parts.push('--format=%h %an %ad %s', "--date=short");
+      parts.push(quoted("--format=%h %an %ad %s"), "--date=short");
     }
-    if (input.file) parts.push("--", JSON.stringify(input.file));
+    if (input.file) parts.push("--", quoted(input.file));
 
     const { stdout, stderr, code } = await execAsync(parts.join(" ") + " 2>&1", { cwd: input.cwd });
     if (code !== 0) {
@@ -641,7 +657,7 @@ Use oneline=true for a compact single-line-per-commit format.`,
 
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 
-export const planTool: Tool<{
+export const planTool: TextTool<{
   title: string;
   steps: string[];
   summary?: string;
@@ -687,7 +703,7 @@ Returns a JSON object: { "action": "approve" | "reject" | "modify", "feedback"?:
 
 // ─── Ask Question ─────────────────────────────────────────────────────────────
 
-export const askQuestionTool: Tool<{
+export const askQuestionTool: TextTool<{
   questions: Array<{ question: string; options?: string[] }>;
 }> = {
   name: "ask_question",

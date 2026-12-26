@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Video Workflows",
+export const metadata = docsMetadata("/docs/video", {
   description:
     "Agentic video generation for Glove — temporal prompt pipelines, continuity libraries, references, actual-video review, delivery gates, resumable flows, and spend tracking.",
-};
+});
 
 export default function VideoPage() {
   return (

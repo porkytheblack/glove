@@ -51,6 +51,23 @@ test("observer decodes batched and split Glove child events without loss", () =>
   );
 });
 
+test("run events name the agent instance and conversation the run works for", () => {
+  const adapter = new MemoryObservabilityAdapter();
+  const run = { id: "run-2", signalName: "foundry_assistant" } as Run;
+  const observer = new FoundryObserver(adapter, () => "assistant", undefined, undefined, () => ({ agentId: "assistant-1", conversationId: "conversation-1" }));
+  observer.onRunDispatched({ run });
+  observer.onRunStarted({ run });
+  observer.onRunFailed({ run, error: "boom" });
+  assert.deepEqual(
+    adapter.list().map((event) => [event.type, event.data]),
+    [
+      ["run.dispatched", { agentId: "assistant-1", conversationId: "conversation-1" }],
+      ["run.started", { agentId: "assistant-1", conversationId: "conversation-1" }],
+      ["run.failed", { agentId: "assistant-1", conversationId: "conversation-1", error: "boom" }],
+    ],
+  );
+});
+
 test("observer executes transmission commands without retaining their payload", () => {
   const adapter = new MemoryObservabilityAdapter();
   const forwarded: unknown[] = [];

@@ -193,6 +193,8 @@ export class FoundryObserver implements SignalSubscriber {
       readonly output?: string;
       readonly error?: string;
     }) => void,
+    /** The agent instance and conversation a run works for, which its run events name. */
+    private readonly runSubject?: (run: Run) => { readonly agentId?: string; readonly conversationId?: string },
   ) {}
 
   private settled(
@@ -207,13 +209,14 @@ export class FoundryObserver implements SignalSubscriber {
     return this.routeForSignalName(name);
   }
 
-  private runEvent(type: string, run: Run, data: unknown = {}): void {
+  /** A run's lifecycle event, naming its agent instance and conversation so a client can follow runs it didn't start. */
+  private runEvent(type: string, run: Run, data: Record<string, unknown> = {}): void {
     this.adapter.append({
       type,
       category: "run",
       agent: this.route(run.signalName),
       runId: run.id,
-      data,
+      data: { ...this.runSubject?.(run), ...data },
     });
   }
 

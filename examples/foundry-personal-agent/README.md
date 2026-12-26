@@ -102,7 +102,7 @@ script.
   browser.
 
 **The Sentinel** (`agents/muse/sentinel.ts`) is the browser's guard.
-`glove-execution/kuiper` calls it for every request the browser makes while
+`glove-execution/kuiper` calls it for every HTTP request the browser makes while
 Muse is connected, outside the page and outside Muse's model, before anything
 leaves:
 
@@ -193,7 +193,7 @@ stops and tells her. It doesn't look for another way.
 | You set its name, avatar and communication style | `agentName`, `avatar`, `style` on the person: the instance's name and `context.persona`, read by the prompt |
 | Connects email, calendar, banks through Plaid, and partners like Shopify, Walmart and Instacart | Gmail and Google Calendar as Foundry apps, at the access she chooses: `read` hides every write and turns off the send binding; `act` asks first. Here she can also change access or disconnect at any time (`setAccess`, `disconnect`, both writes) |
 | A dedicated, isolated cloud VM per person (Muse Secure VM), with a browser you can watch | A real Chrome per person on Kuiper (`glove-execution/kuiper`), kept between runs, hibernating when idle, recorded; its view-only live view kept for her app |
-| Nothing reaches the internet unless the Sentinel approves it; the Sentinel asks you when needed | The browser's guard runs the Sentinel on every request the browser makes; "ask" goes to the person through `request_access` |
+| Nothing reaches the internet unless the Sentinel approves it; the Sentinel asks you when needed | The browser's guard runs the Sentinel on every HTTP request the browser makes; "ask" goes to the person through `request_access` |
 | Read and write access are granted separately per app | Per app, `read` or `act`; in the browser, the Sentinel's `read` and `write` lists per site |
 | The Sentinel is isolated from Muse | It never sees Muse's conversation or what it read; its own model, no tools |
 | It can't see your passwords or payment methods; credentials for connected services are stored in its VM (reusing your logins through 1Password is "coming soon") | She signs in herself in Kuiper's live view (`browser.handOff`), and her Kuiper profile keeps the logins; app tokens stay in your account store (`lib/accounts.ts`), out of Muse's reach; host code types the card |
@@ -460,9 +460,10 @@ from inside the unit.
 - In Muse, nothing reaches the internet unless the Sentinel approves. Here the
   Sentinel guards the browser only; app reads and sends go through Foundry's
   apps, held to the access she chose and to approvals.
-- The Sentinel sees what the browser sends while Muse is connected. Redirects
-  follow the request it allowed, and while she has the live view the browser is
-  hers.
+- The Sentinel sees what the browser sends over HTTP while Muse is connected,
+  each redirect included, and its pages' WebSockets. Chrome gives it no say over
+  a worker's WebSocket, a page's speculative prefetches or WebRTC. While she has
+  the live view the browser is hers.
 - Muse's Sentinel runs as an agent on the same machine and asks you when
   needed. The Sentinel here judges one request at a time, and its question
   reaches the person through Muse's `request_access`; only the person's

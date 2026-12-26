@@ -32,7 +32,7 @@ Real patterns drawn from the example implementations in `examples/`.
 import { createChatHandler } from "glove-next";
 export const POST = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 ```
@@ -113,7 +113,7 @@ app.use(express.json());
 // It uses createAdapter internally — picks the right adapter for the provider
 const handler = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   // Reads ANTHROPIC_API_KEY from env by default, or pass explicitly:
   // apiKey: process.env.ANTHROPIC_API_KEY,
 });
@@ -167,7 +167,7 @@ app.use("/api/*", cors({ origin: "http://localhost:5173" }));
 
 const handler = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
 });
 
 app.post("/api/chat", async (c) => {
@@ -697,8 +697,7 @@ import { render, Text, Box } from "ink";
 // from the Glove config and one will be constructed automatically.
 const store = new MemoryStore("weather-agent");
 const model = new AnthropicAdapter({
-  model: "claude-sonnet-4-5-20250929",
-  maxTokens: 2048,
+  model: "claude-sonnet-5-6",
   stream: true,
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
@@ -1301,12 +1300,12 @@ await planner.processRequest("Find a worker and ask them to summarise the latest
 // → resolved InboxItem in worker's store (tag: mesh:from:planner)
 
 await worker.processRequest("Check your inbox and respond to any waiting messages.");
-// worker sees the [Inbox: 1 item(s) resolved] banner with the message body
+// worker sees an <inbox status="resolved" count="1"> block with the message body
 // → calls glove_mesh_send_message({ to: "planner", content: "...", in_reply_to: <id> })
 //   (reply implies ack, so planner's pending item resolves)
 
 await planner.processRequest("Continue.");
-// planner sees the resolved [Inbox: ...] banner with worker's reply
+// planner sees the resolved <inbox> block with worker's reply
 ```
 
 **Key contract points:**
@@ -1975,7 +1974,7 @@ class EnvAdapter implements McpAdapter {
 
 const glove = new Glove({
   store: new MemoryStore("convo-1"),
-  model: new AnthropicAdapter({ model: "claude-sonnet-4.5", stream: true }),
+  model: new AnthropicAdapter({ model: "claude-sonnet-5-6", stream: true }),
   displayManager: new DisplayManager(),
   systemPrompt: "Linear assistant. Help triage and update issues.",
   serverMode: true,

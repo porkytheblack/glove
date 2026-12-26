@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Code Execution",
+export const metadata = docsMetadata("/docs/code-execution", {
   description:
     "One eval tool instead of fifty tool definitions — sandboxed JavaScript, Python and Lisp REPLs over a shared function catalog.",
-};
+});
 
 export default function CodeExecutionPage() {
   return (
@@ -414,8 +414,8 @@ mountJs(agent, { session, frame: "workflow" });  // execute_js_workflow`}
           same idea, with typed resources and staged writes
         </li>
         <li>
-          <a href="/docs/egress">Egress Control</a> — make this boundary a
-          measured, enforced privacy boundary
+          <a href="/docs/egress">Egress Control</a> (deprecated) — make this
+          boundary a measured, enforced privacy boundary
         </li>
         <li>
           <a href="/docs/working-environment">Working Environment</a> — when the

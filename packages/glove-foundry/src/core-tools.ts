@@ -29,6 +29,8 @@ import {
 export const FOUNDRY_CORE_COMMAND_EVENT = "foundry.core.command";
 
 export type FoundryCoreCommand =
+  | import("./multiplayer.js").FoundryReportCommand
+  | import("./record-owners.js").FoundryRecordsCommand
   | {
       readonly id: string;
       readonly type: "spawn";
@@ -843,7 +845,7 @@ export function createFoundryCoreTools(
         if (input.action === "update") {
           const current = (await Effect.runPromise(context.data.listInboxItems(context.workspaceId)))
             .find((item) => item.id === input.itemId);
-          if (!current) return { status: "error" as const, data: null, error: `Shared inbox item "${input.itemId}" was not found.` };
+          if (!current) return { status: "error" as const, data: null, message: `Shared inbox item "${input.itemId}" was not found.` };
           const item = { ...current, status: input.status, updatedAt: new Date().toISOString() };
           await Effect.runPromise(context.data.putInboxItem(item));
           return { status: "success" as const, data: item };
@@ -878,7 +880,7 @@ export function createFoundryCoreTools(
         if (input.action === "update") {
           const current = (await Effect.runPromise(context.data.listTasks(context.workspaceId)))
             .find((task) => task.id === input.taskId);
-          if (!current) return { status: "error" as const, data: null, error: `Task "${input.taskId}" was not found.` };
+          if (!current) return { status: "error" as const, data: null, message: `Task "${input.taskId}" was not found.` };
           const task = { ...current, status: input.status, updatedAt: new Date().toISOString() };
           await Effect.runPromise(context.data.putTask(task));
           return { status: "success" as const, data: task };

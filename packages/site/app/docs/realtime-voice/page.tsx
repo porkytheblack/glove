@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Realtime Voice & Avatars",
+export const metadata = docsMetadata("/docs/realtime-voice", {
   description:
     "Run a Glove agent on a speech-to-speech model, give it a live face, and put it in a LiveKit room. Compares RealtimeAgent with glove-realtime's RealtimeSession.",
-};
+});
 
 export default function RealtimeVoicePage() {
   return (

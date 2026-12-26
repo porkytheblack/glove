@@ -125,7 +125,7 @@ subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
 function), subscribers, layers, calls, schedules, playbooks, mesh,
 workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
 spawn(agent, ctx, message), run(agent, ctx), delegates, durableSubagents,
-answerWaitMs, eventDelivery, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
+answerWaitMs, eventDelivery, eventFormatter, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
 accountSessions.
 Resolvers run once per run; resolve model / maxTurns / compactionLimit /
 compactionInstructions to a sync function to decide per model request
@@ -141,11 +141,13 @@ message (native Glove Message), messageInput, messageText, history, messages,
 installations, store, subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
 identity ids, request, message, history, glove, emit, signal, installations,
-onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
-goals/facts/forms handles — but not agentInstance, conversation, data, store or
-controls (use ctx.emit instead of controls.emit there). A run handler executes
+agentInstance, conversation, data, events, delegations, onEvent(handler, match?),
+eventTurn, onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
+goals/facts/forms handles — but not activations, store or controls (use ctx.emit
+instead of controls.emit there). A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
-normal loop.
+normal loop. ctx.defaultRun(note, { from: "host" }) sends the agent back with a note
+of your own, such as failing checks: it is not taken for the person's words.
 
 ## 5. Catalogue vs installation (most common mistake)
 
@@ -411,6 +413,32 @@ glove_foundry_spawn (separate run, no result back), glove_foundry_background
 (reconvene via inbox), playbook subscriptions (provision
 a workforce), workspace/inbox/tasks for coordination.
 
+### Multiplayer: child instances, reports, actor, ledger
+
+```ts
+const child = await runtime.spawnChild("maya", {
+  access: { create_event: "mine", list_events: { read: "all" }, "google-drive": { read: "mine" } },
+  memory: ["public-profile"],            // the child's whole memory; none by default
+  instructions: "Book at most 30 minutes.",
+});                                      // id "maya.<8 hex>", same definition, parent's installations
+await runtime.setChildAccess(child.id, { access: { ...access, share_deck: "all" } }); // from its next run
+await runtime.listReports("maya");      // shared inbox items, topic "report", payload { kind: "report" | "refused", summary, quote?, call? }
+await runtime.listLedger({ instanceId: child.id, limit: 50 }); // needs defineApplication({ ledger })
+```
+
+- Ungranted tools hidden; write never wider than read; a child asks no one (a permission-gated call with no saved decision is denied).
+- Under a child: its own child or a durable worker it owns runs with its own grants and every child ancestor's (`envelope.limits`), narrowest wins, re-read at each run (so `setChildAccess` on a child lowers everything under it); memory = intersection of the memory lists; `actor.parents` is the whole chain, nearest first.
+- The child keeps `glove_foundry_report`, `glove_foundry_reply`, `glove_mesh_send_message`, `glove_mesh_acknowledge`.
+- Refused calls are reported with reason `permission | access | unavailable | tool`.
+- A parent run with pending reports: authority `{ kind: "report" }`, standing grants do not apply.
+- An approval reviewer (`glove-classifier/approvals`) acts only in a turn on the person's own words. Reports, outside words, other agents' messages and events, and every schedule, wake, spawn or background run still ask the person. A definition's own `run` passes a message on with `ctx.defaultRun(text)`, which keeps who sent it; text given to `agent.processRequest()` counts as the person's.
+- Tools: `call.actor = { instanceId, parents, authority: { kind, id?, outside? }, thread?, access? }`; `access: "read" | "write"`; `redact(result, { input, call })`; `throw new ToolCallRefused(msg)`; `recordOwnershipOf`, `canRead`, `canWrite` from glove-core; results may list `records: [{ app?, id, action? }]`.
+- Record owners: records a successful call lists with `action: "created"` are claimed for the acting instance before `redact` (first claim wins; scoped by workspace). `defineApplication({ recordOwners })` defaults to `MemoryRecordOwnerStore`; `new FileRecordOwnerStore({ file })` from `glove-foundry` keeps claims on disk. `await recordOwnershipOf(call, [{ app, id }], stamps?)` → `"mine" | "others" | "undetermined"` (stamps from `recordStamp(call)` are the fallback for unclaimed records; a failed claim leaves the record undetermined).
+- MCP: `mcp: { entry, redact: { search_mail: (result, { call }) => … } }`; bridged tools are `read` with `readOnlyHint`, else `write`.
+- Mesh: `defineAgent({ mesh: { link: (self, peer) => undefined | { access } } })`; `{ access: {} }` is talk only.
+- Client: `client.spawnChild(parentId, options)`, `client.setChildAccess(childId, { access?, memory?, instructions? })`, `client.reports(agentId, status = "pending")`, `client.ledger({ instanceId?, uid?, limit? })`.
+- HTTP (also under `/v1`): `POST /api/agent-instances/:id/children`, `PUT /api/agent-instances/:id/child-access`, `GET /api/agent-instances/:id/reports?status=pending|resolved|dismissed|all`, `GET /api/ledger?instance=&uid=&limit=` (404 without a ledger). Errors map to the `RequestError` status, else 400.
+
 ## 12. Client and HTTP API
 
 ```ts
@@ -467,10 +495,14 @@ role is rejected.
 A Glove tool with requiresPermission: true (or a function of its input), or an
 outbound transmission with requiresPermission, pauses the run on an approval
 record: status pending | approved | denied | expired | cancelled; identity = instance
-+ conversation + run + tool + serialized input; expires after 5 minutes; fails
-closed (deny) on expiry, cancellation or channel loss. Approval records live in a
-private temp directory of the Foundry process: they do not survive a restart, and
-the mechanism does not engage if defineAgent supplies its own displayManager. Resolve with
++ conversation + run + tool + serialized input; fails closed (deny) on expiry,
+cancellation or channel loss. With a data adapter that stores approvals and
+events (FileFoundryDataAdapter and MemoryFoundryDataAdapter do), approvals are
+durable: the run waits defineApplication({ approvals: { waitMs } }) (default 60 s)
+and then suspends, the approval stays open expiresAfterMs (default 7 days), and a
+later decision resumes the run at the tool call that asked. Without one they are
+held 5 minutes in a temp directory of the Foundry process and do not survive a
+restart. The mechanism does not engage if defineAgent supplies its own displayManager. Resolve with
 client.approvals({ runId, status: "pending" }) and client.resolveApproval(id,
 "approve" | "deny"), the /api/approvals or /v1/approvals routes, or the inspector.
 Steering (handle.steer(message), /api/runs/:id/steer, /v1/runs/:id/steer, WebChat
@@ -636,6 +668,8 @@ telemetry or frontend code. Programmatic setup with a daemon adapter supplies
 applicationFilePath so the managed process can load the resource factory.
 Factories release partially acquired resources if they throw before returning;
 Foundry owns successfully returned providers through shutdown and startup failure.
+runtime.stop() lets runs finish for about 5 s, then waits up to 5 s for the data adapter
+to store what they left (else a runtime.stop.write-timeout event): await it before exiting.
 Omit daemon for jobs only, or return only browser or sandbox. Each runtime owns
 one local Station. Memory defaults to the agent conversation; cross-scope recall,
 checkpoint policy and eager/lazy resource acquisition belong to the application.

@@ -335,3 +335,7 @@ applies these primitives in a runnable project with persistent stores, memory/ap
 inheritance, direct messages, task delegation, delivery policies and restart checks.
 Source: `examples/foundry-durable-research`. The ownership and delivery model above
 applies regardless of how the agents receive work.
+
+## Workers that act among other people
+
+A durable subagent works for its parent. To send out an instance that acts for the parent's owner among other people, with grants fixed before it talks and reports instead of escalations, use a child instance: `runtime.spawnChild(parentId, { access })`. See [Multiplayer instances](./multiplayer.md).

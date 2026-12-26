@@ -73,6 +73,36 @@ export default async function MeshPage() {
         <li>Messages wait in the thread record until they are handed over, so a restart loses nothing.</li>
       </ul>
 
+      <h3 id="foundry-link">What a peer&apos;s message may touch</h3>
+
+      <p>
+        A run that answers a peer&apos;s thread acts for that peer, so Foundry sets its{" "}
+        <a href="/docs/core#tool-call-actor">actor</a>:{" "}
+        <code>authority</code> is{" "}
+        <code>{`{ kind: "instance", id: <peer>, via: "mesh" }`}</code>, with{" "}
+        <code>outside: true</code> when the recipient is a child instance. A{" "}
+        <code>link(self, peer)</code> rule on the definition&apos;s <code>mesh</code> decides,
+        from data, what such runs may touch. Return <code>undefined</code> for no limit, or{" "}
+        <code>{"{ access }"}</code> with grants by tool name or app id; a tool with no entry is
+        hidden, so <code>{"{ access: {} }"}</code> is talk only. For a child, the link narrows its
+        own grants further and never widens them. A peer that no longer exists leaves no tools
+        across.
+      </p>
+
+      <CodeBlock
+        filename="agents/assistant/agent.ts"
+        language="typescript"
+        code={`export default defineAgent({
+  mesh: {
+    // Same household: calendar reads. Anyone else: talk only.
+    link: (self, peer) =>
+      self.context?.household && self.context.household === peer.context?.household
+        ? { access: { calendar: { read: "all", write: "none" } } }
+        : { access: {} },
+  },
+});`}
+      />
+
       <p>
         See <a href="/foundry/docs/multi-agent#mesh">Foundry&apos;s mesh</a> for
         every option, and <a href="/foundry/docs/agents-are-data">agents are data</a>{" "}
@@ -103,7 +133,7 @@ export default async function MeshPage() {
         <tbody>
           <tr><td>B is working</td><td>joins at the next tool step</td><td>joins at the next tool step</td></tr>
           <tr><td>B is idle</td><td>wakes B, or waits for its user&apos;s next message (B&apos;s event policy and <code>whenIdle</code>)</td><td>waits for B&apos;s next request</td></tr>
-          <tr><td>What B&apos;s model sees</td><td>escaped <code>&lt;event source=&quot;mesh:a&quot;&gt;</code> XML, marked as outside information</td><td>an <code>[Inbox: … resolved]</code> summary</td></tr>
+          <tr><td>What B&apos;s model sees</td><td>escaped <code>&lt;event source=&quot;mesh:a&quot;&gt;</code> XML, marked as outside information</td><td>an <code>&lt;inbox status=&quot;resolved&quot;&gt;</code> summary</td></tr>
           <tr><td>Duplicate deliveries</td><td>dropped by message id</td><td>stored again</td></tr>
           <tr><td>Blocking sends</td><td>an in-memory wait shown as <code>&lt;mesh_waiting&gt;</code> runtime context</td><td>a pending blocking inbox item</td></tr>
           <tr><td>Store</td><td>no requirements</td><td>the four inbox methods</td></tr>
@@ -315,7 +345,7 @@ interface IncomingMeshMessage extends MeshMessage {
         framework inserts a pending blocking <code>InboxItem</code> tagged{" "}
         <code>mesh:waiting:{"<msg_id>"}</code>; when the ack/reply lands, that
         item flips to <code>resolved</code> and shows up via the standard{" "}
-        <code>[Inbox: N item(s) resolved]</code> injection.
+        <code>&lt;inbox status=&quot;resolved&quot;&gt;</code> injection.
       </p>
 
       <table className="pattern-table">
@@ -404,6 +434,12 @@ interface IncomingMeshMessage extends MeshMessage {
         <code>subscribe</code> handler — <code>glove-mesh</code> itself stays
         out of the way. This mirrors how{" "}
         <code>McpAdapter.getAccessToken</code> keeps auth a consumer concern.
+      </p>
+
+      <p>
+        Inside Foundry the sender is the hosted transport, so <code>from</code> is the sending
+        instance as Foundry knows it, and the <code>link</code> rule above limits what the
+        recipient&apos;s tools may do for it.
       </p>
 
       {/* ------------------------------------------------------------------ */}

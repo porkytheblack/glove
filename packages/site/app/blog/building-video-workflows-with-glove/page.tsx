@@ -23,6 +23,13 @@ export default async function Post() {
         <a href="https://www.npmjs.com/package/glove-video">glove-video is available on npm</a>. The published <code>0.1.4</code> package includes prompt pipelines, reusable character and scene libraries, stored assets and recipes, an OpenRouter generation adapter, resumable shot flows, and optional review-gated delivery.
       </p>
 
+      <div className="blog-note">
+        <strong>Update, December 2026.</strong> This post describes <code>0.1.4</code>. The package is now on{" "}
+        <code>0.2.x</code>, which adds <code>include</code> and <code>filter</code> to <code>mountVideo</code> so the
+        tools offered can change before each model request. The <a href="/docs/video">video guide</a> covers the
+        current API.
+      </div>
+
       <CodeBlock
         language="bash"
         code={`pnpm add glove-video`}

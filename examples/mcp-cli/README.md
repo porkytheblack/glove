@@ -79,7 +79,7 @@ That's the whole shape. Persistence is whatever store you give it; refresh is yo
 
 ```sh
 cp examples/mcp-cli/.env.example examples/mcp-cli/.env
-# fill in ANTHROPIC_API_KEY (no Notion config needed for this path)
+# fill in OPENROUTER_API_KEY (no Notion config needed for this path)
 pnpm install
 pnpm mcp:notion-mcp-auth          # one-time OAuth dance
 pnpm mcp:notion                   # chat with Notion

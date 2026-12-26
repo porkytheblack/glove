@@ -12,7 +12,19 @@ import type {
   PromptCacheConfig,
   ResolvedPromptCache,
 } from "../core";
-import { getToolJsonSchema, promptCacheAnchors, resolvePromptCache } from "../core";
+import { getToolJsonSchema, isOutputLimitStop, markRetriedByTransport, promptCacheAnchors, resolvePromptCache, wholePrompt } from "../core";
+import { isBlankAgentMessage } from "../utils";
+
+/**
+ * The Anthropic SDK retries a request that fails before its response starts
+ * (connection errors, 408, 409, 429, 5xx) on its own. Errors it raises there
+ * are marked, so Glove does not retry them a second time; a stream that
+ * breaks later is Glove's to retry.
+ */
+function retriedByAnthropicSdk(error: unknown): never {
+  throw error instanceof Anthropic.APIError ? markRetriedByTransport(error) : error;
+}
+
 import { isString } from "effect/String";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -20,6 +32,11 @@ import { isString } from "effect/String";
 export interface AnthropicAdapterConfig {
   apiKey?: string;
   model: string;
+  /**
+   * Most output tokens per reply. Defaults to 16000: current Claude models
+   * always think, and thinking counts toward this limit. The SDK refuses a
+   * non-streaming request above about 21,333, so set `stream` to go higher.
+   */
   maxTokens?: number;
   stream?: boolean;
   /** Request timeout in milliseconds. Defaults to 10 minutes (600000). */
@@ -204,7 +221,8 @@ function formatMessage(msg: Message): AnthropicMessage {
       Anthropic.TextBlockParam | Anthropic.ToolUseBlockParam
     > = [];
 
-    if (msg.text?.length) {
+    // The API rejects a text block with nothing but whitespace.
+    if (msg.text?.trim()) {
       content.push({ type: "text" as const, text: msg.text });
     }
 
@@ -246,9 +264,11 @@ function withCacheControl(msg: AnthropicMessage, cache: ResolvedPromptCache): An
  * Convert Glove messages to Anthropic's format, merging consecutive same-role
  * messages. With `cache` enabled, conversation breakpoints go on the blocks
  * {@link promptCacheAnchors} picks: never on transient runtime context, whose
- * prefix no later request repeats.
+ * prefix no later request repeats. The API rejects a blank assistant message,
+ * and a conversation saved by an earlier version can hold one: it is left out.
  */
 export function formatAnthropicMessages(messages: Array<Message>, cache?: ResolvedPromptCache): Array<AnthropicMessage> {
+  messages = messages.filter((msg) => !isBlankAgentMessage(msg));
   // convert & merge consecutive same-role messages
   const merged: Array<AnthropicMessage> = [];
   const anchors = new Set(cache?.enabled ? promptCacheAnchors(messages) : []);
@@ -384,7 +404,7 @@ export class AnthropicAdapter implements ModelAdapter {
   constructor(config: AnthropicAdapterConfig) {
     this.name = `anthropic:${config.model}`;
     this.model = config.model;
-    this.maxTokens = config.maxTokens ?? 8192;
+    this.maxTokens = config.maxTokens ?? 16000;
     this.useStreaming = config.stream ?? false;
     this.cache = resolvePromptCache(config.cache);
     this.client = new Anthropic({
@@ -433,7 +453,7 @@ export class AnthropicAdapter implements ModelAdapter {
     const response = await this.client.messages.create({
       ...params,
       stream: false,
-    }, signal ? { signal } : undefined);
+    }, signal ? { signal } : undefined).catch(retriedByAnthropicSdk);
 
     const message = parseResponse(response.content);
 
@@ -451,6 +471,10 @@ export class AnthropicAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: response.usage.input_tokens,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(response.usage.input_tokens, cacheRead, cacheCreate),
+      stop_reason: response.stop_reason ?? undefined,
+      output_limit_reached: isOutputLimitStop(response.stop_reason),
       tokens_out: response.usage.output_tokens,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),
@@ -482,7 +506,14 @@ export class AnthropicAdapter implements ModelAdapter {
       }
     });
 
-    const finalMessage = await stream.finalMessage();
+    // Until the response arrives, a failure is one the SDK already retried.
+    let connected = false;
+    stream.on("connect", () => { connected = true; });
+
+    const finalMessage = await stream.finalMessage().catch((error: unknown) => {
+      if (connected) throw error;
+      return retriedByAnthropicSdk(error);
+    });
     const message = parseResponse(finalMessage.content);
 
     const cacheRead = finalMessage.usage.cache_read_input_tokens ?? undefined;
@@ -500,6 +531,10 @@ export class AnthropicAdapter implements ModelAdapter {
     return {
       messages: [message],
       tokens_in: finalMessage.usage.input_tokens,
+      // Their input count leaves cached tokens out: the whole prompt adds them back.
+      prompt_tokens: wholePrompt(finalMessage.usage.input_tokens, cacheRead, cacheCreate),
+      stop_reason: finalMessage.stop_reason ?? undefined,
+      output_limit_reached: isOutputLimitStop(finalMessage.stop_reason),
       tokens_out: finalMessage.usage.output_tokens,
       ...(cacheRead != null && { cache_read_input_tokens: cacheRead }),
       ...(cacheCreate != null && { cache_creation_input_tokens: cacheCreate }),

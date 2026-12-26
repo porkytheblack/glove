@@ -180,6 +180,7 @@ test("a delegation result waits for a pause, then is spoken and saved in full", 
   assert.equal(adapter.injected[0]!.respond, true);
   await tick();
   assert.match(saved[0]!.text, /<delegation id="delegation_1" agent="coder" status="completed">/);
+  assert.equal(saved[0]!.framework_context, "event", "not something the caller said");
 
   hand.call.end("done");
   const result = await running as VoiceCallResult;
@@ -207,6 +208,7 @@ test("an update nobody heard stays in the conversation for the next turn", async
   await running;
   assert.equal(adapter.injected.length, 0);
   assert.match(saved.at(-1)!.text, /status="question"[\s\S]*Indoors or outside\?/);
+  assert.equal(saved.at(-1)!.framework_context, "event");
 });
 
 test("a reply from a peer on the mesh waits for a pause, then is spoken and saved in full", async () => {
@@ -304,7 +306,7 @@ test("a delegation run on a voice agent saves the update instead of opening a ro
   );
   assert.equal(opened, false);
   assert.equal((result as VoiceCallResult).endedBecause, "not a call");
-  assert.deepEqual(saved, [{ sender: "user", text: "<delegation id=\"d\">…</delegation>" }]);
+  assert.deepEqual(saved, [{ sender: "user", framework_context: "event", text: "<delegation id=\"d\">…</delegation>" }]);
 });
 
 test("a mesh run on a voice agent saves the message instead of opening a room", async () => {
@@ -317,7 +319,7 @@ test("a mesh run on a voice agent saves the message instead of opening a room", 
   );
   assert.equal(opened, false);
   assert.equal((result as VoiceCallResult).endedBecause, "not a call");
-  assert.deepEqual(saved, [{ sender: "user", text: "<mesh-message id=\"m\">…</mesh-message>" }]);
+  assert.deepEqual(saved, [{ sender: "user", framework_context: "event", text: "<mesh-message id=\"m\">…</mesh-message>" }]);
 });
 
 async function freePort(): Promise<number> {

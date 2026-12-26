@@ -27,7 +27,7 @@ Any provider `glove-core` knows works — `DESK_PROVIDER=openrouter` plus
 | Variable | Effect |
 |---|---|
 | `OPENROUTER_API_KEY` or `VISION_API_KEY` | **Enables `view_image`.** Without one, the verb is not offered at all |
-| `VISION_MODEL` | Default `google/gemini-2.5-flash` |
+| `VISION_MODEL` | Default `google/gemini-3.6-flash` |
 | `VISION_BASE_URL` | Default OpenRouter's; any OpenAI-compatible chat endpoint |
 
 With a vision key set, the agent can look at what it produced instead of only

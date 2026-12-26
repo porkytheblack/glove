@@ -20,6 +20,7 @@ export function buildFoundryLlmsTxt(): string {
     "- A non-loopback bind requires a requestAuthorization adapter.",
     "- Layer agents as siblings by speed, context and duration: a fast interactor that talks and keeps personal memory lists workers in delegates: [{ agent: \"coder\", description }]; it gets glove_foundry_delegate and glove_foundry_reply, workers get glove_foundry_ask, and results and questions come back to the delegating conversation.",
     "- Durable subagents: durableSubagents: { analysis: { agent: worker, inherit, eventDelivery, cleanup } }; one owned instance per parent and slot, created on first use and reused across tasks and restarts. Explicit inheritance, direct messages, tracked delegation and addressed durable events. See /foundry/docs/durable-subagents for identity, provisioning, permissions, delivery and data lifecycle.",
+    "- Multiplayer instances: runtime.spawnChild(parentId, { access: { tool_or_app: \"mine\" | { read, write } }, memory?, instructions? }) sends out the same agent with fixed grants (read/write dials none|mine|all, write never wider than read). Ungranted tools are hidden; a child asks no one, so a permission-gated call with no saved decision is denied; anything under a child is held to the narrowest grants along its chain, read at each run; the child reports with glove_foundry_report and refused calls are reported too, into the parent's shared inbox (runtime.listReports). A parent run with pending reports gets no standing grants. Tools see call.actor { instanceId, parents, authority, thread, access }; mark tools access: \"read\" | \"write\", filter results with redact deciding each record with await recordOwnershipOf(call, refs) (records returned with action \"created\" are claimed for the acting instance in defineApplication({ recordOwners }), first claim wins), throw ToolCallRefused. mesh.link(self, peer) limits peers; defineApplication({ ledger }) records every call. Client: spawnChild, setChildAccess, reports, ledger (POST /api/agent-instances/:id/children, PUT …/child-access, GET …/reports?status=, GET /api/ledger; also /v1). See /foundry/docs/multiplayer.",
     "- Agents that already exist as instances in one workspace (a person's bots) can message each other on the mesh Foundry hosts: mesh: true (or { peers, waitMs, mount }) on defineAgent mounts glove_mesh_list_agents, glove_mesh_send_message, glove_mesh_broadcast and glove_mesh_acknowledge. Agents are addressed by instance id; peers are the other instances in the same workspace. A new message starts a thread (a conversation on the recipient); its final reply comes back to the sender's conversation on its own. For workers an agent owns, use delegates or durableSubagents.",
     "- A product with its own record of conversations sets defineApplication({ mesh: { peers, authorize, bindThread, commit, refusal } }): peers(sender) lists who a sender can reach in any workspace; authorize(send) returns deliver, hold, draft (a Foundry approval decides it) or refuse with your wording, and deliver/hold/draft look the same to the sender; bindThread names the thread after your record; commit writes each message to your record (idempotent on message.id) before Foundry delivers it, retried after a crash. runtime.meshHumanMessage(threadId, { authorId, text }) puts a person's message in a thread; runtime.meshTakeOver(threadId, { by, agentId? }) takes agents out of it; runtime.releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\") decides a held message.",
     "- builtins on defineAgent decides which built-in tools (glove_foundry_*, delegation, glove_mesh_*) a run gets: { block: [...] }, { allow: [...] } (or a bare array), or { filter: (tool) => boolean } over { name, group, workspaceWide }, optionally from a resolver per run; names may end in *. Withheld tools are never shown, and the controller refuses commands only a withheld tool could send.",
@@ -32,7 +33,7 @@ export function buildFoundryLlmsTxt(): string {
     "- Source: https://github.com/porkytheblack/glove/tree/main/packages/glove-foundry",
     "- Canonical example: https://github.com/porkytheblack/glove/tree/main/examples/foundry-agent",
     "- Layered assistant example (interactor + workers + voice): https://github.com/porkytheblack/glove/tree/main/examples/foundry-layered-assistant",
-    "- Rebuilds of always-on agent products, each a runnable example with an illustrated build: Grok Bot (examples/foundry-bot-crew), Claude Duet (examples/foundry-proactive-partner), OpenAI Dots (examples/foundry-standing-agents).",
+    "- Rebuilds of always-on agent products, each a runnable example with an illustrated build: Grok Bot (examples/foundry-bot-crew), Claude Duet (examples/foundry-proactive-partner), OpenAI Dots (examples/foundry-standing-agents), Meta Muse (examples/foundry-personal-agent).",
     "- Agent skill: https://github.com/porkytheblack/glove/blob/main/.claude/skills/glove-foundry/SKILL.md",
     "",
   ];
@@ -160,13 +161,34 @@ export default defineAgent({
 \`\`\`
 
 Every assembly field is a literal or a resolver (agent, ctx) => value | Promise.
-Fields: description, tags, components, store, model, systemPrompt, displayManager,
-serverMode, maxRetries, maxConsecutiveErrors, compactionLimit,
-compactionInstructions, maxTurns, enableToolResultSummary, tools, hooks, skills,
-subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
-function), subscribers, layers, calls, schedules, playbooks, mesh,
-workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
-spawn(agent, ctx, message), run(agent, ctx), mcpAdapter, accountSessions.
+Fields: description, tags, components, store, toolCallIds, model, systemPrompt,
+displayManager, serverMode, runTimeoutMs, maxConcurrentRuns, maxRetries,
+maxConsecutiveErrors, compactionLimit, compactionInstructions, maxTurns,
+enableToolResultSummary, filterTools, tools, hooks, skills, subagents, delegates,
+durableSubagents, eventDelivery, eventFormatter, prepareEvent, builtins,
+answerWaitMs, memory, goals, facts, forms, contextProviders, inboxes (always a
+function), subscribers,
+layers, calls, schedules, playbooks, mesh, workingEnvironment, repl,
+configure(agent, ctx), build(agent, ctx), spawn(agent, ctx, message),
+run(agent, ctx), mcpAdapter, accountSessions. (id and handler are deprecated.)
+Per request: model can resolve to a function (model: () => () => (urgent() ? fast
+: thorough)) that Glove asks before every model request; maxTurns,
+compactionLimit and compactionInstructions can resolve to functions read each
+time they are needed (types PerRequest<T>, FoundryPerRequestResolver<T>).
+Subagents without their own model follow the parent's, per-request function
+included. filterTools: (tools, ctx, run) => kept (or a list of them) narrows
+every model request's tools, built-ins included, after each tool's include and
+its group's filter; REPL programmatic tools follow it too. include / filter also
+exist on app-backed MCP, defineMcp, memory surfaces, defineFacts and mesh.
+toolCallIds: a factory given { definitionId, agentId, conversationId,
+workspaceId } returning a ToolCallIdAdapter; each tool call gets a uid
+(call.uid in the tool, approval.toolCallUid) that is the same after a restart.
+Without it: the application's toolCallIds, then a conversation store that
+implements newToolCallUid, then random tc_ ids.
+prepareEvent(event, ctx) runs just before a text turn sees an addressed event:
+return { say } to replace its content with current facts or { suppress } to
+finish it unseen; a throw withholds it and the runtime retries after a delay
+that doubles from 1 s to 5 minutes.
 An agent definition never declares request input/output — Foundry owns
 FoundryRequest/FoundryResult.
 
@@ -175,12 +197,17 @@ workspaceId, runId, request, agentInstance, conversation, activations, data,
 message (native Glove Message), messageInput, messageText, history, messages,
 installations, store, subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
-identity ids, request, message, history, glove, emit, signal, installations,
-onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
-goals/facts/forms handles — but not agentInstance, conversation, data, store or
-controls (use ctx.emit instead of controls.emit there). A run handler executes
+identity ids, request, message, history, glove, emit, signal, agentInstance,
+conversation, data, installations, events, delegations, onCleanup,
+invoke(callName, input), onDelegationUpdate, onMeshMessage, onEvent(handler,
+match?), eventTurn, workingEnvironment, vfs, repl and goals/facts/forms handles —
+but not activations, store or controls (use ctx.emit instead of controls.emit
+there). onEvent takes addressed events (agent messages, transmissions) one at a
+time; only handled.ack() consumes one, and an unacknowledged event stays pending
+for a later run. A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
-normal loop.
+normal loop. ctx.defaultRun(note, { from: "host" }) sends the agent back with a note
+of your own, such as failing checks: it is not taken for the person's words.
 
 ## 5. Catalogue vs installation (most common mistake)
 
@@ -281,7 +308,7 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 
 | Tool | Purpose |
 | glove_foundry_spawn | Invoke an agent now ({ definitionId?, agentId?, conversationId?, message, payload? }) |
-| glove_foundry_schedule | Create a future/recurring activation; timing { kind: "at", at } / { kind: "after", duration } / { kind: "every", interval } / { kind: "cron", expression, timezone? } |
+| glove_foundry_schedule | Create a future/recurring activation; timing { kind: "at", at } / { kind: "after", duration } / { kind: "every", interval, misfire? } / { kind: "cron", expression, timezone?, misfire? } |
 | glove_foundry_schedules | list / update / pause / resume / cancel this instance's activations |
 | glove_foundry_sleep | Record a wake-up for the same instance + conversation ({ kind: "for", duration } or { kind: "until", at } in UTC ISO with Z); the current run ends and a new run starts at wake time |
 | glove_foundry_background | Queue a run on the same instance + conversation; with reconvene (default true) it waits up to 60 s and posts a resolved background.reconvene item to the shared inbox (it does not wake the conversation) |
@@ -292,11 +319,25 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 | glove_foundry_tasks | List or create shared tasks |
 | glove_foundry_environment | List non-secret environment metadata |
 
+builtins on defineAgent decides which of these (and the delegation, messaging and
+glove_mesh_* tools) a run gets: { block }, { allow } (or a bare list) or
+{ filter: (tool) => boolean } over { name, group, workspaceWide }; names may end
+in *. FOUNDRY_BUILTIN_TOOLS lists them; builtinAllowed(policy) and
+isFoundryBuiltin(name) test names.
+
 Durations: "30s", "20m", "2h", or Effect forms like "20 minutes".
 defineSchedule({ name, description?, timing, message, payload?, enabled? }) values
 returned from the schedules resolver are reconciled into persisted activations
 (see the Automations page of the inspector, GET /api/activations). Activations are
 persisted before arming and reconstructed on startup with a durable adapter.
+Occurrences are durable: each one that comes due is journalled
+(GET /api/schedule-occurrences, client.scheduleOccurrences({ activationId,
+workspaceId, agentId, status })) before it is handed to the conversation, so a
+crash does not lose it; delivery is at least once, so key side effects on
+request.source.occurrenceId.
+Recurring timings take misfire: "fire-once" (default: deliver the earliest
+missed occurrence, fold the rest into it), "catch-up" (deliver every missed one)
+or "skip" (record occurrences more than 60 s late as skipped).
 Never use setTimeout for agent work.
 
 ## 9. Conversations and shared work
@@ -364,6 +405,41 @@ memory and files. The delegate tools address it by slot name;
 glove_foundry_message({ to, message, delivery? }) sends without a task; the
 worker answers with to: "parent". Nothing is inherited unless inherit selects it.
 See /foundry/docs/durable-subagents.
+
+Multiplayer instances (an agent acting among other people):
+runtime.spawnChild(parentId, { id?, name?, access, memory?, instructions? }) makes a
+child: same definition, parent's installations, grants fixed as data. access is
+keyed by tool name or app/MCP id; each value is "none" | "mine" | "all" (both dials)
+or { read, write? } (write defaults to none, never wider than read). A tool with no
+grant is hidden. A child asks no one: a permission-gated call with no saved decision
+is denied. Everything under a child (its own children, durable workers it owns) runs
+with its own grants and every child ancestor's, narrowest wins, read again at each
+run, so lowering a child's grants lowers everything under it; memory is the
+intersection of the memory lists; actor.parents lists the chain, nearest first. The child
+keeps glove_foundry_report({ summary, quote? }) and the reply/mesh tools; refused
+calls (reason permission | access | unavailable | tool) are reported too. Reports land
+in the parent's shared inbox (topic "report", from, outside: true):
+runtime.listReports(parentId). A parent run with pending reports runs with authority
+{ kind: "report" } and its standing permission grants do not apply.
+runtime.setChildAccess(childId, { access }) raises or lowers grants from the next run.
+Tools get call.actor { instanceId, parents, authority, thread, access }. Mark tools
+access: "read" | "write". Records a successful call lists in result.records with
+action: "created" are claimed for the acting instance (first claim wins, scoped by
+workspace) in defineApplication({ recordOwners }) (default MemoryRecordOwnerStore; use
+FileRecordOwnerStore({ file }) or your own { claim, owners } store to keep them).
+Decide with await recordOwnershipOf(call, [{ app?, id }], stamps?) -> "mine" | "others"
+| "undetermined" and canRead / canWrite; filter results with redact(result, { input, call });
+refuse with throw new ToolCallRefused(message). MCP connections take redact: {
+<server tool name>: fn }. defineAgent({ mesh: { link: (self, peer) => undefined |
+{ access } } }) limits what a peer's message can make an instance do.
+defineApplication({ ledger: new MemoryToolCallLedger() }) keeps one row per call:
+runtime.listLedger({ instanceId, uid, limit }), GET /v1/ledger, inspector "Tool calls".
+From your app: client.spawnChild(parentId, options) (POST /api/agent-instances/:id/children),
+client.setChildAccess(childId, { access?, memory?, instructions? }) (PUT
+/api/agent-instances/:id/child-access), client.reports(agentId, status = "pending")
+(GET /api/agent-instances/:id/reports?status=pending|resolved|dismissed|all),
+client.ledger({ instanceId?, uid?, limit? }) (GET /api/ledger; 404 without a ledger).
+Every route is also under /v1. See /foundry/docs/multiplayer.
 
 The mesh (Foundry-hosted Glove Mesh), for agents that already exist as instances
 in one workspace (a person's bots). Owned workers belong in delegates or
@@ -455,7 +531,15 @@ Accept: text/event-stream), GET|PUT|DELETE /api/installations, GET /api/approval
 GET|POST /api/approvals/:id, /api/workspaces/:id/entries|inbox|tasks|environment,
 /api/playbook-subscriptions, /api/activations, /api/transmissions,
 POST /api/transmissions/:routeId/fire, /api/accounts, /api/routes, /api/bindings,
-/api/application-connections, /api/capabilities, /api/surfaces.
+/api/application-connections, /api/capabilities, /api/surfaces,
+GET /api/schedule-occurrences, POST /api/events ({ target: { agentId,
+conversationId }, event, policy? } → 202 AgentMessageReceipt; client.emitEvent),
+GET /api/agent-instances/:id/subagents, POST /api/agent-instances/:id/subagents/:name
+[/messages|/archive|/resume|/purge], GET …/subagents/:name/data
+(client.subagents(parentId), client.subagent(parentId, name).ensure|send|data|
+archive|resume|purge), GET /api/threads, GET /api/threads/:id,
+POST /api/threads/:id/messages|take-over|held/:messageId (client.threads,
+thread, meshHumanMessage, meshTakeOver, releaseMeshMessage).
 Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
@@ -524,8 +608,14 @@ attachments, Stop and Redirect), Runs (filters in the URL: ?status=&source=&q=),
 a run opened like browser DevTools (Network: each model request with the system
 prompt, messages, runtime context/memory and tools it was sent, and each tool
 call with input, result and approval; Console: levelled log; Context: what the
-agent had; Summary; URL state ?tab=&item=&pane=), Automations, Integrations,
-Workspaces. ⌘K search, j/k navigation, 1-4 run views, c to start a run. Events stream from /api/events;
+agent had; Composition: each assembly step with its time and every tool under
+the step or installation that added it; Queues: everything that crossed the
+run's boundary (inbound, transmission follow-ups, delegation updates, agent and
+mesh messages, live deliveries, resolved inbox items); Call chain: the runs this
+one came from and the runs it started; Summary; URL state ?tab=&item=&pane=),
+Automations, Integrations, Workspaces. ⌘K search, j/k navigation, 1-7 run
+views, c to start a run. observability.modelRequests: false keeps model request
+contents out of /api/events. Events stream from /api/events;
 custom sinks use defineSubscriber or a FoundryObservabilityAdapter. Use
 controls.emit({ type, data }) for safe work notes; never emit secrets or hidden
 reasoning. The event envelope carries the definition id and run id (not instance,
@@ -592,11 +682,11 @@ process builds its own. Run one controller per data store.
 
 ## 17. Application, config and security
 
-defineApplication({ name, data, conversationStore, accounts, routes, bindings,
-requestAuthorization, provisioner, services, daemon }).
+defineApplication({ name, data, conversationStore, toolCallIds, accounts, routes,
+bindings, requestAuthorization, provisioner, approvals, mesh, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
-observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
+observability: { maxEvents, modelRequests }, branding, strictFileRoutes }) — unknown keys are
 rejected. Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
@@ -687,6 +777,8 @@ telemetry or frontend code. Programmatic setup with a daemon adapter supplies
 applicationFilePath so the managed process can load the resource factory.
 Factories release partially acquired resources if they throw before returning;
 Foundry owns successfully returned providers through shutdown and startup failure.
+runtime.stop() lets runs finish for about 5 s, then waits up to 5 s for the data adapter
+to store what they left (else a runtime.stop.write-timeout event): await it before exiting.
 Omit daemon for jobs only, or return only browser or sandbox. Each runtime owns
 one local Station. Memory defaults to the agent conversation; cross-scope recall,
 checkpoint policy and eager/lazy resource acquisition belong to the application.
@@ -930,8 +1022,8 @@ guards the browser, while app reads and sends go through Foundry's apps.
   instance keeps context.browser { profileId, sessionId }; Kuiper sessions
   belong to the project, so the next run reconnects by ID. execute_browser:
   browser.sessions/open/navigate/observe/interact/screenshot/handOff/close.
-- The Sentinel (agents/muse/sentinel.ts) is the browser's guard: every request
-  the browser makes while Muse is connected. Page loads and anything that
+- The Sentinel (agents/muse/sentinel.ts) is the browser's guard: every HTTP
+  request the browser makes while Muse is connected, redirects included. Page loads and anything that
   writes get a decision; a page's own files get quick checks. Rules in code
   first (blocked host; personal data in a URL to a host not allowed; allowed
   host), then its own model via glove-classifier llmClassifier with one choice

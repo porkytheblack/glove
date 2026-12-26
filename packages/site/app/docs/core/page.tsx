@@ -164,7 +164,7 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "The model adapter for language model communication, or a sync function that returns one. The function is called before every model request (each turn, each step between tools, and compaction's summary request), and the adapter it returns is given the system prompt first. Required.",
           ],
           [
-            "displayManager",
+            "displayManager?",
             "DisplayManagerAdapter",
             "The display manager adapter for UI slot management. Optional; defaults to a new DisplayManager.",
           ],
@@ -184,6 +184,21 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Maximum number of retries for failed tool executions. Passed to the Executor.",
           ],
           [
+            "maxConsecutiveErrors?",
+            "number",
+            "Accepted in the config (Foundry passes it through from an agent definition), but Glove does not read it: it has no effect on the loop today.",
+          ],
+          [
+            "modelRetries?",
+            "number | ModelRetryOptions",
+            "How often a model request that failed on a transient error (a dropped connection or stream, HTTP 408, 429 or 5xx) is sent again: 2 by default, after 1 s and then 2 s. { retries, delayMs } sets both; 0 turns it off. Errors an adapter's SDK already retried are not retried again. Subscribers get model_request_retry.",
+          ],
+          [
+            "maxContinuations?",
+            "number",
+            "How often one request sends the model back when its reply stopped at the output token limit or was empty, with a note saying so. Default 2; 0 ends the turn with such a reply. Subscribers get model_response_incomplete.",
+          ],
+          [
             "compaction_config",
             "CompactionConfig | (() => CompactionConfig)",
             "Configuration for automatic context window compaction, or a sync function that returns it. The function is called each time a setting is read: the turn limit before every model call, the token limit after each response, and the instructions when compaction runs. Required.",
@@ -197,6 +212,21 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "toolCallIds?",
             "ToolCallIdAdapter",
             "Where tool call uids come from: { newToolCallUid(call) }. Without it the store is asked, if it implements newToolCallUid; otherwise uids are random. See Tool call identity.",
+          ],
+          [
+            "events?",
+            "GloveEventsConfig",
+            "How events from emitEvent are handled: { queue?, policy?, formatter?, userActivityWindowMs?, deferTimeoutMs? }. queue is where events wait (in-memory by default); policy decides what an idle agent does with one (\"wake\" | \"defer\" | \"drop\"); formatter turns queued events into a message (escaped <event> XML by default); userActivityWindowMs is how long notifyUserActivity counts the user as present (default 15000); deferTimeoutMs is how long a deferred event waits before it wakes the agent (default 60000; Infinity holds it). See Runtime Context → Events.",
+          ],
+          [
+            "actor?",
+            "ToolCallActor | ((call) => ToolCallActor | undefined)",
+            "Who each call runs for: the acting instance, its parents, its authority and the access grant for the tool. Unset, the agent is single-player and every record is the caller's. See Who a call runs for.",
+          ],
+          [
+            "recordOwners?",
+            "RecordOwnerStore",
+            "Where Glove keeps who created each external record. Records a successful call lists in result.records with action \"created\" are claimed for the acting instance (first claim wins), and tools ask with recordOwnershipOf(call, refs). Needs actor. MemoryRecordOwnerStore for development.",
           ],
         ]}
       />
@@ -263,9 +293,9 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Same body as build(); chainable variant useful for swapping the store late.",
           ],
           [
-            "processRequest(request, signal?)",
+            "processRequest(request, signal?, options?)",
             "Promise<ModelPromptResult | Message>",
-            "Send a request string or ContentPart[] to the agent and receive the result. Available after build().",
+            "Send a request string or ContentPart[] to the agent and receive the result. Available after build(). With { from: \"host\" } the request is the application's own (a note that sends the agent back to work), stored with framework_context \"host\": the model reads it as usual, but compaction and approval reviewers don't take it for what the person asked, and its text runs no /hook or /skill.",
           ],
           [
             "resumeToolCalls(signal?)",
@@ -336,8 +366,8 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I) => boolean)",
-            "Gate the tool behind a permission check. Pass true to gate every call. Pass (input) => boolean to gate per-call — return true to require a check for that input, false to skip (e.g. read-only commands). When the gate is on, the store is consulted via getPermission(name, input) and a permission_request slot is pushed via handOver. Defaults to false.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>)",
+            "Gate the tool behind a permission check. Pass true to gate every call. Pass (input, call) => boolean | Promise<boolean> to gate per-call — it is awaited on every call; resolve true to require a check for that input, false to skip (e.g. read-only commands). call identifies the call being checked ({ uid, id?, name }). When the gate is on, the store is consulted via getPermission(name, input) and a permission_request slot is pushed via handOver; its input carries toolCallUid. Defaults to false.",
           ],
           [
             "unAbortable?",
@@ -351,7 +381,7 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
           ],
           [
             "include?",
-            "(tool: GloveFoldArgs<I>, context: { messages, signal }) => boolean | Promise<boolean>",
+            "(tool: GloveFoldArgs<I>, context: { messages, tools, signal }) => boolean | Promise<boolean>",
             "Decide before each model request whether the tool is offered; absent means always. Re-evaluated before every model call, including between tool steps. Runs before filterTools, which can narrow further but not bring the tool back. A tool left out of a request is refused if the model calls it.",
           ],
           [
@@ -385,9 +415,9 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
         headers={["Member", "Type", "Description"]}
         rows={[
           [
-            "processRequest(request, signal?)",
-            "(request: string | ContentPart[], signal?: AbortSignal) => Promise<ModelPromptResult | Message>",
-            "Send a user request to the agent and get the response. Parses /hook and /skill directives; @mentions reach the model verbatim.",
+            "processRequest(request, signal?, options?)",
+            "(request: string | ContentPart[], signal?: AbortSignal, options?: RequestOptions) => Promise<ModelPromptResult | Message>",
+            "Send a user request to the agent and get the response. Parses /hook and /skill directives; @mentions reach the model verbatim. options.from: \"host\" sends the application's own request instead (see Glove.processRequest).",
           ],
           [
             "resumeToolCalls?(signal?)",
@@ -908,8 +938,11 @@ const results = await executor.executeToolStack();`}
       <h2 id="observer">Observer</h2>
 
       <p>
-        Monitors the context window size and triggers compaction when limits
-        are exceeded. Tracks turn counts and token consumption. Compaction
+        Monitors how full the context window is and triggers compaction when
+        it nears the limit. How full is the latest model request: its whole
+        prompt, cached or not, and its reply. The tokens spent across
+        requests are counted too, for billing, but don&apos;t decide
+        compaction. Compaction
         is history-preserving: messages are never deleted from the store.
         Instead, a compaction summary is appended with{" "}
         <code>is_compaction: true</code>, and{" "}
@@ -968,12 +1001,12 @@ await observer.tryCompaction();`}
           [
             "CONTEXT_COMPACTION_LIMIT",
             "number",
-            "Token count above which compaction runs. Defaults to 100,000.",
+            "How full the context may get, in tokens, before compaction runs: the latest request's prompt and reply. Defaults to 100,000.",
           ],
           [
             "ESCAPE_COMPACTION_THRESHOLD",
             "number",
-            "Pre-emptive compaction percentage (0-100). Defaults to 90. When the current consumption is at or above this fraction of CONTEXT_COMPACTION_LIMIT, Agent.ask runs compaction immediately after a model turn that contained tool_use calls — keeps tool_use / tool_result pairs from being split across a compaction boundary.",
+            "Pre-emptive compaction percentage (0-100). Defaults to 90. When the context is at or above this fraction of CONTEXT_COMPACTION_LIMIT, Agent.ask runs compaction immediately after a model turn that contained tool_use calls — keeps tool_use / tool_result pairs from being split across a compaction boundary.",
           ],
         ]}
       />
@@ -996,7 +1029,7 @@ await observer.tryCompaction();`}
           [
             "setContextCompactionLimit(new_limit: number)",
             "void",
-            "Update the token consumption threshold.",
+            "Update how full the context may get before compaction.",
           ],
           [
             "turnComplete()",
@@ -1016,17 +1049,27 @@ await observer.tryCompaction();`}
           [
             "isCompactionImminent()",
             "Promise<boolean>",
-            "Returns true when current consumption has crossed the ESCAPE_COMPACTION_THRESHOLD fraction of CONTEXT_COMPACTION_LIMIT. Used by Agent.ask to compact pre-emptively after tool-call turns.",
+            "Returns true when the context has crossed the ESCAPE_COMPACTION_THRESHOLD fraction of CONTEXT_COMPACTION_LIMIT. Used by Agent.ask to compact pre-emptively after tool-call turns.",
+          ],
+          [
+            "recordContext(result)",
+            "Promise<void>",
+            "Note how full the context was at a model request: its prompt_tokens (else tokens_in) plus tokens_out. Agent.ask calls it after every request. A request with no usage leaves the reading as it was.",
+          ],
+          [
+            "getContextTokens()",
+            "Promise<number | undefined>",
+            "How full the context was at the latest model request, from the store when it keeps it (getContextTokens?), else from memory. What compaction decides on.",
           ],
           [
             "getCurrentTokenConsumption()",
             "Promise<number>",
-            "Get the current total token consumption from the store.",
+            "The tokens spent since the counters were last reset: every request's prompt and reply added up. For billing, not compaction.",
           ],
           [
             "tryCompaction()",
             "Promise<void>",
-            "Check if compaction is needed (turns or tokens exceeded) and perform it if so. Summarizes the conversation and appends the summary as a new message with is_compaction set to true. Calls resetCounters() to reset token and turn counts without deleting messages. The full message history is preserved in the store for frontend display, while Context.getMessages() uses splitAtLastCompaction to ensure the model only sees messages from the latest compaction onward.",
+            "Check if compaction is needed (the context past CONTEXT_COMPACTION_LIMIT) and perform it if so. Summarizes the conversation (a summary cut off at the output limit is continued, an empty one asked for again, and after three empty attempts the summary keeps the person's latest requests instead) and appends the summary as a new message with is_compaction set to true. Calls resetCounters() to reset token and turn counts without deleting messages. The full message history is preserved in the store for frontend display, while Context.getMessages() uses splitAtLastCompaction to ensure the model only sees messages from the latest compaction onward.",
           ],
           [
             "runCompactionNow()",
@@ -1342,6 +1385,16 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "number",
             "Output tokens generated by this prompt.",
           ],
+          [
+            "prompt_tokens?",
+            "number",
+            "The whole prompt, cached or not: how full the context was, which compaction decides on. Set it when tokens_in leaves cached tokens out, as Anthropic and Bedrock count them.",
+          ],
+          [
+            "stop_reason? / output_limit_reached?",
+            "string / boolean",
+            "Why the reply ended, and whether it stopped at the output token limit. Without them Glove reads the stop_reason of the adapter's response event, and recognises length, max_tokens, MAX_TOKENS and max_output_tokens.",
+          ],
         ]}
       />
 
@@ -1383,10 +1436,21 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
   | { type: "model_response_complete"; text: string; tool_calls?: ToolCall[];
       stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
-  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number }
+  // A failed attempt is sent again; everything streamed under its request_id is void
+  | { type: "model_request_retry"; request_id: string; attempt: number; max_retries: number;
+      delay_ms: number; error: string; discarded_text: string;
+      discarded_tool_calls: Array<{ id: string; uid?: string; name: string }> }
+  | { type: "model_response_incomplete"; request_id?: string;
+      reason: "output_limit" | "empty" | "declined";
+      continued: boolean; call_uid?: string; stop_reason?: string }
+  | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown;
+      waited_ms: number; actor?: ToolCallActor }
   | { type: "tool_use_deferred"; id?: string; uid?: string; name: string; input: unknown }
   | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string;
-      result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number }
+      result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number;
+      actor?: ToolCallActor; redacted?: boolean }
+  | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown;
+      reason: "permission" | "access" | "unavailable" | "tool"; message: string; actor?: ToolCallActor }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number;
       summary_message: Message; consumption: TokenConsumptionCounter }
@@ -1396,7 +1460,15 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
   | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string; call_uid?: string }
   | { type: "subagent_completed"; name: string; status: "success" | "error";
       message?: string; call_id?: string; call_uid?: string }
-  | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" };`}
+  | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" }
+  // Resolved runtime context snapshots (see Runtime Context)
+  | { type: "runtime_context"; messages: Array<Message>; delivery?: "iteration" | "request" | "history" }
+  // Events from emitEvent (see Runtime Context → Events)
+  | { type: "event_received"; id: string; source: string; kind?: string;
+      disposition: "queued" | "woke" | "deferred" | "dropped" | "duplicate"; preview?: string }
+  | { type: "event_injected"; ids: string[]; phase: "loop" | "request" | "wake" }
+  | { type: "event_dropped"; id: string; reason: "policy" | "expired" }
+  | { type: "event_wake_failed"; ids: string[]; message: string };`}
         language="typescript"
       />
 
@@ -1446,6 +1518,16 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "Final aggregated response after streaming finishes. Same shape as model_response.",
           ],
           [
+            "model_request_retry",
+            "PromptMachine",
+            "A model request failed on a transient error and is sent again after delay_ms, under a new request_id. A UI that adds up text_delta drops what it collected for this request_id (discarded_text) and the calls in discarded_tool_calls: they never run and get no result.",
+          ],
+          [
+            "model_response_incomplete",
+            "Agent",
+            'The reply stopped at the output token limit ("output_limit"), had no text and no tool calls ("empty"), or was declined by the model or a safety filter ("declined"). continued says whether the model was sent back to go on; it never is after a declined reply. When the cut fell inside a tool call, call_uid names it: that call does not run, and its tool_use_result says why. stop_reason is the provider\'s own word. See "Declined replies" under Supported Providers.',
+          ],
+          [
             "tool_use_start",
             "Executor",
             "A tool call started running, after the calls ahead of it in the step, its permission check and input validation. waited_ms is the time the permission check (including a person deciding) and validation took. Calls that never run (denied, invalid, unknown, aborted) get a tool_use_result without one.",
@@ -1459,6 +1541,11 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "tool_use_result",
             "Executor",
             "Result of executing a tool. Includes tool_name, call_id, call_uid, and the full ToolResultData.",
+          ],
+          [
+            "tool_use_refused",
+            "Executor",
+            "A call did not run, or its tool refused it, with a reason; its tool_use_result follows as an error. See Who a call runs for.",
           ],
           [
             "compaction_start",
@@ -1499,6 +1586,31 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "inbox_injected",
             "Agent",
             'Resolved inbox items were saved to history for the model to read: ids, tags, and phase ("request" before a request\'s message, "loop" at a tool-step boundary).',
+          ],
+          [
+            "runtime_context",
+            "Glove",
+            'Runtime context providers were read: messages is the resolved snapshot, delivery names which providers ("iteration", "request" or "history"); absent for an unfiltered read.',
+          ],
+          [
+            "event_received",
+            "Glove",
+            'emitEvent took an event: id, source, kind, preview (the start of its text), and disposition — "queued", "woke", "deferred", "dropped" or "duplicate".',
+          ],
+          [
+            "event_injected",
+            "Glove",
+            'Queued events were saved to history: ids and phase — "loop" at a tool-step boundary, "request" before a request\'s message, "wake" as the message that started a turn of their own.',
+          ],
+          [
+            "event_dropped",
+            "Glove",
+            'An event was discarded: reason "policy" or "expired".',
+          ],
+          [
+            "event_wake_failed",
+            "Glove",
+            "A turn started for queued events failed: ids and the error message.",
           ],
         ]}
       />
@@ -1641,6 +1753,9 @@ await notify("model_response_complete", {
   getTurnCount(): Promise<number>;
   incrementTurn(): Promise<void>;
   resetCounters(): Promise<void>;
+  // Optional — how full the context was at the latest request:
+  getContextTokens?(): Promise<number | undefined>;
+  setContextTokens?(tokens: number): Promise<void>;
   // Optional — tasks:
   getTasks?(): Promise<Task[]>;
   addTasks?(tasks: Task[]): Promise<void>;
@@ -1711,6 +1826,11 @@ interface TokenConsumptionCounter {
             "resetCounters()",
             "Promise<void>",
             "Reset token and turn counts to zero without deleting messages. Called during compaction to reset thresholds while preserving the full message history in the store.",
+          ],
+          [
+            "getContextTokens?() / setContextTokens?(tokens)",
+            "Promise<number | undefined> / Promise<void>",
+            "How full the context was at the latest model request. Optional: a store that keeps it lets a new process (a Foundry run) decide on compaction before its first request. MemoryStore implements both.",
           ],
           [
             "getTasks?()",
@@ -2024,8 +2144,18 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
           ],
           [
             "requiresPermission?",
-            "boolean | ((input: I, call?: ToolCallContext) => boolean)",
-            "Permission gate. boolean applies to every call; (input, call) => boolean runs on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
+            "boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>)",
+            "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
+          ],
+          [
+            "access?",
+            "\"read\" | \"write\"",
+            "Whether a call reads records or changes them. With an actor whose access dial for this tool has write none, a write call is refused. See Who a call runs for.",
+          ],
+          [
+            "redact?",
+            "(result, { input, call }) => ToolResultData",
+            "Filters every result before the model sees it: show, redact or omit records that are not the caller's. If it throws, the result is withheld. See Who a call runs for.",
           ],
           [
             "unAbortable?",
@@ -2245,6 +2375,110 @@ new Glove({ model, store: new PostgresStore(conversationId), systemPrompt, compa
         fields into columns one by one has to copy <code>uid</code> and{" "}
         <code>call_uid</code> too. To issue a uid yourself, outside Glove&apos;s loop, use{" "}
         <code>issueToolCallUid(agent.toolCallIds, call)</code>.
+      </p>
+
+      <h2 id="tool-call-actor">Who a call runs for</h2>
+
+      <p>
+        A single-player agent acts for one person and needs none of this. Once an agent acts
+        among other people, through a scoped child instance or across a mesh, set{" "}
+        <code>actor</code> on the Glove config: one value, or a function asked once per call.
+        Every call&apos;s context then carries <code>call.actor</code>: the acting instance,
+        the instances it was sent out from, who asked, the mesh thread, and the access dials
+        for this tool. Foundry fills it in for you; see{" "}
+        <a href="/foundry/docs/multiplayer">multiplayer instances</a>.
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`import { canRead, canWrite, MemoryRecordOwnerStore, recordOwnershipOf, ToolCallRefused } from "glove-core";
+
+new Glove({
+  // ...
+  actor: (call) => ({
+    instanceId: "maya.sam",
+    parents: ["maya"],
+    authority: { kind: "person", outside: true },
+    access: grants[call.tool_name], // { read: "none" | "mine" | "all", write: ... }
+  }),
+  recordOwners: new MemoryRecordOwnerStore(), // who created which record
+});
+
+const owned = (call, events) => recordOwnershipOf(call, events.map((e) => ({ app: "calendar", id: e.id })));
+
+glove.fold({
+  name: "create_event",
+  access: "write",
+  async do(input) {
+    const event = await calendar.create(input);
+    // Listed as created: Glove claims it for the acting instance.
+    return { status: "success", data: event, records: [{ app: "calendar", id: event.id, action: "created" }] };
+  },
+});
+
+glove.fold({
+  name: "list_events",
+  access: "read",
+  async do() { return { status: "success", data: await calendar.list() }; },
+  redact: async (result, { call }) => {
+    const ownership = await owned(call, result.data);
+    return {
+      ...result,
+      data: result.data.map((event, i) => canRead(call.actor?.access, ownership[i]) ? event : { id: event.id, busy: true }),
+    };
+  },
+});
+
+glove.fold({
+  name: "edit_event",
+  access: "write",
+  async do(input, _d, _g, _s, _sel, call) {
+    const event = await calendar.get(input.id);
+    const [ownership] = await owned(call, [event]);
+    if (!canWrite(call.actor?.access, ownership)) throw new ToolCallRefused(\`Event \${input.id} is not yours to edit.\`);
+    return { status: "success", data: await calendar.update(input) };
+  },
+});`}
+      />
+
+      <p>
+        Write is never wider than read (<code>accessGrant</code> throws otherwise). Glove
+        refuses a call itself when <code>read</code> is <code>none</code>, or when{" "}
+        <code>write</code> is <code>none</code> on a tool marked <code>access: &quot;write&quot;</code>.
+        Telling <em>mine</em> from others is the tool&apos;s job, and{" "}
+        <code>recordOwners</code> does the bookkeeping: before <code>redact</code> runs, Glove
+        claims every record a successful call lists in <code>result.records</code> with{" "}
+        <code>action: &quot;created&quot;</code> for the acting instance. The first claim wins, so a
+        later call cannot take over a record another instance created.{" "}
+        <code>recordOwnershipOf(call, refs)</code> answers <code>mine</code>,{" "}
+        <code>others</code> or <code>undetermined</code> for each <code>{"{ app?, id }"}</code>, and{" "}
+        <code>canRead</code> and <code>canWrite</code> turn that into a decision. A record no one
+        claimed (it predates the store, or was made outside Glove) is{" "}
+        <code>undetermined</code>, which only <code>all</code> reaches.
+      </p>
+
+      <p>
+        A <code>RecordOwnerStore</code> is two methods,{" "}
+        <code>claim(claims, scope?)</code> and <code>owners(refs, scope?)</code>; implement it over
+        your database to keep claims across restarts (Foundry ships{" "}
+        <code>FileRecordOwnerStore</code> and scopes claims by workspace). Without a store, pass the
+        stamps your records carry as the third argument,{" "}
+        <code>recordOwnershipOf(call, refs, stamps)</code>, with stamps written by{" "}
+        <code>recordStamp(call)</code>; they are used for any record the store has no claim on. With
+        no actor every record reads as <code>mine</code>. If a claim fails, the call still
+        succeeds and the record stays <code>undetermined</code>, which narrows access rather than
+        widening it. A call&apos;s context also carries <code>call.ownership</code>, the lookup{" "}
+        <code>recordOwnershipOf</code> uses; it is absent without a store or an actor.
+      </p>
+
+      <p>
+        Every refusal emits <code>tool_use_refused</code> with a reason:{" "}
+        <code>permission</code>, <code>access</code>, <code>unavailable</code> (the tool was
+        not offered to this request) or <code>tool</code> (it threw{" "}
+        <code>ToolCallRefused</code>, which is never retried). A result can list the{" "}
+        <code>records</code> it touched, and <code>toolCallLedgerSubscriber(ledger)</code>{" "}
+        writes one row per call to a <code>ToolCallLedger</code>{" "}
+        (<code>MemoryToolCallLedger</code> for development).
       </p>
 
       <h2 id="tool-result-data">ToolResultData</h2>
@@ -2633,12 +2867,12 @@ permissionKey("read_file");
           [
             "max_turns?",
             "number",
-            "Maximum turns before compaction is triggered.",
+            "The most model turns one request takes before it stops and says so. Defaults to 120. It does not trigger compaction.",
           ],
           [
             "compaction_context_limit?",
             "number",
-            "Maximum token count before compaction is triggered.",
+            "How full the context may get, in tokens, before compaction runs: the latest request's prompt and reply. Defaults to 100,000.",
           ],
         ]}
       />
@@ -2704,8 +2938,8 @@ const taskTool = createTaskTool(context);
 
 const model = createAdapter({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
-  maxTokens: 4096,
+  model: "claude-sonnet-5-6",
+  maxTokens: 16000,
   stream: true,
 });
 
@@ -2744,7 +2978,7 @@ const available = getAvailableProviders();
           [
             "maxTokens?",
             "number",
-            "Maximum output tokens. Defaults to the provider's default.",
+            "Maximum output tokens per reply. Defaults to the provider's default: 16,000 for anthropic; 4,096 for openai, glm, ollama and lmstudio; 8,192 for the rest.",
           ],
           [
             "stream?",
@@ -3000,17 +3234,17 @@ const total = await store.getTokenConsumption?.();`}
         headers={["ID", "Env Variable", "Default Model"]}
         rows={[
           ["openai", "OPENAI_API_KEY", "gpt-4.1"],
-          ["anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-4-20250514"],
-          ["openrouter", "OPENROUTER_API_KEY", "anthropic/claude-sonnet-4"],
-          ["vercel", "AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN)", "anthropic/claude-sonnet-4"],
-          ["gemini", "GEMINI_API_KEY", "gemini-2.5-flash"],
+          ["anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-5-6"],
+          ["openrouter", "OPENROUTER_API_KEY", "anthropic/claude-sonnet-5.6"],
+          ["vercel", "AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN)", "anthropic/claude-sonnet-5.6"],
+          ["gemini", "GEMINI_API_KEY", "gemini-3.6-flash"],
           ["minimax", "MINIMAX_API_KEY", "MiniMax-M2.5"],
           ["kimi", "MOONSHOT_API_KEY", "kimi-k2.5"],
           ["glm", "ZHIPUAI_API_KEY", "glm-4-plus"],
           ["mimo", "MIMO_API_KEY", "mimo-v2.5"],
           ["ollama", "(none)", "(user-specified)"],
           ["lmstudio", "(none)", "(user-specified)"],
-          ["bedrock", "AWS_ACCESS_KEY_ID", "anthropic.claude-3-5-sonnet-20241022-v2:0"],
+          ["bedrock", "AWS_ACCESS_KEY_ID", "global.anthropic.claude-sonnet-5-6"],
         ]}
       />
 
@@ -3021,6 +3255,47 @@ const total = await store.getTokenConsumption?.();`}
         <code>&quot;openai&quot;</code>, <code>&quot;anthropic&quot;</code>, or{" "}
         <code>&quot;bedrock&quot;</code>),{" "}
         <code>defaultMaxTokens</code>, and <code>requiresApiKey</code>.
+      </p>
+
+      <h3>Thinking on Claude models</h3>
+
+      <p>
+        Current Claude models always think before they answer, and thinking
+        counts toward <code>maxTokens</code>. That is why the{" "}
+        <code>anthropic</code> provider has a higher default than the others:
+        with a low limit, the model can spend it all before it writes any text.
+        Above about 21,333 the Anthropic SDK refuses a request that isn&apos;t
+        streamed.
+      </p>
+
+      <p>
+        <strong>One limit.</strong> The Anthropic adapter reads text and tool
+        calls, and does not send thinking blocks back. Nothing fails, but once a
+        tool result comes back the model no longer has the reasoning that led to
+        the call, so long tool loops lose some quality. The Bedrock adapter
+        works the same way.
+      </p>
+
+      <h3>Declined replies</h3>
+
+      <p>
+        A provider can decline a request without an error. The reply then ends
+        with <code>refusal</code> on Claude, <code>content_filter</code> on
+        OpenAI-compatible APIs, or <code>content_filtered</code> or{" "}
+        <code>guardrail_intervened</code> on Bedrock, often with no text. The
+        turn ends after that one request. None of the reply&apos;s tool calls
+        run, and nothing of it is kept in history, apart from the message a
+        Bedrock guardrail puts in its place. Subscribers get{" "}
+        <code>model_response_incomplete</code> with{" "}
+        <code>reason: &quot;declined&quot;</code>, so a UI can say so and drop
+        the text it streamed; the turn&apos;s result carries the{" "}
+        <code>stop_reason</code>.
+      </p>
+
+      <p>
+        The person&apos;s message stays in history, and Claude usually declines
+        again while the conversation still holds it. Offer a new conversation,
+        or another model with <code>setModel</code>.
       </p>
 
       <p>

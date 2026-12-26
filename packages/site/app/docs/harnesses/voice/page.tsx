@@ -103,7 +103,7 @@ const network = new MeshNetwork(); // in-process; use a transport-backed MeshAda
 
 const front = new Glove({
   store: new MemoryStore("front"), // inbox-capable: mesh messages land here
-  model: createAdapter({ provider: "openrouter", model: "google/gemini-2.5-flash" }), // small and fast
+  model: createAdapter({ provider: "openrouter", model: "google/gemini-3.6-flash" }), // small and fast
   displayManager: new DisplayManager(),
   systemPrompt: \`You are the voice at the front desk. Speak in one or two short sentences.
 You cannot look anything up. For any lookup, call glove_mesh_send_message

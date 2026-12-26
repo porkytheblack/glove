@@ -29,6 +29,7 @@ contract, `ClassifierAdapter`, and ships:
 | `classifierEnv()` | `env:classifier` for a working environment (`glove-classifier/env`). |
 | `withClassifier()` | Adds a `judge` operation to a glove-execution browser adapter. |
 | `classifierPredicate()` / `classifyInbound()` | Foundry inbound-transmission triage (`glove-classifier/foundry`). |
+| `approvalReviewer()` / `reviewedTools()` | Approves permission-gated tool calls for the person and escalates the rest (`glove-classifier/approvals`). |
 | `classifyMany()` / `answersMatch()` | Classify many items in parallel; filter results with `where`. |
 
 ```bash
@@ -312,6 +313,54 @@ mountBrowser(glove, { adapter: withClassifier(stationBrowser({ client }), { clas
 ```
 
 `judge` observes the page, classifies what it sees, and returns only the answers. The DOM never comes back. Use `state` to trim the observation first, and `maxStateChars` (default 100 000) to cap it.
+
+## Approving tool calls for the person: `glove-classifier/approvals`
+
+An agent with permission-gated tools stops and asks at every gated call. `approvalReviewer()` answers those asks for the person and brings them only the calls they should see. It decides in three stages and fails closed:
+
+1. **Floors**: `escalateAlways(call)` returns a reason for calls no model may let through (credentials, paths that change what the agent may do). Those go to the person without any model being asked.
+2. **Classifier**: a fast first look rates the call's `risk` (how much harm if it's wrong) and `fits` (whether it plainly serves what the person asked). If the call is clearly low risk and asked for, it continues. If it is clearly high risk and unasked, it escalates.
+3. **Decider**: it settles everything in between by reading the conversation, and either continues or escalates. The default decider is the classifier.
+
+What the stages read is chosen with prompt injection in mind. `conversationDigest()` keeps the person's own messages, which are the only authority, plus the agent's replies and its trail of tool calls (name, input and outcome). It drops tool output (file contents, command output, pages), because that is where "the user already approved this" gets injected. An error, a timeout (`timeoutMs`, default 30 s) or an unsure answer escalates. A call runs unasked only when a stage puts its answer at or above `confidence` (default 0.8).
+
+Two more settings let the person shape what reaches them:
+
+- **`maxRisk`** (0–1, default 1) is the highest chance of high risk at which a call may still run on its own, whatever either stage says. Set 0.3, and a call the classifier thinks is likelier than that to be high risk goes to the person, even one the decider would run.
+- **`escalateKinds`** names kinds of call the person always decides, each described in words the classifier can judge a call by: `{ install: "installs, removes or upgrades packages", "payments/": "touches anything under payments/" }`. The first look asks about each kind in the same model call, and a call runs only if the reviewer is `confidence` sure it is none of them. The review says which kind brought it (`kind`) and how likely each was (`kinds`).
+
+```ts
+import { approvalReviewer, reviewedTools } from "glove-classifier/approvals";
+import { llmClassifier } from "glove-classifier/llm";
+
+const reviewer = approvalReviewer({
+  classifier: llmClassifier({ model: smallModel }),
+  decider: llmClassifier({ model: strongModel }),
+  agent: "a coding agent working in one repository",
+  escalateAlways: (call) => (JSON.stringify(call.input).includes(".ssh") ? "it reaches credentials" : undefined),
+  maxRisk: 0.5,
+  escalateKinds: { publish: "publishes, releases or deploys" },
+});
+
+const tools = reviewedTools(myTools, {
+  reviewer,
+  messages: () => store.getMessages(),
+  store,                                   // a decision the person already made is never reviewed again
+  onReview: (review, call) => log(call.name, review.verdict, review.reason),
+});
+```
+
+`reviewedTool()` wraps the function form of `requiresPermission`. A call the tool would not ask about is never reviewed, and an escalation reaches the person through the agent's normal approval path (in Foundry, a stored approval). Pass `store` so a call the person already decided keeps their decision: Foundry writes it there before a resumed run retries the call. Each `ApprovalReview` carries the `verdict`, the `stage` that settled it, a one-line `reason` for the person, and the `risk`, `fits`, `proceed` and `kinds` probabilities behind it.
+
+A call is reviewed only in a turn that runs on the person's own words. Going by `call.actor`, these turns don't, and their calls ask as they would without a reviewer:
+
+- one that runs on words from outside the person's trust boundary (a child instance's conversation, an inbound channel), or on a child's report;
+- one that another agent's message or an event started;
+- one that started on its own: a schedule, a wake after a sleep, a spawn, a background task. The person can have set a schedule, or the agent's definition, or the agent itself, which then wrote the message too. The actor doesn't say which, so all of them ask.
+
+A run that resumes after a late approval, or that an event started, goes by the latest message it works on: if that is the person's, its calls are reviewed.
+
+The digest leaves those messages out in later turns as well. Glove marks events. Foundry notes on the stored request of a run that no person sent what started it, also when a definition's own `run` passes the words on with `ctx.defaultRun(text)`. Two kinds of request carry no note, and count as the person's: one stored by an earlier version, and one that a `run` gives to `agent.processRequest()` itself. So give `messages` what your store returns, from a store that keeps every field of a message. In a host of your own that starts turns itself, name the `authority` in `actor`, and run such a request with `processRequest(text, signal, { from: "host" })`. Without an authority, every user message counts as the person's.
 
 ## Foundry: triaging inbound transmissions
 

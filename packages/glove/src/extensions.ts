@@ -12,6 +12,7 @@ import type {
   SubscriberAdapter,
   Tool,
 } from "./core";
+import { frameworkBlock, frameworkTag, isDeclinedStop } from "./core";
 import type { DisplayManagerAdapter } from "./display-manager";
 import type { IGloveRunnable } from "./glove";
 
@@ -173,14 +174,16 @@ export interface ExtensionRegistries {
   skills: ReadonlySet<string>;
 }
 
-const TOKEN_RE = /(^|\s)\/([A-Za-z][\w-]*)(?=\s|$)/g;
+// A name, or a namespaced one (`/plugin:command`), as Claude Code names a plugin's commands.
+const TOKEN_RE = /(^|\s)\/([A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?)(?=\s|$)/g;
 
 /**
  * Scan `text` for `/name` directive tokens. A token only "binds" if its
  * name appears in the hook or skill registry; otherwise it is left in
  * place (so paths like `/usr/local` survive untouched).
  *
- * `/name` binds to the hook registry first, otherwise to skills.
+ * `/name` binds to the hook registry first, otherwise to skills. A name may
+ * carry one namespace, `/plugin:name`.
  *
  * Bound directives are replaced — not removed — with a non-triggerable
  * placeholder of the form `[invoked_extension__<type>_<name>]` so the
@@ -408,6 +411,14 @@ export function createSubAgentInvokeTool(
       try {
         const result = await childGlove.processRequest(input.prompt, signal);
         const text = extractAgentText(result);
+        // Said plainly, or the parent takes an empty answer for a slip and asks again.
+        if ("messages" in result && isDeclinedStop(result.stop_reason)) {
+          return {
+            status: "error",
+            message: `Subagent "${input.name}" did not answer: its model declined the request (${result.stop_reason}). Asking the same again usually gets the same answer.`,
+            data: text ? { subagent: input.name, content: text } : null,
+          };
+        }
         return {
           status: "success",
           data: {
@@ -465,7 +476,7 @@ export function formatSkillMessage(
   if (typeof injection === "string") {
     return {
       sender: "user",
-      text: `[Skill: ${name}]\n${injection}`,
+      text: frameworkBlock("skill", injection, { name }),
       is_skill_injection: true,
     };
   }
@@ -475,10 +486,11 @@ export function formatSkillMessage(
     .join("\n");
   return {
     sender: "user",
-    text: `[Skill: ${name}]\n${textPart || "[multimodal skill content]"}`,
+    text: frameworkBlock("skill", textPart || "[multimodal skill content]", { name }),
     content: [
-      { type: "text", text: `[Skill: ${name}]` },
+      { type: "text", text: frameworkTag("skill", { name }) },
       ...injection,
+      { type: "text", text: "</skill>" },
     ],
     is_skill_injection: true,
   };

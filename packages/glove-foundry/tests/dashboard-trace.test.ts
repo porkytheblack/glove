@@ -12,9 +12,10 @@ interface TraceItem {
   input?: unknown; result?: { status: string; data: unknown }; approval?: { status: string };
   tokensIn?: number; stopReason?: string; legacy?: boolean;
 }
-const kit = new Function(`${DASHBOARD_TRACE_SCRIPT}; return { buildRunTrace, buildConsole, describeEvent };`)() as {
+const kit = new Function(`${DASHBOARD_TRACE_SCRIPT}; return { buildRunTrace, buildConsole, describeEvent, streamedText };`)() as {
   buildRunTrace(events: unknown[], run?: unknown): { items: TraceItem[]; totals: Record<string, number>; prompts: Record<string, string> };
   buildConsole(events: unknown[]): Array<{ level: string; message: string; type: string; data: unknown }>;
+  streamedText(events: unknown[]): string;
 };
 
 /** Events as a real run records them: through Foundry's tracer, prefixed and sequenced. */
@@ -199,4 +200,21 @@ test("the console says when turns, inbox items and events moved", () => {
   assert.ok(text.includes("info Inbox: 1 resolved item joined the conversation before the request (refund)"));
   assert.ok(text.includes("info Event queued: agent-message from foundry:agent:coder: Tests pass"));
   assert.ok(text.includes("info 1 event joined the conversation between tool steps"));
+});
+
+test("a request that was sent again shows in the console, and its reply is shown once", () => {
+  const events = [
+    { type: "agent.text_delta", data: { request_id: "r1", text: "It is 5" } },
+    { type: "agent.model_request_retry", data: { request_id: "r1", attempt: 1, max_retries: 2, delay_ms: 950, error: "fetch failed", discarded_text: "It is 5", discarded_tool_calls: [] } },
+    { type: "agent.text_delta", data: { request_id: "r2", text: "It is 5 pm" } },
+    { type: "agent.model_response_incomplete", data: { request_id: "r2", reason: "output_limit", continued: true, stop_reason: "max_tokens" } },
+    { type: "agent.text_delta", data: { request_id: "r3", text: ", as I said." } },
+    { type: "agent.model_response_incomplete", data: { request_id: "r3", reason: "declined", continued: false, stop_reason: "refusal" } },
+  ].map((event, index) => ({ id: `e${index}`, sequence: index, timestamp: "2026-12-25T10:00:00.000Z", category: "model", runId: "run_1", ...event }));
+  assert.equal(kit.streamedText(events), "It is 5 pm, as I said.");
+  assert.deepEqual(kit.buildConsole(events).filter((row) => row.level === "warn").map((row) => row.message), [
+    "Model request sent again in 950ms (retry 1 of 2): fetch failed",
+    "Reply stopped at the output limit (max_tokens): the model goes on",
+    "Reply was declined (refusal)",
+  ]);
 });

@@ -1,9 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Dynamic goals",
-  description: "Adapt structured goals to conversation context while preserving progress, deferred work, and revision history.",
-};
+export const metadata = docsMetadata("/docs/goals", {
+  description:
+    "Adapt structured goals to conversation context while preserving progress, deferred work, and revision history.",
+});
 
 export default function GoalsPage() {
   return (

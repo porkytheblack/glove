@@ -52,6 +52,7 @@ export class MemoryStore implements StoreAdapter {
   private cacheReadInputTokens = 0;
   private turnCount = 0;
   private tasks: Array<Task> = [];
+  private contextTokens: number | undefined;
   private permissions = new Map<string, PermissionStatus>();
   private inboxItems: Array<InboxItem> = [];
   private durableSubStores = new Map<string, MemoryStore>();
@@ -94,6 +95,14 @@ export class MemoryStore implements StoreAdapter {
 
   async incrementTurn() {
     this.turnCount++;
+  }
+
+  async getContextTokens() {
+    return this.contextTokens;
+  }
+
+  async setContextTokens(tokens: number) {
+    this.contextTokens = tokens;
   }
 
   async resetCounters() {
@@ -159,6 +168,11 @@ export class MemoryStore implements StoreAdapter {
     }
     return new MemoryStore(`${this.identifier}__${namespace}_${Date.now()}`);
   }
+}
+
+/** An assistant message with nothing in it: no text, no tool calls, no content. */
+export function isBlankAgentMessage(message: Message): boolean {
+  return message.sender === "agent" && !message.text?.trim() && !message.tool_calls?.length && !message.content?.length;
 }
 
 // Returns messages from the last compaction onward. The store keeps full history

@@ -170,7 +170,7 @@ export default async function Post() {
         filename="agent.ts"
         language="typescript"
         code={`import { Glove, type ToolGroup } from "glove-core";
-import { mountJs, JsSession } from "glove-js";
+import { mountJs, JsSession, jsToolName } from "glove-js";
 
 const TIERS = [fast, balanced, strong, frontier];
 const wants = { onboarding: 0, setup: 0, everyday: 1, power: 3 };
@@ -196,18 +196,23 @@ for (const tool of CONNECTORS) builder.fold({ ...tool, group: connectors });
 for (const tool of CORE_TOOLS) builder.fold({ ...tool, include: () => wants[user.stage] > 0 });
 for (const tool of ONBOARDING_TOOLS) builder.fold(tool);
 
+// Power users on Max and Ultra get code over their tools.
+const canCode = () => user.stage === "power" && allows[user.plan] >= 2;
+const REPL = new Set([jsToolName(), "search_functions", "list_servers", "list_functions", "describe_function"]);
+
 const agent = builder
-  // Last, over everything: onboarding sees its three tools and nothing else.
+  // Last, over everything, including tools mounted after build():
+  // onboarding sees its three tools and nothing else, and only power users see the REPL.
   .filterTools((tools) =>
-    user.stage === "onboarding" ? tools.filter((tool) => ONBOARDING.has(tool.name)) : tools,
+    user.stage === "onboarding"
+      ? tools.filter((tool) => ONBOARDING.has(tool.name))
+      : canCode() ? tools : tools.filter((tool) => !REPL.has(tool.name)),
   )
   .build();
 
-// Power users on Max and Ultra get code over their tools.
-mountJs(agent, {
-  session: JsSession.create(),
-  include: () => user.stage === "power" && allows[user.plan] >= 2,
-});
+// Mounted for everyone; the filter above decides who is offered it.
+// (mountJs's own include/filter scope the functions inside the REPL, not execute_js.)
+mountJs(agent, { session: JsSession.create(), exclusive: false });
 
 // Stage guidance is runtime context, so the system prompt stays stable and cached.
 agent.addContextProvider(() => GUIDANCE[user.stage]);`}

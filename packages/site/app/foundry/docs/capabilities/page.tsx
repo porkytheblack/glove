@@ -234,6 +234,37 @@ export default defineApp({
         person&apos;s behalf, use an app with a tool policy.
       </p></div>
 
+      <h3 id="mcp-access">Reads, writes and redaction on MCP tools</h3>
+      <p>
+        MCP tools carry no code of yours, so the connection holds what a{" "}
+        <Link href="/foundry/docs/multiplayer">child instance</Link> or a limited mesh peer
+        needs to know about them:
+      </p>
+      <ul>
+        <li>Every bridged tool is marked <code>access: &quot;read&quot;</code> when the server sets <code>readOnlyHint</code>, and <code>&quot;write&quot;</code> otherwise. A caller whose grant has <code>write: &quot;none&quot;</code> is refused the writes and keeps the reads.</li>
+        <li><code>redact</code> on <code>defineApp({"{ mcp }"})</code> or on <code>defineMcp</code> holds a rule per tool, keyed by the server&apos;s own tool name (not the mounted <code>&lt;id&gt;__&lt;tool&gt;</code>). It runs on every result before the model sees it, with <code>call.actor</code>; if it throws, the result is withheld.</li>
+        <li>Grants name an app or MCP connection by its id, so <code>{"{ mail: { read: \"mine\" } }"}</code> covers every tool that connection mounts. A grant on one tool name takes precedence.</li>
+      </ul>
+      <CodeBlock filename="agents/assistant/apps/mail.app.ts" language="typescript" code={`import { recordOwnershipOf } from "glove-core";
+import { defineApp } from "glove-foundry";
+
+export default defineApp({
+  description: "Mail for the person who connected it",
+  mcp: {
+    entry: { name: "Mail", description: "The person's mailbox", url: "https://mail.example.com/mcp" },
+    auth: (session) => ({ authorization: \`Bearer \${(session as { accessToken: string }).accessToken}\` }),
+    redact: {
+      // A child sees only the threads it started.
+      search_mail: async (result, { call }) => {
+        if (!call.actor?.parents?.length) return result;
+        const threads = result.data as Array<{ id: string }>;
+        const owned = await recordOwnershipOf(call, threads.map((thread) => ({ app: "mail", id: thread.id })));
+        return { ...result, data: threads.filter((_, i) => owned[i] === "mine") };
+      },
+    },
+  },
+});`} />
+
       <h3 id="mcp">defineMcp</h3>
       <p>
         An MCP definition is a catalogue entry for one server, over HTTP or a local stdio

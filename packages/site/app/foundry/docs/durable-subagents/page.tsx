@@ -198,8 +198,8 @@ await workerHandle.send("Handle this update promptly.", {
     <p>Use <code>client.emitEvent</code>, <code>runtime.emitEvent</code> or the Foundry messaging tool for durable acceptance. A direct <code>glove.emitEvent</code> call inside a process does not create a Foundry journal record. Optional live mesh transport has its own configuration and is not required here. See <Link href="/docs/runtime-context">runtime context and spontaneous events</Link> for the native primitives.</p>
 
     <h2 id="on-event">Take events in a handler</h2>
-    <p>A custom <code>handler</code> or <code>run</code> that never runs the default turn has every event that started the run acknowledged when it returns. To handle addressed events yourself (agent messages and transmissions, not delegation, mesh or approval deliveries), register <code>context.onEvent</code>: then nothing but your <code>ack()</code> consumes them.</p>
-    <CodeBlock filename="agents/notifier/agent.ts" language="typescript" code={`async handler(context) {
+    <p>A custom <code>run</code> that never runs the default turn has every event that started the run acknowledged when it returns. To handle addressed events yourself (agent messages and transmissions, not delegation, mesh or approval deliveries), register <code>context.onEvent</code>: then nothing but your <code>ack()</code> consumes them.</p>
+    <CodeBlock filename="agents/notifier/agent.ts" language="typescript" code={`async run(agent, context) {
   const stop = context.onEvent(async (handled) => {
     // handled.id is the journal id: the same on every redelivery.
     if (await notices.alreadySent(handled.id)) return handled.ack();
@@ -259,6 +259,17 @@ await worker.purge();             // remove owned data after explicit cleanup`} 
     <p>Purge requires an archived worker, no running work, already-purged descendants and an explicit idempotent <code>cleanup</code> hook on the slot. The hook deletes private transcripts, memory and external files through your application&apos;s adapters. Hook failure leaves the archived Foundry records available for a retry; keep the declaration until cleanup finishes. A no-op hook is appropriate only when no application-owned private data exists.</p>
     <p>The bundled adapters then remove owned conversations, event records and deduplication receipts, pending deliveries, activations, VFS snapshots, tasks, inbox items and scoped environment data. Shared parent memory, shared workspace entries and app accounts are preserved. Copies already received in another agent&apos;s history, execution logs, observability and third-party records have separate retention.</p>
     <p>A minimal tombstone keeps the worker&apos;s ownership and provisioning identity. Old retries cannot silently recreate a purged worker. Declare a new slot name when you intentionally want a replacement.</p>
+
+    <h2 id="children">Durable subagents and child instances</h2>
+    <p>Both are agent instances with a parent, but they face opposite ways. A durable subagent works <em>for its parent</em>: the parent hands it tasks, it can inherit the parent&apos;s context, tools and memory, and it answers the parent. A <Link href="/foundry/docs/multiplayer">child instance</Link> works <em>for the parent&apos;s owner, among other people</em>: it talks with someone outside the owner&apos;s trust boundary, its grants are fixed before it talks, and it reports to the parent instead of asking anyone for more.</p>
+    <table><thead><tr><th></th><th>Durable subagent</th><th>Child instance</th></tr></thead><tbody>
+      <tr><td>Made by</td><td>A slot in <code>durableSubagents</code>, on first use</td><td><code>runtime.spawnChild(parentId, {"{ access }"})</code> or <code>client.spawnChild</code></td></tr>
+      <tr><td>Definition</td><td>Any definition the slot names</td><td>Always the parent&apos;s own</td></tr>
+      <tr><td>Capabilities</td><td>Its own, plus what <code>inherit</code> selects</td><td>The parent&apos;s installations, through read/write grants per tool or app; ungranted tools hidden</td></tr>
+      <tr><td>Approvals</td><td>Asks, like any agent</td><td>Never asks: denied and reported</td></tr>
+      <tr><td>Talks back</td><td>Replies and delegation results to the parent&apos;s conversation</td><td>Reports in the parent&apos;s shared inbox, marked as outside words</td></tr>
+    </tbody></table>
+    <p>A worker that should only ever read what it is given is a durable subagent with narrow <code>inherit</code>. An assistant that books time with a client is a child.</p>
 
     <h2 id="run">A complete worked example</h2>
     <p>The <Link href="/foundry/docs/durable-subagents/realtime-example">realtime front and durable researcher walkthrough</Link> puts these primitives together in a runnable project. It includes persistent stores, memory and app inheritance, direct messaging, delegation, delivery policies and restart verification. It is one application of durable workers; the ownership and delivery model above applies regardless of how your agents receive work.</p>

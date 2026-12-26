@@ -857,7 +857,8 @@ agent.defineSubAgent({
       <p>
         <code>processRequest</code> walks the incoming text once, looking
         only for <code>/name</code> directive tokens (regex{" "}
-        <code>(^|\\s)\\/([A-Za-z][\\w-]*)(?=\\s|$)</code>). For every match
+        <code>(^|\s)\/([A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?)(?=\s|$)</code>).
+        A name may carry one namespace, <code>/plugin:name</code>. For every match
         it asks the hook then skill registry whether the name binds. Bound
         tokens are <strong>replaced</strong> in place with a non-triggerable
         placeholder; unbound tokens stay untouched. <code>@name</code>{" "}

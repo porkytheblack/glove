@@ -1,5 +1,6 @@
 import type { FoundryApproval } from "./approval.js";
 import type { DurableSubagentOwnership } from "./durable-subagents.js";
+import type { ChildInstanceGrants } from "./multiplayer.js";
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import type { ContentPart, Message } from "glove-core";
@@ -25,6 +26,12 @@ import type { FoundryScheduleTiming } from "./schedule.js";
 
 export interface AgentInstance {
   readonly durableSubagent?: DurableSubagentOwnership;
+  /**
+   * Set on a child instance: a scoped copy of its parent's agent, sent out
+   * to act among other people with grants fixed ahead of time. See
+   * `FoundryRuntime.spawnChild`.
+   */
+  readonly child?: ChildInstanceGrants;
   readonly id: string;
   readonly definitionId: string;
   readonly workspaceId: string;
@@ -70,6 +77,13 @@ export interface SharedInboxItem {
   readonly agentId?: string;
   readonly topic: string;
   readonly payload: unknown;
+  /** The instance that posted it, when one did. */
+  readonly from?: string;
+  /**
+   * It carries words from outside the owner's trust boundary, such as a
+   * child's report. It informs and never authorizes.
+   */
+  readonly outside?: boolean;
   readonly status: "pending" | "resolved" | "dismissed";
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -377,6 +391,8 @@ export type FoundrySuspension =
 export interface CreateAgentInstanceOptions {
   /** @internal Set only by durable worker provisioning. */
   readonly durableSubagent?: DurableSubagentOwnership;
+  /** @internal Set only by `spawnChild`. */
+  readonly child?: ChildInstanceGrants;
   readonly id?: string;
   readonly workspaceId?: string;
   readonly name?: string;
@@ -711,6 +727,7 @@ export function createAgentInstance(
     id: options.id ?? `agent_${randomUUID()}`,
     definitionId,
     ...(options.durableSubagent ? { durableSubagent: options.durableSubagent } : {}),
+    ...(options.child ? { child: options.child } : {}),
     workspaceId: options.workspaceId ?? "default",
     ...(provisioningKey ? { provisioningKey } : {}),
     ...(options.name !== undefined ? { name: options.name } : {}),
@@ -752,6 +769,7 @@ export function reconstructAgentInstance(agent: AgentInstance): AgentInstance {
   return Object.freeze({
     ...agent,
     ...(agent.durableSubagent ? { durableSubagent: Object.freeze({ ...agent.durableSubagent }) } : {}),
+    ...(agent.child ? { child: freezeInstanceData(structuredClone(agent.child)) as ChildInstanceGrants } : {}),
     context: freezeInstanceData(structuredClone(agent.context)),
     installations: normalizeAgentInstallations(agent.installations),
     playbooks: Object.freeze(agent.playbooks.map(reconstructPlaybook)),

@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { DocCards } from "@/components/doc-cards";
 import { BuildLadder, LayerStack } from "@/components/diagrams";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
+export const metadata = docsMetadata("/docs", {
   title: "Documentation",
   description:
     "Glove is a set of primitives for building agent harnesses: coding agents, personal assistants, support desks, voice agents and more. Glove Foundry turns harnesses into a running system; Kuiper runs it in production.",
-};
+});
 
 const tasks: { want: string; href: string; page: string; pkg: string }[] = [
   { want: "See everything that already exists before I build something", href: "/docs/primitives", page: "Primitives map", pkg: "all" },

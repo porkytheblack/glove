@@ -1,14 +1,15 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Browsers & Sandboxes",
-  description: "Mount browser scripting and persistent sandbox capabilities on Glove agents, with optional shared Station hosting in Foundry.",
-};
+export const metadata = docsMetadata("/docs/execution", {
+  description:
+    "Mount browser scripting and persistent sandbox capabilities on Glove agents, with optional shared Station hosting in Foundry.",
+});
 export default function ExecutionPage() {
   return <article className="docs-content">
     <h1>Browsers &amp; sandboxes</h1>
     <p className="blog-lede"><code>glove-execution</code> gives an existing agent browser workflows and a persistent coding sandbox. The agent keeps its model; adapters own the connection to the resource backend.</p>
-    <p>Use it when the agent needs to inspect websites, interact with a page, write files, execute commands, or run a service. There are two backends: Station 3 (<code>glove-execution/station</code>) and <a href="https://kuiper.sh/docs/browsers/">Kuiper</a> (<code>glove-execution/kuiper</code>). The default package entrypoint uses portable JavaScript and Web APIs.</p>
+    <p>Use it when the agent needs to inspect websites, interact with a page, write files, execute commands, or run a service. There are backends for Station 3 (<code>glove-execution/station</code>) and <a href="https://kuiper.sh/docs/browsers/">Kuiper</a> (<code>glove-execution/kuiper</code>), and one for <a href="#cdp">any other Chrome</a> (<code>glove-execution/cdp</code>). The default package entrypoint uses portable JavaScript and Web APIs.</p>
     <h2 id="family">Where it fits</h2>
     <figure><img src="/foundry/operator/family.svg" width={1200} height={610} alt="Glove core supplies the agent loop, independent packages mount capabilities, and Foundry optionally hosts their resources on its managed Station." /><figcaption>Choose capability packages independently, then choose the application's hosting and persistence adapters.</figcaption></figure>
     <table><thead><tr><th>Package</th><th>Responsibility</th></tr></thead><tbody>
@@ -58,11 +59,28 @@ const browser = mountBrowser(agent, { adapter: kuiperBrowser({
 const sandbox = mountSandbox(agent, { adapter: kuiperSandbox({ sandboxes: kuiper.sandboxes, sandbox: { image: "kuiper/coding" } }) });`} />
     <ul>
       <li><strong>A real Chrome per session,</strong> driven over CDP with Playwright: <code>open</code>, <code>navigate</code>, <code>observe</code> (the accessibility tree or the text), <code>interact</code> on role, label or text targets, <code>screenshot</code>, <code>close</code>.</li>
-      <li><strong><code>guard</code></strong> sees every request the browser makes while the agent is connected, before it leaves: pages, form posts, a page&apos;s own fetches, WebSockets. A blocked page load fails with <code>blocked</code>.</li>
+      <li><strong><code>guard</code></strong> sees every HTTP request the browser makes while the agent is connected, before it leaves: pages and popups, each redirect, form posts, what scripts and workers fetch; and the WebSockets of the pages it loads. A blocked page load fails with <code>blocked</code>. A browser the guard can&apos;t be put in place for can&apos;t be used (<code>unguarded</code>). Chrome&apos;s DevTools can&apos;t stop a worker&apos;s WebSocket, a page&apos;s speculative prefetches, WebRTC or WebTransport, so limit the browser&apos;s network too when a host must stay out of reach.</li>
       <li><strong><code>handOff</code></strong> sends Kuiper&apos;s interactive live view to your host code, never to the model, and keeps the agent off that browser for the rest of the run.</li>
       <li><strong>Sessions outlive the process.</strong> Save <code>resourceIds()</code> and grant them to the next run with <code>sessionIds</code>. <code>cleanup</code> releases them (the default), hibernates them, or keeps them for a person in the live view; connecting resumes a hibernated one.</li>
       <li><strong>Sandboxes</strong> are Kuiper&apos;s remote computers from ready-made images. A hibernated one resumes before anything runs in it.</li>
     </ul>
+    <h2 id="cdp">Any other Chrome</h2>
+    <p><code>cdpBrowser</code> drives any Chrome that speaks the DevTools Protocol, such as one your application starts on its own machine. You say where browsers come from; the operations and the <code>guard</code> are those of <code>kuiperBrowser</code>, which is one such source.</p>
+    <CodeBlock language="typescript" filename="Agent setup" code={`import { cdpBrowser, type CdpSessionSource } from "glove-execution/cdp";
+
+const sessions: CdpSessionSource = {
+  open: () => host.call("browser.open"),                 // → { id, websocketUrl }
+  get: (id) => host.call("browser.get", { id }),         // one opened earlier → { id, websocketUrl, ended? }
+  release: (id) => host.call("browser.release", { id }), // for good
+  settle: async () => {},                                // still open at the end: keep it for the next run
+};
+
+const browser = mountBrowser(agent, { adapter: cdpBrowser({
+  sessions,
+  sessionIds: saved,                                     // from the last run's browser.resourceIds()
+  guard: ({ url }) => allowed.includes(url.host),
+}) });`} />
+    <p>Without <code>settle</code>, a browser the run still holds at the end is released. A source can also pass a browser to a person for a sign-in or a CAPTCHA (<code>handOff</code>).</p>
     <h2 id="foundry">Let Foundry own one Station</h2>
     <CodeBlock language="typescript" filename="foundry.application.ts" code={`import { defineApplication } from "glove-foundry";
 import { stationDaemon } from "glove-foundry/station";

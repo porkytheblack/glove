@@ -289,6 +289,33 @@ Build 812 is green.
       </p>
 
       {/* ------------------------------------------------------------------ */}
+      <h2 id="tags">What Glove writes itself</h2>
+
+      <p>
+        Everything Glove adds to a conversation is in tags, so the model can tell it
+        from what a person or a tool said: <code>&lt;conversation-summary&gt;</code>{" "}
+        after compaction, with <code>&lt;request&gt;</code> for the request being
+        worked on, <code>&lt;inbox&gt;</code> for inbox items and{" "}
+        <code>&lt;skill name=&quot;…&quot;&gt;</code> for a skill&apos;s text. To add text
+        of your own in the same way, use <code>frameworkBlock(tag, body, attributes)</code>:
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`import { frameworkBlock } from "glove-core";
+
+// <check-results command="pnpm test" exit="1">…</check-results>
+const note = frameworkBlock("check-results", output, { command: "pnpm test", exit: 1 });
+await agent.processRequest(note, signal, { from: "host" });`}
+      />
+
+      <p>
+        Attribute values are escaped and the body is kept as written. With{" "}
+        <code>from: &quot;host&quot;</code> the note doesn&apos;t count as something the
+        person asked for.
+      </p>
+
+      {/* ------------------------------------------------------------------ */}
       <h2 id="caching">Prompt caching</h2>
 
       <p>

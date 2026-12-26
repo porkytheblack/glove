@@ -1,10 +1,10 @@
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "Image Workflows",
+export const metadata = docsMetadata("/docs/image", {
   description:
     "Agentic image generation for Glove — prompt pipelines with enhancer inbetweens, durable characters and scenes, reference images, editing, assembly, vision review, and per-call cost tracking.",
-};
+});
 
 export default async function ImagePage() {
   return (

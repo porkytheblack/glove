@@ -146,7 +146,7 @@ const kuiper = new Kuiper({ apiKey: process.env.GATEWAY_KEY }); // a unit can't 
 export default defineAgent({
   description: "Answers for Acme",
   model: () =>
-    createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514", ...kuiper.models.glove("anthropic") }),
+    createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6", ...kuiper.models.glove("anthropic") }),
   // store, systemPrompt, tools, …
 });`}
       />
@@ -280,8 +280,9 @@ async configure(agent, ctx) {
           instance.
         </li>
         <li>
-          <strong>The guard</strong> sees every request the browser makes while the run is
-          connected; <strong><code>handOff</code></strong> gives a person the live view for a sign-in
+          <strong>The guard</strong> sees every HTTP request the browser makes while the run is
+          connected, redirects and popups included (
+          <Link href="/docs/execution">what it can&apos;t see</Link>); <strong><code>handOff</code></strong> gives a person the live view for a sign-in
           or a CAPTCHA. <Link href="/foundry/docs/rebuilds/meta-muse">Meta Muse</Link> uses both.
         </li>
         <li>

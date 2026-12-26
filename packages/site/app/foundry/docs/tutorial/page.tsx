@@ -280,6 +280,7 @@ export default defineAgent({
   defineApplication,
   install,
 } from "glove-foundry";
+import { fileURLToPath } from "node:url";
 import support from "./agents/support/agent.js";
 import lookupOrder from "./agents/support/tools/lookup-order.tool.js";
 
@@ -291,7 +292,7 @@ const supportUs = defineAgentInstance(support, {
 });
 
 export const data = new FileFoundryDataAdapter({
-  file: ".data/foundry.json",
+  file: fileURLToPath(new URL("./.data/foundry.json", import.meta.url)),
   agents: [supportUs],
 });
 

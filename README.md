@@ -113,7 +113,7 @@ import { z } from "zod";
 // 1. Pick a model
 const model = createAdapter({
   provider: "anthropic",    // or "openai", "openrouter", "gemini", etc.
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   stream: true,
 });
 
@@ -158,7 +158,7 @@ import { createChatHandler } from "glove-next";
 
 export const POST = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
 });
 ```
 
@@ -266,17 +266,17 @@ Glove supports multiple providers through a unified adapter interface:
 | Provider | Env Variable | Default Model |
 |----------|-------------|---------------|
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
-| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4` |
-| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-4` |
-| `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-6` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.6` |
+| `vercel` | `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | `anthropic/claude-sonnet-5.6` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.6-flash` |
 | `minimax` | `MINIMAX_API_KEY` | `MiniMax-M2.5` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.5` |
 | `glm` | `ZHIPUAI_API_KEY` | `glm-4-plus` |
 | `mimo` | `MIMO_API_KEY` (+ optional `MIMO_BASE_URL`) | `mimo-v2.5` |
 | `ollama` | _(none)_ | _(user-specified)_ |
 | `lmstudio` | _(none)_ | _(user-specified)_ |
-| `bedrock` | `AWS_ACCESS_KEY_ID` | `anthropic.claude-3-5-sonnet-20241022-v2:0` |
+| `bedrock` | `AWS_ACCESS_KEY_ID` | `global.anthropic.claude-sonnet-5-6` |
 
 ```typescript
 import { createAdapter } from "glove-core/models/providers";
@@ -511,6 +511,7 @@ Start here:
 - [Primitives map](https://glove.dterminal.net/docs/primitives) — everything that already exists, and what it replaces
 - [Build it up](https://glove.dterminal.net/docs/build/loop) — one agent, eight steps, from a single tool to a deployed Foundry system
 - [Harness blueprints](https://glove.dterminal.net/docs/harnesses) — coding, personal, support, voice, research and multi-agent harnesses
+- [Multiplayer instances](https://glove.dterminal.net/foundry/docs/multiplayer) — an agent acting among other people: scoped child instances, reports, redaction and a tool call ledger
 - [Deploy on Kuiper](https://glove.dterminal.net/foundry/docs/kuiper) — a Foundry folder in production with no Dockerfile
 - [Installation](https://glove.dterminal.net/docs/installation) — packages, providers, environment variables
 - [Quickstart](https://glove.dterminal.net/docs/getting-started) — a working agent in 15 minutes, full-stack or server-only

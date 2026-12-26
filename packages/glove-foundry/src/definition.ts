@@ -12,6 +12,7 @@ import type {
   Message,
   ModelAdapter,
   ModelSource,
+  RequestOptions,
   StoreAdapter,
   SubscriberAdapter,
   SubAgentFactoryContext,
@@ -238,8 +239,13 @@ export interface FoundryExecutionContext<TInput = unknown>
 }
 export interface AgentHandlerContext<TInput = unknown>
   extends FoundryExecutionContext<TInput> {
-  /** Run the standard Glove loop, optionally with a handler-enriched message. */
-  readonly defaultRun: (message?: FoundryMessageInput) => Promise<unknown>;
+  /**
+   * Run the standard Glove loop, optionally with a handler-enriched message.
+   * With `{ from: "host" }` the message is the handler's own (a note that
+   * sends the agent back to work), not the person's: see Glove's
+   * `processRequest`.
+   */
+  readonly defaultRun: (message?: FoundryMessageInput, options?: RequestOptions) => Promise<unknown>;
   /** @deprecated Use defaultRun. */
   readonly defaultHandler: (message?: FoundryMessageInput) => Promise<unknown>;
   readonly spawn: (message?: FoundryMessageInput) => Promise<unknown>;
@@ -358,6 +364,17 @@ export interface AgentAssemblyOptions<TInput = unknown> {
    */
   readonly builtins?: FoundryResolver<import("./builtins.js").FoundryBuiltinsPolicy, TInput>;
   readonly eventDelivery?: import("./event-delivery.js").FoundryEventPolicy;
+  /**
+   * How this agent's turns read events: the message the model sees for the
+   * events that join a turn at a tool step, or that start one. Default:
+   * Glove's `defaultEventFormatter`, which wraps them in `<events>` and labels
+   * them as information from others, not instructions. Replace it to show
+   * some events differently, such as a person's message sent while a turn
+   * runs, given as their own words. Decide that by something only your own
+   * client can set: any caller of the events API chooses an event's `source`.
+   * Hand every other event to `defaultEventFormatter`.
+   */
+  readonly eventFormatter?: import("glove-core").EventFormatter;
   /**
    * Read current facts for an addressed event (an agent message or a
    * transmission) just before a text turn sees it, whether it starts the run
@@ -551,6 +568,7 @@ export interface FoundryAgentConventionModule {
   readonly delegates?: AgentAssemblyOptions["delegates"];
   readonly durableSubagents?: DurableSubagents;
   readonly eventDelivery?: import("./event-delivery.js").FoundryEventPolicy;
+  readonly eventFormatter?: AgentAssemblyOptions["eventFormatter"];
   readonly prepareEvent?: AgentAssemblyOptions["prepareEvent"];
   readonly builtins?: AgentAssemblyOptions["builtins"];
   readonly answerWaitMs?: number;
@@ -690,7 +708,7 @@ const CONVENTION_EXPORTS = [
   "displayManager", "serverMode", "runTimeoutMs", "maxConcurrentRuns", "maxRetries", "maxConsecutiveErrors",
   "compactionLimit", "compactionInstructions", "maxTurns",
   "enableToolResultSummary", "filterTools", "tools", "hooks", "skills", "subagents",
-  "delegates", "durableSubagents", "eventDelivery", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh",
+  "delegates", "durableSubagents", "eventDelivery", "eventFormatter", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh",
   "workingEnvironment", "repl", "configure", "build",
   "spawn", "run", "handler",
 ] as const;

@@ -312,6 +312,7 @@ export default defineApplication({
           <tr><td><code>execution.pollIntervalMs</code></td><td><code>100</code></td><td>Execution polling interval</td></tr>
           <tr><td><code>execution.idlePollIntervalMs</code></td><td><code>1000</code></td><td>Deprecated; kept for source compatibility</td></tr>
           <tr><td><code>observability.maxEvents</code></td><td><code>10000</code></td><td>Events retained for traces</td></tr>
+          <tr><td><code>observability.modelRequests</code></td><td><code>true</code></td><td>Record what each model request was sent, for the inspector&apos;s Network and Context views; <code>false</code> keeps prompts out of <code>/api/events</code></td></tr>
           <tr><td><code>branding.name</code> / <code>label</code> / <code>descriptor</code> / <code>accent</code></td><td>Glove Foundry / — / Inspector / —</td><td>Inspector shell text and a six-digit hex accent</td></tr>
           <tr><td><code>strictFileRoutes</code></td><td><code>true</code></td><td>Reject an agent module whose exported <code>id</code> differs from its file route</td></tr>
         </tbody>

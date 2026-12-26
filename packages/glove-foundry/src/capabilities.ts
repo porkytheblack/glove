@@ -8,6 +8,7 @@ import {
   type ToolFilter,
   type ToolGroup,
   type ToolInclude,
+  type ToolRedact,
 } from "glove-core";
 import type {
   McpAdapter,
@@ -287,6 +288,13 @@ export interface FoundryAppMcp<TConfig = unknown> {
     context: AgentApplicationInstallContext<TConfig>,
   ) => FoundryAppToolDecision;
   /**
+   * Filter what a tool returns before the model sees it, by the server's own
+   * tool name. MCP tools carry no code of their own, so the connection holds
+   * their rules: show, redact or omit records that are not the caller's
+   * (`call.actor`). See `ToolRedact` in glove-core.
+   */
+  readonly redact?: Readonly<Record<string, ToolRedact<any>>>;
+  /**
    * Before each model request, whether one of the app's mounted tools is
    * offered. `tools` decides what is mounted at all, once per installation.
    */
@@ -454,6 +462,24 @@ export interface FoundryMcpOptions<
   readonly include?: ToolInclude;
   /** Before each model request, which of this server's tools are offered, decided over the set. */
   readonly filter?: ToolFilter;
+  /**
+   * Filter what a tool returns before the model sees it, by the server's own
+   * tool name: show, redact or omit records that are not the caller's
+   * (`call.actor`). See `ToolRedact` in glove-core.
+   */
+  readonly redact?: Readonly<Record<string, ToolRedact<any>>>;
+}
+
+/** The redact rule a connection holds for one of its mounted tools, by `<server id>__<tool>` name. */
+export function mcpRedactFor(
+  rules: Readonly<Record<string, ToolRedact<any>>> | undefined,
+  serverId: string,
+  mountedName: string,
+): ToolRedact<any> | undefined {
+  if (!rules) return undefined;
+  const prefix = `${serverId}__`;
+  const name = mountedName.startsWith(prefix) ? mountedName.slice(prefix.length) : mountedName;
+  return Object.hasOwn(rules, name) ? rules[name] : undefined;
 }
 
 /**
@@ -893,7 +919,12 @@ function mountAppMcp(
             // never ask. The app's decision sets the approval instead.
             wrapTool: (tool) => {
               const decided = decisions.get(tool.name);
-              return guard(decided ? { ...tool, requiresPermission: decided.decision === "ask" } : tool);
+              const redact = mcpRedactFor(spec.redact, entry.id, tool.name);
+              return guard({
+                ...tool,
+                ...(decided ? { requiresPermission: decided.decision === "ask" } : {}),
+                ...(redact ? { redact } : {}),
+              });
             },
           });
         } catch (cause) {
@@ -1082,6 +1113,11 @@ export function installRegistry(
             adapter: scopedAdapter,
             entries: installedMcp.map(({ entry }) => entry),
             ambiguityPolicy: { type: "auto-pick-best" },
+            wrapTool: (tool, entry) => {
+              const definition = installedMcp.find((item) => item.entry.id === entry.id)?.definition;
+              const redact = mcpRedactFor(definition?.redact, entry.id, tool.name);
+              return redact ? { ...tool, redact } : tool;
+            },
             ...installedMcpGroup(installedMcp.map(({ definition }) => definition)),
           }),
         catch: (cause) => cause,

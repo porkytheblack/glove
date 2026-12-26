@@ -107,7 +107,7 @@ export function buildLlmsTxt(): string {
     "Forms support opt-in skippable: true and runner.skip(field, reason), exposed as glove_form_revise action=skip.",
     "Forms do not settle goals: call goals.update from a form step or checkpoint executor. record_fact only records unverified text; actions and outcomes need verified evidence recorded by host code.",
     "GloveVoice speaks every text_delta sentence by sentence; <speech> tag filtering is an example-level parser (examples/layered-voice speech-parser.ts), not a glove-voice option. Layered voice puts a fast front model on every turn and delegates tool work to a heavy worker over glove-mesh.",
-    "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Station 3 is the first backend; Foundry can host providers via stationDaemon from glove-foundry/station.",
+    "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Backends: Station 3 (glove-execution/station), Kuiper (glove-execution/kuiper), and any Chrome over the DevTools Protocol with cdpBrowser({ sessions, guard }) from glove-execution/cdp. Foundry can host providers via stationDaemon from glove-foundry/station.",
     "glove-classifier adds structured-decision models (TypeSafe's Jev, open System One models, zero-shot scorers). Jev is not a chat model; never pass it to createAdapter.",
     "glove-core ships a vercel provider (Vercel AI Gateway) that reads AI_GATEWAY_API_KEY, falling back to VERCEL_OIDC_TOKEN.",
     "Live state belongs in glove.addContextProvider(() => text): default iteration snapshots are transient; choose request or history delivery explicitly when needed. Do not rebuild the system prompt each turn.",
@@ -201,7 +201,7 @@ import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),
-  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514", stream: true }),
+  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6", stream: true }),
   displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation so far." },
@@ -248,7 +248,7 @@ const agent = new Glove({
   .build();
 \`\`\`
 
-- Order: each tool's \`include\`, then its group's \`include\` and \`filter\`, then \`filterTools\` in order added. ctx = { messages, tools, signal }. Filters only narrow; matched by name. A tool left out is refused if called. \`do\` gets ctx as its 5th argument. Its 6th is \`call\`: \`{ uid, id?, name }\`. \`uid\` is the tool call's id inside Glove (\`ToolCall.uid\`, \`ToolResult.call_uid\`, events \`uid\` / \`call_uid\`, permission requests \`toolCallUid\`): unique, never sent to a provider, the same across retries and across a suspended approval's resume. Provider ids (\`id\` / \`call_id\`) can repeat; match with \`toolResultAnswers(result, call)\`. The uid comes from an id source, in this order: \`toolCallIds: { newToolCallUid(call) }\` on the Glove config; else the store's \`newToolCallUid(call)\`; else \`defaultToolCallIds\` (random \`tc_…\`, browser and Node). Realtime, speech-to-speech and Foundry ask \`agent.toolCallIds\`.
+- Order: each tool's \`include\`, then its group's \`include\` and \`filter\`, then \`filterTools\` in order added. ctx = { messages, tools, signal }. Filters only narrow; matched by name. A tool left out is refused if called. \`do\` gets ctx as its 5th argument. Its 6th is \`call\`: \`{ uid, id?, name }\`. \`uid\` is the tool call's id inside Glove (\`ToolCall.uid\`, \`ToolResult.call_uid\`, events \`uid\` / \`call_uid\`, permission requests \`toolCallUid\`): unique, never sent to a provider, the same across retries and across a suspended approval's resume. Provider ids (\`id\` / \`call_id\`) can repeat; match with \`toolResultAnswers(result, call)\`. The uid comes from an id source, in this order: \`toolCallIds: { newToolCallUid(call) }\` on the Glove config; else the store's \`newToolCallUid(call)\`; else \`defaultToolCallIds\` (random \`tc_…\`, browser and Node). Realtime, speech-to-speech and Foundry ask \`agent.toolCallIds\`. Multiplayer: \`actor\` on the Glove config (a value or a per-call function) sets \`call.actor\` \`{ instanceId, parents?, authority?, thread?, access? }\`; access dials are \`{ read, write }\` of \`none | mine | all\`, write never wider than read. Tools declare \`access: \"read\" | \"write\"\` and \`redact(result, { input, call })\` (may be async). \`recordOwners: new MemoryRecordOwnerStore()\` (or any \`{ claim(claims, scope?), owners(refs, scope?) }\`) on the config claims every record a successful call lists in \`result.records\` with \`action: \"created\"\` for the acting instance, before redact; the first claim wins and a failed claim leaves the record undetermined. Decide with \`await recordOwnershipOf(call, [{ app?, id }], stamps?)\` (\`mine\` | \`others\` | \`undetermined\`; no actor reads all as mine; stamps from \`recordStamp(call)\` are the fallback when no claim exists) and \`canRead\` / \`canWrite\`; \`call.ownership\` is the lookup it uses. Refuse with \`throw new ToolCallRefused(msg)\`. Every refusal emits \`tool_use_refused\` (reason permission | access | unavailable | tool). \`toolCallLedgerSubscriber(ledger)\` writes one row per call. See /docs/core#tool-call-actor and /foundry/docs/multiplayer.
 - Mounters (\`mountMcp\`, glove-memory \`use*\`, \`useFacts\` 4th arg, \`mountMesh\`, \`mountWorkingEnvironment\`, \`mountDatabase\`, \`mountClassifier\`, \`mountImage\`, \`mountVideo\`, goal/form runners) take \`include\` / \`filter\` as one group.
 - REPL mounts (\`mountJs\` / \`mountPy\` / \`mountLisp\`, browser/sandbox scripts) apply \`include(fn, ctx)\` / \`filter(fns, ctx)\` to the FUNCTIONS in scope per request; a scoped mount refuses \`discovery: "full"\`.
 - \`glove.selectTools(tools, ctx)\` runs the same selection over any list.
@@ -291,7 +291,7 @@ Docs: ${SITE_URL}/docs/deferred-tools
 import { createChatHandler } from "glove-next";
 export const POST = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   cache: true,
 });
 \`\`\`
@@ -348,15 +348,15 @@ async do(input, display) {
 | provider | env var | default model |
 | --- | --- | --- |
 | openai | OPENAI_API_KEY | gpt-4.1 |
-| anthropic | ANTHROPIC_API_KEY | claude-sonnet-4-20250514 |
-| openrouter | OPENROUTER_API_KEY | anthropic/claude-sonnet-4 |
-| vercel | AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN) | anthropic/claude-sonnet-4 |
-| gemini | GEMINI_API_KEY | gemini-2.5-flash |
+| anthropic | ANTHROPIC_API_KEY | claude-sonnet-5-6 |
+| openrouter | OPENROUTER_API_KEY | anthropic/claude-sonnet-5.6 |
+| vercel | AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN) | anthropic/claude-sonnet-5.6 |
+| gemini | GEMINI_API_KEY | gemini-3.6-flash |
 | minimax | MINIMAX_API_KEY | MiniMax-M2.5 |
 | kimi | MOONSHOT_API_KEY | kimi-k2.5 |
 | glm | ZHIPUAI_API_KEY | glm-4-plus |
 | mimo | MIMO_API_KEY | mimo-v2.5 |
-| bedrock | AWS_ACCESS_KEY_ID | anthropic.claude-3-5-sonnet-20241022-v2:0 |
+| bedrock | AWS_ACCESS_KEY_ID | global.anthropic.claude-sonnet-5-6 |
 | ollama | (none) | user-specified |
 | lmstudio | (none) | user-specified |
 
@@ -370,7 +370,7 @@ provider prompt caching. Cache usage is reported on every response as
 | package | purpose |
 | --- | --- |
 | glove-core | runtime: agent loop, tools, models, display manager, stores, hooks/skills/subagents |
-| glove-execution | portable browser/sandbox mounts; Station backends in glove-execution/station; model stays on the agent |
+| glove-execution | portable browser/sandbox mounts; backends in glove-execution/station, /kuiper and /cdp (any Chrome); model stays on the agent |
 | glove-foundry | file-routed application framework: definitions, instances, apps, transmissions, playbooks, schedules, conversations, runtime and inspector |
 | glove-react | GloveClient, GloveProvider, useGlove, <Render>, defineTool, createRemoteStore |
 | glove-next | createChatHandler — SSE streaming route handler |
@@ -389,9 +389,9 @@ provider prompt caching. Cache usage is reported on every response as
 | glove-working-environment | persistent sandboxed VFS: scripts, runs, artifacts |
 | glove-env-fetch | HTTP requests, VFS downloads/uploads, host network policy and credential aliases |
 | glove-env-secret | host keystore, scoped references and pluggable persistence outside VFS snapshots |
-| glove-env-documents/-spreadsheets/-images/-slides/-zip/-media/-render/-motion | stdlib adapters for the working environment |
+| glove-env-documents/-spreadsheets/-images/-slides/-zip/-media/-render/-motion/-ocr/-email/-base/-unlock | stdlib adapters for the working environment |
 | glove-js / glove-python / glove-lisp | one eval tool over a shared ToolFn catalog |
-| glove-egress | measured, enforced egress boundary over that catalog |
+| glove-egress | deprecated: measured, enforced egress boundary over that catalog |
 | glove-image | agentic image generation: prompt pipeline, characters/scenes, refs, edit, assemble, cost |
 | glove-video | agentic video production: temporal prompts, continuity, refs, review gate, resumable flows, cost |
 | glove-mesh | direct/broadcast/ack messaging between agents |
@@ -606,6 +606,8 @@ source, content, whenIdle? }) delivers third-party events: mid-loop they join at
 next tool-step boundary; idle, the policy wakes the agent or defers to the next
 request (notifyUserActivity marks the user present). Events render as escaped
 <events><event> XML and are saved once. Turns run one at a time.
+What Glove writes itself is in tags too (<conversation-summary>, <request>, <inbox>, <skill name>);
+frameworkBlock(tag, body, attrs) writes the same kind of block for a host's own notes.
 Message.framework_context marks runtime/inbox/event provenance without a new
 provider role; Message.transient marks model-only input. These entries and skill/compaction markers do not count as real
 user turns for tool-result summarization. Inbox reminders follow complete tool
@@ -883,7 +885,9 @@ replaced rather than measured, so two runs of a scene are byte-identical, and
 React Native Reanimated scenes render unchanged. \`glove-motion-doctor\` reports
 what a host is missing, with the fix per row.
 
-### glove-egress
+### glove-egress (deprecated)
+
+No longer developed; not recommended for new agents.
 
 \`\`\`ts
 import { egressFns, guardEffectFns, DEFAULT_EGRESS_POLICY, BoundaryMeter } from "glove-egress";
@@ -924,6 +928,10 @@ Code:
 - Foundry: from "glove-classifier/foundry": classifierPredicate({ classifier, questions, where, state })
   goes into defineTransmissionPredicate, and classifyInbound({ classifier, question, events, fallback, minConfidence })
   is used as inbound.classify.
+- Approvals: from "glove-classifier/approvals": approvalReviewer({ classifier, decider?, escalateAlways?, maxRisk?,
+  escalateKinds?, confidence?, timeoutMs? }) answers permission-gated tool calls for the person and escalates the rest;
+  reviewedTools(tools, { reviewer, messages: () => store.getMessages(), store, onReview? }) mounts it. Errors, timeouts
+  and unsure answers go to the person, and so does every call of a turn the person's own words didn't start.
 
 ### glove-image
 

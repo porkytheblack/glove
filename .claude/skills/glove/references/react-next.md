@@ -20,7 +20,7 @@ import { createChatHandler } from "glove-next";
 
 export const POST = createChatHandler({
   provider: "anthropic",     // or "openai", "openrouter", "gemini", etc.
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
 });
 ```
 
@@ -213,7 +213,7 @@ interface GloveHandle {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `timeline` | `TimelineEntry[]` | Messages + tool calls |
+| `timeline` | `TimelineEntry[]` | Messages + tool calls. A declined reply leaves no text: subscribe to `model_response_incomplete` (`reason: "declined"`) to tell the person |
 | `streamingText` | `string` | Current streaming buffer |
 | `busy` | `boolean` | Agent is processing |
 | `sessionReady` | `boolean` | `false` while async `getSessionId` resolves; always `true` if not configured |

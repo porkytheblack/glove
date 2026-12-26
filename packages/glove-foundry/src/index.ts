@@ -141,6 +141,7 @@ export {
   type FoundryMeshHeldMessage,
   type FoundryMeshHookContext,
   type FoundryMeshMessage,
+  type FoundryMeshLinkPolicy,
   type FoundryMeshOptions,
   type FoundryMeshOutgoing,
   type FoundryMeshParty,
@@ -475,3 +476,21 @@ export {
   type FoundryBuiltinsPolicy,
   type FoundryBuiltinTool,
 } from "./builtins.js";
+export {
+  CHILD_CONVERSATION_TOOLS,
+  REPORT_TOOL,
+  REPORT_TOPIC,
+  accessToolFilter,
+  authorityOf,
+  childAccess,
+  childToolFilter,
+  effectiveAccess,
+  grantFor,
+  isReport,
+  type AccessInput,
+  type ChildInstanceGrants,
+  type FoundryReport,
+  type FoundryResolvedLink,
+  type SpawnChildOptions,
+} from "./multiplayer.js";
+export { FileRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";

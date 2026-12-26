@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { CodeBlock } from "@/components/code-block";
+import { docsMetadata } from "@/lib/docs-nav";
 
-export const metadata = {
-  title: "All Packages",
+export const metadata = docsMetadata("/docs/packages", {
   description:
     "Every package Glove ships — what each one solves, how to install it, and the smallest snippet that uses it.",
-};
+});
 
 function Pkg({
   name,
@@ -82,15 +82,19 @@ export default function PackagesPage() {
             <td>Voice</td>
             <td>
               <code>glove-voice</code>, <code>-native</code>, <code>-s2s</code>,{" "}
-              <code>-avatar</code>, <code>-livekit</code>
+              <code>-avatar</code>, <code>-livekit</code>,{" "}
+              <code>glove-realtime</code>
             </td>
-            <td>The interface is speech, not typing.</td>
+            <td>
+              The interface is speech, not typing — or a live realtime session
+              with audio, camera and screen.
+            </td>
           </tr>
           <tr>
             <td>Memory &amp; data</td>
             <td>
-              <code>glove-memory</code>, <code>glove-scratchpad</code>,{" "}
-              <code>glove-sql</code>
+              <code>glove-memory</code>, <code>glove-facts</code>,{" "}
+              <code>glove-scratchpad</code>, <code>glove-sql</code>
             </td>
             <td>
               The agent must remember, or must reason over more data than fits
@@ -100,7 +104,8 @@ export default function PackagesPage() {
           <tr>
             <td>Sandboxes</td>
             <td>
-              <code>glove-working-environment</code>, <code>glove-env-*</code>
+              <code>glove-vfs</code>, <code>glove-working-environment</code>,{" "}
+              <code>glove-env-*</code>
             </td>
             <td>
               The agent produces artifacts — documents, spreadsheets, decks,
@@ -112,11 +117,10 @@ export default function PackagesPage() {
             <td>Code execution</td>
             <td>
               <code>glove-js</code>, <code>glove-python</code>,{" "}
-              <code>glove-lisp</code>, <code>glove-egress</code>
+              <code>glove-lisp</code>
             </td>
             <td>
-              Dozens of tools would blow the context window, or data must not
-              leak.
+              Dozens of tools would blow the context window.
             </td>
           </tr>
           <tr>
@@ -197,7 +201,7 @@ import { z } from "zod";
 
 export const agent = new Glove({
   store: new MemoryStore("session-1"),
-  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+  model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
   displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation so far." },
@@ -268,7 +272,7 @@ export function Chat() {
 
 export const POST = createChatHandler({
   provider: "anthropic",
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   cache: true,
 });`}
         />
@@ -826,7 +830,7 @@ const deliverables = await env.export("/out/**"); // → [{ path, bytes }]`}
                 concat, transcode
               </td>
             </tr>
-            <tr>
+            <tr id="glove-env-render">
               <td>
                 <code>glove-env-render</code>
               </td>
@@ -838,7 +842,7 @@ const deliverables = await env.export("/out/**"); // → [{ path, bytes }]`}
                 can look at what it made
               </td>
             </tr>
-            <tr>
+            <tr id="glove-env-motion">
               <td>
                 <code>glove-env-motion</code>
               </td>
@@ -850,7 +854,7 @@ const deliverables = await env.export("/out/**"); // → [{ path, bytes }]`}
                 deterministically. Reanimated scenes work unchanged
               </td>
             </tr>
-            <tr>
+            <tr id="glove-env-ocr">
               <td>
                 <code>glove-env-ocr</code>
               </td>
@@ -862,7 +866,7 @@ const deliverables = await env.export("/out/**"); // → [{ path, bytes }]`}
                 WASM and English data, no network
               </td>
             </tr>
-            <tr>
+            <tr id="glove-env-email">
               <td>
                 <code>glove-env-email</code>
               </td>
@@ -898,19 +902,22 @@ const deliverables = await env.export("/out/**"); // → [{ path, bytes }]`}
                 values, unless the host opts in
               </td>
             </tr>
-            <tr>
+            <tr id="glove-env-unlock">
               <td>
                 <code>glove-env-unlock</code>
               </td>
               <td>
-                <code>env:unlock</code>
+                no module of its own
               </td>
               <td>
-                Password-protected PDF, Office and ZIP files unlocked for the
-                other adapters
+                Password-protected PDF, Office and ZIP files unlocked with a
+                known password: the <code>unlock()</code> that{" "}
+                <code>env:documents</code>, <code>env:spreadsheets</code>,{" "}
+                <code>env:slides</code>, <code>env:archives</code>,{" "}
+                <code>env:render</code> and <code>env:ocr</code> each export
               </td>
             </tr>
-            <tr>
+            <tr id="glove-env-base">
               <td>
                 <code>glove-env-base</code>
               </td>
@@ -1030,35 +1037,6 @@ mountPy(agent, { session });`}
         />
       </Pkg>
 
-      <Pkg name="glove-egress" tag="measured privacy boundary">
-        <p>
-          The one-eval-tool boundary already makes an agent context-efficient.
-          This package makes it a <em>privacy</em> boundary and gives you the
-          instruments to measure it: quantitative-information-flow metering,
-          an enforced egress gate where programs must end in a bounded decision,
-          and red-team extraction simulation.
-        </p>
-        <CodeBlock
-          filename="terminal"
-          language="bash"
-          code={`pnpm add glove-egress`}
-        />
-        <CodeBlock
-          filename="egress.ts"
-          language="typescript"
-          code={`import { egressFns, guardEffectFns, DEFAULT_EGRESS_POLICY, BoundaryMeter } from "glove-egress";
-
-session.registerAll(egressFns(DEFAULT_EGRESS_POLICY));  // assert/count/choose/bucket/report
-const guarded = guardEffectFns(catalog, DEFAULT_EGRESS_POLICY, onBlock);
-
-const meter = new BoundaryMeter();
-meter.cross("assertion", true, { decisionSpace: 2 });
-meter.report(canaries);  // what actually crossed`}
-        />
-        <p>
-          → <a href="/docs/egress">Egress control</a>
-        </p>
-      </Pkg>
 
       {/* ============================================================ */}
       <h2 id="generative-media">Generative media</h2>
@@ -1326,6 +1304,50 @@ await mountMcp(runnable, {
           <code>StoreAdapter</code> against whatever storage your app already
           runs instead. The contract is small and documented in the{" "}
           <a href="/docs/core">Core API reference</a>.
+        </p>
+      </Pkg>
+
+      <Pkg name="glove-egress" tag="deprecated">
+        <p>
+          Deprecated: still published, but no longer developed and not
+          recommended for new agents. Today only two benchmarks use it.
+        </p>
+        <p>
+          The one-eval-tool boundary already makes an agent context-efficient.
+          This package makes it a <em>privacy</em> boundary and gives you the
+          instruments to measure it: quantitative-information-flow metering,
+          an enforced egress gate where programs must end in a bounded decision,
+          and red-team extraction simulation.
+        </p>
+        <CodeBlock
+          filename="terminal"
+          language="bash"
+          code={`pnpm add glove-egress`}
+        />
+        <CodeBlock
+          filename="egress.ts"
+          language="typescript"
+          code={`import { egressFns, guardEffectFns, DEFAULT_EGRESS_POLICY, BoundaryMeter } from "glove-egress";
+
+session.registerAll(egressFns(DEFAULT_EGRESS_POLICY));  // assert/count/choose/bucket/report
+const guarded = guardEffectFns(catalog, DEFAULT_EGRESS_POLICY, onBlock);
+
+const meter = new BoundaryMeter();
+meter.cross("assertion", true, { decisionSpace: 2 });
+meter.report(canaries);  // what actually crossed`}
+        />
+        <p>
+          → <a href="/docs/egress">Egress control</a>
+        </p>
+      </Pkg>
+
+      <Pkg name="glovebox" tag="deprecated">
+        <p>
+          <code>glovebox-core</code>, <code>glovebox-kit</code> and{" "}
+          <code>glovebox-client</code> packaged sandboxed agents for a
+          Glovebox server. They are deprecated; use{" "}
+          <a href="/foundry">Glove Foundry</a> for new agent runtimes and
+          deployments.
         </p>
       </Pkg>
     </div>
