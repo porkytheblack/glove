@@ -1,5 +1,12 @@
 # glove-forms-bench
 
+## 1.0.18
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-memory@2.4.3
+
 ## 1.0.17
 
 ### Patch Changes

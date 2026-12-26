@@ -1,5 +1,12 @@
 # glove-s2s-rooms-web
 
+## 1.0.16
+
+### Patch Changes
+
+- Updated dependencies [[`3e53b73`](https://github.com/porkytheblack/glove/commit/3e53b73105411b5bb8a8721d87e4c57a27892128)]:
+  - glove-voice@3.7.2
+
 ## 1.0.15
 
 ### Patch Changes

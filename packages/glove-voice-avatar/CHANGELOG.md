@@ -1,5 +1,12 @@
 # glove-voice-avatar
 
+## 0.1.18
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-voice-s2s@0.7.1
+
 ## 0.1.17
 
 ### Patch Changes

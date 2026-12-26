@@ -1,5 +1,22 @@
 # glove-realtime
 
+## 0.3.1
+
+### Patch Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Everything Glove writes into a conversation itself is now in tags, so the model can tell it from what a person or a tool said:
+
+  - A compaction summary is `<conversation-summary note="…">…</conversation-summary>`. The request being worked on, word for word, is `<request note="…">`, and a host's note is `<host-note note="…">`.
+  - Resolved inbox items are `<inbox status="resolved" count="N">`, with one `<item tag="…" resolved_at="…">` each. Pending blocking items are `<inbox status="pending" blocking="N" note="…">`.
+  - A skill's injection is `<skill name="…">…</skill>`, for text and for content parts.
+
+  New exports, for hosts that write their own: `frameworkBlock(tag, body, attrs)` and `frameworkTag(tag, attrs)` (attribute values are escaped), `compactionSummaryText(summary)`, `resolvedInboxText(items)` and `pendingBlockingInboxText(items)`.
+
+  A prompt or test that matched the old bracketed wording (`[Conversation summary from compaction]`, `[Inbox: 1 item(s) resolved]`, `[Skill: name]`) needs updating. glove-realtime's session summaries and inbox texts use the same builders.
+
+- Updated dependencies [[`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`78b72a4`](https://github.com/porkytheblack/glove/commit/78b72a4c96c02536d40f728447fb206faa011316), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`82856cb`](https://github.com/porkytheblack/glove/commit/82856cb4d6529f47e3bfd16279daaea0d900e4c4), [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b), [`f8b66f9`](https://github.com/porkytheblack/glove/commit/f8b66f9e351124e7a40f2f4c8590f1502e85fdd5), [`d5f9f4d`](https://github.com/porkytheblack/glove/commit/d5f9f4db5e6d76a17e4e78fc6fcfd584dd8ffc2f)]:
+  - glove-core@4.12.0
+
 ## 0.3.0
 
 ### Minor Changes

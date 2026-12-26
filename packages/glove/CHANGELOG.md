@@ -1,5 +1,83 @@
 # glove-core
 
+## 4.12.0
+
+### Minor Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Compaction now runs when the context is nearly full, as documented, not when the conversation has spent that many tokens. The observer added every request's whole prompt and reply to one counter, so a context of 60k tokens reached a 100k limit on its second request. A coding session on a 1M-token model compacted 18 times while its context never passed about 75k, losing working detail each time.
+
+  - The observer now decides on the latest request's prompt and reply (`Observer.getContextTokens()`, `Observer.recordContext()`). `getCurrentTokenConsumption()` and the store's `getTokenCount()` still count what was spent, for billing.
+  - `ModelPromptResult.prompt_tokens` is the whole prompt, cached or not. The Anthropic, Anthropic-compatible and Bedrock adapters set it, since their `tokens_in` leaves cached tokens out (`wholePrompt()` adds them back). Other adapters' `tokens_in` is already the whole prompt.
+  - `StoreAdapter` gains optional `getContextTokens()` and `setContextTokens()`, so a new process (a Foundry run) knows how full the context is before its first request. `MemoryStore` implements both. A store without them keeps the reading in memory, and the first request of a run measures it.
+  - A summary cut off at the output limit is continued, and an empty one (a reasoning model can spend its whole output limit thinking) is asked for again. When three attempts write nothing, the summary keeps the person's latest requests and the agent's last words, instead of "No summary was generated" in place of the whole conversation.
+
+  A request can now come from the host: `processRequest(request, signal, { from: "host" })` stores it with `framework_context: "host"`. The model reads it as usual, but whatever looks for what the person asked passes over it: compaction, `latestTrigger`, and glove-classifier's approval reviewer. Its text runs no `/hook` or `/skill`. When compaction runs during such a request, the summary carries the person's request word for word, then the host's note.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`78b72a4`](https://github.com/porkytheblack/glove/commit/78b72a4c96c02536d40f728447fb206faa011316) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The built-in providers default to models that still exist. `createAdapter({ provider })` without a `model` failed on several of them, because the model had been shut down.
+
+  | Provider     | Default now                          | Also in its list                                                                  |
+  | ------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
+  | `anthropic`  | `claude-sonnet-5-6`                  | `claude-opus-5-6`, `claude-haiku-5-5`                                             |
+  | `openrouter` | `anthropic/claude-sonnet-5.6`        | `anthropic/claude-opus-5.6`, `google/gemini-3.6-flash`, `google/gemini-3.8-flash` |
+  | `vercel`     | `anthropic/claude-sonnet-5.6`        |                                                                                   |
+  | `bedrock`    | `global.anthropic.claude-sonnet-5-6` | `global.anthropic.claude-opus-5-6`, `global.anthropic.claude-haiku-5-5`           |
+  | `gemini`     | `gemini-3.6-flash`, as before        | `gemini-3.8-flash`                                                                |
+
+  Models their provider has shut down are gone from the lists: Claude 3, 3.5 and 4, Gemini 2.5 (Vercel still serves 2.5 Pro), and on Bedrock also Llama 3.2 and Command R+. A model you pass yourself is sent as before.
+
+  `AnthropicAdapter` and the `anthropic` provider now allow 16,000 output tokens per reply by default instead of 8,192. Current Claude models always think before they answer, and thinking counts toward that limit. Pass `maxTokens` to set your own.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Everything Glove writes into a conversation itself is now in tags, so the model can tell it from what a person or a tool said:
+
+  - A compaction summary is `<conversation-summary note="…">…</conversation-summary>`. The request being worked on, word for word, is `<request note="…">`, and a host's note is `<host-note note="…">`.
+  - Resolved inbox items are `<inbox status="resolved" count="N">`, with one `<item tag="…" resolved_at="…">` each. Pending blocking items are `<inbox status="pending" blocking="N" note="…">`.
+  - A skill's injection is `<skill name="…">…</skill>`, for text and for content parts.
+
+  New exports, for hosts that write their own: `frameworkBlock(tag, body, attrs)` and `frameworkTag(tag, attrs)` (attribute values are escaped), `compactionSummaryText(summary)`, `resolvedInboxText(items)` and `pendingBlockingInboxText(items)`.
+
+  A prompt or test that matched the old bracketed wording (`[Conversation summary from compaction]`, `[Inbox: 1 item(s) resolved]`, `[Skill: name]`) needs updating. glove-realtime's session summaries and inbox texts use the same builders.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`aff410c`](https://github.com/porkytheblack/glove/commit/aff410ce774ebe82393d651a21635dfca534de2b) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A reply cut off at the output token limit, or an empty one, no longer ends the turn as if it were the answer, a request the model declined is not asked again, and a dropped connection no longer fails the run.
+
+  **Incomplete replies.** When a reply stops at the output token limit (`maxTokens`) without tool calls, or has no text and no tool calls at all, Glove sends the model back instead of ending the turn: at most twice per request (`maxContinuations` on the Glove config; 0 ends the turn with such a reply, as before). It adds a note in the events envelope (`<events>` with `source="glove"`, `framework_context: "event"`) that says what happened: the reply was cut off, so continue from where it stopped and put long content in files through tools; or the reply was empty. A UI that hides events does not show the note as something the person typed. The cut-off part stays in history and the continuation follows it; the turn's result joins the parts, so a host that reads the final message gets the whole answer. A blank assistant message is never saved, also when the turn ends with one: Anthropic and Bedrock reject it in every later request. Conversations saved with one by an earlier version can go on, because those adapters now leave it out. When a reply is cut off inside a tool call, that call does not run, even when its input parsed (the Anthropic SDK parses partial JSON); it gets an error result that tells the model the call was cut off and to send large content in smaller parts, and the turn goes on. Unparsed input on such a call is saved as `{}` so incomplete JSON is never sent back to a provider. Subscribers get `model_response_incomplete` (`reason`, `continued`, the provider's `stop_reason`, and `call_uid` for a cut-off call).
+
+  **Declined replies.** Current Claude models can decline with HTTP 200, `stop_reason: "refusal"` and no content; OpenAI-compatible APIs say `content_filter`, Bedrock `content_filtered` or `guardrail_intervened`, GLM `sensitive`. Such a reply ends the turn at once, since asking the same again usually gets the same answer. Subscribers get `model_response_incomplete` with `reason: "declined"`, and the turn's result carries the `stop_reason` (`isDeclinedStop` reads it). None of its tool calls run, even complete ones: each gets an error `tool_use_result`. Nothing of the reply is kept in history or returned, because what was written before the refusal is incomplete; the exception is the message a Bedrock guardrail puts in the reply's place. The parent of a declined subagent gets an error that says so. A declined compaction summary goes straight to the summary Glove writes itself.
+
+  Every built-in adapter now reports `stop_reason` and `output_limit_reached` on its `ModelPromptResult`. When an adapter does not, Glove reads the `stop_reason` from its `model_response` / `model_response_complete` event, and `isOutputLimitStop` recognises `length`, `max_tokens`, `MAX_TOKENS` and `max_output_tokens`. The result also carries the `request_id` of its request.
+
+  **Transient errors.** A model request that fails on a dropped connection or stream (`fetch failed`, `terminated`, `socket hang up`, ECONNRESET, ETIMEDOUT, EPIPE, …), HTTP 408, 429 or 5xx, or an error event that broke off a stream (`overloaded_error`, AWS throttling) is sent again, twice by default with a 1 s, then 2 s wait (`modelRetries: number | { retries, delayMs }` on the Glove config; 0 turns it off). Compaction's summary request is retried too. An abort and any other 4xx are never retried. The OpenAI, Anthropic and AWS SDKs already retry a request that fails before its response starts; the built-in adapters mark those errors (`markRetriedByTransport`) so Glove does not retry them a second time, and a stream that breaks midway is Glove's to retry. Each attempt is its own request with its own `request_id`. Before a retry, every subscriber gets `model_request_retry` with the failed attempt's `request_id`, the text it streamed (`discarded_text`) and the tool calls it announced (`discarded_tool_calls`): a UI that adds up `text_delta` drops what it collected for that request, so the retried reply does not appear twice. New exports: `isDeclinedStop`, `isTransientModelError`, `markRetriedByTransport`, `isRetriedByTransport`, `isOutputLimitStop`, `outputLimitReached`, `ModelRetryOptions`.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`f8b66f9`](https://github.com/porkytheblack/glove/commit/f8b66f9e351124e7a40f2f4c8590f1502e85fdd5) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Agents can act among other people: every tool call says which instance made it and who asked, tools can tell their owner's records from everyone else's, and Foundry can send out a scoped child of an agent that reports to its parent instead of escalating.
+
+  glove-core:
+
+  - `actor` on the Glove config (a value or a per-call function) gives each call `call.actor`: the acting instance, the instances it was sent out from, who asked (`person`, `instance`, `report` or `system`, and whether the words came from outside the owner's trust boundary), the mesh thread and the access dials for this tool.
+  - Access dials: `read` and `write`, each `none`, `mine` or `all`, write never wider than read (`accessGrant`, `narrowAccess`). Tools declare `access: "read" | "write"`; Glove refuses a call when `read` is `none`, or `write` is `none` on a write.
+  - `redact(result, { input, call })` on a tool filters every result before the model sees it. If it throws, the result is withheld.
+  - `recordOwners` on the Glove config keeps who created each record: every record a successful call lists in `result.records` with `action: "created"` is claimed for the acting instance before `redact` runs, and the first claim wins. `MemoryRecordOwnerStore` is the in-memory store; any `{ claim, owners }` works. Tools ask with `await recordOwnershipOf(call, refs, stamps?)` (`mine`, `others` or `undetermined`) and decide with `canRead` and `canWrite`, so they need not stamp records themselves; `recordStamp` and `recordOwnership` remain for records that carry a stamp. A failed claim leaves the record undetermined, which narrows access.
+  - `throw new ToolCallRefused(message)` refuses a call outside a partial grant; it is not retried.
+  - A `tool_use_refused` event reports every refusal, with a reason: `permission`, `access`, `unavailable` or `tool`. A hidden tool still reads as one that does not exist.
+  - Results can list the `records` they touched. `toolCallLedgerSubscriber(ledger)` writes one `ToolCallLedgerEntry` per call to a `ToolCallLedger`; `MemoryToolCallLedger` is a development store.
+
+  glove-foundry:
+
+  - `runtime.spawnChild(parentId, { access, memory?, instructions? })` makes a child instance: the same definition and installations, grants fixed as data, tools with no grant hidden. A child asks no one: a permission-gated call with no saved decision is denied. `runtime.setChildAccess` changes grants from the next run.
+  - Everything under a child is held to its grants: a child's own child, or a durable worker it owns, runs with its own grants and those of every ancestor that is a child, the narrowest winning. Ancestor grants are read at each run, so lowering a child's grants lowers everything under it from the next run. Memory is the intersection of every such memory list, such runs ask no one for approval, and `actor.parents` lists the whole chain, nearest first.
+  - A child reports with `glove_foundry_report`, and its refused calls are reported too, into the parent's shared inbox (topic `report`, marked `outside`). `runtime.listReports(parentId)` lists them. A parent run with pending reports gets no standing grants: its owner is asked again.
+  - `mesh.link(self, peer)` on a definition limits what a peer's message can make an instance do.
+  - MCP connections take per-tool `redact` rules.
+  - Records are claimed automatically: `defineApplication({ recordOwners })` (default `MemoryRecordOwnerStore`) holds the claims, scoped by workspace, and `FileRecordOwnerStore({ file })` keeps them on disk. Claims made in a run go through the controller, which checks they are in the running agent's own name.
+  - The typed client and REST API cover child instances, reports and the ledger: `client.spawnChild` (`POST /api/agent-instances/:id/children`), `client.setChildAccess` (`PUT /api/agent-instances/:id/child-access`), `client.reports` (`GET /api/agent-instances/:id/reports?status=`) and `client.ledger` (`GET /api/ledger`), each also under `/v1`.
+  - `defineApplication({ ledger })` keeps one row per tool call: `runtime.listLedger`, `client.ledger`, `GET /api/ledger` (and `/v1/ledger`), and "Tool calls" on an instance's page in the inspector. Reading the ledger waits for rows still being written, so a run's calls are there as soon as it has finished.
+
+  glove-mcp: bridged tools are marked `read` when the server sets `readOnlyHint`, and `write` otherwise. A server can report the records a call touched as `structuredContent.records` (`[{ app?, id, action? }]`); the bridge passes well-formed ones on as `result.records`, so records an MCP tool creates are claimed like any other.
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`d5f9f4d`](https://github.com/porkytheblack/glove/commit/d5f9f4db5e6d76a17e4e78fc6fcfd584dd8ffc2f) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A `/name` directive can carry one namespace, `/plugin:name`, as Claude Code names a plugin's commands. A skill or hook registered as `plugin:name` binds to it; text like `/review:` or `/a:b:c` still stays as written.
+
+### Patch Changes
+
+- [#253](https://github.com/porkytheblack/glove/pull/253) [`82856cb`](https://github.com/porkytheblack/glove/commit/82856cb4d6529f47e3bfd16279daaea0d900e4c4) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The MiMo adapter now runs tool calls MiMo writes out as text instead of leaving them in the reply. When MiMo calls a tool in its own syntax (`<tool_call><function=…><parameter=…>`, or the JSON form) rather than through `tool_calls`, as it does for a tool that wasn't offered, nothing ran before, and the model went on to describe results it never got. Now each complete call becomes a real tool call, its values typed by the tool's schema. An offered tool runs, and an unknown one gets core's "No tool called … exists" error. The reply keeps only its text before the first call, and the stream never shows the written-out call. A call cut off before it closed is left as text and never run.
+
 ## 4.11.0
 
 ### Minor Changes
