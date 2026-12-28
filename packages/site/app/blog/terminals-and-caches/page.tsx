@@ -93,14 +93,35 @@ tabs:
         />
         <figcaption>
           The page that comes with <code>glove-terminals</code>, in a light and a dark theme. Your own app can draw
-          the same description its own way.
+          the same terminal with its own components.
         </figcaption>
       </figure>
 
       <p>
         The link works in your app, in a chat app and in a browser. Nobody built a component for buses. The
-        description holds no code either: it says what things are, a price, a list, a button, and the page that
-        draws it is yours or ours.
+        description holds no code either: it says what things are, a price, a list, a button, and
+        whatever draws it decides how that looks.
+      </p>
+
+      <p>
+        In your app, that is your components. You say once what a card, a button and an input look like, and every
+        terminal any agent writes is drawn with them:
+      </p>
+
+      <CodeBlock
+        filename="terminal.tsx"
+        code={`const Terminal = createTerminalView({
+  Card: ({ terminal, children }) => <Card title={terminal.title}>{children}</Card>,
+  Button: ({ button }) => <Button onClick={button.press}>{button.label}</Button>,
+  Input: ({ input }) => <TextField type={input.type} value={input.value} onChange={input.set} />,
+});
+
+<Terminal url={link} />`}
+      />
+
+      <p>
+        The link gives the data, and <code>glove-react</code> does the rest: it keeps up with changes, holds what
+        people put in, and sends the answer.
       </p>
 
       <p>
@@ -293,7 +314,7 @@ tabs:
         That is the case that needs somebody to think.
       </p>
 
-      <h2 id="core">What it took in the core</h2>
+      <h2 id="core">Two new parts of the core</h2>
 
       <p>Two parts of <code>glove-core</code> are new because of this, and useful without it:</p>
 

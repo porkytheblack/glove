@@ -3,6 +3,7 @@
 // A document that can't work is refused with the place and the reason.
 // Anything smaller is left out and reported, and the terminal opens without it.
 
+import { httpsAddress, isEmoji } from "./address";
 import type {
   Data, DataFields, TerminalBackground, TerminalButton, TerminalCondition, TerminalDocument, TerminalDraft, TerminalFact, TerminalImage,
   TerminalInput, TerminalItem, TerminalLayer, TerminalList, TerminalOperation, TerminalPanel, TerminalProblem, TerminalTab,
@@ -69,7 +70,6 @@ export function cachesIn(value: Data): Set<string> {
 
 const TONES: ReadonlySet<string> = new Set(["accent", "positive", "negative", "warning", "info", "muted"]);
 const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const ONE_EMOJI = /^(?:\p{RI}\p{RI}|\p{Emoji}(?:\p{EMod}|\uFE0F\u20E3?)?(?:\u200D\p{Emoji}(?:\p{EMod}|\uFE0F)?)*)$/u;
 const NAME = /^[A-Za-z0-9_-]+$/;
 
 const BACKGROUNDS: Record<string, { reads: string[]; writes: string[]; needs?: string; events: string[] }> = {
@@ -80,20 +80,6 @@ const BACKGROUNDS: Record<string, { reads: string[]; writes: string[]; needs?: s
 
 /** Where an operation stands, which decides what it may do. */
 type Place = "button" | "item-button" | "item" | "background";
-
-export function isEmoji(text: string): boolean {
-  return ONE_EMOJI.test(text) && !/^[\d#*]$/.test(text);
-}
-
-export function httpsAddress(text: string | undefined): URL | undefined {
-  if (!text) return undefined;
-  try {
-    const url = new URL(text);
-    return url.protocol === "https:" && !url.username && !url.password ? url : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 class Checker {
   private readonly problems: TerminalProblem[] = [];

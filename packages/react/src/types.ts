@@ -30,7 +30,10 @@ export type TimelineEntry =
        * call that opened it.
        */
       kind: "terminal";
-      /** What can be drawn while the agent still writes it. Nothing on it can be pressed yet. */
+      /**
+       * What can be drawn while the agent still writes it. Nothing on it can be
+       * pressed. It stays once the terminal is open, to show until that is read.
+       */
       draft?: unknown;
       /** Set once it is open. */
       id?: string;

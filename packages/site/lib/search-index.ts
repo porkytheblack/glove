@@ -48,7 +48,7 @@ const synonyms: Record<string, string> = {
   "/docs/realtime-voice": "openai realtime gemini live livekit avatar",
   "/docs/realtime": "realtime multimodal gemini live openai realtime gpt-live camera video image session resumption compaction permissions",
   "/docs/memory": "remember recall knowledge graph rag",
-  "/docs/terminals": "generative ui form buttons choice link whatsapp telegram screen page preview template map price comparison ask later",
+  "/docs/terminals": "createTerminalView useTerminal readTerminal headless components renderer generative ui form buttons choice link whatsapp telegram screen page preview template map price comparison ask later",
   "/docs/caches": "database table schema records crud invoices tasks storage sql persist rows",
   "/docs/code-execution": "repl eval javascript python lisp",
 };

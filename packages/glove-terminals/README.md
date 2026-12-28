@@ -114,15 +114,68 @@ Subscribers of the agent get four events. `text_delta` never holds a part of a d
 | `terminal_opened` | `id`, `url`, `draft?` | Put the terminal in the draft's place, or where the reply is now |
 | `terminal_changed` | `id`, `revision`, `status` | Read it again |
 
-Opening the address in a web view is the least you can do. To draw it yourself, see
-[Clients of your own](#clients-of-your-own). In React, `glove-react` listens to the events
-and puts a link where the terminal stands. To show the terminal itself there, list your
-app's address in `frames` of the [web handler](#links), and give `Render` this:
+### With your own components
+
+A terminal's link gives its data to whoever asks for it, much as a page gives chat apps a
+preview. So a terminal can be drawn by your app, with the components it already has. In
+React, say once what each part looks like:
 
 ```tsx
-<Render glove={glove} renderTerminal={({ entry }) =>
-  entry.url ? <iframe src={entry.url} title="Terminal" /> : <p>One moment…</p>} />
+import { createTerminalView } from "glove-react/terminals";
+
+export const Terminal = createTerminalView({
+  Card: ({ terminal, children }) => (
+    <section className="card"><h3>{terminal.title}</h3>{children}</section>
+  ),
+  Button: ({ button }) => (
+    <button className={`btn btn-${button.style ?? "plain"}`} onClick={button.press} disabled={button.disabled}>
+      {button.label}
+    </button>
+  ),
+  Input: ({ input }) => (
+    <input className="field" type={input.type} value={input.value} onChange={(event) => input.set(event.target.value)} />
+  ),
+});
 ```
+
+`Terminal` draws any terminal with those. It reads the data from the link, keeps it in
+step with the host, holds what people put in, sends their answer, shows what is wrong
+with it, and asks before a button that takes two taps. `glove-react` has an entry in its timeline where the
+agent wrote a terminal, so in a chat it goes here:
+
+```tsx
+<Render
+  glove={glove}
+  renderTerminal={({ entry }) => <Terminal url={entry.url} draft={entry.draft} />}
+/>
+```
+
+`draft` shows the terminal while the agent still writes it. In any other place, a `url` is
+enough. A part you leave out is a plain element with a `data-terminal` attribute to style
+it by. Each part is given what it draws, and also `terminal` and `tab`:
+
+| Part | Gets | Draws |
+| --- | --- | --- |
+| `Card` | `children` | Around everything. `terminal` has the title, the prompt and who asks |
+| `Tabs`, `Tab` | `tab` | The row of tabs, when one is open at a time |
+| `Panel` | `tab`, `children` | Around the content of one tab |
+| `Heading`, `Headline`, `Summary`, `Facts`, `Content`, `Images`, `Files`, `Source` | What it draws, such as `facts` | What the agent says. `Content` gets Markdown |
+| `List`, `Item` | `section`, `item`, `children` | Things to go through. An item that can be tapped has `item.press` |
+| `Field` | `input`, `children` | Around an input: its label |
+| `Input` | `input` | Text, numbers, email addresses, phone numbers, days and secrets |
+| `Choice`, `Upload`, `Location` | `input` | The other kinds of input |
+| `Hint`, `Problem` | `hint`, `problem` | What a button will do, and what is wrong with an input |
+| `Buttons`, `Button` | `button` | The row, and each button in it |
+| `Confirm` | `asking` | The question before a second tap. It uses your `Button` |
+| `Answer` | `answer` | What was answered, by whom, and how the button's action went |
+| `Notice`, `Loading`, `Icon` | `notice`, `name` | Messages, the time before there is anything to see, and your icons |
+
+`useTerminal({ url, draft })` gives the same data and functions without any parts, for
+drawing all of it yourself. `glove-terminals/client` is what both are made of, and
+[needs no React](#clients-of-your-own). An app on another site than the links has to be in
+`origins` of the [web handler](#links).
+
+### In saved conversations
 
 The agent's history keeps its reply as it wrote it, and `reply_parts` says where the
 terminals stood. `replyText` gives what people read, with whatever you put in their place:
@@ -516,7 +569,26 @@ process.
 
 ## Clients of your own
 
-The page is one client. An app can draw terminals itself, from the same address:
+In React, use [your own components](#with-your-own-components). Everywhere else,
+`glove-terminals/client` does the same work and says what there is to draw:
+
+```ts
+import { createTerminalClient, readTerminal } from "glove-terminals/client";
+
+const shown = createTerminalClient({ url });
+const stop = shown.subscribe(() => {
+  const { state, title, tabs } = shown.getSnapshot();
+  console.log(state, title);
+  for (const button of tabs[0]?.buttons ?? []) console.log(button.label, button.disabled);
+});
+```
+
+Every input in a snapshot has its value and a function that changes it, and every button
+has `press()`. It reads the terminal and follows it while somebody listens, and `stop()`
+ends that. `readTerminal(url)` reads one once and gives `undefined` for a link that is no
+terminal, so an app can try any link it is about to show a preview of.
+
+Without that package, a terminal is a request away:
 
 ```ts
 import { OBJECT_TYPE, type ActReply, type ActRequest, type TerminalObject } from "glove-terminals";

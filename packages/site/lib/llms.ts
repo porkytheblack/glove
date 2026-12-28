@@ -328,7 +328,7 @@ export default function Chat() {
 }
 \`\`\`
 
-Timeline entries have \`kind\`: \`"user"\` | \`"agent_text"\` | \`"tool"\` | \`"terminal"\` (a screen from glove-terminals: \`{ id?, url?, draft? }\`; \`<Render renderTerminal={…}>\` draws it, its link by default).
+Timeline entries have \`kind\`: \`"user"\` | \`"agent_text"\` | \`"tool"\` | \`"terminal"\` (a screen from glove-terminals: \`{ id?, url?, draft? }\`; \`<Render renderTerminal={…}>\` draws it, its link by default; see glove-react/terminals).
 
 ## 5. Display stack
 
@@ -963,6 +963,11 @@ const handle = createTerminalHandler({                    // (request: Request) 
 - One answer counts, once. It starts a turn of its own; nothing waits for it. One that runs out of time doesn't wake the agent.
 - Events: \`terminal_draft\` | \`terminal_dropped\` | \`terminal_opened { id, url, draft? }\` | \`terminal_changed\`. \`glove-react\` has them as
   timeline entries of kind \`"terminal"\`. \`replyText(message, (part) => part.url)\` from glove-core puts links in saved replies.
+- Draw terminals with your own components: \`const Terminal = createTerminalView({ Card, Button, Input, … })\` from
+  "glove-react/terminals", then \`renderTerminal={({ entry }) => <Terminal url={entry.url} draft={entry.draft} />}\`. Parts get what
+  they draw by name (\`{ button }\`: label, press, disabled; \`{ input }\`: value, set, type), plus \`terminal\` and \`tab\`; parts left
+  out are plain elements. \`useTerminal({ url, draft })\` without parts; \`createTerminalClient\` / \`readTerminal(url)\` from
+  "glove-terminals/client" without React.
 - Only \`outside: false\` in \`by\` makes somebody the person the agent works for. An outsider's answer permits nothing.
 - \`access\` returns \`full\` | \`reduced\` | \`sign_in\` (with \`signInUrl\`) | \`none\`. Node without a web framework: \`nodeListener(handle)\`
   from "glove-terminals/node". Templates: "glove-terminals/templates". Mount with \`inReplies: false\` for a speech-to-speech model.

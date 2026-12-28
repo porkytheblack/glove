@@ -5,11 +5,11 @@
 // and the operations a client runs itself, and any full screen can also be
 // given as a card.
 
+import { httpsAddress } from "./address";
 import type {
   Data, DataFields, TerminalAction, TerminalButton, TerminalDocument, TerminalFact, TerminalImage, TerminalInput, TerminalItem,
   TerminalLayer, TerminalList, TerminalOperation, TerminalPanel, TerminalTab,
 } from "./document";
-import { httpsAddress } from "./check";
 import { isFields, pick } from "./objects";
 import { fillData, fillText, fillValue, fillWrite, firstName, holds, holesIn, mapHoles, writeOut, type Scope } from "./path";
 import { personOf, type RecordedAnswer, type StoredTerminal, type TerminalAnswer, type TerminalObject, type TerminalReader } from "./terminal";

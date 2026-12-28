@@ -4,15 +4,15 @@
 // below it what the person gives: the inputs and the buttons. Once it is
 // answered, the answer takes their place.
 
-import { httpsAddress, isEmoji } from "../check";
+import { httpsAddress, isEmoji, shortAddress } from "../address";
 import type {
   TerminalButton, TerminalDocument, TerminalFact, TerminalFile, TerminalImage, TerminalInput, TerminalItem, TerminalList, TerminalOption, TerminalTab,
 } from "../document";
-import { isFields } from "../objects";
 import { writeOut } from "../path";
 import type { TerminalAnswer, TerminalObject } from "../terminal";
 import { attributes, escape, Html, html, type Part } from "./html";
 import { link, markdown } from "./markdown";
+import { chosenAtFirst, firstTab, givenWith, groupsOf, howItWent, layoutOf, optionLabel, sourceOf, textOf, whoAsks } from "./shown";
 import { say, type TerminalPageWords } from "./words";
 
 export interface CardOptions {
@@ -42,10 +42,10 @@ class Drawing {
   whole(): Html {
     const { terminal, document, words } = this;
     const tabs = document.tabs ?? [];
-    const layout = tabs.length < 2 ? "one" : document.mode === "multi" ? "all" : document.layout ?? "tabs";
-    const chosen = tabs.find((tab) => this.answers.has(tab.id)) ?? tabs[0];
+    const layout = layoutOf(document);
+    const chosen = firstTab(tabs, terminal.answers);
     return html`
-      <header class="asks">${this.face()}<p>${this.asks()}</p></header>
+      <header class="asks">${this.face()}<p>${whoAsks(terminal.agent, words)}</p></header>
       <h1 dir="auto">${document.title}</h1>
       ${document.prompt && html`<p class="prompt" dir="auto">${document.prompt}</p>`}
       ${this.ended()}
@@ -64,12 +64,6 @@ class Drawing {
     const { name, works_for } = this.terminal.agent;
     const first = [...(name ?? works_for ?? "").trim()][0];
     return html`<span class="face" aria-hidden="true">${first?.toUpperCase() ?? "?"}</span>`;
-  }
-
-  private asks(): string {
-    const { words, terminal: { agent: { name, works_for } } } = this;
-    if (name && works_for) return say(words.asks_for, { agent: name, person: works_for });
-    return say(words.asks, { agent: name ?? (works_for ? say(words.somebodys_agent, { person: works_for }) : words.an_agent) });
   }
 
   private ended(): Html | undefined {
@@ -112,7 +106,7 @@ class Drawing {
       tab.content && html`<div class="content" dir="auto">${markdown(tab.content)}</div>`,
       this.files(tab.files),
       tab.list && this.list(tab.list, tab, answer !== undefined),
-      this.source(tab.source),
+      this.source(tab),
     ].filter(Boolean);
     return html`<section${attributes({
       class: "ticket", id: `ticket-${tab.id}`, "data-tab": tab.id, role: layout === "tabs" ? "tabpanel" : undefined,
@@ -137,7 +131,7 @@ class Drawing {
     if (!facts?.length) return undefined;
     return html`<dl class="facts">${facts.map((fact) => {
       const address = fact.kind === "link" ? httpsAddress(fact.value) : undefined;
-      const value = address ? new Html(link(address, address.host.replace(/^www\./, "") + (address.pathname === "/" ? "" : address.pathname))) : fact.value;
+      const value = address ? new Html(link(address, shortAddress(address))) : fact.value;
       return html`<div>${(fact.name || fact.icon) && html`<dt dir="auto">${this.icon(fact.icon)}${fact.name}</dt>`}<dd${attributes({ "data-kind": fact.kind, ...tone(fact.tone) })} dir="auto">${value}</dd></div>`;
     })}</dl>`;
   }
@@ -147,15 +141,12 @@ class Drawing {
     return drawn.length ? html`<ul class="files">${drawn}</ul>` : undefined;
   }
 
-  private source(source: TerminalTab["source"]): Html | undefined {
+  private source(tab: TerminalTab): Html | undefined {
+    const source = sourceOf(tab);
     if (!source) return undefined;
-    const address = httpsAddress(source.url);
-    const site = source.name ?? address?.hostname.replace(/^www\./, "");
-    if (!site) return undefined;
-    const place = address ? link(address, site) : escape(site);
-    const at = source.read_at && !Number.isNaN(Date.parse(source.read_at)) ? source.read_at : undefined;
+    const { site, address, at } = source;
     const written = escape(at ? this.words.read_on : this.words.read_at);
-    return html`<p class="source">${new Html(say(written, { site: place, time: at ? time(at).text : "" }))}</p>`;
+    return html`<p class="source">${new Html(say(written, { site: address ? link(address, site) : escape(site), time: at ? time(at).text : "" }))}</p>`;
   }
 
   // ─── A list ────────────────────────────────────────────────────────────────
@@ -163,22 +154,16 @@ class Drawing {
   private list(list: TerminalList, tab: TerminalTab, answered: boolean): Html | undefined {
     const items = list.items ?? [];
     if (!items.length) return undefined;
-    const groups: Array<{ section?: string; items: TerminalItem[] }> = [];
-    for (const item of items) {
-      const section = text(item.section);
-      if (!groups.length || groups.at(-1)!.section !== section) groups.push({ ...(section ? { section } : {}), items: [] });
-      groups.at(-1)!.items.push(item);
-    }
     const taps = this.answerable && !answered && list.on_tap !== undefined;
-    return html`${groups.map((group) => html`${group.section && html`<h3 class="section" dir="auto">${group.section}</h3>`}
+    return html`${groupsOf(items).map((group) => html`${group.section && html`<h3 class="section" dir="auto">${group.section}</h3>`}
       <ul class="list">${group.items.map((item) => this.item(item, tab, taps, answered))}</ul>`)}`;
   }
 
   private item(item: TerminalItem, tab: TerminalTab, taps: boolean, answered: boolean): Html {
-    const [title, detail, value, badge] = [text(item.title), text(item.detail), text(item.value), text(item.badge)];
-    const image = httpsAddress(text(item.image));
+    const [title, detail, value, badge] = [textOf(item.title), textOf(item.detail), textOf(item.value), textOf(item.badge)];
+    const image = httpsAddress(textOf(item.image));
     const id = String(item.id);
-    const row = html`${image ? html`<img class="thumb"${attributes({ src: image.href, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" })}>` : this.icon(text(item.icon))}
+    const row = html`${image ? html`<img class="thumb"${attributes({ src: image.href, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" })}>` : this.icon(textOf(item.icon))}
       <span class="words"><span class="title" dir="auto">${title ?? id}</span>${detail && html`<span class="detail" dir="auto">${detail}</span>`}</span>
       ${(value || badge) && html`<span class="side">${value && html`<span class="value" dir="auto">${value}</span>`}${badge && html`<span class="badge" dir="auto">${badge}</span>`}</span>`}`;
     const buttons = this.answerable && !answered && Array.isArray(item.buttons) ? item.buttons as TerminalButton[] : [];
@@ -222,7 +207,7 @@ ${start === undefined ? "" : writeOut(start)}</textarea>`
       case "date": return box("date");
       case "secret": return html`${box("password", { value: undefined, autocomplete: "off", spellcheck: "false", autocapitalize: "off" })}<p class="hint">${words.secret}</p>`;
       case "choice": return this.choice(input, id, name);
-      case "file": return html`${this.optionList(input.options ?? [], id, name, "checkbox", chosen(start))}
+      case "file": return html`${this.optionList(input.options ?? [], id, name, "checkbox", chosenAtFirst(start))}
         <ul class="added"></ul>
         <label class="button">${input.multiple ? words.add_files : words.add_file}<input type="file"${attributes({ id, accept: input.accept?.join(","), multiple: input.multiple, "aria-describedby": `${id}-problem` })}></label>`;
       case "location": return html`<button type="button" class="button"${attributes({ "data-locate": input.precision ?? "approximate", "aria-describedby": `${id}-hint ${id}-problem` })}>${words.share_location}</button>
@@ -232,11 +217,11 @@ ${start === undefined ? "" : writeOut(start)}</textarea>`
 
   private choice(input: TerminalInput, id: string, name: string): Html | undefined {
     const options = input.options ?? [];
-    const start = chosen(input.initial);
+    const start = chosenAtFirst(input.initial);
     if (input.display !== "menu") return this.optionList(options, id, name, input.multiple ? "checkbox" : "radio", start);
     return html`<select${attributes({ id, name, multiple: input.multiple, "aria-describedby": `${id}-problem` })}>
       ${!input.multiple && html`<option value="">${this.words.choose}</option>`}
-      ${options.map((option) => html`<option${attributes({ value: option.id, selected: start.includes(option.id) })}>${option.label}${option.detail && `, ${option.detail}`}</option>`)}
+      ${options.map((option) => html`<option${attributes({ value: option.id, selected: start.includes(option.id) })}>${optionLabel(option)}</option>`)}
     </select>`;
   }
 
@@ -272,35 +257,14 @@ ${start === undefined ? "" : writeOut(start)}</textarea>`
 
   private receipt(tab: TerminalTab, answer: TerminalAnswer): Html {
     const { words } = this;
-    const given = (tab.inputs ?? []).flatMap((input) => {
-      const secret = answer.secrets?.some((one) => one.input === input.id);
-      const value = secret ? "••••••" : this.given(input, answer.inputs[input.id]);
-      return value ? [{ name: input.label, value }] : [];
-    });
     const { action } = answer;
-    const went = action && { pending: words.running, running: words.running, done: words.done, failed: words.failed, unknown: words.unknown }[action.state];
     const says = answer.by.name ? say(words.answered_by, { person: answer.by.name }) : words.answered;
     return html`<div class="receipt">
       <p class="stamp" dir="auto">${answer.label}</p>
       <p class="who">${this.timed(says, answer.at)}</p>
-      ${this.facts(given)}
-      ${action && html`<p class="went"${attributes({ "data-state": action.state })}>${went}${action.note ? `: ${action.note}` : ""}</p>`}
+      ${this.facts(givenWith(answer, tab.inputs ?? [], words))}
+      ${action && html`<p class="went"${attributes({ "data-state": action.state })}>${howItWent(action, words)}</p>`}
     </div>`;
-  }
-
-  /** A value as the person knows it. */
-  private given(input: TerminalInput, value: unknown): string {
-    if (value === undefined || value === null) return "";
-    if (input.kind === "location") return isFields(value) ? `${writeOut(value.lat)}, ${writeOut(value.lng)}` : "";
-    const label = (one: unknown) => input.options?.find((option) => option.id === one)?.label;
-    if (input.kind === "file") {
-      const files = Array.isArray(value) ? value : [value];
-      const named = files.map(label).filter((one) => one !== undefined);
-      const others = files.length - named.length;
-      const { one_file, many_files } = this.words;
-      return [...named, ...(others ? [others === 1 ? one_file : say(many_files, { count: String(others) })] : [])].join(", ");
-    }
-    return Array.isArray(value) ? value.map((one) => label(one) ?? writeOut(one)).join(", ") : label(value) ?? writeOut(value);
   }
 
   // ─── Small things ──────────────────────────────────────────────────────────
@@ -323,10 +287,6 @@ function time(at: string): Html {
   const [date, clock] = new Date(at).toISOString().split("T") as [string, string];
   return html`<time${attributes({ datetime: at, "data-day": day })}>${day ? date : `${date} ${clock.slice(0, 5)} UTC`}</time>`;
 }
-
-const text = (value: unknown): string | undefined => value === undefined || value === null || value === "" ? undefined : String(value);
-
-const chosen = (start: unknown): string[] => (Array.isArray(start) ? start : [start]).filter((one) => one !== undefined && one !== null).map(String);
 
 const TONES = new Set(["accent", "positive", "negative", "warning", "info", "muted"]);
 

@@ -273,7 +273,7 @@ export class ReactSubscriber implements SubscriberAdapter {
         const { draft = "", id, url } = d as SubscriberEventDataMap["terminal_opened"];
         const drawn = this.drafts.get(draft);
         this.drafts.delete(draft);
-        const entry: TerminalEntry = { kind: "terminal", id, url };
+        const entry: TerminalEntry = { ...drawn, kind: "terminal", id, url };
         if (drawn) this.replace(drawn, entry);
         else this.setState((s) => ({ ...s, timeline: [...s.timeline, entry] }));
         break;

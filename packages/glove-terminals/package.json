@@ -35,6 +35,10 @@
       "types": "./dist/page.d.ts",
       "import": "./dist/page.js"
     },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    },
     "./file": {
       "types": "./dist/file.d.ts",
       "import": "./dist/file.js"

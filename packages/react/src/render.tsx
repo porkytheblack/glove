@@ -374,7 +374,7 @@ export function Render({
 
             if (entry.kind === "terminal") {
               return (
-                <Fragment key={`terminal-${entry.id ?? item.index}`}>
+                <Fragment key={`terminal-${item.index}`}>
                   {Terminal({ entry, index: item.index })}
                 </Fragment>
               );

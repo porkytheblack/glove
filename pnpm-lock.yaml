@@ -3216,6 +3216,9 @@ importers:
       glove-core:
         specifier: workspace:*
         version: link:../glove
+      glove-terminals:
+        specifier: workspace:>=0.0.0 <1.0.0
+        version: link:../glove-terminals
       glove-voice:
         specifier: workspace:^
         version: link:../glove-voice
@@ -3229,6 +3232,12 @@ importers:
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.2.3(@types/react@19.2.14)
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.4(react@19.2.4)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

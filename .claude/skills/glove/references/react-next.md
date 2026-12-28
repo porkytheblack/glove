@@ -240,7 +240,7 @@ type TimelineEntry =
   | { kind: "user"; text: string; images?: string[] }
   | { kind: "agent_text"; text: string }
   | { kind: "tool"; id: string; name: string; input: unknown; status: "running" | "success" | "error"; output?: string; renderData?: unknown }
-  // A terminal of glove-terminals: `draft` while the agent still writes it, then `id` and `url`
+  // A terminal of glove-terminals: `draft` while the agent writes it, then also `id` and `url`. Draw it with createTerminalView from glove-react/terminals
   | { kind: "terminal"; draft?: unknown; id?: string; url?: string };
 
 type ToolEntry = Extract<TimelineEntry, { kind: "tool" }>;

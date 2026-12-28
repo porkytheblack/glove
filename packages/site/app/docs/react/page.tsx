@@ -1024,7 +1024,7 @@ const askPreference = defineTool({
           [
             '"terminal"',
             "id?, url?, draft?",
-            "A screen the agent opened with glove-terminals, where the agent wrote it. draft is what is complete of it while the agent still writes; id and url come once it is open. It is there again after a reload. What the agent wrote to describe it is never shown.",
+            "A screen the agent opened with glove-terminals, where the agent wrote it. draft is what is complete of it while the agent writes; id and url come once it is open. It is there again after a reload. What the agent wrote to describe it is never shown.",
           ],
         ]}
       />
@@ -1715,7 +1715,7 @@ for await (const event of parseSSEStream(response)) {
           [
             "renderTerminal?",
             "(props: TerminalRenderProps) => ReactNode",
-            "Render a terminal the agent opened, or is still writing. Receives { entry, index }. Default: its link. See Terminals for one in a frame.",
+            "Render a terminal the agent opened, or is still writing. Receives { entry, index }. Default: its link. createTerminalView from glove-react/terminals draws it with your own components.",
           ],
           [
             "renderStreaming?",

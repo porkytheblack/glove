@@ -55,7 +55,8 @@ createServer(nodeListener(handle, { origin: "https://go.example.com" })).listen(
 - **One agent, several people:** `meta: { conversation }` with `reaches: ({ meta }) => meta?.conversation === id`, or one of them could ask it about another's terminals.
 - **A voice agent** gets `inReplies: false`: nobody reads what it writes, so it opens terminals with the tool only.
 - Stores: `MemoryTerminalStore`, `FileTerminalStore`, or your own with a compare-and-set `replace` (`tests/store-contract.ts` in the package says what it has to do).
-- React: `<Render renderTerminal={({ entry }) => …} />`; the timeline has entries of kind `"terminal"`.
+- React: the timeline has entries of kind `"terminal"`. Draw them with the app's own components: `const Terminal = createTerminalView({ Card, Button, Input, … })` from `glove-react/terminals` once, then `<Render renderTerminal={({ entry }) => <Terminal url={entry.url} draft={entry.draft} />} />`. Each part gets what it draws by name (`{ button }` with `label`, `press`, `disabled`; `{ input }` with `value`, `set`, `type`) plus `terminal` and `tab`; parts left out are plain elements with `data-terminal`. `useTerminal({ url, draft })` gives the same without parts.
+- Without React: `createTerminalClient({ url })` from `glove-terminals/client` (`subscribe`, `getSnapshot`), and `readTerminal(url)`, which gives `undefined` for a link that is no terminal. An app on another origin than the links has to be in `origins` of `createTerminalHandler`.
 
 ## Caches: `glove-caches`
 

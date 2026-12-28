@@ -1,6 +1,6 @@
 # Terminals: protocol specification
 
-Version 1, a draft of 26 December 2026.
+Version 1.
 
 ## Overview
 
@@ -19,7 +19,7 @@ This is a protocol, in the way [Open Graph](https://ogp.me/) is. Open Graph defi
 
 Terminals have nothing to do with a command line. They also differ from protocols that send a whole interface, such as [A2UI](https://a2ui.org/specification/v1.0-a2ui/) and [MCP Apps](https://modelcontextprotocol.io/seps/1865): a terminal describes one question and carries it all the way to a recorded answer.
 
-[`glove-terminals`](../README.md) does what this document says. [Where the code does it](#where-the-code-does-it) names the place for each rule, and [Where the text leaves room](#where-the-text-leaves-room) says what the package does about questions the rules don't answer.
+[`glove-terminals`](../README.md) does what this document says. [Where the code does it](#where-the-code-does-it) names the place for each rule, and [What the protocol leaves to the host](#what-the-protocol-leaves-to-the-host) says what the package does about questions the rules don't answer.
 
 ## Terms and requirement words
 
@@ -849,13 +849,14 @@ An implementation conforms when every line in its part holds. A host with caches
 | Do a tap that writes to a cache whole, even when its process stops halfway | `claim` in [`terminal.ts`](../src/terminal.ts), and [`acting.ts`](../src/acting.ts) |
 | Keep a secret out of everything | `keepSecret` gets the value once. [`acting.ts`](../src/acting.ts) works the act out with its reference and never stores the value |
 | An outsider's answer permits nothing | [`outsiders.ts`](../src/outsiders.ts), [`buttons.ts`](../src/buttons.ts) |
+| Everything a client has to do | [`client/`](../src/client), which `glove-react/terminals` draws with an app's own components, and the page's own script in [`web/client.ts`](../src/web/client.ts) |
 | Everything about links, previews, headers and limits | [`http.ts`](../src/http.ts), and [`web/`](../src/web) |
 
-## Where the text leaves room
+## What the protocol leaves to the host
 
 | Question | What `glove-terminals` does |
 | --- | --- |
-| Which status has the web page of a terminal that asks for signing in? | 200. The object has 401, as the text says, but chat apps read no preview from a page that comes with an error |
+| Which status has the web page of a terminal that asks for signing in? | 200, because chat apps read no preview from a page that comes with an error. The object has 401 |
 | Which pictures are shown? | None, until the application lists sites it trusts or decides about each address itself |
 | Can an agent write less? | A `headline` may be its value alone, and a picture its address alone |
 | What does a `when` or a hole read for what a template was given? | The data. The first values of a `state` can hold `$data` holes too, and are filled in once, when the terminal opens |

@@ -4,7 +4,7 @@
 // it stays text. Links go to `https` addresses and show their site. A picture
 // is given as its description: only the host decides which pictures load.
 
-import { httpsAddress } from "../check";
+import { httpsAddress } from "../address";
 import { escape, Html } from "./html";
 
 /** Quotes and lists inside each other. What goes deeper is drawn as plain text. */

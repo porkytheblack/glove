@@ -172,22 +172,82 @@ tabs:
         <code>useGlove</code> follows those events. Its timeline has an entry of
         the kind <code>terminal</code> where the agent wrote one, or after the
         call that opened it, and the entry is there again after a reload.{" "}
-        <code>{"<Render>"}</code> shows its link until you give it something
-        better:
+        <code>{"<Render>"}</code> shows its link until you say how to draw it.
+      </p>
+
+      <h3 id="components">With your own components</h3>
+      <p>
+        A terminal&apos;s link gives its data to whoever asks for it, much as a
+        page gives chat apps a preview. So your app can draw terminals with the
+        components it already has. Say once what each part looks like:
+      </p>
+      <CodeBlock
+        filename="terminal.tsx"
+        code={`import { createTerminalView } from "glove-react/terminals";
+
+export const Terminal = createTerminalView({
+  Card: ({ terminal, children }) => (
+    <section className="card"><h3>{terminal.title}</h3>{children}</section>
+  ),
+  Button: ({ button }) => (
+    <button className={\`btn btn-\${button.style ?? "plain"}\`} onClick={button.press} disabled={button.disabled}>
+      {button.label}
+    </button>
+  ),
+  Input: ({ input }) => (
+    <input className="field" type={input.type} value={input.value} onChange={(event) => input.set(event.target.value)} />
+  ),
+});`}
+      />
+      <p>
+        <code>Terminal</code> draws any terminal with those. It reads the data
+        from the link, keeps it in step with the host, holds what people put in,
+        sends their answer, shows what is wrong with it, and asks before a
+        button that takes two taps. In a chat it goes here:
       </p>
       <CodeBlock
         filename="chat.tsx"
         code={`<Render
   glove={glove}
-  renderTerminal={({ entry }) =>
-    entry.url ? <iframe src={entry.url} title="Terminal" /> : <p>One moment…</p>
-  }
+  renderTerminal={({ entry }) => <Terminal url={entry.url} draft={entry.draft} />}
 />`}
       />
       <p>
-        The page can be shown in a frame of the sites you list in{" "}
-        <code>frames</code>. While the agent still writes, the entry has a{" "}
-        <code>draft</code>, the part of the document that can be drawn already.
+        <code>draft</code> shows the terminal while the agent still writes it. In
+        any other place, a <code>url</code> is enough. A part you leave out is a
+        plain element with a <code>data-terminal</code> attribute to style it by.
+        Each part is given what it draws, and also <code>terminal</code> and{" "}
+        <code>tab</code>:
+      </p>
+      <table>
+        <thead>
+          <tr><th>Part</th><th>Gets</th><th>Draws</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>Card</code></td><td><code>children</code></td><td>Around everything. <code>terminal</code> has the title, the prompt and who asks</td></tr>
+          <tr><td><code>Tabs</code>, <code>Tab</code></td><td><code>tab</code></td><td>The row of tabs, when one is open at a time</td></tr>
+          <tr><td><code>Panel</code></td><td><code>tab</code>, <code>children</code></td><td>Around the content of one tab</td></tr>
+          <tr><td><code>Heading</code>, <code>Headline</code>, <code>Summary</code>, <code>Facts</code>, <code>Content</code>, <code>Images</code>, <code>Files</code>, <code>Source</code></td><td>What it draws, such as <code>facts</code></td><td>What the agent says. <code>Content</code> gets Markdown</td></tr>
+          <tr><td><code>List</code>, <code>Item</code></td><td><code>section</code>, <code>item</code>, <code>children</code></td><td>Things to go through. An item that can be tapped has <code>item.press</code></td></tr>
+          <tr><td><code>Field</code></td><td><code>input</code>, <code>children</code></td><td>Around an input: its label</td></tr>
+          <tr><td><code>Input</code></td><td><code>input</code></td><td>Text, numbers, email addresses, phone numbers, days and secrets</td></tr>
+          <tr><td><code>Choice</code>, <code>Upload</code>, <code>Location</code></td><td><code>input</code></td><td>The other kinds of input</td></tr>
+          <tr><td><code>Hint</code>, <code>Problem</code></td><td><code>hint</code>, <code>problem</code></td><td>What a button will do, and what is wrong with an input</td></tr>
+          <tr><td><code>Buttons</code>, <code>Button</code></td><td><code>button</code></td><td>The row, and each button in it</td></tr>
+          <tr><td><code>Confirm</code></td><td><code>asking</code></td><td>The question before a second tap. It uses your <code>Button</code></td></tr>
+          <tr><td><code>Answer</code></td><td><code>answer</code></td><td>What was answered, by whom, and how the button&apos;s action went</td></tr>
+          <tr><td><code>Notice</code>, <code>Loading</code>, <code>Icon</code></td><td><code>notice</code>, <code>name</code></td><td>Messages, the time before there is anything to see, and your icons</td></tr>
+        </tbody>
+      </table>
+      <p>
+        <code>{"useTerminal({ url, draft })"}</code> gives the same data and
+        functions without any parts, for drawing all of it yourself. Outside
+        React, <code>createTerminalClient</code> from{" "}
+        <code>glove-terminals/client</code> does the same work, and{" "}
+        <code>readTerminal(url)</code> reads a terminal once. It gives{" "}
+        <code>undefined</code> for a link that is no terminal, so you can try any
+        link you are about to preview. If your app is on another site than the
+        links, list it in <code>origins</code> of the web handler.
       </p>
 
       <h3 id="history">In saved conversations</h3>
