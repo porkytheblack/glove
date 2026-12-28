@@ -21,7 +21,8 @@ const tasks: { want: string; href: string; page: string; pkg: string }[] = [
   { want: "Connect an agent to Telegram, Slack, email or a ticket system", href: "/foundry/docs/applications", page: "Apps & transmissions", pkg: "glove-foundry" },
   { want: "Add a chat agent to my existing Next.js app", href: "/docs/getting-started", page: "Quickstart", pkg: "glove-react · glove-next" },
   { want: "Run an agent in a script, CLI or backend service", href: "/docs/server-side", page: "Server-side agents", pkg: "glove-core" },
-  { want: "Let tools render UI and wait for the user mid-conversation", href: "/docs/display-stack", page: "Display stack", pkg: "glove-core · glove-react" },
+  { want: "Show a screen and act on the answer, now or days later", href: "/docs/terminals", page: "Terminals", pkg: "glove-terminals" },
+  { want: "Keep records people can page through and edit, such as invoices", href: "/docs/caches", page: "Caches", pkg: "glove-caches" },
   { want: "Keep current state in front of the model without rewriting the prompt", href: "/docs/build/context", page: "Control what it sees", pkg: "glove-core" },
   { want: "Remember people, facts and past sessions", href: "/docs/memory", page: "Memory", pkg: "glove-memory" },
   { want: "Build an agent that pursues an objective and collects what it is missing", href: "/docs/goal-oriented-agents", page: "Goal-oriented agents", pkg: "glove-memory · glove-facts" },
@@ -100,7 +101,7 @@ export default function DocsHomePage() {
           <tr><td>Human sign-off on risky actions</td><td>A pause/resume mechanism</td><td>Expiring approval records with approve/deny APIs</td></tr>
           <tr><td>To see what happened</td><td>Logging</td><td>A run inspector and WebChat at localhost:4141</td></tr>
           <tr><td>Somewhere to run it</td><td>A Dockerfile, a server and a volume</td><td><Link href="/foundry/docs/kuiper">Kuiper</Link> deploys the folder as it is</td></tr>
-          <tr><td>A UI that renders inside the chat</td><td colSpan={2}>Both: the <Link href="/docs/display-stack">display stack</Link> is part of glove-core</td></tr>
+          <tr><td>Screens people answer, in the chat or from a link</td><td colSpan={2}>Both: <Link href="/docs/terminals">terminals</Link>, with <Link href="/docs/caches">caches</Link> for the records they show</td></tr>
         </tbody>
       </table>
       <p>

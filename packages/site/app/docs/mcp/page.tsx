@@ -141,7 +141,7 @@ export default function McpPage() {
       </ol>
 
       <CodeBlock
-        code={`import { Glove, DisplayManager, MemoryStore } from "glove-core";
+        code={`import { Glove, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { mountMcp, type McpAdapter, type McpCatalogueEntry } from "glove-mcp";
 
@@ -173,7 +173,6 @@ class MyAdapter implements McpAdapter {
 const glove = new Glove({
   store: new MemoryStore("convo-1"),
   model: createAdapter({ provider: "anthropic", stream: true }),
-  displayManager: new DisplayManager(),
   systemPrompt:
     "You are a helpful assistant. When you need a capability you don't have, " +
     "invoke the discovermcp subagent via glove_invoke_subagent.",

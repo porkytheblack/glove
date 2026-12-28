@@ -107,13 +107,12 @@ export default function CorePage() {
       </p>
 
       <CodeBlock
-        code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation.",
@@ -2872,7 +2871,6 @@ export const readFile: GloveFoldArgs<{ path: string; from?: number; to?: number 
         code={`const agent = new Glove({
   store: new MemoryStore("session"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize so far." },
   enableToolResultSummary: true,

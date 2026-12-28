@@ -210,7 +210,7 @@ const paths: Path[] = [
   {
     label: "Put an agent in your app",
     title: "glove-core",
-    desc: "The agent loop, any model, Zod-validated tools and a display stack that renders React UI mid-conversation, in your Next.js or Node app.",
+    desc: "The agent loop, any model, Zod-validated tools and screens the agent describes for people to answer, in your Next.js or Node app.",
     href: "/docs/getting-started",
     cta: "Quickstart",
     hue: "#5c4a2a",
@@ -267,7 +267,8 @@ const groups: Group[] = [
     icon: "display",
     tint: "var(--c-interface)",
     links: [
-      { name: "Display stack", href: "/docs/display-stack" },
+      { name: "Terminals", href: "/docs/terminals", badge: "new" },
+      { name: "Caches", href: "/docs/caches", badge: "new" },
       { name: "Voice pipeline", href: "/docs/voice" },
       { name: "Realtime voice & avatars", href: "/docs/realtime-voice" },
       { name: "Realtime agents", href: "/docs/realtime", badge: "new" },
@@ -558,12 +559,11 @@ export default function LandingPage() {
           <CodeBlock
             filename="agent.ts"
             language="typescript"
-            code={`import { Glove, DisplayManager, createAdapter } from "glove-core";
+            code={`import { Glove, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You help people find running shoes.",
   compaction_config: { compaction_instructions: "Keep the shopper's preferences." },
 })

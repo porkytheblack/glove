@@ -178,11 +178,11 @@ ${"$"}{PRIMITIVES}
   \`inputSchema\`, and an async \`do(input, display)\`. Registered with \`.fold()\`.
 - **Agent loop** — prompt the model, run the tools it asks for, feed results
   back, repeat until it answers with text.
-- **Display stack** — tools push UI mid-run. \`display.pushAndForget()\` renders
-  and keeps going; \`display.pushAndWait()\` renders and suspends the tool until
-  the user responds, then resumes with their value. Its successors are
-  terminals (screens the agent describes, answered whenever) and caches (the
-  records behind them).
+- **Terminals and caches** — a terminal is a screen the agent describes as data
+  and people answer whenever, from a link; the answer starts a turn. A cache
+  keeps the records those screens show. They are the successors to the display
+  stack, where a tool pushes a component you wrote
+  (\`display.pushAndForget()\` / \`display.pushAndWait()\`) and the turn waits.
 - **Store** — where conversation state lives (\`StoreAdapter\`).
 - **Adapters** — the seam at every layer: model, store, display, subscriber,
   voice. Swap the implementation, keep the app.
@@ -202,13 +202,12 @@ pnpm add glove-core zod
 ## 3. Server-side agent (glove-core)
 
 \`\`\`ts
-import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
+import { Glove, MemoryStore, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6", stream: true }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation so far." },
 })
@@ -334,7 +333,11 @@ export default function Chat() {
 
 Timeline entries have \`kind\`: \`"user"\` | \`"agent_text"\` | \`"tool"\` | \`"terminal"\` (a screen from glove-terminals: \`{ id?, url?, draft? }\`; \`<Render renderTerminal={…}>\` draws it, its link by default; see glove-react/terminals).
 
-## 5. Display stack
+## 5. Showing something and asking
+
+Reach for a terminal (\`glove-terminals\`): the agent describes the screen, and
+the answer starts a turn of its own. The display stack is the older way, for a
+component you wrote whose answer the turn waits for:
 
 \`\`\`ts
 async do(input, display) {
@@ -375,7 +378,7 @@ provider prompt caching. Cache usage is reported on every response as
 
 | package | purpose |
 | --- | --- |
-| glove-core | runtime: agent loop, tools, models, display manager, stores, hooks/skills/subagents |
+| glove-core | runtime: agent loop, tools, models, stores, hooks/skills/subagents |
 | glove-execution | portable browser/sandbox mounts; backends in glove-execution/station, /kuiper and /cdp (any Chrome); model stays on the agent |
 | glove-foundry | file-routed application framework: definitions, instances, apps, transmissions, playbooks, schedules, conversations, runtime and inspector |
 | glove-react | GloveClient, GloveProvider, useGlove, <Render>, defineTool, createRemoteStore |

@@ -31,7 +31,8 @@ export default function ResearchHarnessPage() {
           "Virtual filesystem",
           "Working environment",
           "Format adapters",
-          "Display stack",
+          "Terminals",
+          "Caches",
           "Subagents",
           "Definitions",
           "Conversations",
@@ -88,7 +89,7 @@ export default function ResearchHarnessPage() {
       <CodeBlock
         filename="analyst.ts"
         language="typescript"
-        code={`import { DisplayManager, Glove, MemoryStore, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, createAdapter } from "glove-core";
 import { createWorkingEnvironment, mountWorkingEnvironment } from "glove-working-environment";
 import { documents } from "glove-env-documents";
 import { spreadsheets } from "glove-env-spreadsheets";
@@ -114,7 +115,6 @@ export async function createAnalyst(sessionId: string) {
   const agent = new Glove({
     store: new MemoryStore(\`analyst:\${sessionId}\`),
     model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-5" }),
-    displayManager: new DisplayManager(),
     systemPrompt: "You are an analyst. Work in files and scripts. Check every deliverable with view_image before you present it.",
     serverMode: true,
     compaction_config: {

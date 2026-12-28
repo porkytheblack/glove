@@ -43,12 +43,11 @@ For example, build a dedicated agent with the same tracing subscriber your
 application uses (and a separate conversation store):
 
 ```ts
-import { Glove, DisplayManager } from "glove-core";
+import { Glove } from "glove-core";
 
 const preparationAgent = new Glove({
   model: preparationModel,
   store: preparationStore,
-  displayManager: new DisplayManager(),
   systemPrompt: "Evaluate workflow requirements using supplied evidence.",
   serverMode: true,
   compaction_config: { compaction_instructions: "Summarize preparation history.", max_turns: 6 },

@@ -101,7 +101,6 @@ export const pizzaBaker = agent("pizza-baker")
     return new Glove({
       store: ctx.store ?? undefined,
       model: createAdapter({ provider: "anthropic" }),
-      displayManager: new DisplayManager(),
       systemPrompt: "You bake pizzas.",
       compaction_config: { compaction_instructions: "Summarize the conversation so far." },
     })
