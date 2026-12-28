@@ -21,8 +21,12 @@ export interface TerminalToolOptions {
   readonly speaker?: (call: ToolCallContext | undefined) => TerminalSpeaker | undefined | Promise<TerminalSpeaker | undefined>;
   /** Read the terminals an agent writes in its replies. True when left out. Turn it off when nobody sees its replies as text. */
   readonly inReplies?: boolean;
-  /** Tell the agent about terminals in its system prompt. True when left out. */
-  readonly describe?: boolean;
+  /**
+   * Put a guide to terminals in front of the agent's system prompt. True when
+   * left out. When the prompt is yours to write, turn this off and put
+   * `terminalGuide()` where you want it.
+   */
+  readonly prime?: boolean;
   /** Which of the tools the agent isn't given, by name. It gets them all when left out. */
   readonly withhold?: (tool: string) => boolean;
   /**
@@ -54,7 +58,7 @@ export interface MountedTerminals extends AgentTerminals {
  * open links long after the process that made them has stopped.
  */
 export async function mountTerminals(glove: IGloveRunnable, config: MountTerminalsConfig): Promise<MountedTerminals> {
-  const { agent = glove.store.identifier, speaker, inReplies, describe, withhold, reaches, changed, ...rest } = config;
+  const { agent = glove.store.identifier, speaker, inReplies, prime, withhold, reaches, changed, ...rest } = config;
   const buttons = buttonCalls(glove);
   const outsiders = new Outsiders(glove, buttons.makes);
 
@@ -85,7 +89,7 @@ export async function mountTerminals(glove: IGloveRunnable, config: MountTermina
   glove.addSubscriber(outsiders.subscriber);
   const takeBack = await equipAgent(glove, {
     ...rest, terminals,
-    ...(inReplies === undefined ? {} : { inReplies }), ...(describe === undefined ? {} : { describe }), ...(withhold ? { withhold } : {}), ...(reaches ? { reaches } : {}),
+    ...(inReplies === undefined ? {} : { inReplies }), ...(prime === undefined ? {} : { prime }), ...(withhold ? { withhold } : {}), ...(reaches ? { reaches } : {}),
     async speaker(call) {
       const { outside, ...speaking } = await speaker?.(call) ?? speakerOf(call?.actor?.authority);
       return { ...speaking, outside: outside || outsiders.inThisTurn };
@@ -115,7 +119,7 @@ export interface EquipOptions extends TerminalToolOptions, Pick<TerminalsConfig,
  * it all back.
  */
 export async function equipAgent(glove: IGloveRunnable, options: EquipOptions): Promise<() => void> {
-  const { terminals, link, speaker, savedTemplates, caches, icons, pictures, failed, withhold, reaches, inReplies = true, describe = true } = options;
+  const { terminals, link, speaker, savedTemplates, caches, icons, pictures, failed, withhold, reaches, inReplies = true, prime = true } = options;
   if (inReplies && !glove.addReplyReader) throw tooOld("addReplyReader");
   let templates = await terminals.templates();
   let names: string[] = [];
@@ -142,7 +146,7 @@ export async function equipAgent(glove: IGloveRunnable, options: EquipOptions): 
     ...(failed ? { failed } : {}),
   })) : undefined;
 
-  const guide = describe ? terminalGuide({ inReplies, caches: caches !== undefined, templates: templates.length > 0 || savedTemplates !== undefined }) : "";
+  const guide = prime ? terminalGuide({ inReplies, caches: caches !== undefined, templates: templates.length > 0 || savedTemplates !== undefined }) : "";
   if (guide) glove.setSystemPrompt([guide, glove.getSystemPrompt()].filter(Boolean).join("\n\n"));
 
   return () => {

@@ -5,7 +5,6 @@ team's tasks, the bookings of a week. The agent says which tables and fields the
 are. From then on every record is checked against them, a write happens whole or not
 at all, and saved queries read the records when no agent is running.
 
-The word "cache" stays from the specification, but **this is not a temporary copy**.
 Records stay until somebody deletes them, and they may exist nowhere else. Keep them
 where you keep things you can't lose.
 
@@ -60,7 +59,7 @@ The model gets three tools, and before each request one short line for each cach
 | `context` | A function that says what a call belongs to: `{ cause, chain }`. See [Hearing of changes](#hearing-of-changes) |
 | `checkDesign` | Asked before a new design is kept. Say what would stop working, such as an open screen, and the change is refused. With [glove-terminals](../glove-terminals/README.md) that is `(design) => terminals.checkDesign(design)` |
 | `keepEvents` | Keep every change in the store until you say it was handed on |
-| `describe` | `false` leaves out the lines about which caches there are |
+| `prime` | Tell the model which caches it has, one short line for each, before every request. On unless you pass `false`. The system prompt stays as you wrote it |
 | `delivery` | How those lines reach the model, as in `addContextProvider`. Default `"request"` |
 | `include`, `filter` | Which of the tools are offered, as for any tool |
 

@@ -18,18 +18,9 @@ export default function CachesPage() {
         invoices, a team&apos;s tasks, the bookings of a week. The agent says
         which tables and fields there are. From then on every record is checked
         against them, a write happens whole or not at all, and saved queries
-        read the records when no agent is running.
+        read the records when no agent is running. Records stay until somebody
+        deletes them.
       </p>
-
-      <div className="docs-note">
-        <span className="docs-note-icon" aria-hidden="true">◆</span>
-        <p>
-          <strong>This is not a temporary copy.</strong> The word comes from the
-          specification. Records stay until somebody deletes them, and they may
-          exist nowhere else. Keep them where you keep things you can&apos;t
-          lose.
-        </p>
-      </div>
 
       <table>
         <thead>
@@ -68,8 +59,7 @@ await glove.processRequest("Ann owes us 4,200 for INV-204, due on 30 December.")
       <p>
         <code>agent</code> says whose caches these are. An agent never sees
         those of another, so give each person or customer an id of their own if
-        their records are theirs alone. The model gets three tools, and before
-        each request one short line for each cache it has:
+        their records are theirs alone. The model gets three tools:
       </p>
       <table>
         <thead>
@@ -85,6 +75,11 @@ await glove.processRequest("Ann owes us 4,200 for INV-204, due on 30 December.")
         An agent that should use its caches and not design them gets{" "}
         <code>{'include: (tool) => tool.name !== "glove_cache_define"'}</code>,
         and your code calls <code>define</code>.
+      </p>
+      <p>
+        Before each request the model is told which caches it has, one short
+        line for each. That is the <code>prime</code> option, on unless you
+        pass <code>false</code>. Your system prompt stays as you wrote it.
       </p>
 
       <h2 id="design">The design</h2>

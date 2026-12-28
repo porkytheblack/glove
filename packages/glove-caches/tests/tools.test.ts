@@ -76,7 +76,7 @@ describe("an agent with caches", () => {
     assert.deepEqual(lines((await converse({ store })).requests), [
       "Your caches, for records that last. glove_cache_query shows their design and reads them.\n- books, version 3\n- shop, version 1: Invoices and payments for the shop. Queries: unpaid and due_by",
     ]);
-    assert.deepEqual(lines((await converse({ store, describe: false })).requests), []);
+    assert.deepEqual(lines((await converse({ store, prime: false })).requests), []);
     assert.deepEqual(lines((await converse({})).requests), [], "nothing is said when there are none");
   });
 
@@ -264,9 +264,9 @@ describe("the tools", () => {
     const folded: string[] = [];
     const target = { fold: (tool: { name: string }) => void folded.push(tool.name) };
     const options: CachesOptions = { store: new MemoryCacheStore(), agent: "a" };
-    assert.throws(() => mountCaches(target as never, options), /addContextProvider.*describe: false/s);
+    assert.throws(() => mountCaches(target as never, options), /addContextProvider.*prime: false/s);
     assert.deepEqual(folded, []);
-    mountCaches(target as never, { ...options, describe: false });
+    mountCaches(target as never, { ...options, prime: false });
     assert.equal(folded.length, 3);
   });
 

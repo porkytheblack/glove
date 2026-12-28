@@ -87,7 +87,7 @@ export async function mountRunTerminals(glove: IGloveRunnable, run: RunTerminals
   const takeBack = options ? await equipAgent(glove, {
     terminals, link, failed,
     inReplies: opens && (options.inReplies ?? !spoken),
-    describe: opens && options.describe !== false,
+    prime: opens && options.prime !== false,
     withhold: run.withhold,
     ...(options.scope === "conversation" ? { reaches: ({ meta }: StoredTerminal) => meta?.conversationId === run.place.conversationId } : {}),
     ...(savedTemplates ? { savedTemplates } : {}), ...(caches ? { caches } : {}),

@@ -37,7 +37,7 @@ export interface FoundryTypedSecret extends TypedSecret {
 export type TerminalsApplication = Pick<FoundryApplicationOptions, "owner" | "shownAs"> & { readonly terminals: FoundryApplicationTerminals };
 
 /** `terminals` on an agent definition, when it is more than `true`. */
-export interface FoundryTerminalsOptions extends Pick<TerminalToolOptions, "inReplies" | "describe" | "speaker"> {
+export interface FoundryTerminalsOptions extends Pick<TerminalToolOptions, "inReplies" | "prime" | "speaker"> {
   /** Terminals you designed. Each one is a tool of its own that takes its data. */
   readonly templates?: ReadonlyArray<TerminalTemplate>;
   /**

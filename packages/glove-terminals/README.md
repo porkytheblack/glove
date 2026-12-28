@@ -36,6 +36,7 @@ const terminals = await mountTerminals(glove, {
   agent: "ada",
   shownAs: { name: "Ada", works_for: "Jo" },
   link: ({ token }) => `https://go.example.com/t/${token}`,
+  prime: true, // Tells the model how to write one, in its system prompt. The default.
 });
 
 const handle = createTerminalHandler({
@@ -50,8 +51,11 @@ createServer(nodeListener(handle, { origin: "https://go.example.com" })).listen(
 await glove.processRequest("Which bus gets me to Nakuru before noon?");
 ```
 
-The model is told how to write a terminal, and writes one in its reply, where it should
-stand:
+With `prime`, `mountTerminals` puts a guide to writing terminals in front of the agent's
+system prompt, and `unmount()` takes it out again. It is on unless you pass `false`. To write
+the prompt yourself, turn it off and put `terminalGuide()` where you want it.
+
+The model then writes a terminal in its reply, where it should stand:
 
 ```text
 Two buses get you there before noon.

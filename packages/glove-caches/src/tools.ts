@@ -20,8 +20,8 @@ export interface CacheToolOptions extends ToolGroup {
 }
 
 export interface MountCachesOptions extends CachesOptions, CacheToolOptions {
-  /** Tell the model which caches there are, with one short line for each. Default true. */
-  readonly describe?: boolean;
+  /** Tell the model which caches there are before each request, with one short line for each. Default true. */
+  readonly prime?: boolean;
   /**
    * How those lines reach the model. Default `"request"`: read once for each
    * request. `"history"` saves them with the conversation when they change,
@@ -38,13 +38,13 @@ export interface CachesTarget {
 
 /** Give an agent its caches: the three tools, and a line for each cache it has. */
 export function mountCaches(glove: CachesTarget, options: MountCachesOptions): Caches {
-  const { store, agent, checkDesign, keepEvents, now, describe = true, delivery = "request", context, include, filter } = options;
+  const { store, agent, checkDesign, keepEvents, now, prime = true, delivery = "request", context, include, filter } = options;
   const caches = createCaches({ store, agent, checkDesign, keepEvents, now });
-  if (describe && !glove.addContextProvider) {
-    throw new Error("mountCaches tells the model which caches there are through addContextProvider, which this Glove doesn't have. Forward it if this is a proxy, or pass describe: false.");
+  if (prime && !glove.addContextProvider) {
+    throw new Error("mountCaches tells the model which caches there are through addContextProvider, which this Glove doesn't have. Forward it if this is a proxy, or pass prime: false.");
   }
   for (const tool of cacheTools(caches, { context, include, filter })) glove.fold(tool);
-  if (describe) glove.addContextProvider!(describeCaches(caches), { delivery, key: "glove.caches" });
+  if (prime) glove.addContextProvider!(describeCaches(caches), { delivery, key: "glove.caches" });
   return caches;
 }
 

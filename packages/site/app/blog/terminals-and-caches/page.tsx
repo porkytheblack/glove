@@ -221,10 +221,7 @@ tabs:
         </li>
       </ul>
 
-      <p>
-        The word &quot;cache&quot; comes from the specification, and it misleads: this isn&apos;t a temporary copy.
-        The records stay until somebody deletes them, and they may exist nowhere else.
-      </p>
+      <p>The records stay until somebody deletes them, so keep them where you keep things you can&apos;t lose.</p>
 
       <h2 id="together">Both together, and no agent running</h2>
 

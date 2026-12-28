@@ -45,6 +45,7 @@ createServer(nodeListener(handle, { origin: "https://go.example.com" })).listen(
 ```
 
 - The model writes `<terminal>` … `</terminal>` (YAML) in its reply, each marker on a line of its own, or calls `glove_terminal_open`. The description never reaches a `text_delta`. A wrong one is told to the model in the same turn.
+- `prime` (on unless you pass `false`) puts a guide to writing terminals in front of the agent's system prompt, and `unmount()` takes it out. To write the prompt yourself, pass `false` and put `terminalGuide()` where you want it.
 - A document has `title`, `prompt?`, `tabs` (each with a `label`, `inputs` with `id`, `label` and `kind`, `buttons` with `id`, `label` and `value?`), and `rows` that come from a cache. Every tab is answered on its own.
 - Tools: `glove_terminal_open`, `_update`, `_check`, `_answer`, one per template, and `_save` / `_icons` when `savedTemplates` / `icons` are given.
 - Subscribers get `terminal_draft`, `terminal_dropped`, `terminal_opened` and `terminal_changed`. Show a saved conversation with `replyText(message, (part) => part.url)` from `glove-core`.
@@ -58,7 +59,7 @@ createServer(nodeListener(handle, { origin: "https://go.example.com" })).listen(
 
 ## Caches: `glove-caches`
 
-Tables the agent designs. The name comes from the protocol: **they are records, not a temporary copy**. Every write is checked against the design and happens whole or not at all.
+Tables the agent designs, for records that stay until somebody deletes them. Every write is checked against the design and happens whole or not at all.
 
 ```ts
 import { mountCaches } from "glove-caches";

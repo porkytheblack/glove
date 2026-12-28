@@ -230,6 +230,7 @@ defineAgent({
           <tr><td style={{ whiteSpace: "nowrap" }}><code>templates</code></td><td>Terminals you designed. Each becomes a tool that takes only its data</td></tr>
           <tr><td style={{ whiteSpace: "nowrap" }}><code>scope</code></td><td><code>&quot;agent&quot;</code>: its tools reach every terminal of the instance. <code>&quot;conversation&quot;</code>: only those of the conversation it is in. Choose that when one instance talks with several people</td></tr>
           <tr><td style={{ whiteSpace: "nowrap" }}><code>inReplies</code></td><td><code>false</code>: it opens terminals with the tool only. Always so during a <a href="#voice">live call</a></td></tr>
+          <tr><td style={{ whiteSpace: "nowrap" }}><code>prime</code></td><td>Puts a guide to writing terminals in front of its system prompt. On unless you say <code>false</code>. When you write that part yourself, <code>terminalGuide()</code> from <code>glove-terminals</code> gives the text</td></tr>
           <tr><td style={{ whiteSpace: "nowrap" }}><code>speaker</code></td><td>Who says an answer in words, for a conversation with several people</td></tr>
         </tbody>
       </table>

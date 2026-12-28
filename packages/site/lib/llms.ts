@@ -988,7 +988,7 @@ await caches.write({ cache: "shop", key: "payment-8842", write: [
 ] });
 \`\`\`
 
-- The word doesn't mean a temporary copy: records stay until somebody deletes them.
+- Records stay until somebody deletes them.
 - Tools: \`glove_cache_define\`, \`glove_cache_write\`, \`glove_cache_query\`. \`createCaches\` gives the same caches without an agent.
 - \`define\`, \`write\` and \`query\` answer \`{ ok: true, … }\` or \`{ ok: false, problems: [{ at, problem }] }\`; a write also says
   \`reason: "condition" | "invalid"\`. All operations of a write happen or none. The same \`key\` writes once.

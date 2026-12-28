@@ -2,10 +2,12 @@
 // prompt, because a terminal written in a reply has no parameters to look at.
 
 export interface TerminalGuideOptions {
-  /** Terminals can be written in a reply. Otherwise they are only opened with the tool. */
-  readonly inReplies: boolean;
-  readonly caches: boolean;
-  readonly templates: boolean;
+  /** Terminals can be written in a reply. True when left out. Otherwise they are only opened with the tool. */
+  readonly inReplies?: boolean;
+  /** The agent has caches whose records a terminal can show. */
+  readonly caches?: boolean;
+  /** It has templates. */
+  readonly templates?: boolean;
 }
 
 const EXAMPLE = `<terminal>
@@ -34,7 +36,7 @@ tabs:
         value: KQ-0800
 </terminal>`;
 
-export function terminalGuide({ inReplies, caches, templates }: TerminalGuideOptions): string {
+export function terminalGuide({ inReplies = true, caches = false, templates = false }: TerminalGuideOptions = {}): string {
   const parts = [`# Terminals
 
 A terminal is a small screen you show the person: options to choose from, a form to fill in, things to compare, a list to go through. You describe it as data, and they get something to tap. Use one when a choice, several values or facts side by side are easier to see and tap than to read and type. For a simple question, ask in words.`];

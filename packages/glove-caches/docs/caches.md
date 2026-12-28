@@ -1,6 +1,6 @@
 # Caches: protocol specification
 
-Version 1, a draft of 26 December 2026.
+Version 1.
 
 ## Overview
 
@@ -12,7 +12,7 @@ It is the part about caches of "Terminals and caches: protocol specification", a
 | --- | --- |
 | A cache's tables, writes and change events | Where records are kept, for how long, and who may see or export them |
 
-[`glove-caches`](../README.md) does what this document says. [Where the code does it](#where-the-code-does-it) names the place for each rule, and [Where the text leaves room](#where-the-text-leaves-room) says what the package does about questions the rules don't answer.
+[`glove-caches`](../README.md) does what this document says. [Where the code does it](#where-the-code-does-it) names the place for each rule, and [What the protocol leaves to the host](#what-the-protocol-leaves-to-the-host) says what the package does about questions the rules don't answer.
 
 ## Terms and requirement words
 
@@ -33,7 +33,7 @@ Examples are in YAML unless they say otherwise. Field names are lower case, with
 
 ## Caches
 
-A cache is a set of tables an agent designs for itself, to keep records that last. It sits outside the agent's memory, and belongs to the agent that made it. Despite the name it is not a temporary copy: its records may exist nowhere else.
+A cache is a set of tables an agent designs for itself, to keep records that last. It sits outside the agent's memory, and belongs to the agent that made it. Its records may exist nowhere else.
 
 ### Defining one
 
@@ -245,7 +245,7 @@ Some of these rules are about the terminals that are open, the playbooks of the 
 | Change nothing until all of it has worked | `define` makes one `commit`, at the end |
 | Check a `write` from a terminal as if the agent had made the call itself | It goes through the same `write`, on the caches of the same agent. `checkCacheWrite` in [`write.ts`](../src/write.ts) finds what can't work before the terminal opens. What the agent is permitted to do is for the application to check |
 
-These have no MUST, and hold as well:
+`glove-caches` keeps to these as well:
 
 | Rule | Where |
 | --- | --- |
@@ -255,7 +255,7 @@ These have no MUST, and hold as well:
 | Every write that changes something raises an event | `write` in [`caches.ts`](../src/caches.ts). With `keepEvents` it is stored in the same `commit` as the change |
 | An agent uses only its own caches | `createCaches` is given the agent once, and passes it to the store with every call |
 
-## Where the text leaves room
+## What the protocol leaves to the host
 
 | Question | What `glove-caches` does |
 | --- | --- |

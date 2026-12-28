@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MemoryStore, ToolPermissionDeferred, type GloveFoldArgs, type ToolCallContext } from "glove-core";
 import type { DataFields } from "../src/document";
+import { terminalGuide } from "../src/guide";
 import { mountTerminals, type MountTerminalsConfig } from "../src/mount";
 import { MemoryTemplateStore, MemoryTerminalStore } from "../src/store";
 import type { StoredTerminal } from "../src/terminal";
@@ -130,6 +131,17 @@ describe("a mounted agent", () => {
     run.terminals.unmount();
     assert.equal(run.glove.getSystemPrompt(), "You help.");
     assert.deepEqual(run.glove.tools.filter((tool) => tool.name.startsWith("glove_terminal_")), []);
+  });
+
+  it("leaves the system prompt alone when it is told to, and the host puts the guide where it wants it", async () => {
+    const run = await mounted([{ text: "Hi" }], { prime: false });
+    assert.equal(run.glove.getSystemPrompt(), "You help.");
+    assert.ok(run.glove.tools.some((tool) => tool.name === "glove_terminal_open"));
+    run.glove.setSystemPrompt(`You help.\n\n${terminalGuide()}`);
+    await run.glove.processRequest("Hi");
+    assert.match(run.prompt(), /^You help\.\n\n# Terminals\n/);
+    run.terminals.unmount();
+    assert.match(run.glove.getSystemPrompt(), /^You help\.\n\n# Terminals\n/);
   });
 
   it("isn't given the tools its host withholds", async () => {

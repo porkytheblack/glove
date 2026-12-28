@@ -187,7 +187,7 @@ Split an assistant by how fast each part must reply, what context it keeps and h
 Two fields are off until you ask for them, and each needs a word from the application.
 
 - **Terminals** (`terminals: true`). The agent describes a screen as plain data, in its reply (`<terminal> … </terminal>`) or with `glove_terminal_open`. Somebody answers from a link, once, whenever they like, and the conversation that opened it is woken. A button can call one of the agent's tools with the tap as its permission. In the handler's `access`, only `by: { outside: false }` makes somebody the person the agent works for. Use `scope: "conversation"` when one instance talks with several people.
-- **Caches** (`caches: true`). Tables the agent designs and keeps, checked on every write. They are records, not a temporary copy. A playbook with `caches` writes to them from the event without starting the agent.
+- **Caches** (`caches: true`). Tables the agent designs and keeps, checked on every write. Records stay until somebody deletes them. A playbook with `caches` writes to them from the event without starting the agent.
 
 `owner(agent)` says whom an agent works for (the workspace by default) and `sender(arrival)` who wrote what came in by a route. Unless `sender` returns the owner's id, an arrival is information from outside: standing approvals and grants are asked again in all the work it starts. Details: [references/building.md](references/building.md#screens-and-tables).
 
