@@ -68,7 +68,7 @@ Read the [Foundry handbook](https://glove.dterminal.net/foundry/docs) or run the
 | [`glove-realtime`](packages/glove-realtime) | Realtime multimodal agents (OpenAI Realtime / Gemini Live / GPT-Live / ElevenLabs Realtime): adapters own tool registration, context injection and compaction; `RealtimeSession` runs the agent's tools, store, permissions, context and subscribers on the live session, with reconnect and resumption | — |
 | [`glove-voice-avatar`](packages/glove-voice-avatar) | Live avatars — a face over the S2S stack: `AvatarAdapter` contract + conformance suite, Tavus echo and Anam audio-passthrough adapters, `attachAvatar` bridge | — |
 | [`glove-voice-livekit`](packages/glove-voice-livekit) | LiveKit as an adapter — `LiveKitTransport` room leg for realtime agents, plus Tavus/Anam avatars that join your LiveKit room via the avatar datastream protocol | — |
-| [`glove-mcp`](packages/glove-mcp) | Model Context Protocol integration — bridge MCP servers' tools, on-demand discovery, opt-in OAuth runner | [![npm](https://img.shields.io/npm/v/glove-mcp)](https://www.npmjs.com/package/glove-mcp) |
+| [`glove-mcp`](packages/glove-mcp) | Model Context Protocol integration — bridge MCP servers' tools, on-demand discovery, sign-in through the MCP SDK | [![npm](https://img.shields.io/npm/v/glove-mcp)](https://www.npmjs.com/package/glove-mcp) |
 | [`glove-image`](packages/glove-image) | Agentic image generation — prompt pipelines with enhancer inbetweens, durable characters and scenes, reference images, editing, deterministic assembly, vision review, per-call cost tracking; BYO image-model adapter | [![npm](https://img.shields.io/npm/v/glove-image)](https://www.npmjs.com/package/glove-image) |
 | [`glove-video`](packages/glove-video) | Agentic video production — OpenRouter and custom adapters, temporal prompt pipelines, actual-video review/revision/delivery gates, durable continuity libraries, generation/extension/transformation, resumable multi-shot flows, progress and cost tracking | — |
 | [`glove-memory`](packages/glove-memory) | Memory layer — entity / episodic / resources / context primitives, schema-first, BYO storage | [![npm](https://img.shields.io/npm/v/glove-memory)](https://www.npmjs.com/package/glove-memory) |
@@ -481,7 +481,7 @@ await mountMcp(runnable, {
 });
 ```
 
-The framework's only auth seam is `McpAdapter.getAccessToken(id)` — return a bearer token however you obtained it. For the MCP authorization spec OAuth flow, `glove-mcp/oauth` ships an opt-in `runMcpOAuth` runner and reference `OAuthStore` implementations.
+The framework's only auth seam is `McpAdapter.getAccessToken(id)` — return a bearer token however you obtained it. For the MCP authorization spec OAuth flow, `glove-mcp/oauth` has a provider for the MCP SDK's `auth()` and reference `OAuthStore` implementations.
 
 See the [glove-mcp README](packages/glove-mcp/README.md) and [`examples/mcp-cli`](examples/mcp-cli) for the full picture.
 

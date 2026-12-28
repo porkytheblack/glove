@@ -1,7 +1,7 @@
 // Subpath barrel: `import { ... } from "glove-mcp/oauth"`.
 //
-// Everything an application needs to drive the MCP authorization spec
-// OAuth flow without rolling its own provider.
+// What an application needs beside the SDK's `auth()` to have somebody sign in
+// at an MCP server: a provider that keeps its state in a store, and two stores.
 
 export {
   emptyOAuthState,
@@ -18,14 +18,6 @@ export {
   type BuildClientMetadataOptions,
   type McpOAuthProviderOptions,
 } from "./oauth-provider";
-
-export {
-  runMcpOAuth,
-  type PreRegisteredClient,
-  type RunMcpOAuthOptions,
-  type RunMcpOAuthResult,
-  type McpOAuthVerify,
-} from "./oauth-runner";
 
 // Re-exported from the SDK so consumers don't need a direct dependency on it
 // just to type their providers / tokens.

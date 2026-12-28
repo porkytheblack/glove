@@ -1042,7 +1042,7 @@ await mountMcp(runnable, {
 \`\`\`
 
 The only auth seam is \`McpAdapter.getAccessToken(id)\`. For the spec OAuth flow,
-\`glove-mcp/oauth\` ships an opt-in \`runMcpOAuth\` runner and reference stores. A
+\`glove-mcp/oauth\` has \`McpOAuthProvider\` for the MCP SDK's \`auth()\` and reference stores. A
 \`discovermcp\` subagent lets the model activate servers mid-conversation.
 
 ## 9. Voice

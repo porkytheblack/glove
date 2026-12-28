@@ -11,9 +11,9 @@ import type {
 import { type OAuthStore } from "./oauth-store";
 
 /**
- * Default identity used by `runMcpOAuth` and `McpOAuthProvider` when callers
- * don't supply their own. Shows up as `clientInfo` in the MCP `initialize`
- * request and as `client_name` in DCR / pre-registered client metadata.
+ * The identity that `buildClientMetadata` gives a client when callers don't
+ * supply a name of their own. Shows up as `client_name` in DCR / pre-registered
+ * client metadata.
  */
 export const MCP_DEFAULT_CLIENT_INFO = {
   name: "Glove MCP",
@@ -69,9 +69,12 @@ export interface McpOAuthProviderOptions {
   /**
    * Invoked when the SDK wants to send the user to the authorize URL.
    *
-   * Auth-flow CLIs typically open the user's browser. Agent-runtime providers
-   * usually want to *throw* — there's no user there to grant access, the agent
-   * should fail loudly and the operator re-runs the auth CLI.
+   * A web app redirects their browser there, and a CLI prints the address. It
+   * comes from the server, so don't hand it to a shell to have it opened. Keep
+   * its `state`: whoever comes back with another one isn't answering this.
+   *
+   * Agent-runtime providers usually want to *throw* — there's no user there to
+   * grant access, the agent should fail loudly and the operator signs in again.
    */
   onAuthorizeUrl: (url: URL) => void | Promise<void>;
 }

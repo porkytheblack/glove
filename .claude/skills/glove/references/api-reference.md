@@ -2114,45 +2114,7 @@ interface McpOAuthProviderOptions {
 }
 ```
 
-The SDK calls each `OAuthClientProvider` method; this implementation round-trips through the store. Auth-flow CLIs typically open the user's browser in `onAuthorizeUrl`; agent-runtime providers throw to fail loudly.
-
-### runMcpOAuth
-
-```ts
-function runMcpOAuth(opts: RunMcpOAuthOptions): Promise<RunMcpOAuthResult>;
-
-interface RunMcpOAuthOptions {
-  serverUrl: string;
-  store: OAuthStore;
-  key: string;
-  clientInfo?: { name: string; version: string };    // default MCP_DEFAULT_CLIENT_INFO
-  port?: number;                                     // default 53683
-  redirectUrl?: string;                              // default http://localhost:${port}/callback
-  preRegisteredClient?: PreRegisteredClient;         // for servers that don't support DCR (Google)
-  scope?: string;
-  tokenEndpointAuthMethod?: "none" | "client_secret_basic" | "client_secret_post";
-  onAuthorizeUrl?: (url: URL) => void | Promise<void>;   // default: open in browser
-  onProgress?: (msg: string) => void;                // default: stdout
-  verify?: McpOAuthVerify;                           // default: { type: "listTools" }
-  timeoutMs?: number;                                // default 5min
-}
-
-interface PreRegisteredClient { client_id: string; client_secret?: string; }
-
-type McpOAuthVerify =
-  | false
-  | { type: "listTools" }
-  | { type: "callTool"; name: string; arguments?: Record<string, unknown> };
-
-interface RunMcpOAuthResult {
-  status: "AUTHORIZED" | "ALREADY_AUTHORIZED";
-  toolCount?: number;                                // when verify.type === "listTools"
-  verifyResult?: unknown;                            // when verify.type === "callTool"
-  redirectUrl: string;
-}
-```
-
-Drives discovery → DCR (or pre-seed) → PKCE → callback listener → token exchange → verify. Throws on failure. The verification step matters because some servers (Gmail) return 200 to unauthenticated `initialize`/`tools/list` — only an authenticated tool call confirms auth actually worked.
+The SDK calls each `OAuthClientProvider` method; this implementation round-trips through the store. In `onAuthorizeUrl` a web app redirects the browser, a CLI prints the address, and an agent-runtime provider throws to fail loudly. The address comes from the server, so never put it into a shell command. Its `state` has to come back with the code. The flow itself is the SDK's `auth(provider, { serverUrl, authorizationCode? })`: see [examples.md — OAuth token acquisition](examples.md).
 
 ### buildClientMetadata
 

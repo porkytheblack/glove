@@ -2032,39 +2032,49 @@ Discovery doesn't pre-activate anything. The agent boots with only `glove_invoke
 
 ---
 
-## Pattern: OAuth token acquisition with `runMcpOAuth`
+## Pattern: OAuth token acquisition for an MCP server
 
-Run the MCP authorization spec OAuth flow yourself, persist tokens to disk, then have the agent's `getAccessToken` read from the same store. The acquired `access_token` is the bearer string.
+Run the MCP authorization spec OAuth flow with the MCP SDK's `auth()`, persist tokens in an `OAuthStore`, then have the agent's `getAccessToken` read from the same store. The acquired `access_token` is the bearer string.
 
-`scripts/auth.ts` (one-time per user):
+Two steps, each a route handler in a web app (`pnpm add glove-mcp @modelcontextprotocol/sdk`):
 
 ```ts
-import { FsOAuthStore, runMcpOAuth } from "glove-mcp/oauth";
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { buildClientMetadata, FsOAuthStore, McpOAuthProvider } from "glove-mcp/oauth";
 
-// Notion supports DCR — no client_id/secret needed
-await runMcpOAuth({
-  serverUrl: "https://mcp.notion.com/mcp",
-  store: new FsOAuthStore(".mcp-oauth.json"),
-  key: "notion",
-  port: 53683,
-  clientInfo: { name: "My App", version: "1.0.0" },
-});
+const serverUrl = "https://mcp.notion.com/mcp";
+const redirectUrl = "https://app.example.com/oauth/notion/callback";
+const store = new FsOAuthStore(".mcp-oauth.json");
 
-// Gmail doesn't support DCR — pass pre-registered Cloud Console OAuth client
-await runMcpOAuth({
-  serverUrl: "https://gmailmcp.googleapis.com/mcp/v1",
-  store: new FsOAuthStore(".mcp-oauth.json"),
-  key: "gmail",
-  port: 53684,
-  preRegisteredClient: {
-    client_id: process.env.GMAIL_OAUTH_CLIENT_ID!,
-    client_secret: process.env.GMAIL_OAUTH_CLIENT_SECRET!,
-  },
-  scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose",
-  // Gmail returns 200 to unauthenticated initialize/listTools — verify with a real call
-  verify: { type: "callTool", name: "list_labels" },
-});
+const providerFor = (key: string, onAuthorizeUrl: (url: URL) => void) =>
+  new McpOAuthProvider({ store, key, redirectUrl, clientMetadata: buildClientMetadata({ redirectUrl }), onAuthorizeUrl });
+
+/** Where to sign in. Send the person's browser there, and keep the address's `state` in their session. */
+export async function startSignIn(key: string, scope?: string): Promise<URL> {
+  let page: URL | undefined;
+  await auth(providerFor(key, (url) => { page = url; }), { serverUrl, scope });
+  if (!page) throw new Error("They are signed in already.");
+  return page;
+}
+
+/** They are back at `redirectUrl`. `state` is the one in their session. */
+export async function finishSignIn(key: string, callback: URL, state: string): Promise<void> {
+  const { searchParams } = callback;
+  if (!state || searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
+  const code = searchParams.get("code");
+  if (!code) throw new Error(`The sign-in was refused: ${searchParams.get("error")}`);
+  await auth(providerFor(key, () => { throw new Error("Sign in again."); }), { serverUrl, authorizationCode: code });
+}
 ```
+
+- **The address comes from the server.** Redirect a browser to it, or print it for somebody to open. Never put it into a shell command such as `open "…"`: the shell would run whatever commands the server has put in it.
+- **Compare `state`.** Any page can send a browser to your callback with a code of its own.
+- **Servers without Dynamic Client Registration** (e.g. Google's hosted MCP) need the client that you registered with the service. Save it before the first step: `await provider.saveClientInformation({ ...buildClientMetadata({ redirectUrl, tokenEndpointAuthMethod: "client_secret_basic" }), client_id, client_secret })`.
+- **Scopes** go to the first step, as `scope`. Without it the SDK asks for what the server lists.
+- **A key has one sign-in at a time.** When somebody starts a second one, the answer to the first is refused, and they start again.
+- Some servers (Gmail) answer an unauthenticated `initialize` and `tools/list` with a 200. Only a real tool call shows that the sign-in works.
+
+From a terminal: `examples/mcp-cli/lib/sign-in.ts` shows the address and waits on localhost.
 
 Adapter for the agent:
 

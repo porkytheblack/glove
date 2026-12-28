@@ -77,8 +77,7 @@ interface FileShape {
  * Single-file JSON-backed store. Atomic writes via temp+rename, mode `0600`.
  *
  * One file holds state for any number of MCP servers — keys are the
- * `McpCatalogueEntry.id` you pass to {@link runMcpOAuth} or
- * {@link findStoredOAuthProvider}.
+ * `McpCatalogueEntry.id` you give a `McpOAuthProvider`.
  *
  * For production, replace with an implementation backed by your DB —
  * the interface is three methods.

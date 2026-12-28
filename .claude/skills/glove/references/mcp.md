@@ -37,7 +37,7 @@ Two pieces, deliberately split:
   }
   ```
 
-`getAccessToken` / `getAuthHeaders` are the only auth seams. The common case is `getAccessToken` — the framework wraps the returned string in `Authorization: Bearer ...`. For servers that don't take a bearer token (e.g. Composio's `x-api-key`), implement `getAuthHeaders` and return the full header map; it takes precedence when both are defined, and with neither, connections are made without auth headers. Credential acquisition, refresh, and persistence are entirely the consumer's responsibility — env vars, vault, your own OAuth flow, the opt-in `runMcpOAuth` helper, all valid.
+`getAccessToken` / `getAuthHeaders` are the only auth seams. The common case is `getAccessToken` — the framework wraps the returned string in `Authorization: Bearer ...`. For servers that don't take a bearer token (e.g. Composio's `x-api-key`), implement `getAuthHeaders` and return the full header map; it takes precedence when both are defined, and with neither, connections are made without auth headers. Credential acquisition, refresh, and persistence are entirely the consumer's responsibility — env vars, vault, your own OAuth flow, all valid.
 
 ### `mountMcp` — the canonical entry point
 
@@ -133,23 +133,22 @@ For UI consumers this is usually a "Reconnect Notion" toast. For CLIs, instructi
 
 ### `glove-mcp/oauth` — opt-in OAuth tooling
 
-If you don't already have an OAuth flow, the `glove-mcp/oauth` subpath ships a small reference implementation built on the MCP authorization spec:
+If you don't already have an OAuth flow, the MCP SDK's `auth()` runs the one of the MCP authorization spec, and the `glove-mcp/oauth` subpath has what it needs:
 
-- **`runMcpOAuth(opts)`** — one call, end-to-end flow. Spins up a local listener on `http://localhost:53683/callback` (configurable), drives the SDK through DCR (or skips it via `preRegisteredClient`), opens the user's browser, exchanges the code for tokens, and verifies via `listTools` (or a `callTool` of your choice). Used by the `examples/mcp-cli/*-mcp-auth.ts` scripts.
+- **`McpOAuthProvider`** — the `OAuthClientProvider` to give to `auth()`. It keeps the client, the PKCE verifier and the tokens in an `OAuthStore`. Its `onAuthorizeUrl` gets the address to sign in at: redirect the browser there or print it, never hand it to a shell, and compare its `state` with the one that comes back.
 - **`FsOAuthStore` / `MemoryOAuthStore`** — `OAuthStore` implementations. `FsOAuthStore` writes a single JSON file with mode `0600` and atomic temp+rename. Replace with your DB for production.
-- **`McpOAuthProvider`** — lower-level `OAuthClientProvider` for advanced consumers driving `auth()` from the SDK directly.
 - **`buildClientMetadata`**, **`MCP_DEFAULT_CLIENT_INFO`**, **`emptyOAuthState`** — small helpers.
 
 Consumers who already have tokens (env vars, internal integrations, vault, an existing OAuth setup) can ignore this subpath entirely — `getAccessToken` returns the bearer, full stop.
 
-See [api-reference.md — `glove-mcp/oauth`](api-reference.md) for full type signatures, and [examples.md — Pattern: MCP OAuth flow](examples.md) for a worked example.
+See [api-reference.md — `glove-mcp/oauth`](api-reference.md) for full type signatures, and [examples.md — Pattern: OAuth token acquisition for an MCP server](examples.md) for a worked example.
 
 ### Production lift-and-shift
 
 The reference `examples/mcp-cli` setup is a single-user Node CLI; production typically wants:
 
 - **Multi-user store** — replace `FsOAuthStore` with a per-user `OAuthStore` backed by your DB. The interface is three methods (`get`, `set`, `delete`).
-- **OAuth flow in route handlers** — `GET /oauth/<id>/start` calls `runMcpOAuth` (or the lower-level SDK `auth()` directly), `GET /oauth/<id>/callback` finishes it. Same machinery, different invocation. The local-listener flavour of `runMcpOAuth` is convenient for CLIs but not what you want behind a load balancer.
+- **OAuth flow in route handlers** — `GET /oauth/<id>/start` sends the browser to sign in, `GET /oauth/<id>/callback` exchanges the code. A listener on localhost is for CLIs.
 - **Background refresh** — refresh expired tokens however your stack does it; `getAccessToken` just reads the latest bearer string.
 - **Persistent active state** — the `McpAdapter` shown in examples uses an in-memory `Set` for active ids. In production, persist active ids per conversation (alongside messages) so reload after restart actually does something.
 
@@ -170,6 +169,6 @@ The agent code itself doesn't change — `McpAdapter.getAccessToken` is the only
 | Discovery subagent factory | `discoverySubAgent({ adapter, entries, ambiguityPolicy })` (returns `DefineSubAgentArgs`; pass to `glove.defineSubAgent(...)`) |
 | Tool namespace separator | `MCP_NAMESPACE_SEP` (`"__"`) |
 | 401 detection on raw connect | `UnauthorizedError` |
-| Run the OAuth flow | `runMcpOAuth(opts)` from `glove-mcp/oauth` |
+| Run the OAuth flow | `auth()` from `@modelcontextprotocol/sdk/client/auth.js`, with a `McpOAuthProvider` from `glove-mcp/oauth` |
 | Persist OAuth state | `FsOAuthStore`, `MemoryOAuthStore` from `glove-mcp/oauth` |
 | Build client metadata | `buildClientMetadata(opts)` from `glove-mcp/oauth` |

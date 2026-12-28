@@ -1264,8 +1264,8 @@ await runner.start();`}
           A <code>discovermcp</code> subagent lets the model find and activate
           servers from a catalogue mid-conversation. The framework&apos;s only
           auth seam is <code>getAccessToken(id)</code> — for the spec OAuth
-          flow, <code>glove-mcp/oauth</code> ships an opt-in runner and
-          reference stores.
+          flow, <code>glove-mcp/oauth</code> has a provider for the MCP
+          SDK&apos;s <code>auth()</code> and reference stores.
         </p>
         <CodeBlock
           filename="terminal"

@@ -93,6 +93,7 @@ The package tests include an inbound subscription with zero initial instances, t
 
 - [ ] Loopback is the default listener boundary.
 - [ ] A non-loopback bind fails before listening unless the application supplies `requestAuthorization`.
+- [ ] A change that a page of another site sends through somebody's browser is refused, on loopback too.
 - [ ] Inspector HTML, health, APIs, and event streams all cross the same authorization adapter.
 - [ ] Remote typed clients resolve authorization headers per request through their own adapter.
 - [ ] Control credentials never enter Foundry config, manifests, data, prompts, or observability.

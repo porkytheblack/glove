@@ -97,7 +97,8 @@ export interface McpAdapter {
    * consumer's responsibility. When a token expires mid-call the bridged
    * tool returns `{ status: "error", message: "auth_expired" }` — react in
    * your app, refresh, update your store, and the next connection picks
-   * up the new value. See `glove-mcp/oauth` for an opt-in OAuth-flow runner.
+   * up the new value. `glove-mcp/oauth` has stores and an SDK provider for
+   * applications that run the OAuth flow themselves.
    */
   getAccessToken?(id: string): Promise<string>;
 

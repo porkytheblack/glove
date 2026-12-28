@@ -4,11 +4,10 @@ import { dirname, join } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: join(__dirname, ".env") });
 
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { exec } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { stdout as output } from "node:process";
 
+import { listenForSignIn } from "./lib/sign-in";
 import { FsTokenStore, type StoredToken } from "./lib/token-store";
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -85,7 +84,7 @@ function readConfigFromEnv(): NotionOAuthConfig {
   return { clientId: clientId!, clientSecret: clientSecret!, redirectUri, port };
 }
 
-function buildAuthorizeUrl(config: NotionOAuthConfig, state: string): string {
+function buildAuthorizeUrl(config: NotionOAuthConfig, state: string): URL {
   const params = new URLSearchParams({
     client_id: config.clientId,
     response_type: "code",
@@ -93,24 +92,7 @@ function buildAuthorizeUrl(config: NotionOAuthConfig, state: string): string {
     redirect_uri: config.redirectUri,
     state,
   });
-  return `${NOTION_AUTH_URL}?${params.toString()}`;
-}
-
-function openInBrowser(url: string): void {
-  const cmd =
-    process.platform === "darwin"
-      ? `open "${url}"`
-      : process.platform === "win32"
-        ? `start "" "${url}"`
-        : `xdg-open "${url}"`;
-  exec(cmd, (err) => {
-    if (err) {
-      // Don't crash — the user can still copy the URL from stdout.
-      output.write(
-        `\n(Could not auto-open browser. Visit the URL above manually.)\n`,
-      );
-    }
-  });
+  return new URL(`${NOTION_AUTH_URL}?${params.toString()}`);
 }
 
 async function exchangeCodeForToken(
@@ -159,125 +141,11 @@ async function exchangeCodeForToken(
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// Local callback listener
-//
-// Awaits exactly one /callback hit, validates `state`, and resolves with the
-// authorization code. Times out after 5 minutes so we don't hang forever if
-// the user closes the browser.
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-interface CallbackResult {
-  code: string;
-}
-
-function awaitCallback(
-  port: number,
-  expectedState: string,
-  timeoutMs: number,
-): Promise<CallbackResult> {
-  return new Promise((resolve, reject) => {
-    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-      const url = new URL(req.url ?? "/", `http://localhost:${port}`);
-      if (url.pathname !== "/callback") {
-        res.writeHead(404, { "Content-Type": "text/plain" });
-        res.end("Not found");
-        return;
-      }
-
-      const code = url.searchParams.get("code");
-      const state = url.searchParams.get("state");
-      const oauthError = url.searchParams.get("error");
-
-      if (oauthError) {
-        respondHtml(res, 400, "Authorization failed", [
-          `<p>Notion returned an error: <code>${escapeHtml(oauthError)}</code></p>`,
-          "<p>You can close this tab and re-run the auth command.</p>",
-        ]);
-        cleanup();
-        reject(new Error(`Authorization denied: ${oauthError}`));
-        return;
-      }
-
-      if (!code) {
-        respondHtml(res, 400, "Missing code", [
-          "<p>Notion did not return an authorization code.</p>",
-        ]);
-        cleanup();
-        reject(new Error("Callback received without `code` parameter."));
-        return;
-      }
-
-      if (state !== expectedState) {
-        respondHtml(res, 400, "State mismatch", [
-          "<p>The <code>state</code> parameter did not match. Possible CSRF — refusing to continue.</p>",
-        ]);
-        cleanup();
-        reject(new Error("OAuth state mismatch — possible CSRF."));
-        return;
-      }
-
-      respondHtml(res, 200, "Notion connected", [
-        "<p style=\"font-size:1.1rem\">✅ <strong>Notion access granted.</strong></p>",
-        "<p>You can close this tab and return to the terminal.</p>",
-      ]);
-      cleanup();
-      resolve({ code });
-    });
-
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s waiting for callback.`));
-    }, timeoutMs);
-
-    function cleanup() {
-      clearTimeout(timer);
-      server.close();
-    }
-
-    server.on("error", (err) => {
-      cleanup();
-      reject(err);
-    });
-
-    server.listen(port, "127.0.0.1");
-  });
-}
-
-function respondHtml(
-  res: ServerResponse,
-  status: number,
-  title: string,
-  body: string[],
-): void {
-  const html =
-    "<!doctype html><html><head>" +
-    `<meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
-    "<style>body{font-family:-apple-system,system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;color:#222;}code{background:#eee;padding:.1em .3em;border-radius:.25em;}</style>" +
-    "</head><body>" +
-    `<h1>${escapeHtml(title)}</h1>` +
-    body.join("\n") +
-    "</body></html>";
-  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(html);
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Main
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 async function main() {
   const config = readConfigFromEnv();
-  const state = randomBytes(24).toString("hex");
-  const authorizeUrl = buildAuthorizeUrl(config, state);
-
   output.write(
     [
       "",
@@ -288,23 +156,16 @@ async function main() {
       `  Redirect URI: ${config.redirectUri}`,
       `  Listening on: http://127.0.0.1:${config.port}`,
       "",
-      "Opening Notion authorization page in your browser. If it doesn't",
-      "open automatically, copy this URL into a browser yourself:",
-      "",
-      `  ${authorizeUrl}`,
-      "",
-      "Waiting for you to grant access...",
-      "",
     ].join("\n"),
   );
 
-  // Start listening BEFORE we open the browser, so a fast user can't beat us.
-  const callbackPromise = awaitCallback(config.port, state, 5 * 60 * 1000);
-  openInBrowser(authorizeUrl);
+  // Listen BEFORE the address is shown, so a fast user can't beat us.
+  const signIn = await listenForSignIn(config.port, config.redirectUri);
+  signIn.show(buildAuthorizeUrl(config, randomBytes(24).toString("hex")));
 
   let code: string;
   try {
-    ({ code } = await callbackPromise);
+    code = await signIn.code;
   } catch (err) {
     output.write(
       `\nAuth flow aborted: ${err instanceof Error ? err.message : String(err)}\n\n`,
