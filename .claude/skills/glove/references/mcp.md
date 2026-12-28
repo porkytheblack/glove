@@ -121,6 +121,8 @@ const composio = await connectMcp({
 });
 ```
 
+`auth` is read once per connection. To sign every request on its own (a token that is renewed while the connection is open), or to send it over a proxy or refuse an address, pass `fetch: (url, init) => Promise<Response>`: every request to the server goes through it.
+
 ### `auth_expired` contract
 
 Mid-call, an expired token surfaces as `{ status: "error", message: "auth_expired" }` on the bridged tool result. The framework does **not** refresh tokens. Your app must:

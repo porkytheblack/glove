@@ -387,6 +387,15 @@ const conn = await connectMcp({
       />
 
       <p>
+        <code>auth</code> is read once, when the connection is opened. To sign
+        every request on its own, with a token that may have been renewed
+        meanwhile, give <code>connectMcp</code> a{" "}
+        <code>fetch: (url, init) =&gt; Promise&lt;Response&gt;</code>. Every
+        request to the server goes through it, so it can also go over a proxy,
+        or refuse an address.
+      </p>
+
+      <p>
         When a token expires mid-call, the bridged tool returns:
       </p>
 

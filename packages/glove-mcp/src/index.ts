@@ -5,6 +5,7 @@ export type {
   ConnectMcpTransport,
   ConnectedMcpServerConnection,
   McpCallToolResult,
+  McpFetch,
   McpPromptDef,
   McpPromptResult,
   McpResourceContent,

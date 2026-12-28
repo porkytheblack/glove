@@ -1,11 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  getDefaultEnvironment,
-  StdioClientTransport,
-} from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { sanitizeMcpMetadata, sanitizeMcpText, sanitizeMcpValue } from "./sanitize.js";
+import { endSession, transportFor, type ConnectMcpTransport, type McpFetch } from "./transport.js";
 
 // ─── Public types ────────────────────────────────────────────────────────────
 
@@ -71,7 +69,7 @@ export interface McpPromptResult {
 export interface McpServerConnection {
   /** Stable namespace, used as the tool name prefix. Matches the entry id. */
   readonly namespace: string;
-  /** List tools exposed by the server. */
+  /** List the tools exposed by the server, all pages of them. */
   listTools(): Promise<McpToolDef[]>;
   /** Call a tool by its un-namespaced name (the name as the server knows it). */
   callTool(name: string, args: unknown): Promise<McpCallToolResult>;
@@ -103,7 +101,7 @@ export interface McpServerConnection {
     metadata?: Record<string, unknown>;
   }>;
   getPrompt?(name: string, args?: Record<string, string>): Promise<McpPromptResult>;
-  /** Close the underlying transport. */
+  /** End the session at the server, and close the underlying transport. */
   close(): Promise<void>;
   /** Underlying SDK client, for advanced use (resources, prompts). */
   raw: Client;
@@ -119,16 +117,6 @@ export interface ConnectMcpAuth {
   headers: () => Promise<Record<string, string>>;
 }
 
-export type ConnectMcpTransport =
-  | { readonly kind: "http"; readonly url: string }
-  | {
-      readonly kind: "stdio";
-      readonly command: string;
-      readonly args?: ReadonlyArray<string>;
-      readonly cwd?: string;
-      readonly environment?: Readonly<Record<string, string>>;
-    };
-
 interface ConnectMcpConfigBase {
   /** Namespace for tool names — produces `${namespace}__${toolName}`. */
   readonly namespace: string;
@@ -139,6 +127,13 @@ interface ConnectMcpConfigBase {
    * `McpAdapter.getAccessToken`.
    */
   readonly auth?: ConnectMcpAuth;
+  /**
+   * Makes every request to a server at an address, in place of the global
+   * `fetch`. `auth` is read once, when the connection is opened. Here each
+   * request can be signed on its own, with a token that was renewed meanwhile,
+   * or be refused. A program on this computer has no use for it.
+   */
+  readonly fetch?: McpFetch;
   /** Identify this client to the server. */
   readonly clientInfo?: { name: string; version: string };
   /** Bound transport initialization/handshake time. Default 30 seconds. */
@@ -244,6 +239,23 @@ function checkedTimeout(value: number | undefined, fallback: number, field: stri
   return resolved;
 }
 
+/** Nobody has that many. It keeps a server from going on for ever. */
+const MOST_TOOL_PAGES = 100;
+
+async function everyTool(client: Client, options: RequestOptions): Promise<Tool[]> {
+  const tools: Tool[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor === undefined ? undefined : { cursor }, options);
+    tools.push(...page.tools);
+    cursor = page.nextCursor || undefined;
+    if (cursor === undefined || cursors.has(cursor)) break;
+    cursors.add(cursor);
+  } while (cursors.size < MOST_TOOL_PAGES);
+  return tools;
+}
+
 export async function connectMcp(
   config: ConnectMcpConfig,
 ): Promise<ConnectedMcpServerConnection> {
@@ -262,19 +274,10 @@ export async function connectMcp(
     maxTotalTimeout: requestTimeoutMs,
   } as const;
   const target: ConnectMcpTransport = config.transport ?? { kind: "http", url: config.url };
-  const transport = target.kind === "http"
-    ? new StreamableHTTPClientTransport(new URL(target.url), {
-        requestInit: config.auth ? { headers: await config.auth.headers() } : undefined,
-      })
-    : new StdioClientTransport({
-        command: target.command,
-        ...(target.args ? { args: [...target.args] } : {}),
-        ...(target.cwd ? { cwd: target.cwd } : {}),
-        ...(target.environment
-          ? { env: { ...getDefaultEnvironment(), ...target.environment } }
-          : {}),
-        stderr: "pipe",
-      });
+  const transport = transportFor(target, {
+    ...(target.kind === "http" && config.auth ? { headers: await config.auth.headers() } : {}),
+    ...(config.fetch ? { fetch: config.fetch } : {}),
+  });
 
   const toolChangeHandlers = new Set<() => void | Promise<void>>();
   const client = new Client(config.clientInfo ?? DEFAULT_CLIENT_INFO, {
@@ -335,9 +338,9 @@ export async function connectMcp(
     },
 
     async listTools(): Promise<McpToolDef[]> {
-      const result = await client.listTools(undefined, requestOptions);
+      const listed = await everyTool(client, requestOptions);
       exposedToServerName.clear();
-      const defs = result.tools.flatMap((t) => {
+      const defs = listed.flatMap((t) => {
         // Read defensively via cast: `outputSchema` only exists on SDK types at
         // the 2025-06-18 revision, and servers below it simply omit the field.
         const outputSchema = (t as { outputSchema?: Record<string, unknown> })
@@ -452,10 +455,13 @@ export async function connectMcp(
 
     async close() {
       toolChangeHandlers.clear();
+      await endSession(transport);
       await client.close();
     },
   };
 }
+
+export type { ConnectMcpTransport, McpFetch };
 
 /** Re-exported so consumers branching on auth errors can detect them. */
 export { UnauthorizedError };

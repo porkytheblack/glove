@@ -1979,8 +1979,9 @@ function connectMcp(config: ConnectMcpConfig): Promise<McpServerConnection>;
 
 interface ConnectMcpConfig {
   namespace: string;
-  url: string;
-  auth?: ConnectMcpAuth;          // typically bearer(token)
+  url: string;                    // or transport: { kind: "stdio", command, args?, cwd?, environment?, stderr?(text) }
+  auth?: ConnectMcpAuth;          // typically bearer(token); read once, when the connection is opened
+  fetch?: McpFetch;               // (url, init) => Promise<Response>; makes every request to a server at a url
   clientInfo?: { name: string; version: string };
 }
 
@@ -1990,9 +1991,9 @@ interface ConnectMcpAuth {
 
 interface McpServerConnection {
   readonly namespace: string;
-  listTools(): Promise<McpToolDef[]>;
+  listTools(): Promise<McpToolDef[]>;       // every page
   callTool(name: string, args: unknown): Promise<McpCallToolResult>;
-  close(): Promise<void>;
+  close(): Promise<void>;                   // also ends the session at the server
   raw: Client;                    // SDK client for resources/prompts
 }
 
