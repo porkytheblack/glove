@@ -136,20 +136,9 @@ import {
   type FoundryActivationRecord,
   type SharedInboxItem,
 } from "./primitives.js";
-import {
-  agentScheduleActivationId,
-  agentScheduleRevision,
-  isFoundrySchedule,
-  normalizeScheduleTiming,
-  type FoundryScheduleDefinition,
-} from "./schedule.js";
-import {
-  FOUNDRY_COMPOSED_PLAYBOOK_BRAND,
-  agentPlaybookId,
-  composedPlaybookRevision,
-  materializeComposedPlaybook,
-  type ComposedAgentPlaybook,
-} from "./playbook.js";
+import type { FoundryScheduleDefinition } from "./schedule.js";
+import type { ComposedAgentPlaybook } from "./playbook.js";
+import { playbooksOf, schedulesOf, syncPlaybooks, syncSchedules } from "./definition-sync.js";
 import {
   mountFoundryWorkbench,
   type FoundryReplDefinition,
@@ -783,75 +772,10 @@ async function executeDefinition(
         resolveOptional<boolean | undefined>("caches", definition.caches, undefined),
         resolveOptional<boolean | FoundryVaultOptions | undefined>("vault", definition.vault, undefined),
       ]);
-    const playbookNames = new Set<string>();
-    const desiredPlaybooks = definition.playbooks === undefined
-      ? envelope.agent.playbooks
-      : playbooks.map((playbook) => {
-      if (playbook[FOUNDRY_COMPOSED_PLAYBOOK_BRAND] !== true) {
-        throw new Error("Agent playbooks must be created at runtime with composePlaybook(...).");
-      }
-      if (playbookNames.has(playbook.name)) {
-        throw new Error(`Duplicate composed playbook name "${playbook.name}".`);
-      }
-      playbookNames.add(playbook.name);
-      const revision = composedPlaybookRevision(playbook);
-      return materializeComposedPlaybook(
-        playbook,
-        agentPlaybookId(id, request.agentId, playbook.name),
-        revision,
-      );
-      });
-    if (definition.playbooks !== undefined) {
-      const playbookSync: FoundryCoreCommand = {
-        id: `playbook_sync_${runId}`,
-        type: "playbook.sync",
-        definitionId: id,
-        agentId: request.agentId,
-        conversationId: request.conversationId,
-        workspaceId: request.workspaceId,
-        playbooks: desiredPlaybooks,
-      };
-      controls.commands.push(playbookSync);
-      controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: playbookSync });
-      controls.emit({
-        type: "foundry.definition.playbooks.composed",
-        data: { count: desiredPlaybooks.length, names: desiredPlaybooks.map((item) => item.playbookName) },
-      });
-    }
-    const scheduleNames = new Set<string>();
-    const desiredSchedules = schedules.map((schedule) => {
-      if (!isFoundrySchedule(schedule)) {
-        throw new Error("Agent schedules must be created with defineSchedule(...).");
-      }
-      if (scheduleNames.has(schedule.name)) {
-        throw new Error(`Duplicate agent schedule name "${schedule.name}".`);
-      }
-      scheduleNames.add(schedule.name);
-      return {
-        id: agentScheduleActivationId(id, request.agentId, schedule.name),
-        name: schedule.name,
-        revision: agentScheduleRevision(schedule),
-        message: schedule.message,
-        ...(schedule.payload !== undefined ? { payload: schedule.payload } : {}),
-        timing: normalizeScheduleTiming(schedule.timing),
-        enabled: schedule.enabled !== false,
-      };
-    });
-    const scheduleSync: FoundryCoreCommand = {
-      id: `schedule_sync_${runId}`,
-      type: "schedule.sync",
-      definitionId: id,
-      agentId: request.agentId,
-      conversationId: request.conversationId,
-      workspaceId: request.workspaceId,
-      schedules: desiredSchedules,
-    };
-    controls.commands.push(scheduleSync);
-    controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: scheduleSync });
-    controls.emit({
-      type: "foundry.definition.schedules.loaded",
-      data: { count: desiredSchedules.length, names: desiredSchedules.map((item) => item.name) },
-    });
+    const desiredPlaybooks = definition.playbooks === undefined ? envelope.agent.playbooks : playbooksOf(id, request.agentId, playbooks);
+    if (definition.playbooks !== undefined) syncPlaybooks(assemblyContext, `playbook_sync_${runId}`, desiredPlaybooks);
+    const desiredSchedules = schedulesOf(id, request.agentId, schedules);
+    syncSchedules(assemblyContext, `schedule_sync_${runId}`, desiredSchedules);
     const effectiveInstallations = [...installations];
     // Which built-ins this run gets. A withheld built-in is never folded, so
     // the model never sees it; the controller is told what was mounted and

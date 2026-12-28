@@ -1538,6 +1538,18 @@ footer { padding: 3.5rem clamp(1.25rem, 4vw, 2rem); border-top: 1px solid var(--
   .docs-content table.prim-table .prim-api { overflow-x: auto; }
 }
 
+/* Look-up tables of the factory format. On a phone each field becomes a card. */
+.docs-content table.format-table td { vertical-align: top; }
+.docs-content table.format-table td:first-child { white-space: nowrap; }
+.docs-content table.format-table tr:target td { background: var(--accent-dim); }
+@media (max-width: 640px) {
+  .docs-content table.format-table, .docs-content table.format-table tbody, .docs-content table.format-table tr { display: block; white-space: normal; }
+  .docs-content table.format-table thead { display: none; }
+  .docs-content table.format-table tr { padding: 0.75rem 0; border-bottom: 1px solid var(--border-subtle); }
+  .docs-content table.format-table td { display: block; padding: 0.15rem 0; border: none; white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+  .docs-content table.format-table td:first-child { white-space: normal; }
+}
+
 /* ─── Step-through diagrams (components/flow-story.tsx) ─────────────────── */
 .fs-box rect, .fs-box text { transition: opacity 0.35s ease, stroke 0.35s ease, fill 0.35s ease; }
 .fs-box.rest { opacity: 0.55; }

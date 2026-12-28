@@ -103,14 +103,17 @@ eslint.config.js  tsconfig.json  package.json`} />
           <tr><td><code>agents/teams/billing/agent.ts</code></td><td><code>teams/billing</code></td></tr>
           <tr><td><code>agents/support.agent.ts</code></td><td><code>support</code> (single-file form; prefer a folder)</td></tr>
           <tr><td><code>agents/agent.ts</code></td><td><code>default</code></td></tr>
+          <tr><td><code>agents/support/factory.yaml</code></td><td><code>support/desk</code> for its agent <code>desk</code>, and <code>support</code> for one called <code>support</code></td></tr>
         </tbody>
       </table>
       <p>
         An agent file default-exports <code>defineAgent(...)</code>. Two files resolving to the
-        same id fail discovery with <code>Duplicate Foundry agent id</code>.
+        same id fail discovery with <code>Duplicate Foundry agent id</code>. A{" "}
+        <code>factory.yaml</code> or <code>factory.yml</code> defines one or more agents in
+        YAML instead: see <Link href="/foundry/docs/factories">Factories</Link>.
       </p>
       <p>
-        <strong>Agent-local definitions.</strong> For each agent file, Foundry recursively scans
+        <strong>Agent-local definitions.</strong> For each agent file and factory, Foundry recursively scans
         the folder that contains it and binds every file whose name (before the extension) ends
         in one of these suffixes. Each must default-export one definition of the matching kind.
       </p>

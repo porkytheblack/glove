@@ -3,11 +3,10 @@
 import { watch, type FSWatcher } from "node:fs";
 import { access } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
-import { relative, resolve, sep } from "node:path";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 import {
-  EMPTY_FOUNDRY_APPLICATION,
   isFoundryApplication,
   type FoundryApplication,
 } from "./application.js";
@@ -16,7 +15,10 @@ import {
   type FoundryConfig,
 } from "./config.js";
 import { writeGeneratedTypes } from "./codegen.js";
+import { checkFactories } from "./check.js";
+import { applicationInFiles } from "./default-application.js";
 import { loadEnvFile } from "./env.js";
+import { FactoryError } from "./factories/problems.js";
 import { FoundryRuntime } from "./runtime.js";
 import {
   FOUNDRY_TEMPLATES,
@@ -42,6 +44,7 @@ Usage:
   glove foundry init [directory]  Create a Foundry application
   glove foundry dev [options]     Run the development runtime and inspector
   glove foundry start [options]   Run without file watching
+  glove foundry check [directory] Read every factory.yaml and say what is wrong
 
   The bare form still works: glove foundry my-app
 
@@ -127,21 +130,41 @@ async function loadConfig(rootDir: string): Promise<FoundryConfig> {
   return {};
 }
 
+/** The project's application, and the file that the process of a run loads it from. */
 async function loadApplication(
   rootDir: string,
   config: FoundryConfig,
-): Promise<FoundryApplication> {
+): Promise<{ application: FoundryApplication; applicationFilePath: string }> {
   const relativePath =
     config.applicationFile ?? DEFAULT_FOUNDRY_CONFIG.applicationFile;
   const path = resolve(rootDir, relativePath);
-  if (!(await pathExists(path))) return EMPTY_FOUNDRY_APPLICATION;
+  if (!(await pathExists(path))) {
+    const own = fileURLToPath(import.meta.url);
+    return { application: applicationInFiles(rootDir), applicationFilePath: resolve(dirname(own), `default-application${extname(own)}`) };
+  }
   const url = pathToFileURL(path);
   url.searchParams.set("t", String(Date.now()));
   const imported = (await import(url.href)) as { default?: unknown };
   if (!isFoundryApplication(imported.default)) {
     throw new Error(`${relativePath} must default-export defineApplication(...).`);
   }
-  return imported.default;
+  return { application: imported.default, applicationFilePath: path };
+}
+
+async function check(parsed: ParsedArgs): Promise<void> {
+  const rootDir = resolve(parsed.positional[0] ?? (typeof parsed.flags.root === "string" ? parsed.flags.root : process.cwd()));
+  // The project's own code can be TypeScript.
+  const unregister = (await import("tsx/esm/api")).register();
+  try {
+    await loadEnvFile(resolve(rootDir, ".env"));
+    await loadEnvFile(resolve(rootDir, ".env.local"));
+    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir } = await loadConfig(rootDir);
+    const { ok, lines } = await checkFactories(resolve(rootDir, agentsDir), rootDir);
+    (ok ? process.stdout : process.stderr).write(`${lines.join("\n")}\n`);
+    if (!ok) process.exitCode = 1;
+  } finally {
+    await unregister();
+  }
 }
 
 async function runWorker(parsed: ParsedArgs): Promise<void> {
@@ -151,11 +174,7 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
   await loadEnvFile(resolve(rootDir, ".env"));
   await loadEnvFile(resolve(rootDir, ".env.local"));
   const config = await loadConfig(rootDir);
-  const application = await loadApplication(rootDir, config);
-  const applicationFilePath = resolve(
-    rootDir,
-    config.applicationFile ?? DEFAULT_FOUNDRY_CONFIG.applicationFile,
-  );
+  const { application, applicationFilePath } = await loadApplication(rootDir, config);
   const agentsDir = resolve(
     rootDir,
     config.agentsDir ?? DEFAULT_FOUNDRY_CONFIG.agentsDir,
@@ -164,7 +183,7 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
     rootDir,
     agentsDir,
     application,
-    ...(await pathExists(applicationFilePath) ? { applicationFilePath } : {}),
+    applicationFilePath,
     config,
   });
   await writeGeneratedTypes({
@@ -500,8 +519,7 @@ async function main(): Promise<void> {
     return;
   }
   const createByGloveSyntax = parsed.gloveSyntax &&
-    parsed.command !== "dev" &&
-    parsed.command !== "start";
+    !["dev", "start", "check"].includes(parsed.command ?? "");
   if (parsed.command === "init" || createByGloveSyntax || (!parsed.command && (process.stdin.isTTY || parsed.flags.yes))) {
     const directory =
       parsed.command === "init"
@@ -518,6 +536,10 @@ async function main(): Promise<void> {
     await superviseStart(parsed);
     return;
   }
+  if (parsed.command === "check") {
+    await check(parsed);
+    return;
+  }
   process.stdout.write(HELP);
 }
 
@@ -525,6 +547,8 @@ main().catch((error: unknown) => {
   if (error instanceof InitCancelled) { process.exitCode = 130; return; }
   if (error instanceof UsageError) {
     process.stderr.write(`\n  ${error.message}\n\n  Run "glove foundry help" for usage.\n\n`);
+  } else if (error instanceof FactoryError) {
+    process.stderr.write(`\n${error.message}\n\n`);
   } else {
     process.stderr.write(
       `${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,

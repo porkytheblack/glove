@@ -129,6 +129,7 @@ export {
   toGloveMessage,
   toGloveRequestInput,
 } from "./primitives.js";
+export { deleteFileConversations, fileConversations } from "./file-conversations.js";
 export {
   FileFoundryDataAdapter,
   fileTopologyStore,

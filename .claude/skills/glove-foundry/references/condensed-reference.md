@@ -29,7 +29,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
   convention) and minimal (one agent, one tool; needs OPENROUTER_API_KEY in .env.local).
 - --target standalone|nextjs (Next.js apps are detected), --package-manager
   pnpm|npm|yarn|bun, --yes/--no-interactive, --interactive, --install/--no-install, --help.
-- Inside a project: glove foundry dev | start | help; run options --root, --port,
+- Inside a project: glove foundry dev | start | check | help; run options --root, --port,
   --host, --no-watch. dev watches agents/config and regenerates .foundry/routes.d.ts.
 - The wizard never asks for API keys. Starter storage is in-memory and resets.
 
@@ -37,6 +37,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
 
 ```text
 agents/<route>/agent.ts              defineAgent — the route id is the folder path
+agents/<folder>/factory.yaml         one or more agents in YAML, in place of agent.ts
 agents/<route>/composition.ts        composeAgent(...) catalogue (ordinary module)
 agents/<route>/tools/*.tool.ts       defineSharedTool
 agents/<route>/apps/*.app.ts         defineApp
@@ -684,6 +685,58 @@ own words. Answers on a terminal say who answered through access. send(…, { se
 does the same for a direct message; left out, it is the owner. What came from outside
 stays marked in every run, delegation, message and schedule that follows from it.
 Details: https://glove.dterminal.net/foundry/docs/approvals#who-wrote.
+
+## 21. Factories: agents in YAML
+
+```yaml
+# agents/support/factory.yaml -> definitions support/desk and support/bug-writer
+models:                                  # names for createAdapter options, or { from }
+  balanced: { provider: anthropic, model: claude-sonnet-5-6 }
+defaults: { model: balanced }            # for agents that don't have the field themselves
+agents:
+  desk:
+    description: A support agent for one company
+    systemPrompt: You are support for {{context.company}}.
+    tools: [find-ticket]                 # always-on, tools/find-ticket.tool.ts
+    components: [gmail]                  # can be installed, apps/gmail.app.ts
+    installations:                       # what a new agent starts with
+      - { app: helpdesk, config: { queue: billing } }
+    playbooks:
+      - name: new-tickets
+        transmission: tickets            # belongs to the app helpdesk
+        match: { event: ticket-created }
+        directives: [{ action: answer, instruction: Draft an answer. }]
+    schedules:
+      - { name: morning, cron: 30 8 * * 1-5, message: Say which tickets matter today. }
+    durableSubagents: { bug-writer: { agent: bug-writer } }
+    stages:                              # in order; context.stage is the current one
+      welcome:
+        systemPrompt: Find out how this company does support.
+        until: You know who their customers are.   # gives the agent the tool next_stage
+        goals: { program: { goals: [{ key: company, title: Know the company, objective: Learn enough to answer its customers, items: [{ key: customers, label: Who the customers are }] }] } }
+      everyday: {}
+  bug-writer:
+    description: Files one clear issue for each bug
+    systemPrompt: Check that nobody has reported it yet, then file it.
+    tools: [find-ticket, file-issue]
+```
+
+- Names are ids in the factory's folder; a path (./ or ../) names a file elsewhere.
+- { from: ./prompt.md } is a text; { from: ./hours.ts, export: turns } is an export.
+  A function is the field's resolver, (agent, context) => value.
+- Places in texts: {{context.x}}, {{agent.name}}, {{conversation.context.x}},
+  {{installations.<id>.config.x}}, {{workspaceId}}, with {{context.x ?? fallback}}.
+  A missing one without a fallback fails the run.
+- A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
+  to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
+  refused until the stage's goals are settled. configureAgent can set context.stage.
+- defineAgent has installations: [install(app, config)] too. createAgent without
+  installations gives a new agent those; installations: [] gives it none.
+- Without foundry.application.ts, glove foundry dev keeps agents and conversations in
+  .foundry/data. fileConversations({ directory }) is that conversation store.
+- loadFactory(path) and FactoryError are exported from glove-foundry/factories.
+
+Details: https://glove.dterminal.net/foundry/docs/factories and https://glove.dterminal.net/foundry/docs/factories/spec
 
 ## Goals, facts, and form preparation
 

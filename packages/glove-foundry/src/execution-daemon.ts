@@ -57,7 +57,7 @@ process.on("message", (message: DaemonRequest) => {
         for (const [index, agent] of options.agents.entries()) {
           const entry = join(signals, `${index}.js`);
           await writeFile(entry,
-            `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(options.loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent.route)}, ${JSON.stringify(agent.filePath)});\n`, { mode: 0o600 });
+            `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(options.loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent.route)}, ${JSON.stringify(agent.filePath)}${agent.agentsDir ? `, ${JSON.stringify(agent.agentsDir)}` : ""});\n`, { mode: 0o600 });
           const signal = (await import(pathToFileURL(entry).href)).default as AnySignal;
           definitions.set(signal.name, signal);
         }

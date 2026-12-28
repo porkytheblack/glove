@@ -35,6 +35,10 @@
       "types": "./dist/eslint.d.ts",
       "import": "./dist/eslint.js"
     },
+    "./factories": {
+      "types": "./dist/factories/index.d.ts",
+      "import": "./dist/factories/index.js"
+    },
     "./package.json": "./package.json",
     "./station": {
       "types": "./dist/station.d.ts",
@@ -58,7 +62,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 --import tsx tests/*.test.ts"
+    "test": "node --test --test-concurrency=1 --import tsx tests/*.test.ts tests/factories/*.test.ts"
   },
   "keywords": [
     "glove",
@@ -94,6 +98,7 @@
     "station-schedules": "^3.0.0",
     "tsx": "^4.21.0",
     "ws": "8.19.0",
+    "yaml": "^2.9.0",
     "zod": "^4.3.6",
     "station-daemon": "^3.0.0",
     "station-client": "^3.0.0",

@@ -42,7 +42,8 @@ export default async function AgentSkillPage() {
             <td>
               <code>glove-core</code> and every capability package: the loop,
               tools, models, stores, runtime context, skills, hooks, subagents,
-              the display stack, memory, forms, goals, facts, MCP, REPLs,
+              terminals and caches, the display stack, the vault, memory,
+              forms, goals, facts, MCP, REPLs,
               scratchpad, VFS, working environments, browsers and sandboxes,
               classifiers, voice, image and video, mesh and continuum.
             </td>
@@ -52,7 +53,8 @@ export default async function AgentSkillPage() {
             <td><code>glove-foundry</code></td>
             <td>System</td>
             <td>
-              Foundry applications: definitions and instances, conversations,
+              Foundry applications: definitions and instances, factories in
+              YAML, conversations,
               installable capabilities, schedules, sleep and spawn,
               transmissions and playbooks, approvals and steering, the client,
               REST and OpenAI-compatible APIs, persistence and the inspector.

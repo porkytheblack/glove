@@ -14,6 +14,8 @@ export default defineConfig({
     "src/execution-agent.ts",
     "src/execution-loader.ts",
     "src/execution-daemon.ts",
+    "src/default-application.ts",
+    "src/factories/index.ts",
   ],
   format: ["esm"],
   dts: true,
@@ -42,6 +44,7 @@ export default defineConfig({
     "station-schedules",
     "tsx",
     "ws",
+    "yaml",
     "zod",
   ],
 });

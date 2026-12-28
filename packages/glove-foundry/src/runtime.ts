@@ -855,7 +855,7 @@ export class FoundryRuntime {
     }
     this.signalRunner = new FoundryExecutionBackend({
       rootDir: this.rootDir,
-      agents: this.agents.map(agent => ({ route: agent.route, filePath: agent.filePath })),
+      agents: this.agents.map(agent => ({ route: agent.route, filePath: agent.filePath, ...(agent.agentsDir ? { agentsDir: agent.agentsDir } : {}) })),
       runner: this.execution,
       observer: this.observer,
       env: {
@@ -930,6 +930,9 @@ export class FoundryRuntime {
           mkdir(this.coreCommandDirectory, { recursive: true, mode: 0o700 }),
           mkdir(this.mailboxDirectory, { recursive: true, mode: 0o700 }),
         ]);
+        for (const { route, definition } of this.agents) {
+          for (const installation of definition.installations ?? []) this.assertRegisteredInstallation(route, installation);
+        }
         await this.seedTopology();
         for (const instance of await this.listAgentInstances()) {
           if (instance.durableSubagent) continue;
@@ -1103,10 +1106,11 @@ export class FoundryRuntime {
   ): Promise<AgentInstance> {
     if (definitionId.includes("/workers/") || options.durableSubagent) throw new Error("Create durable workers through subagent(parentAgentId, name).");
     if (options.child) throw new Error("Create child instances through spawnChild(parentAgentId, options).");
-    if (!this.byRoute.has(definitionId)) {
+    const definition = this.byRoute.get(definitionId)?.definition;
+    if (!definition) {
       throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
     }
-    const agent = createAgentInstance(definitionId, options);
+    const agent = createAgentInstance(definitionId, { ...options, installations: options.installations ?? definition.installations });
     for (const installation of agent.installations) {
       this.assertRegisteredInstallation(definitionId, installation);
     }
@@ -1274,6 +1278,7 @@ export class FoundryRuntime {
       provisioningKey: durableKey(parent.id, name),
       workspaceId: parent.workspaceId,
       context: selection.inherit?.context ? parent.context : {},
+      installations: this.byRoute.get(route)?.definition.installations ?? [],
       durableSubagent: { parentAgentId: parent.id, name, status: "active" },
     }));
     if (child.definitionId !== route || child.workspaceId !== parent.workspaceId || child.durableSubagent?.parentAgentId !== parent.id || child.durableSubagent.name !== name) throw new Error("Durable worker ownership conflict.");
@@ -2985,7 +2990,8 @@ export class FoundryRuntime {
         provisioningKey: seed.provisioningKey,
         workspaceId: seed.workspaceId ?? subscription.workspaceId,
         context: seed.context ?? target.context,
-        installations: seed.installations ?? target.installations,
+        // An event that makes an agent gives it what any new one has, and what the subscription asks for.
+        installations: seed.installations ?? [...(this.byRoute.get(target.definitionId)?.definition.installations ?? []), ...target.installations],
         playbooks: seed.playbooks ?? [subscription.playbook],
         ...(seed.id ? { id: seed.id } : {}),
       }));

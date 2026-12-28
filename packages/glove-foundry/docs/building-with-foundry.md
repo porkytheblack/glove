@@ -205,6 +205,9 @@ A workspace is a tenant: its agents share workspace entries, and with `mesh` the
 Add a definition only when a kind of agent runs differently, loads different
 dependencies, or must never have another kind's tools.
 
+An agent can also be written in YAML, in an `agents/<folder>/factory.yaml` with the same
+fields. See [Factories](./factories.md).
+
 ## Define and compose colocated pieces
 
 ```ts

@@ -1,6 +1,6 @@
 import { composeDurableAgent, durableRoute, DURABLE_SEGMENT } from "./durable-subagents.js";
 import { readdir } from "node:fs/promises";
-import { dirname, extname, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   defineAgentFromModule,
@@ -55,6 +55,8 @@ export interface DiscoveredAgent {
   route: string;
   filePath: string;
   relativePath: string;
+  /** The directory its route is relative to. */
+  agentsDir?: string;
   definition: FoundryAgentDefinition;
   executionName: string;
 }
@@ -102,12 +104,26 @@ function normalizePath(path: string): string {
   return path.split(sep).join("/");
 }
 
+/** The folders that sort definitions by their kind. They are no part of an id. */
+export const CONVENTION_FOLDERS: ReadonlyArray<string> = ["actions", "apps", "connections", "events", "layers", "mcp", "memory", "playbooks", "predicates", "subscribers", "subscriptions", "tools", "transmissions"];
+
+/** A definition that a convention file exports, by the id its filename gives it. */
+export interface LocalDefinition {
+  readonly kind: FoundryFileDefinitionKind;
+  readonly id: string;
+  readonly filePath: string;
+  readonly value: object;
+}
+
+const FACTORY_FILE = /^factory\.ya?ml$/;
+export const isFactoryFile = (path: string): boolean => FACTORY_FILE.test(basename(path));
+
 function localDefinitionRoute(agentDirectory: string, filePath: string, suffix: string): string {
   const relativePath = normalizePath(relative(agentDirectory, filePath));
   const extension = extname(relativePath);
   const withoutSuffix = relativePath.slice(0, -extension.length - suffix.length);
   const segments = withoutSuffix.split("/");
-  if (["actions", "apps", "connections", "events", "layers", "mcp", "memory", "playbooks", "predicates", "subscribers", "subscriptions", "tools", "transmissions"].includes(segments[0] ?? "")) {
+  if (CONVENTION_FOLDERS.includes(segments[0] ?? "")) {
     segments.shift();
   }
   return segments.join("/");
@@ -116,15 +132,20 @@ function localDefinitionRoute(agentDirectory: string, filePath: string, suffix: 
 /** @internal Bind colocated convention definitions in an execution process. */
 export async function bindAgentLocalDefinitions(
   agentDirectory: string,
-): Promise<void> {
+): Promise<ReadonlyArray<LocalDefinition>> {
   let entries: string[];
   try {
     entries = await readdir(agentDirectory, { recursive: true });
   } catch {
-    return;
+    return [];
   }
+  // A folder with agents of its own names its definitions itself.
+  const others = entries
+    .filter((entry) => dirname(entry) !== "." && (isFactoryFile(entry) || routeFromAgentFile(agentDirectory, resolve(agentDirectory, entry)) === normalizePath(dirname(entry))))
+    .map((entry) => `${dirname(entry)}${sep}`);
+  const found: LocalDefinition[] = [];
   for (const entry of entries.sort()) {
-    if (entry.endsWith(".d.ts")) continue;
+    if (entry.endsWith(".d.ts") || others.some((folder) => entry.startsWith(folder))) continue;
     const extension = extname(entry);
     if (!AGENT_EXTENSIONS.has(extension)) continue;
     const matched = LOCAL_DEFINITION_FILES.find(({ suffix }) =>
@@ -153,7 +174,31 @@ export async function bindAgentLocalDefinitions(
     }
     const route = localDefinitionRoute(agentDirectory, filePath, matched.suffix);
     bindFileIdentity(value, route, matched.kind);
+    found.push({ kind: matched.kind, id: route, filePath, value });
   }
+  return found;
+}
+
+/**
+ * The route of an agent in a factory: the factory's folder, then its name.
+ * The agent that is called what the folder is has the folder's own.
+ */
+export function routeInFactory(agentsDir: string, filePath: string, name: string): string {
+  const folder = normalizePath(relative(agentsDir, dirname(filePath)));
+  if (folder === "" || folder === ".") return name;
+  return folder.split("/").at(-1) === name ? folder : `${folder}/${name}`;
+}
+
+/** The agents directory in which an agent file has this route. */
+export function agentsDirOf(filePath: string, route: string): string {
+  const own = route.split(DURABLE_SEGMENT)[0]!;
+  let directory = dirname(filePath);
+  while (routeFromAgentFile(directory, filePath) !== own) {
+    const next = dirname(directory);
+    if (next === directory) throw new Error(`Cannot locate agent root for "${own}".`);
+    directory = next;
+  }
+  return directory;
 }
 
 export function routeFromAgentFile(
@@ -175,20 +220,23 @@ export function routeFromAgentFile(
   return null;
 }
 
-export async function findAgentFiles(agentsDir: string): Promise<string[]> {
+async function filesIn(agentsDir: string): Promise<string[]> {
   const absolute = resolve(agentsDir);
-  let entries: string[];
   try {
-    entries = await readdir(absolute, { recursive: true });
+    return (await readdir(absolute, { recursive: true })).map((entry) => resolve(absolute, entry)).sort();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Cannot read Foundry agents directory ${absolute}: ${message}`);
   }
-  return entries
-    .filter((entry) => hasAgentExtension(entry))
-    .map((entry) => resolve(absolute, entry))
-    .filter((file) => routeFromAgentFile(absolute, file) !== null)
-    .sort();
+}
+
+export async function findAgentFiles(agentsDir: string): Promise<string[]> {
+  return (await filesIn(agentsDir)).filter((file) => hasAgentExtension(file) && routeFromAgentFile(resolve(agentsDir), file) !== null);
+}
+
+/** The `factory.yaml` files of a project, each with agents of its own. */
+export async function findFactoryFiles(agentsDir: string): Promise<string[]> {
+  return (await filesIn(agentsDir)).filter(isFactoryFile);
 }
 
 export async function discoverAgents(options: {
@@ -200,6 +248,23 @@ export async function discoverAgents(options: {
   const files = await findAgentFiles(agentsDir);
   const discovered: DiscoveredAgent[] = [];
   const seen = new Map<string, string>();
+  const add = (route: string, filePath: string, definition: FoundryAgentDefinition): void => {
+    const prior = seen.get(route);
+    if (prior) {
+      throw new Error(
+        `Duplicate Foundry agent id "${route}" in ${prior} and ${filePath}.`,
+      );
+    }
+    seen.set(route, filePath);
+    discovered.push({
+      route,
+      filePath,
+      relativePath: normalizePath(relative(agentsDir, filePath)),
+      agentsDir,
+      definition,
+      executionName: internalAgentName(route),
+    });
+  };
 
   for (const filePath of files) {
     const route = routeFromAgentFile(agentsDir, filePath);
@@ -220,20 +285,18 @@ export async function discoverAgents(options: {
     await bindAgentLocalDefinitions(
       dirname(filePath),
     );
-    const prior = seen.get(route);
-    if (prior) {
-      throw new Error(
-        `Duplicate Foundry agent id "${route}" in ${prior} and ${filePath}.`,
-      );
+    add(route, filePath, definition);
+  }
+  const factories = await findFactoryFiles(agentsDir);
+  if (factories.length) {
+    // Loaded on demand: a project without factories needs no YAML.
+    const { loadFactory } = await import("./factories/load.js");
+    for (const filePath of factories) {
+      for (const [name, definition] of await (await loadFactory(filePath, { agentsDir })).agents()) {
+        const route = routeInFactory(agentsDir, filePath, name);
+        add(route, filePath, defineAgentFromModule(route, { default: definition }));
+      }
     }
-    seen.set(route, filePath);
-    discovered.push({
-      route,
-      filePath,
-      relativePath: normalizePath(relative(agentsDir, filePath)),
-      definition,
-      executionName: internalAgentName(route),
-    });
   }
   const expand = (entry: DiscoveredAgent, ancestors: ReadonlySet<FoundryAgentDefinition>): void => {
     for (const [name, selection] of Object.entries(entry.definition.durableSubagents ?? {})) {

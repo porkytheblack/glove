@@ -5,7 +5,7 @@ export interface DaemonInit {
   rootDir: string;
   directory: string;
   loader: string;
-  agents: Array<{ route: string; filePath: string }>;
+  agents: Array<{ route: string; filePath: string; agentsDir?: string }>;
   runner: { pollIntervalMs: number; maxConcurrent: number; maxAttempts: number; retryBackoffMs: number };
 }
 export type DaemonCommand =

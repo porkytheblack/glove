@@ -8,7 +8,7 @@
 
 Foundry separates immutable code definitions from mutable runtime data.
 
-- `agents/<route>/agent.ts` defines reusable behavior and lazy assembly. It is not a running agent and never declares request input or result output.
+- `agents/<route>/agent.ts`, or a `factory.yaml` with the same fields, defines reusable behavior and lazy assembly. It is not a running agent and never declares request input or result output.
 - Agent instances are persisted data with their own ids, workspace, name, description, context, installations, and playbooks. They can be provisioned, updated, removed, and reconstructed without changing the definition.
 - Conversations are first-class instance-owned records. One instance may own many conversations.
 - Applications, transmissions, predicates, actions, shared tools, MCP definitions, memory profiles, layers, subscribers, and schedules are composable code values colocated with the owning agent.
@@ -71,6 +71,21 @@ always-on tools (`tools.ts`), payload parsing and calls (`call.ts`), workspaces
 Use `composeAgent(...)` to assemble the agent-local catalogue. Composition makes definitions available; it does not install applications, MCPs, or shared tools. An instance chooses those surfaces dynamically with typed `install(...)` records.
 
 Prefer the definition helper that owns the contract (`defineAgent`, `defineApp`, `defineTransmission`, `defineSharedTool`, `defineMcp`, `defineMemory`, `defineLayer`, `defineSchedule`, and related helpers). Let the definition's Zod or Effect schema carry config types through installation and runtime decoding. Do not add parallel handwritten config types or cast away inference.
+
+## Agents in YAML: factories
+
+`agents/<folder>/factory.yaml` is `defineAgent` written in YAML, for one agent or several. Take it when a person wants to read and change their agents as configuration, or when several agents belong together. Take `agent.ts` when most of an agent is logic. Both can be in one folder.
+
+Write one in this order:
+
+1. **The parts in code first.** Tools, apps, transmissions, memory profiles and subscribers are the same convention files as for `agent.ts`, beside the factory. A factory names them by file name (`tools: [find-ticket]` is `tools/find-ticket.tool.ts`). It never describes how an app works, what it receives or how it signs in.
+2. **The agents.** `agents: { desk: { description, model, systemPrompt, tools } }` gives the route `support/desk`. An agent with the folder's name gets the folder's route. What all of them share goes in `defaults`, and names for models in `models`.
+3. **What differs per agent instance** is a place in a text, `{{context.company}}`, with `{{context.tone ?? friendly}}` where it may be missing. Without a fallback, a missing one fails the run. Never write a customer's name or key into the file.
+4. **What needs a function** comes from code: `{ from: ./hours.ts, export: turns }`. Don't look for conditions or loops in the YAML, there are none.
+5. **Stages** when an agent has to get to know somebody before its everyday work: the first stage has `goals` and `until`, the last one is `{}`. A stage adds its tools, schedules and playbooks to the agent's, and replaces its model, `maxTurns`, goals and `builtins`.
+6. **Run `npx glove-foundry check`** after every change. It lists all mistakes with their lines and ends with exit code 1, so it fits in CI.
+
+Every field, with what it becomes: https://glove.dterminal.net/foundry/docs/factories/spec. A project from an empty folder: https://glove.dterminal.net/foundry/docs/factories/tutorial.
 
 ## Resolve behavior lazily
 
@@ -256,7 +271,7 @@ For agents that already exist as peers, each its own instance in one workspace
 
 ## Screens, tables and secrets
 
-Build none of these yourself: a form page, a table of open questions, a key store.
+Build none of these yourself: a form page, a table of open questions, a key store. Terminals and caches are the successors to the display manager, whose screens end with the run's process: in Foundry take a terminal for a question. Permission for a tool call stays `requiresPermission`.
 
 **Terminals.** `defineApplication({ terminals: { url: ({ token }) => … } })` and `terminals: true`.
 

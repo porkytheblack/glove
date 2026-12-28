@@ -25,6 +25,15 @@ export interface BlogPost {
 
 export const posts: BlogPost[] = [
   {
+    slug: "agents-from-a-file",
+    title: "Most of an agent is description, so write it as one",
+    summary:
+      "Who an agent is, what it may use, when it acts and who helps it: very little of that is logic. A factory is that part as a YAML file, with the fields of defineAgent, for one agent or for several that work together.",
+    date: "2026-12-28",
+    readingTime: 4,
+    tags: ["glove-foundry", "factories", "design"],
+  },
+  {
     slug: "a-vault-for-agents",
     title: "An agent can use your password without ever seeing it",
     summary:

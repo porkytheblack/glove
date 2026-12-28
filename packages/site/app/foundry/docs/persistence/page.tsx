@@ -581,13 +581,20 @@ export function claimTicket(ctx: AgentAssemblyContext): GloveFoldArgs<z.infer<ty
           <code>persisted: true</code>.
         </li>
         <li>
+          <code>fileConversations({"{ directory }"})</code> from <code>glove-foundry</code> keeps
+          each conversation in a file, for one host:{" "}
+          <code>conversationStore: fileConversations({"{ directory: \".data/conversations\" }"})</code>.
+          A project without a <code>foundry.application.ts</code> uses it, with a{" "}
+          <code>FileFoundryDataAdapter</code>, both under <code>.foundry/data</code>.
+        </li>
+        <li>
           <code>glove-core</code> ships only <code>MemoryStore</code>. The deprecated{" "}
           <code>glove-sqlite</code> package has <code>new SqliteStore({"{ dbPath, sessionId }"})</code>{" "}
           (better-sqlite3); it does not implement newer optional capabilities such as{" "}
           <code>createSubAgentStore</code>. For production, implement <code>StoreAdapter</code> on
           your database (see <code>PostgresStore</code> in the <a href="#postgres">reference</a>:
           messages in insertion order, token and turn counters, and per-input permission decisions,
-          which approvals need), or extend <code>MemoryStore</code> as above on one host.
+          which approvals need).
         </li>
       </ul>
 
