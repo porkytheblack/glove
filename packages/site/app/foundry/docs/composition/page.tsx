@@ -94,6 +94,7 @@ const contextFields: { name: string; type: string; notes: string }[] = [
   { name: "messages", type: "Message[]", notes: "history plus message" },
   { name: "installations", type: "AgentInstallation[]", notes: "{ kind, id, config?, accountId? } records from the instance" },
   { name: "store", type: "StoreAdapter | null", notes: "The resolved store" },
+  { name: "onCleanup(fn)", type: "(fn: () => void | Promise<void>) => void", notes: "Closes what the resolver opened, such as a connection that its tools use, when the run ends or when another resolver fails" },
   { name: "subscriber", type: "SubscriberAdapter", notes: "Foundry's event forwarder" },
   { name: "controls", type: "{ signal, emit, commands }", notes: "Abort signal and custom-event emitter" },
 ];
@@ -239,14 +240,13 @@ type FoundryResolver<T, TInput> =
         <code>FoundryExecutionContext</code> instead. It shares the identity and message
         fields (<code>definitionId</code> through <code>messages</code>, <code>request</code>,{" "}
         <code>agentInstance</code>, <code>conversation</code>, <code>data</code>,{" "}
-        <code>installations</code>) and adds:
+        <code>installations</code>, <code>onCleanup(fn)</code>) and adds:
       </p>
       <table>
         <thead><tr><th>Field</th><th>What it is</th></tr></thead>
         <tbody>
           <tr><td><code>glove</code></td><td>The assembled runnable (after <code>build</code>, in <code>run</code>/<code>spawn</code>)</td></tr>
           <tr><td><code>signal</code>, <code>emit</code></td><td>Run abort signal and custom-event emitter</td></tr>
-          <tr><td><code>onCleanup(fn)</code></td><td>Register run-scoped teardown; runs in reverse order even if assembly fails</td></tr>
           <tr><td><code>invoke(name, input)</code></td><td>Call one of this run&apos;s <code>calls</code>; input and output are validated</td></tr>
           <tr><td><code>onDelegationUpdate(handler)</code></td><td>Take delegation results and questions inside this run while it stays live, instead of Foundry starting a new run for each. Returns <code>stop()</code>. <Link href="/foundry/docs/voice"><code>voiceCall</code></Link> uses it.</td></tr>
           <tr><td><code>onMeshMessage(handler)</code></td><td>Take mesh messages for this conversation (replies and questions from other agents) inside this run while it stays live, instead of Foundry starting a new run for each. Returns <code>stop()</code>. <Link href="/foundry/docs/voice"><code>voiceCall</code></Link> uses it.</td></tr>
@@ -443,7 +443,7 @@ export default defineAgent({
         <li><code>defaultRun(message?)</code> runs Glove&apos;s <code>processRequest</code>; without an argument it uses the inbound message. Its return value is the final assistant text.</li>
         <li>Whatever <code>run</code> returns becomes the run&apos;s <code>output</code> (JSON-serialized). A fast path that skips <code>defaultRun</code> writes nothing to the conversation store.</li>
         <li>Inside <code>run</code>, <code>ctx.spawn(message?)</code> calls your <code>spawn</code> hook when one is defined and falls back to <code>defaultRun</code>.</li>
-        <li><code>onCleanup</code> callbacks run after the run finishes, fails or is cancelled. A failing callback does not stop the others; the errors are reported together.</li>
+        <li><code>onCleanup</code> callbacks, from <code>configure</code> as well as from resolvers, run in reverse order after the run finishes, fails or is cancelled, and also when assembly fails. A failing callback does not stop the others; the errors are reported together.</li>
       </ul>
 
       <h2 id="build">build</h2>

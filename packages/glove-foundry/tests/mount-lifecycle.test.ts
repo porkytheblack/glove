@@ -52,6 +52,38 @@ test("failed configure or execution releases explicitly registered mounts", asyn
   }
 });
 
+test("what a resolver opens is closed when the run ends", async () => {
+  const seen: string[] = [];
+  const definition = defineAgent({ id: "execution", description: "Resolver cleanup",
+    tools: (_agent, context) => {
+      seen.push("opened");
+      context.onCleanup(() => { seen.push("closed"); });
+      return [];
+    },
+    configure: (_agent, context) => { context.onCleanup(() => { seen.push("configured"); }); },
+    run: () => { seen.push("ran"); return "done"; },
+  });
+  await compileAgentDefinition(definition, "execution").handler!(envelope());
+  assert.deepEqual(seen, ["opened", "ran", "configured", "closed"]);
+});
+
+test("it is also closed when another resolver fails, even if it was opened after that", async () => {
+  const closed: string[] = [];
+  let openLate!: () => void;
+  const late = new Promise<void>((resolve) => { openLate = resolve; });
+  const definition = defineAgent({ id: "execution", description: "Resolver failure",
+    tools: (_agent, context) => { context.onCleanup(() => { closed.push("early"); }); return []; },
+    hooks: async (_agent, context) => { await late; context.onCleanup(async () => { closed.push("late"); }); return []; },
+    skills: () => { throw new Error("skills unavailable"); },
+    run: () => "done",
+  });
+  await assert.rejects(compileAgentDefinition(definition, "execution").handler!(envelope()), /skills unavailable/);
+  assert.deepEqual(closed, ["early"]);
+  openLate();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(closed, ["early", "late"]);
+});
+
 test("a failed teardown does not prevent other mounts from closing", async () => {
   const closed: string[] = [];
   const definition = defineAgent({ id: "execution", description: "Cleanup failure",

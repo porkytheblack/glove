@@ -139,7 +139,8 @@ FoundryRequest/FoundryResult.
 AgentAssemblyContext: definitionId, agentId (instance id), conversationId,
 workspaceId, runId, request, agentInstance, conversation, activations, data,
 message (native Glove Message), messageInput, messageText, history, messages,
-installations, store, subscriber, controls { signal, emit, commands }.
+installations, store, onCleanup(fn) (closes what a resolver opened when the run ends),
+subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
 identity ids, request, message, history, glove, emit, signal, installations,
 agentInstance, conversation, data, events, delegations, onEvent(handler, match?),
