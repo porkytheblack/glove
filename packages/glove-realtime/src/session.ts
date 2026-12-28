@@ -11,6 +11,7 @@
 //                                when the set changes mid-call; executed
 //                                through glove-core's Executor — validation,
 //                                retries, summaries, subagent brackets
+//   tool call guards             asked before anything else about a call
 //   requiresPermission           enforced: the store's decision, then a
 //                                policy (display stack, allow, deny, yours)
 //   store                        user/agent turns, tool call/result pairs and
@@ -887,6 +888,11 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
       const tools = this.tools as Tool<unknown>[];
       const tool = tools.find((t) => t.name.toLowerCase() === name.toLowerCase());
       const call = toolCallContext(toolCall);
+      const guarded = tool && await this.agent.guardToolCall?.({ tool, input, call });
+      if (guarded) {
+        void this.notify("tool_use_refused", { id: callId, uid: call.uid, name: tool.name, input, reason: "guard", message: guarded.message });
+        throw new ToolRefusal(guarded.message, guarded.data);
+      }
       if (tool && await gated(tool, input, call) && !(await this.permit(tool, input, controller.signal, call))) {
         throw new ToolRefusal(`Permission denied for tool "${tool.name}". The user has not granted permission to run this tool.`);
       }
@@ -905,8 +911,9 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
       });
       result = first ?? { tool_name: name, call_id: callId, call_uid: uid, result: { status: "error", data: null, message: "The tool produced no result." } };
     } catch (error) {
-      const message = error instanceof ToolRefusal ? error.message : `Tool failed: ${asError(error).message}`;
-      result = { tool_name: name, call_id: callId, call_uid: uid, result: { status: "error", data: null, message }, duration_ms: Date.now() - startedAt };
+      const refused = error instanceof ToolRefusal ? error : undefined;
+      const message = refused?.message ?? `Tool failed: ${asError(error).message}`;
+      result = { tool_name: name, call_id: callId, call_uid: uid, result: { status: "error", data: refused?.data ?? null, message }, duration_ms: Date.now() - startedAt };
       // The Executor reports its own results; refusals made here are reported here.
       void this.notify("tool_use_result", { ...result, id: callId, uid, name });
     }
@@ -1552,7 +1559,9 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
   }
 }
 
-class ToolRefusal extends Error {}
+class ToolRefusal extends Error {
+  constructor(message: string, readonly data?: unknown) { super(message); }
+}
 
 async function gated(tool: Tool<unknown>, input: unknown, call: ToolCallContext): Promise<boolean> {
   return typeof tool.requiresPermission === "function"

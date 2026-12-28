@@ -52,6 +52,19 @@ create table if not exists foundry_approvals (
   doc json not null
 );
 
+-- Terminals: insert-if-absent by id, compare-and-set on revision, so that an answer counts once.
+create table if not exists foundry_terminals (
+  id text primary key,
+  agent_id text not null,
+  status text not null,
+  -- Something is still to be done: a tap to carry out, or an agent to tell of one.
+  work boolean not null,
+  revision integer not null,
+  doc json not null
+);
+create index if not exists foundry_terminals_agent on foundry_terminals (agent_id, status);
+create index if not exists foundry_terminals_work on foundry_terminals (agent_id) where work;
+
 create table if not exists foundry_activations (
   id text primary key,
   workspace_id text not null,

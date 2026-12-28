@@ -10,8 +10,11 @@ import type { AddressInfo } from "node:net";
 import { Effect, Schema } from "effect";
 import { renderDashboard } from "./dashboard.js";
 import type { FoundryBrandingConfig } from "./config.js";
+import { MAX_BODY_BYTES, RequestError, eventStream, json, readJson, writeStream, type ApiCall } from "./http-io.js";
+import { serveCaches } from "./cache-api.js";
 import { isLoopbackHost } from "./loopback.js";
 import { isFromAnotherSite, isMeantFor } from "./other-sites.js";
+import { serveTerminals } from "./terminal-api.js";
 import {
   AgentId,
   AgentBinding,
@@ -21,7 +24,8 @@ import {
   RunId,
 } from "./domain.js";
 import type { EventFilter, FoundryEvent } from "./observability.js";
-import type { FoundryRun, FoundryRuntime } from "./runtime.js";
+import { RunText } from "./run-text.js";
+import type { FoundryRun, FoundryRuntime, FoundrySteerResult } from "./runtime.js";
 import type { FoundryScheduleOccurrenceStatus } from "./schedule-occurrences.js";
 import type { FoundryMeshThreadStatus } from "./mesh.js";
 import type {
@@ -33,12 +37,11 @@ import type {
   CreateAgentInstanceOptions,
   FoundryMessageInput,
   FoundryRequest,
+  FoundrySendOptions,
   FoundryResult,
   FoundryTask,
   SharedInboxItem,
 } from "./primitives.js";
-
-const MAX_BODY_BYTES = 1024 * 1024;
 
 function isFoundryMessageInput(value: unknown): value is FoundryMessageInput {
   if (typeof value === "string") return true;
@@ -61,58 +64,6 @@ function isFoundryMessageInput(value: unknown): value is FoundryMessageInput {
       (source.url === undefined || typeof source.url === "string")
     );
   });
-}
-
-class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function json(response: ServerResponse, status: number, value: unknown): void {
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
-  response.end(JSON.stringify(value));
-}
-
-async function readJson(
-  request: IncomingMessage,
-  maxBytes = MAX_BODY_BYTES,
-): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += buffer.length;
-    if (size > maxBytes) {
-      throw new RequestError(413, `Request body exceeds the ${maxBytes}-byte limit.`);
-    }
-    chunks.push(buffer);
-  }
-  if (chunks.length === 0) return {};
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-  } catch {
-    throw new RequestError(400, "Request body must be valid JSON.");
-  }
-}
-
-/**
- * Writes to an event stream that may be over already: the server ends every
- * stream when it closes, and a client can leave at any time, while the
- * runtime goes on reporting. A write after the end would raise an error
- * nothing handles. Returns whether the stream is still open.
- */
-function writeStream(response: ServerResponse, chunk: string): boolean {
-  if (response.writableEnded || response.destroyed) return false;
-  response.write(chunk);
-  return true;
 }
 
 function eventFilter(url: URL): EventFilter {
@@ -209,6 +160,15 @@ function foundryRequestFrom(value: unknown): FoundryRequest {
   return body as unknown as FoundryRequest;
 }
 
+type SentBy = Pick<FoundrySendOptions, "sender">;
+
+/** Who wrote the message, where the body says so. */
+function sentBy({ sender }: { readonly sender?: unknown }): SentBy {
+  if (sender === undefined) return {};
+  if (typeof sender !== "string" || !sender) throw new RequestError(400, "sender must be the id of the person who wrote this.");
+  return { sender };
+}
+
 interface OpenAiChatMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string | ReadonlyArray<{
@@ -218,7 +178,7 @@ interface OpenAiChatMessage {
   }>;
 }
 
-interface OpenAiChatRequest {
+interface OpenAiChatRequest extends SentBy {
   readonly model: string;
   readonly messages: ReadonlyArray<OpenAiChatMessage>;
   readonly stream: boolean;
@@ -226,7 +186,7 @@ interface OpenAiChatRequest {
   readonly conversationId?: string;
 }
 
-interface OpenAiResponsesRequest {
+interface OpenAiResponsesRequest extends SentBy {
   readonly model: string;
   readonly input: FoundryMessageInput;
   readonly stream: boolean;
@@ -237,7 +197,7 @@ interface OpenAiResponsesRequest {
   readonly context?: Readonly<Record<string, unknown>>;
 }
 
-interface FoundryControlRunRequest {
+interface FoundryControlRunRequest extends SentBy {
   readonly model: string;
   readonly input: FoundryMessageInput;
   readonly conversationId?: string;
@@ -275,6 +235,7 @@ function openAiChatRequestFrom(value: unknown): OpenAiChatRequest {
     messages,
     stream: body.stream === true,
     ...(typeof body.user === "string" && body.user ? { user: body.user } : {}),
+    ...sentBy(body),
     ...(typeof body.conversation_id === "string" && body.conversation_id
       ? { conversationId: body.conversation_id }
       : {}),
@@ -412,6 +373,7 @@ function openAiResponsesRequestFrom(value: unknown): OpenAiResponsesRequest {
     store: body.store !== false,
     ...(typeof body.instructions === "string" ? { instructions: body.instructions } : {}),
     ...(typeof body.user === "string" && body.user ? { user: body.user } : {}),
+    ...sentBy(body),
     ...(typeof body.conversation_id === "string" && body.conversation_id
       ? { conversationId: body.conversation_id }
       : {}),
@@ -441,6 +403,7 @@ function foundryControlRunRequestFrom(value: unknown): FoundryControlRunRequest 
       ? { conversationId: body.conversation_id }
       : {}),
     ...(typeof body.user === "string" && body.user ? { user: body.user } : {}),
+    ...sentBy(body),
     ...(body.context && typeof body.context === "object"
       ? { context: body.context as Readonly<Record<string, unknown>> }
       : {}),
@@ -732,6 +695,8 @@ export class FoundryServer {
               steeringMode: "interrupt-and-restart",
             },
             approvals: { list: true, resolve: true, default: "deny" },
+            terminals: this.runtime.application.terminals !== undefined,
+            caches: this.runtime.application.caches !== undefined,
           },
           runtime: await this.runtime.health(),
         });
@@ -750,6 +715,7 @@ export class FoundryServer {
           ...(body.context ? { context: { ...body.context, protocol: "foundry-control" } } : {
             context: { protocol: "foundry-control" },
           }),
+          sender: body.sender,
         });
         response.setHeader("x-foundry-conversation-id", conversation.id);
         json(response, 202, run);
@@ -778,7 +744,7 @@ export class FoundryServer {
       if (v1RunSteer && method === "POST") {
         const runId = decodeURIComponent(v1RunSteer[1]!);
         if (!await this.runtime.getRun(runId)) throw new RequestError(404, "Foundry run was not found.");
-        json(response, 202, await this.runtime.steer(runId, foundrySteerInputFrom(await readJson(request, this.options.messageBodyBytes))));
+        json(response, 202, await this.steer(runId, request));
         return;
       }
       const v1Run = url.pathname.match(/^\/v1\/runs\/([^/]+)$/);
@@ -1057,6 +1023,7 @@ export class FoundryServer {
           {
             ...(body.payload !== undefined ? { payload: body.payload } : {}),
             ...(body.context && typeof body.context === "object" ? { context: body.context as Record<string, unknown> } : {}),
+            ...sentBy(body),
           },
         ));
         return;
@@ -1284,6 +1251,9 @@ export class FoundryServer {
         ));
         return;
       }
+      const call: ApiCall = { request, response, url, method, streams: this.eventStreams };
+      if (await serveTerminals(() => this.runtime.terminals, call, this.options.messageBodyBytes)) return;
+      if (await serveCaches(() => this.runtime.caches, call)) return;
       // Mesh threads: list and read them, and what the application does in them
       // from outside a run (a person's message, a take-over, a held message).
       if (url.pathname === "/api/threads" && method === "GET") {
@@ -1393,14 +1363,7 @@ export class FoundryServer {
         if (!await this.runtime.getRun(runId)) {
           throw new RequestError(404, "Foundry run was not found.");
         }
-        json(
-          response,
-          202,
-          await this.runtime.steer(
-            runId,
-            foundrySteerInputFrom(await readJson(request, this.options.messageBodyBytes)),
-          ),
-        );
+        json(response, 202, await this.steer(runId, request));
         return;
       }
       const eventsMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/events$/);
@@ -1448,7 +1411,7 @@ export class FoundryServer {
       agent.id,
       conversation.id,
       openAiCurrentInput(body.messages, !existing),
-      { context: { protocol: "openai-chat-completions" } },
+      { context: { protocol: "openai-chat-completions" }, sender: body.sender },
     );
     const completionId = `chatcmpl-${run.id}`;
     const created = Math.floor(Date.now() / 1_000);
@@ -1482,8 +1445,6 @@ export class FoundryServer {
       "x-foundry-conversation-id": conversation.id,
     });
     this.eventStreams.add(response);
-    const seen = new Set<string>();
-    let emittedText = false;
     const chunk = (delta: Record<string, unknown>, finishReason: string | null = null): void => {
       writeStream(response, `data: ${JSON.stringify({
         id: completionId,
@@ -1494,25 +1455,15 @@ export class FoundryServer {
       })}\n\n`);
     };
     chunk({ role: "assistant" });
-    const emitEvent = (event: FoundryEvent): void => {
-      if (event.runId !== run.id || seen.has(event.id)) return;
-      seen.add(event.id);
-      if (event.type.endsWith("text_delta")) {
-        const data = event.data as { text?: unknown };
-        if (typeof data.text === "string" && data.text) {
-          emittedText = true;
-          chunk({ content: data.text });
-        }
-      }
-    };
-    const unsubscribe = this.runtime.observability.subscribe(emitEvent);
-    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) emitEvent(event);
+    const reply = new RunText(run.id, (content) => chunk({ content }));
+    const unsubscribe = this.runtime.observability.subscribe(reply.take);
+    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) reply.take(event);
     try {
       const completed = await this.runtime.waitForRun<FoundryResult>(run.id, { timeoutMs: run.timeoutMs });
       if (!completed || completed.status !== "completed") {
         chunk({ content: `Foundry error: ${completed?.error ?? "run did not complete"}` }, "stop");
       } else {
-        if (!emittedText) chunk({ content: openAiOutput(completed.output?.value) });
+        reply.end(openAiOutput(completed.output?.value));
         chunk({}, "stop");
       }
       if (writeStream(response, "data: [DONE]\n\n")) response.end();
@@ -1531,6 +1482,11 @@ export class FoundryServer {
       throw new RequestError(404, `Foundry model "${model}" does not resolve to one agent instance.`);
     }
     return agent;
+  }
+
+  private async steer(runId: string, request: IncomingMessage): Promise<FoundrySteerResult<FoundryResult>> {
+    const body = await readJson(request, this.options.messageBodyBytes);
+    return this.runtime.steer(runId, foundrySteerInputFrom(body), sentBy(body as Record<string, unknown>));
   }
 
   private async resolveConversation(
@@ -1635,6 +1591,7 @@ export class FoundryServer {
     );
     const run = await this.runtime.send(agent.id, conversation.id, body.input, {
       context: { ...(body.context ?? {}), protocol: "openai-responses" },
+      sender: body.sender,
     });
     response.setHeader("x-foundry-conversation-id", conversation.id);
     if (!body.stream) {
@@ -1670,36 +1627,19 @@ export class FoundryServer {
       content_index: 0,
       part: { type: "output_text", text: "", annotations: [] },
     });
-    const seen = new Set<string>();
-    let text = "";
-    const emitEvent = (event: FoundryEvent): void => {
-      if (event.runId !== run.id || seen.has(event.id) || !event.type.endsWith("text_delta")) return;
-      seen.add(event.id);
-      const value = event.data as { text?: unknown };
-      if (typeof value.text !== "string" || !value.text) return;
-      text += value.text;
-      emit("response.output_text.delta", {
-        item_id: messageId,
-        output_index: 0,
-        content_index: 0,
-        delta: value.text,
-      });
-    };
-    const unsubscribe = this.runtime.observability.subscribe(emitEvent);
-    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) emitEvent(event);
+    const reply = new RunText(run.id, (delta) => emit("response.output_text.delta", {
+      item_id: messageId,
+      output_index: 0,
+      content_index: 0,
+      delta,
+    }));
+    const unsubscribe = this.runtime.observability.subscribe(reply.take);
+    for (const event of this.runtime.observability.list({ runId: run.id, limit: 5_000 })) reply.take(event);
     try {
       const completed = await this.runtime.waitForRun<FoundryResult>(run.id, { timeoutMs: run.timeoutMs });
       if (!completed) throw new Error("Foundry did not complete the response request.");
-      const output = openAiOutput(completed.output?.value);
-      if (!text && output) {
-        text = output;
-        emit("response.output_text.delta", {
-          item_id: messageId,
-          output_index: 0,
-          content_index: 0,
-          delta: output,
-        });
-      }
+      reply.end(openAiOutput(completed.output?.value));
+      const { text } = reply;
       emit("response.output_text.done", {
         item_id: messageId,
         output_index: 0,
@@ -1738,45 +1678,24 @@ export class FoundryServer {
     filter: EventFilter,
     options: { readonly closeOnTerminalRun?: boolean } = {},
   ): void {
-    response.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-      connection: "keep-alive",
-      "x-accel-buffering": "no",
+    eventStream({ request, response, streams: this.eventStreams }, (write, end) => {
+      const seen = new Set<string>();
+      let over = false;
+      const emit = (event: FoundryEvent): void => {
+        if (over || !matches(event, filter) || seen.has(event.id)) return;
+        seen.add(event.id);
+        write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+        if (
+          options.closeOnTerminalRun &&
+          ["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.skipped"].includes(event.type)
+        ) {
+          over = true;
+          queueMicrotask(end);
+        }
+      };
+      const unsubscribe = this.runtime.observability.subscribe(emit);
+      for (const event of this.runtime.observability.list(filter)) emit(event);
+      return unsubscribe;
     });
-    this.eventStreams.add(response);
-    response.write(": glove-foundry\n\n");
-    const seen = new Set<string>();
-    let closed = false;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    let unsubscribe = (): void => undefined;
-    const close = (end = false): void => {
-      if (closed) return;
-      closed = true;
-      if (heartbeat) clearInterval(heartbeat);
-      unsubscribe();
-      this.eventStreams.delete(response);
-      if (end && !response.writableEnded) response.end();
-    };
-    // Ended without our close (the server shutting down): stop listening.
-    const write = (chunk: string): void => {
-      if (!closed && !writeStream(response, chunk)) close();
-    };
-    const emit = (event: FoundryEvent): void => {
-      if (!matches(event, filter) || seen.has(event.id) || closed) return;
-      seen.add(event.id);
-      write(`id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`);
-      if (
-        options.closeOnTerminalRun &&
-        ["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.skipped"].includes(event.type)
-      ) {
-        queueMicrotask(() => close(true));
-      }
-    };
-    unsubscribe = this.runtime.observability.subscribe(emit);
-    for (const event of this.runtime.observability.list(filter)) emit(event);
-    if (!closed) heartbeat = setInterval(() => write(": heartbeat\n\n"), 15_000);
-    request.once("close", () => close());
-    response.once("close", () => close());
   }
 }

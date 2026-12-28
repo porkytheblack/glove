@@ -15,13 +15,12 @@ audio transport hooks, external events and cleanup, see
 [the context call example](examples/context-call.ts).
 
 ```ts
-import { DisplayManager, Glove, MemoryStore } from "glove-core";
+import { Glove, MemoryStore } from "glove-core";
 import { RealtimeSession, realtimeModel } from "glove-realtime";
 
 const agent = new Glove({
   model: realtimeModel({ provider: "gemini", voice: "Puck" }),
   store: new MemoryStore("call-42"),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are Nova, a support agent. Speak briefly.",
   compaction_config: { compaction_instructions: "Summarize the call." },
 })
@@ -229,6 +228,9 @@ recording into it.
   denials and errors. `renderData` and summaries are stripped first.
   `excludeTools` withholds tools. `nonBlockingTools` lets the conversation go
   on while they run, where the provider supports it.
+- **Tool call guards** (`glove.addToolCallGuard`) are asked about every call
+  before anybody is asked for permission, as in a text turn. The model gets
+  their message, and `tool_use_refused` reports it.
 - **`requiresPermission`** is enforced, async predicates included. The store's existing decision comes
   first. Otherwise `permissions` decides: `"display"` asks through the
   agent's display stack (the same `permission_request` renderer a text turn

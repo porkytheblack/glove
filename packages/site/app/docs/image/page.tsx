@@ -204,7 +204,7 @@ export default async function ImagePage() {
       <CodeBlock
         filename="studio.ts"
         language="typescript"
-        code={`import { Glove, DisplayManager, MemoryStore, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, createAdapter } from "glove-core";
 import {
   mountImage,
   InMemoryImageAssetStore,
@@ -219,7 +219,6 @@ import {
 const glove = new Glove({
   store: new MemoryStore("studio"),
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are an art director. Use the image tools to create and refine images.",
   compaction_config: { compaction_instructions: "Summarize the art direction so far." },
   serverMode: true,

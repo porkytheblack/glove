@@ -26,6 +26,10 @@
     "./voice": {
       "types": "./dist/voice/index.d.ts",
       "import": "./dist/voice/index.js"
+    },
+    "./terminals": {
+      "types": "./dist/terminals/index.d.ts",
+      "import": "./dist/terminals/index.js"
     }
   },
   "files": [
@@ -34,7 +38,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import tsx tests/*.test.ts"
+    "test": "node --test --import tsx tests/*.test.ts tests/*.test.tsx"
   },
   "dependencies": {
     "glove-core": "workspace:*",
@@ -42,15 +46,21 @@
   },
   "peerDependencies": {
     "react": ">=18.0.0",
+    "glove-terminals": "workspace:>=0.0.0 <1.0.0",
     "glove-voice": "workspace:^"
   },
   "peerDependenciesMeta": {
+    "glove-terminals": {
+      "optional": true
+    },
     "glove-voice": {
       "optional": true
     }
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "react-dom": "^19.0.0",
     "typescript": "^5.9.3"
   }
 }

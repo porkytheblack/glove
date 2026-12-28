@@ -1,6 +1,6 @@
 # glove-core
 
-Core runtime engine for the [Glove](https://github.com/porkytheblack/glove) agent framework — the agent loop, tool execution, display manager, model adapters, and stores.
+Core runtime engine for the [Glove](https://github.com/porkytheblack/glove) agent framework — the agent loop, tool execution, model adapters, and stores.
 
 ## Install
 
@@ -14,7 +14,6 @@ npm install glove-core
 
 ```typescript
 import { Glove } from "glove-core/glove";
-import { DisplayManager } from "glove-core/display-manager";
 import { SqliteStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
@@ -28,7 +27,6 @@ const model = createAdapter({
 const app = new Glove({
   store: new SqliteStore({ dbPath: "./glove.db", sessionId: "my-session" }),
   model,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation so far.",
@@ -75,7 +73,6 @@ class MemoryStore implements StoreAdapter {
 const agent = new Glove({
   store: new MemoryStore("my-session"),
   model,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation." },
 }).build();
@@ -134,7 +131,7 @@ sent to fallback providers.
 ## Key exports
 
 - **`Glove`** — Builder class. Chain `.fold()` to register tools, `.addSubscriber()` for events, `.build()` to get a runnable agent.
-- **`DisplayManager`** — Slot-based UI state manager. `pushAndWait` blocks tool execution; `pushAndForget` doesn't.
+- **`DisplayManager`** — Slot-based UI state manager. `pushAndWait` blocks tool execution; `pushAndForget` doesn't. Its successors are `glove-terminals` and `glove-caches`; permission questions still go through it.
 - **`SqliteStore`** — SQLite-backed conversation store.
 - **`createAdapter`** — Unified provider factory for all supported LLMs.
 - **`AnthropicAdapter`** / **`OpenAICompatAdapter`** — Direct model adapter classes.
@@ -167,6 +164,14 @@ The core defines four pluggable adapter interfaces:
 - **`StoreAdapter`** — Persistence layer (`getMessages`, `appendMessages`, `getTokenCount`, `resetCounters`, etc.). Full message history is preserved across compaction — `resetCounters()` resets token and turn counts without deleting messages. Compaction runs when the context nears its limit: the latest request's prompt and reply, kept by stores that implement the optional `getContextTokens` / `setContextTokens`.
 - **`DisplayManagerAdapter`** — UI slot management (`pushAndWait`, `pushAndForget`, `subscribe`)
 - **`SubscriberAdapter`** — Typed event observer. The `record` method is generic over a `SubscriberEvent` discriminated union (`turn_start`, `turn_end`, `text_delta`, `tool_use`, `tool_use_start`, `tool_use_result`, `model_response`, `model_response_complete`, `compaction_start`, `compaction_end`, and more). Streamed events carry the `request_id` of the model request they came from. A subscriber that sets `modelRequests: true` also gets `model_request` (the system prompt, messages and tools a model call is sent) and `model_request_end` (its outcome, response and tokens), for tracing what a model saw at each step. A model request that fails on a transient error (a dropped connection or stream, HTTP 408, 429 or 5xx) is sent again, twice by default (`modelRetries`); before each retry every subscriber gets `model_request_retry`, naming the failed attempt's `request_id` and the text and tool calls it streamed, which a UI that adds up `text_delta` drops. A reply that stops at the output token limit, or is empty, is sent back to the model with a framework note (at most twice per request, `maxContinuations`), and subscribers get `model_response_incomplete`. When the model or a safety filter declines a request, the turn ends at once with that event (`reason: "declined"`).
+
+## Between the model and your tools
+
+- **Reply readers** — `glove.addReplyReader(reader)` takes a part of what the agent writes out of its reply before anyone hears of it: no `text_delta` has it, so no voice speaks it and no chat draws it. The saved message keeps the text as written, with `reply_parts` for what was read, and `replyText(message, put)` gives what people read. Text the model only thinks (`text_delta` with `reasoning: true`) is no part of a reply. See [reply readers](https://glove.dterminal.net/docs/core#reply-readers).
+- **Tool call guards** — `glove.addToolCallGuard(guard)` is asked before every tool call, whichever tool it is for, and can refuse it with a message for the model. It comes after access and before permission. A guard that throws refuses. See [tool call guards](https://glove.dterminal.net/docs/core#tool-call-guards).
+- **Calls the host makes** — `glove.runToolCall({ name, input }, { approved, authority, retries, signal })` runs one of the agent's tools for a button or a job of yours, through every check a call of the model's goes through. The result comes back to you and isn't saved in the conversation. See [host tool calls](https://glove.dterminal.net/docs/core#host-tool-calls).
+
+`glove-terminals` is built on these three. The builder has the first two as well. On a built agent the types make all three optional, because a wrapper around an agent may not pass them on: `agent.runToolCall?.(…)`.
 
 ## Documentation
 

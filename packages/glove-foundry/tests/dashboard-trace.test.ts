@@ -15,6 +15,7 @@ interface TraceItem {
 const kit = new Function(`${DASHBOARD_TRACE_SCRIPT}; return { buildRunTrace, buildConsole, describeEvent, streamedText };`)() as {
   buildRunTrace(events: unknown[], run?: unknown): { items: TraceItem[]; totals: Record<string, number>; prompts: Record<string, string> };
   buildConsole(events: unknown[]): Array<{ level: string; message: string; type: string; data: unknown }>;
+  describeEvent(event: unknown): { level: string; message: string; source: string };
   streamedText(events: unknown[]): string;
 };
 
@@ -88,6 +89,18 @@ test("the console reads like a log: levels, one row per streamed reply", () => {
   assert.ok(rows.some(row => row.level === "warn" && /Waiting for approval: book/.test(row.message)));
   assert.ok(rows.some(row => row.level === "warn" && row.message === "warning: slow"));
   assert.ok(rows.some(row => row.level === "info" && /→ Model request claude · 1 messages · 1 context · 2 tools/.test(row.message)));
+});
+
+test("the console says what became of a terminal, and why a call was refused", () => {
+  const row = (type: string, data: unknown) => { const { level, message } = kit.describeEvent({ type: `agent.${type}`, category: "extension", data }); return `${level}: ${message}`; };
+  assert.equal(row("terminal_draft", { draft: "d1", document: { title: "Which bus?" } }), "verbose: Terminal being written: Which bus?");
+  assert.equal(row("terminal_opened", { id: "trm_1", url: "https://go.example.com/t/1", draft: "d1" }), "info: Terminal opened: https://go.example.com/t/1");
+  assert.equal(row("terminal_changed", { id: "trm_1", revision: 2, status: "resolved" }), "info: Terminal trm_1 is resolved (revision 2)");
+  assert.equal(row("terminal_dropped", { draft: "d1", reason: "refused", message: "tabs[0].label: Add a label." }), "warn: Terminal not opened: tabs[0].label: Add a label.");
+  assert.equal(row("terminal_dropped", { draft: "d1", reason: "cut_off" }), "warn: Terminal not opened: the reply ended before the terminal did");
+  assert.equal(row("terminal_dropped", { draft: "d1", reason: "retried" }), "verbose: Terminal taken back: the request is sent again");
+  assert.equal(row("tool_use_refused", { name: "book", reason: "guard", message: "Not while they sleep." }), "warn: book refused (guard): Not while they sleep.");
+  assert.equal(row("foundry.builtin.refused", { type: "terminal", error: "This run has no glove_terminal_open." }), "warn: Refused: This run has no glove_terminal_open.");
 });
 
 test("runs recorded before request events still list their responses", () => {

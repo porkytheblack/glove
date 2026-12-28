@@ -25,6 +25,15 @@ export interface BlogPost {
 
 export const posts: BlogPost[] = [
   {
+    slug: "terminals-and-caches",
+    title: "Agents that ask with a tap, and keep their own records",
+    summary:
+      "An agent asks on Monday which bus you want, and you answer on Wednesday, from a link in a chat app. Terminals are screens an agent writes as plain data and people answer with a tap. Caches are tables it designs for records that last. A tap can change a record while no agent runs.",
+    date: "2026-12-28",
+    readingTime: 6,
+    tags: ["glove-terminals", "glove-caches", "foundry", "design"],
+  },
+  {
     slug: "the-last-thing-an-agent-does",
     title: "The last thing an agent does",
     summary:

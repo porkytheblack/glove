@@ -1,11 +1,13 @@
 import type { FoundryStationDaemonAdapter } from "./station.js";
 import type { Effect, Layer } from "effect";
 import type { StoreAdapter } from "glove-core";
+import { assertApplicationCaches } from "./caches.js";
 import type { FoundryToolCallIds } from "./definition.js";
 import type { AccountReference, AgentBinding, Route } from "./domain.js";
-import type { FoundryDataAdapter } from "./primitives.js";
+import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import type { AccountDirectory, EventStore, TopologyStore } from "./services.js";
 import type { FoundryInstanceProvisioner } from "./subscription.js";
+import { assertApplicationTerminals } from "./terminals.js";
 
 export const FOUNDRY_APPLICATION_BRAND = Symbol.for(
   "glove-foundry-application",
@@ -111,6 +113,38 @@ export interface FoundryApplicationOptions {
    * Omitted, agents on the mesh see their own workspace, ungated.
    */
   readonly mesh?: import("./mesh.js").FoundryApplicationMesh;
+  /**
+   * Who an agent works for, in your app's own ids. That person's answer on a
+   * terminal is their word and anybody else's is information, and what an
+   * agent of somebody else asks for comes from outside. The agent's workspace
+   * id when left out.
+   */
+  readonly owner?: (agent: AgentInstance) => string;
+  /**
+   * Who sent what came in by a route, in the same ids as `owner`. When that is
+   * the person the agent works for, it is their word, as if they had written
+   * to the agent in your app. Everybody else, and whoever you leave
+   * `undefined`, is somebody from outside.
+   *
+   * Name a sender only when the channel vouches for them. A messenger knows
+   * whose number a message is from. The From line of an email is whatever its
+   * writer put there.
+   */
+  readonly sender?: (arrival: import("./owners.js").FoundryArrival) => string | undefined | Promise<string | undefined>;
+  /** Who people are told is asking on a terminal. The agent's name when left out. */
+  readonly shownAs?: (agent: AgentInstance) => { readonly name?: string; readonly works_for?: string };
+  /**
+   * Terminals: screens an agent describes and people answer from a link. An
+   * agent has them when its definition says `terminals: true`. They are kept
+   * in `data`, so it takes an adapter that every process shares.
+   */
+  readonly terminals?: import("./terminals.js").FoundryApplicationTerminals;
+  /**
+   * Where agents keep their caches: tables an agent designs for itself, for
+   * records that last longer than a conversation. An agent has them when its
+   * definition says `caches: true`. `FileCacheStore` keeps them in files.
+   */
+  readonly caches?: import("glove-caches").CacheStore;
   readonly services?: Layer.Layer<
     AccountDirectory | TopologyStore | EventStore,
     unknown
@@ -155,6 +189,8 @@ export function defineApplication(
   assertUnique("account", accounts);
   assertUnique("route", routes);
   assertUnique("binding", bindings);
+  assertApplicationTerminals(options);
+  assertApplicationCaches(options);
   return Object.freeze({
     ...options,
     accounts,

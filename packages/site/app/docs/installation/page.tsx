@@ -147,6 +147,24 @@ npm install glove-react glove-next zod`}
             </td>
           </tr>
           <tr>
+            <td>Records in tables the agent designs</td>
+            <td>
+              <code>glove-caches</code>
+            </td>
+            <td>
+              <a href="/docs/caches">Caches</a>
+            </td>
+          </tr>
+          <tr>
+            <td>Screens people answer with a tap</td>
+            <td>
+              <code>glove-terminals</code>
+            </td>
+            <td>
+              <a href="/docs/terminals">Terminals</a>
+            </td>
+          </tr>
+          <tr>
             <td>Many tools behind one SQL tool</td>
             <td>
               <code>glove-scratchpad</code>, <code>glove-sql</code>

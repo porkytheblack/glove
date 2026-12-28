@@ -227,6 +227,46 @@ test("programmatic workflows cannot bypass a tool's interactive approval", async
   assert.deepEqual(result.value, { invoked: false });
 });
 
+test("a guard is asked about every call a program makes, and can tell that a program makes it", async () => {
+  const invoked: unknown[] = [];
+  const asked: unknown[] = [];
+  const definition = defineAgent({
+    description: "Programmatic guard fixture",
+    tools: [{
+      name: "send",
+      description: "Send something",
+      inputSchema: z.object({ text: z.string() }),
+      async do(input) {
+        invoked.push(input);
+        return { status: "success" as const, data: "sent" };
+      },
+    }],
+    repl: defineRepl({
+      language: "javascript",
+      session: JsSession.create(),
+      mount: { frame: "workflow", prime: false },
+      programmaticTools: { select: ({ tools }) => tools.filter((tool) => tool.name === "send") },
+    }),
+    configure: (agent) => {
+      agent.addToolCallGuard!(({ tool, input, call }) => {
+        asked.push([tool.name, input, call.program, typeof call.uid]);
+        return (input as { readonly text: string }).text.includes("secret") ? { message: "Not that." } : undefined;
+      });
+    },
+    run: async (_agent, context) => {
+      if (context.repl?.language !== "javascript") throw new Error("missing JavaScript REPL");
+      const { session } = context.repl;
+      await assert.rejects(session.execute('send({ text: "the secret" })'), /Not that\./);
+      return { sent: (await session.execute('send({ text: "hello" })')).value };
+    },
+  });
+
+  const result = await compileAgentDefinition(definition, "programmatic-guard").handler!(envelope("send it"));
+  assert.deepEqual(result.value, { sent: "sent" });
+  assert.deepEqual(invoked, [{ text: "hello" }]);
+  assert.deepEqual(asked, [["send", { text: "the secret" }, true, "string"], ["send", { text: "hello" }, true, "string"]]);
+});
+
 test("programmatic workflow cancellation unwinds tools that ignore their signal", async () => {
   const session = JsSession.create();
   const definition = defineAgent({

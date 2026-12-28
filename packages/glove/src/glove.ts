@@ -5,7 +5,7 @@
 // how do you achieve undos? include something in the do, that can be undone
 
 import z from "zod";
-import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, Message, ModelAdapter, ModelPromptResult, ModelRetryOptions, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
+import { AbortError, Agent, AgentFrameworkHooks, applyToolFilter, selectToolsFor, CompactionConfigSource, ContentPart, Context, Executor, HandOverFunction, isTurnSuspended, issueToolCallUid, Message, ModelAdapter, ModelPromptResult, ModelRetryOptions, ModelSource, NotifySubscribersFunction, Observer, PromptMachine, StoreAdapter, SubscriberAdapter, Tool, ToolFilter, ToolCall, ToolCallContext, ToolCallIdAdapter, ToolResultData, ToolSelectionContext, TurnTrigger } from "./core";
 import {
   AgentEvent,
   defaultEventFormatter,
@@ -19,7 +19,19 @@ import {
   MemoryEventQueue,
 } from "./events";
 import { MemoryStore } from "./utils";
-import type { RecordOwnerStore, ToolAccessKind, ToolCallActorSource, ToolRedact } from "./actor";
+import {
+  guardRefusal,
+  resolveToolCallActor,
+  type GuardedToolCall,
+  type RecordOwnerStore,
+  type ToolAccessKind,
+  type ToolCallActorSource,
+  type ToolCallAuthority,
+  type ToolCallGuard,
+  type ToolCallGuardRefusal,
+  type ToolRedact,
+} from "./actor";
+import type { ReplyReader } from "./reply";
 import { createTaskTool } from "./tools/task-tool";
 import { createInboxTool } from "./tools/inbox-tool";
 import { DisplayManager, DisplayManagerAdapter } from "./display-manager";
@@ -201,6 +213,28 @@ export interface RuntimeContextOptions {
   key?: string;
 }
 
+/** A call to one of the agent's tools that the host makes itself. See {@link IGloveRunnable.runToolCall}. */
+export interface HostToolCall {
+  readonly name: string;
+  readonly input: unknown;
+  /** The call's id, when the host keeps one of its own for it. */
+  readonly uid?: string;
+}
+
+export interface HostToolCallOptions {
+  readonly signal?: AbortSignal;
+  /**
+   * The person has just agreed to this exact call: they pressed a button that
+   * said what it does. An unset permission counts as given, for this call
+   * only. A denied one still refuses it.
+   */
+  readonly approved?: boolean;
+  /** Who asked for the call, when that isn't who the agent's actor names. */
+  readonly authority?: ToolCallAuthority;
+  /** Times to run a tool that throws again. The agent's own `maxRetries` when left out; 0 for a call that must happen at most once. */
+  readonly retries?: number;
+}
+
 /** Work that must finish before any turn starts (a request or an event wake). */
 export type TurnPreparer = (signal?: AbortSignal) => void | Promise<void>;
 
@@ -277,6 +311,27 @@ export interface IGloveRunnable {
    */
   addDeferredToolGate?: (gate: DeferredToolGate) => () => void
   /**
+   * Apply a rule to every tool call, whichever tool it is for: the guard is
+   * asked before the call runs and can refuse it. The model is told why, and
+   * `tool_use_refused` reports it with reason `guard`. Returns a function
+   * that takes the rule away.
+   */
+  addToolCallGuard?: (guard: ToolCallGuard) => () => void
+  /**
+   * What the guards say about a call: a refusal, or undefined to run it. For
+   * runtimes that run the agent's tools themselves (a REPL that offers them
+   * as functions, a realtime session).
+   */
+  guardToolCall?: (call: GuardedToolCall) => Promise<ToolCallGuardRefusal | undefined>
+  /**
+   * Run one of the agent's tools as the host, outside the loop: for a button
+   * that carries a call out. It passes every check a call of the model's does
+   * (access, guards, permission, input, redaction) and is reported to the
+   * subscribers. The result is returned, and saved nowhere. It doesn't wait
+   * for a running turn.
+   */
+  runToolCall?: (call: HostToolCall, options?: HostToolCallOptions) => Promise<ToolResultData>
+  /**
    * Deliver an event to the subscribers added with `addSubscriber`. For
    * runtimes that run the agent outside `processRequest` (a realtime session
    * executing tools and transcribing speech), so modules and UIs listening on
@@ -293,6 +348,13 @@ export interface IGloveRunnable {
   holdTurns: (options?: TurnHoldOptions) => Promise<TurnHold>
   /** Supply context for the model; `options.delivery` decides when and how. Returns an unregister function. */
   addContextProvider: (provider: RuntimeContextProvider, options?: RuntimeContextOptions) => () => void
+  /**
+   * Read each of the agent's replies ahead of every subscriber, to take out
+   * what isn't for reading. Readers run in the order they were added, each on
+   * the text the ones before it left. Returns an unregister function; a reply
+   * that has begun is read to its end. See {@link ReplyReader}.
+   */
+  addReplyReader?: (reader: ReplyReader) => () => void
   /**
    * Resolve current snapshots without saving anything, for external runtimes
    * such as realtime voice. Pass `delivery` to read only those providers.
@@ -380,6 +442,10 @@ export interface IGloveRunnable {
 
 export interface IGloveBuilder {
   addTurnPreparer: (prepare: TurnPreparer) => () => void,
+  /** Apply a rule to every tool call. See {@link IGloveRunnable.addToolCallGuard}. */
+  addToolCallGuard: (guard: ToolCallGuard) => () => void,
+  /** Read each reply ahead of every subscriber. See {@link IGloveRunnable.addReplyReader}. */
+  addReplyReader: (reader: ReplyReader) => () => void,
   addContextProvider: (provider: RuntimeContextProvider, options?: RuntimeContextOptions) => () => void,
   fold: <I>(args: GloveFoldArgs<I>) => IGloveBuilder,
   replaceTools: (
@@ -566,6 +632,10 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   private contextProviders = new Map<RuntimeContextProvider, RegisteredContextProvider>()
   private turnPreparers = new Set<TurnPreparer>()
   private deferredToolGates = new Set<DeferredToolGate>()
+  /** Shared with the executor, so a guard added before or after build applies either way. */
+  private toolCallGuards = new Set<ToolCallGuard>()
+  /** Shared with the prompt machine, for the same reason. */
+  private replyReaders = new Set<ReplyReader>()
   private toolFilters: Array<ToolFilter> = []
   private turnHolds = new Set<(event: AgentEvent) => void>()
   private compactionConfig: CompactionConfigSource
@@ -622,6 +692,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     this.givenActor = config.actor
     this.givenRecordOwners = config.recordOwners
     this.executor = new Executor(config.maxRetries, this.store, config.toolCallIds, config.actor, config.recordOwners)
+    this.executor.guards = this.toolCallGuards
     this.registerTaskTool()
     this.registerInboxTool()
 
@@ -633,6 +704,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
 
   private createPromptMachine(model: ModelSource, systemPrompt: string, enableToolResultSummary?: boolean): PromptMachine {
     const machine = new PromptMachine(model, this.context, systemPrompt, enableToolResultSummary, this.givenToolCallIds)
+    machine.replyReaders = this.replyReaders
     machine.modelRetries = this.modelRetries.retries
     machine.modelRetryDelayMs = this.modelRetries.delayMs
     return machine
@@ -681,6 +753,41 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
   addDeferredToolGate(gate: DeferredToolGate): () => void {
     this.deferredToolGates.add(gate)
     return () => { this.deferredToolGates.delete(gate) }
+  }
+
+  addToolCallGuard(guard: ToolCallGuard): () => void {
+    this.toolCallGuards.add(guard)
+    return () => { this.toolCallGuards.delete(guard) }
+  }
+
+  guardToolCall(call: GuardedToolCall): Promise<ToolCallGuardRefusal | undefined> {
+    return guardRefusal(this.toolCallGuards, call)
+  }
+
+  addReplyReader(reader: ReplyReader): () => void {
+    this.replyReaders.add(reader)
+    return () => { this.replyReaders.delete(reader) }
+  }
+
+  async runToolCall(call: HostToolCall, options: HostToolCallOptions = {}): Promise<ToolResultData> {
+    // An executor of its own: the loop's queue may be in use.
+    const executor = new Executor(options.retries ?? this.executor.MAX_RETRIES, this.store, this.givenToolCallIds, this.givenActor, this.givenRecordOwners)
+    executor.tools = this.executor.tools
+    executor.subscribers = this.executor.subscribers
+    executor.guards = this.toolCallGuards
+    const { authority } = options
+    if (authority) {
+      executor.actor = async (seed) => ({
+        ...(await resolveToolCallActor(this.givenActor, seed) ?? { instanceId: this.store.identifier }),
+        authority,
+      })
+    }
+    const queued: ToolCall = { tool_name: call.name, input_args: call.input }
+    queued.uid = call.uid ?? await issueToolCallUid(executor.toolCallIds, queued)
+    if (options.approved) executor.approved = new Set([queued.uid])
+    executor.addToolCallToStack(queued)
+    const [answered] = await executor.executeToolStack(this.handOver, options.signal)
+    return answered!.result
   }
 
   async prepareTurn(signal?: AbortSignal): Promise<void> {
@@ -1282,6 +1389,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       this.context = new Context(this.store)
       this.promptMachine = this.createPromptMachine(model, systemPrompt, enableToolResultSummary)
       this.executor = new Executor(maxRetries, this.store, this.givenToolCallIds, this.givenActor, this.givenRecordOwners)
+      this.executor.guards = this.toolCallGuards
       this.registerTaskTool()
       this.registerInboxTool()
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { defaultEventFormatter } from "glove-core";
 import type { AgentEvent, EventFormatter, EventQueueAdapter, GloveFoldArgs } from "glove-core";
 import { z } from "zod";
+import { chainLink, type FoundryCause } from "./chain.js";
 import { renderMeshMessage, type FoundryMeshMessage } from "./mesh.js";
 
 /** @internal Directory the runtime uses to hand deliveries to runs that are listening. */
@@ -69,6 +70,8 @@ export interface FoundryDelegation {
   readonly pendingReplies?: ReadonlyArray<string>;
   readonly pendingReplyIds?: ReadonlyArray<string>;
   readonly updateId?: string;
+  /** What led to its newest step, for handing that over again. */
+  readonly cause?: FoundryCause;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -121,12 +124,30 @@ export interface FoundryTransmissionDelivery {
   readonly message: string;
 }
 
+/**
+ * What people did on a terminal, for the conversation it was opened in.
+ * `answered`: it has its answer. `raised`: they did something that isn't an
+ * answer. `call`: a button was pressed whose call only this agent can make,
+ * while other tabs still wait, so there is nothing to tell yet.
+ */
+export interface FoundryTerminalDelivery {
+  readonly kind: "terminal";
+  readonly deliveryId: string;
+  readonly terminalId: string;
+  readonly about: "answered" | "raised" | "call";
+  /** What the agent is told, as it stood when this was sent. */
+  readonly note: string;
+  /** Who did it, when it was one person and the application knows them. */
+  readonly by?: { readonly id?: string; readonly name?: string };
+}
+
 export type FoundryConversationDelivery = (
   | FoundryDelegationUpdate
   | FoundryDelegationReply
   | FoundryTransmissionDelivery
   | { readonly kind: "agent-message"; readonly pendingId: string; readonly message: string }
-  | FoundryMeshDelivery) & {
+  | FoundryTerminalDelivery
+  | FoundryMeshDelivery) & FoundryCause & {
     readonly deliveryId?: string;
     readonly request?: import("./primitives.js").FoundryRequest;
     /** Durable journal identity; the filesystem mailbox is only a live transport. */
@@ -143,6 +164,10 @@ export interface FoundryMeshDelivery {
   readonly message: FoundryMeshMessage;
   /** The agent on the other side, for a person's message that reaches the starter. */
   readonly peer?: string;
+}
+
+export function isTerminalDelivery(delivery: FoundryConversationDelivery): delivery is FoundryConversationDelivery & FoundryTerminalDelivery {
+  return delivery.kind === "terminal";
 }
 
 export function isMeshDelivery(delivery: FoundryConversationDelivery): delivery is FoundryConversationDelivery & FoundryMeshDelivery {
@@ -206,8 +231,8 @@ export function delegationFromContext(
 }
 
 /** The update a delegation record still owes its delegating conversation, if any. */
-export function undeliveredUpdate(delegation: FoundryDelegation): FoundryDelegationUpdate | undefined {
-  const base = { deliveryId: delegation.updateId, delegationId: delegation.id, agent: delegation.to, task: delegation.task };
+export function undeliveredUpdate(delegation: FoundryDelegation): (FoundryDelegationUpdate & FoundryCause) | undefined {
+  const base = { deliveryId: delegation.updateId, delegationId: delegation.id, agent: delegation.to, task: delegation.task, ...delegation.cause };
   if (delegation.undelivered === "result") return { kind: "result", ...base, result: delegation.result ?? "" };
   if (delegation.undelivered === "question") return { kind: "question", ...base, question: delegation.question ?? "" };
   if (delegation.undelivered === "failed") return { kind: "failed", ...base, error: delegation.error ?? "" };
@@ -242,10 +267,33 @@ export function renderDelegatedTask(input: {
   ].join("\n");
 }
 
+/**
+ * What led to a delivery. An event that the application raised, and what a
+ * person wrote into a thread between agents, say nothing of it: they come from
+ * outside, and so does whatever they start. A read receipt has no words in it,
+ * so nothing comes with it.
+ */
+export function causeOfDelivery(delivery: FoundryConversationDelivery): FoundryCause {
+  if (delivery.kind === "mesh" && delivery.message.kind === "ack") return {};
+  const { chain, outside } = delivery;
+  const link = chain?.length ? undefined : arrivalOf(delivery);
+  return { ...(link ? { chain: [link] } : chain?.length ? { chain } : {}), ...(outside ? { outside } : {}) };
+}
+
+/** The link of something that came from outside, by what brought it. */
+function arrivalOf(delivery: FoundryConversationDelivery): string | undefined {
+  if (delivery.kind === "transmission") return chainLink.event(delivery.routeId, delivery.eventId);
+  if (delivery.kind === "mesh") return chainLink.event("mesh", delivery.message.id);
+  if (delivery.kind !== "agent-message") return undefined;
+  const event = delivery.durable?.event;
+  return event ? chainLink.event(event.source, event.id) : chainLink.event("message", delivery.pendingId);
+}
+
 /** How a delivery reads when it arrives as a message. */
 export function renderDelivery(delivery: FoundryConversationDelivery): string {
   if (delivery.kind === "transmission" || delivery.kind === "agent-message") return delivery.message;
   if (delivery.kind === "mesh") return renderMeshMessage(delivery.message, delivery.side, delivery.peer);
+  if (delivery.kind === "terminal") return delivery.note;
   if (delivery.kind === "reply") {
     return [
       `<delegation-reply id="${escapeAttribute(delivery.delegationId)}" from="${escapeAttribute(delivery.from)}">`,
@@ -505,8 +553,12 @@ export async function writeMailboxDelivery(
   await rename(temporary, join(target, name));
 }
 
-const DELIVERY_SCHEMA = z.intersection(z.object({ request: z.custom<import("./primitives.js").FoundryRequest>().optional(), deliveryId: z.string().optional(), durable: z.object({ id: z.string(), event: z.custom<AgentEvent>(), policy: z.custom<import("./event-delivery.js").FoundryEventPolicy>() }).optional() }), z.union([
+const DELIVERY_SCHEMA = z.intersection(z.object({ chain: z.array(z.string()).optional(), outside: z.literal(true).optional(), request: z.custom<import("./primitives.js").FoundryRequest>().optional(), deliveryId: z.string().optional(), durable: z.object({ id: z.string(), event: z.custom<AgentEvent>(), policy: z.custom<import("./event-delivery.js").FoundryEventPolicy>() }).optional() }), z.union([
   z.object({ kind: z.literal("agent-message"), pendingId: z.string(), message: z.string() }),
+  z.object({
+    kind: z.literal("terminal"), deliveryId: z.string(), terminalId: z.string(), about: z.enum(["answered", "raised", "call"]), note: z.string(),
+    by: z.object({ id: z.string().optional(), name: z.string().optional() }).optional(),
+  }),
   z.object({
     kind: z.literal("mesh"),
     side: z.enum(["recipient", "starter"]),
@@ -704,6 +756,8 @@ export function openRunMailbox(options: {
   readonly conversationId: string;
   readonly report: (state: "on" | "off") => Promise<void> | void;
   readonly sink: RunMailboxSink;
+  /** What is about to become part of the run, before anything in it hears of it. */
+  readonly joined?: (deliveries: ReadonlyArray<FoundryConversationDelivery>) => void;
   readonly consumed?: (deliveries: ReadonlyArray<FoundryConversationDelivery>) => void;
   readonly pollMs?: number;
 }): RunMailbox {
@@ -754,6 +808,7 @@ export function openRunMailbox(options: {
           else rest.push(delivery);
         }
       }
+      options.joined?.([...replies.values(), ...meshAnswers.values(), updates, heardMesh].flat());
       for (const [delegationId, batch] of replies) {
         waiters.get(delegationId)?.({ ...batch[0]!, message: batch.map((reply) => reply.message).join("\n\n") });
       }
@@ -814,6 +869,7 @@ export function openRunMailbox(options: {
         .reclaim((delivery) => delivery.kind === "mesh" && delivery.message.kind !== "ack")
         .then(async (taken) => {
           const messages = taken.flatMap((delivery) => (delivery.kind === "mesh" ? [delivery.message] : []));
+          options.joined?.(taken);
           if (messages.length > 0) await handler(messages);
           options.consumed?.(taken);
         });
@@ -828,6 +884,7 @@ export function openRunMailbox(options: {
       const waiting = options.sink
         .reclaim(isDelegationUpdate)
         .then(async (updates) => {
+          options.joined?.(updates);
           if (updates.length > 0) await handler(updates as FoundryDelegationUpdate[]);
           options.consumed?.(updates);
         });
@@ -873,8 +930,18 @@ export function openRunMailbox(options: {
 const DELIVERY_KEY = "foundry_delivery";
 
 export function deliveryEvent(delivery: FoundryConversationDelivery): AgentEvent {
-  if (delivery.durable) return { ...delivery.durable.event, metadata: { ...delivery.durable.event.metadata, [DELIVERY_KEY]: delivery } };
+  if (delivery.durable) {
+    return {
+      ...delivery.durable.event,
+      // The run that takes an answer brings its note up to date: it may have made the button's call since.
+      ...(delivery.kind === "terminal" ? { content: delivery.note } : {}),
+      metadata: { ...delivery.durable.event.metadata, [DELIVERY_KEY]: delivery },
+    };
+  }
   if (delivery.kind === "agent-message") return { id: `agent-message:${delivery.pendingId}`, source: "foundry:agent", kind: "agent-message", content: delivery.message, metadata: { [DELIVERY_KEY]: delivery } };
+  if (delivery.kind === "terminal") {
+    return { id: delivery.deliveryId, source: "foundry:terminal", kind: `terminal.${delivery.about}`, content: delivery.note, metadata: { [DELIVERY_KEY]: delivery } };
+  }
   if (delivery.kind === "mesh") {
     return {
       id: `mesh:${delivery.message.id}`,
@@ -907,8 +974,30 @@ export function deliveryOf(event: AgentEvent): FoundryConversationDelivery | und
   return event.metadata?.[DELIVERY_KEY] as FoundryConversationDelivery | undefined;
 }
 
-/** Deliveries read exactly as they do when they start a run; other events keep Glove's format. */
-export const formatRunEvents: EventFormatter = defaultEventFormatter;
+/** Whether the person the agent works for said this: on a terminal, or in a message they sent by a route. */
+function isOwnersWord(event: AgentEvent): boolean {
+  const delivery = deliveryOf(event);
+  if (delivery?.kind === "terminal") return delivery.about === "answered" && !delivery.outside;
+  return delivery?.kind === "transmission" && delivery.chain?.includes(chainLink.owner(delivery.routeId, delivery.eventId)) === true;
+}
+
+/**
+ * How a run reads its events: as Glove has it, which marks them as information
+ * from somewhere else. What the person the agent works for said is their word,
+ * as if they had written it to the agent, so it stands by itself.
+ */
+export const formatRunEvents: EventFormatter = (events, phase) => {
+  const theirs = events.filter(isOwnersWord);
+  if (!theirs.length) return defaultEventFormatter(events, phase);
+  const words = theirs.map((event) => event.content).join("\n\n");
+  if (theirs.length === events.length) return { sender: "user", framework_context: "event", text: words };
+  const others = defaultEventFormatter(events.filter((event) => !theirs.includes(event)), phase);
+  return {
+    ...others,
+    text: `${words}\n\n${others.text}`,
+    ...(others.content ? { content: [{ type: "text", text: words }, ...others.content] } : {}),
+  };
+};
 
 /** The run's event queue, which can hand back the deliveries it still holds. */
 export interface RunEventPreparation {

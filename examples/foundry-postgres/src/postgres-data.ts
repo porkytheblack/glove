@@ -1,7 +1,7 @@
 /**
  * Foundry runtime data in PostgreSQL: a complete FoundryDataAdapter,
  * including the optional methods that make the event journal, approvals,
- * schedule occurrences and event delivery receipts durable.
+ * terminals, schedule occurrences and event delivery receipts durable.
  *
  * Every Foundry process builds its own adapter (and pool) from configuration
  * in foundry.application.ts: the controller, and each run's child process.
@@ -15,6 +15,7 @@ import {
   createAgentInstance,
   reconstructAgentInstance,
   reconstructPlaybookSubscription,
+  terminalHasWork,
   type AgentInstance,
   type Conversation,
   type EnvironmentValue,
@@ -33,6 +34,8 @@ import {
   type PlaybookSubscription,
   type ProvisionAgentOptions,
   type SharedInboxItem,
+  type StoredTerminal,
+  type TerminalFilter,
   type WorkspaceEntry,
 } from "glove-foundry";
 
@@ -141,7 +144,7 @@ export class PostgresFoundryDataAdapter implements FoundryDataAdapter {
         const agent = (await client.query<{ doc: AgentInstance }>("select doc from foundry_agents where id = $1 for update", [agentId])).rows[0]?.doc;
         if (!agent?.durableSubagent || agent.durableSubagent.status !== "archived") throw new Error("Only archived durable workers can be purged.");
         const conversations = (await client.query<{ id: string }>("select id from foundry_conversations where agent_id = $1", [agentId])).rows.map((row) => row.id);
-        for (const table of ["foundry_events", "foundry_pending_inbound", "foundry_approvals", "foundry_activations", "foundry_occurrences", "foundry_event_receipts", "foundry_vfs_snapshots"]) {
+        for (const table of ["foundry_events", "foundry_pending_inbound", "foundry_approvals", "foundry_terminals", "foundry_activations", "foundry_occurrences", "foundry_event_receipts", "foundry_vfs_snapshots"]) {
           await client.query(`delete from ${table} where agent_id = $1`, [agentId]);
         }
         for (const table of ["foundry_inbox", "foundry_tasks"]) {
@@ -282,6 +285,40 @@ export class PostgresFoundryDataAdapter implements FoundryDataAdapter {
 
   listApprovals() {
     return run(() => this.rows<FoundryApproval>("select doc from foundry_approvals order by id"));
+  }
+
+  // ── Terminals ─────────────────────────────────────────────────────────────
+
+  claimTerminal(terminal: StoredTerminal) {
+    return run(async () => {
+      const result = await this.pool.query(
+        `insert into foundry_terminals (id, agent_id, status, work, revision, doc) values ($1, $2, $3, $4, $5, $6)
+         on conflict (id) do nothing`,
+        [terminal.id, terminal.agent, terminal.status, terminalHasWork(terminal), terminal.revision, doc(terminal)]);
+      return (result.rowCount ?? 0) > 0;
+    });
+  }
+
+  getTerminal(id: string) {
+    return run(() => this.one<StoredTerminal>("select doc from foundry_terminals where id = $1", [id]));
+  }
+
+  listTerminals(filter: TerminalFilter = {}) {
+    return run(() => this.rows<StoredTerminal>(
+      `select doc from foundry_terminals
+       where ($1::text is null or agent_id = $1) and ($2::text is null or status = $2) and ($3::boolean is null or work = $3)
+       order by id`,
+      [filter.agent ?? null, filter.status ?? null, filter.work ?? null]));
+  }
+
+  /** Only while the stored one is still at `revision`: of two people who press at once, one is first. */
+  replaceTerminal(terminal: StoredTerminal, revision: number) {
+    return run(async () => {
+      const result = await this.pool.query(
+        "update foundry_terminals set status = $2, work = $3, revision = $4, doc = $5 where id = $1 and revision = $6",
+        [terminal.id, terminal.status, terminalHasWork(terminal), terminal.revision, doc(terminal), revision]);
+      return (result.rowCount ?? 0) > 0;
+    });
   }
 
   // ── Activations and schedule occurrences ──────────────────────────────────

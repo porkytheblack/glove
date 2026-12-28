@@ -762,7 +762,7 @@ export class OpenAICompatAdapter implements ModelAdapter {
         if (reasoningDelta) {
           reasoningText += reasoningDelta;
           if (this.reasoning.includeInText) {
-            notify("text_delta", { text: reasoningDelta });
+            notify("text_delta", { text: reasoningDelta, reasoning: true });
           }
         }
       }

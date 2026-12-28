@@ -44,7 +44,6 @@ agent.defineSubAgent({
     return new Glove({
       store,
       model: createAdapter({ provider: "anthropic", model: "claude-haiku-4-5" }),
-      displayManager: new DisplayManager(),
       systemPrompt:
         "You review release notes. Every line must match a merged pull request. " +
         "Reply with the problems you found, or 'OK'.",

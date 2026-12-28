@@ -40,6 +40,10 @@
       "types": "./dist/station.d.ts",
       "import": "./dist/station.js"
     },
+    "./terminals": {
+      "types": "./dist/terminal-handler.d.ts",
+      "import": "./dist/terminal-handler.js"
+    },
     "./voice": {
       "types": "./dist/voice.d.ts",
       "import": "./dist/voice.js"
@@ -72,6 +76,7 @@
   "dependencies": {
     "@clack/prompts": "^1.8.0",
     "effect": "^3.22.1",
+    "glove-caches": "workspace:*",
     "glove-core": "workspace:*",
     "glove-facts": "workspace:*",
     "glove-js": "workspace:*",
@@ -80,6 +85,7 @@
     "glove-memory": "workspace:*",
     "glove-mesh": "workspace:*",
     "glove-python": "workspace:*",
+    "glove-terminals": "workspace:*",
     "glove-voice-s2s": "workspace:*",
     "glove-working-environment": "workspace:*",
     "station-env": "^3.0.0",

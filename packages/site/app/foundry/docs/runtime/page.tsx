@@ -126,7 +126,7 @@ const summary = await foundry.agent("support").request({
 });
 await summary.wait();`} />
       <p>
-        For everyday chat, prefer <code>send(agentId, conversationId, message, {"{ payload?, context? }"})</code>:
+        For everyday chat, prefer <code>send(agentId, conversationId, message, {"{ payload?, context?, sender? }"})</code>:
         it looks up the definition and workspace for you and accepts multimodal content parts.
       </p>
 
@@ -172,11 +172,11 @@ await summary.wait();`} />
           <tr><td><code>updateConversation(agentId, conversationId, {"{ title?, context? }"})</code></td><td><code>Conversation</code></td><td><code>PATCH /api/conversations/:id</code></td></tr>
           <tr><td><code>conversationTranscript(agentId, conversationId, {"{ offset?, limit? }"})</code></td><td><code>FoundryConversationTranscript</code></td><td><code>GET /api/conversations/:id/messages</code></td></tr>
           <tr><td colSpan={3}><strong>Runs</strong></td></tr>
-          <tr><td><code>send(agentId, conversationId, message, {"{ payload?, context? }"})</code></td><td><code>FoundryRunHandle</code></td><td><code>POST /api/conversations/:id/messages</code></td></tr>
+          <tr><td><code>send(agentId, conversationId, message, {"{ payload?, context?, sender? }"})</code></td><td><code>FoundryRunHandle</code></td><td><code>POST /api/conversations/:id/messages</code>. <Link href="/foundry/docs/approvals#who-wrote"><code>sender</code></Link>: who wrote it</td></tr>
           <tr><td><code>getRun(runId)</code></td><td><code>FoundryRun</code></td><td><code>GET /api/runs/:id</code></td></tr>
           <tr><td><code>runs(route?)</code></td><td><code>FoundryRun[]</code></td><td><code>GET /api/runs?agent=</code></td></tr>
           <tr><td><code>cancelRun(runId)</code></td><td><code>boolean</code></td><td><code>POST /api/runs/:id/cancel</code></td></tr>
-          <tr><td><code>steerRun(runId, message)</code></td><td><code>FoundrySteerResult</code> (plain run record, not a handle)</td><td><code>POST /api/runs/:id/steer</code></td></tr>
+          <tr><td><code>steerRun(runId, message, {"{ sender? }"})</code></td><td><code>FoundrySteerResult</code> (plain run record, not a handle)</td><td><code>POST /api/runs/:id/steer</code></td></tr>
           <tr><td><code>getEvents({"{ runId?, agent?, after?, category? }"})</code></td><td><code>FoundryEvent[]</code></td><td><code>GET /api/events</code></td></tr>
           <tr><td><code>emitEvent(target, event, policy?)</code></td><td><code>AgentMessageReceipt</code> (durable acceptance)</td><td><code>POST /api/events</code></td></tr>
           <tr><td colSpan={3}><strong>Approvals</strong></td></tr>
@@ -191,6 +191,9 @@ await summary.wait();`} />
           <tr><td><code>meshHumanMessage(threadId, {"{ authorId, name?, text, id? }"})</code></td><td><code>FoundryMeshMessage</code></td><td><code>POST /api/threads/:id/messages</code></td></tr>
           <tr><td><code>meshTakeOver(threadId, {"{ by, agentId? }"})</code></td><td><code>FoundryMeshThread</code></td><td><code>POST /api/threads/:id/take-over</code></td></tr>
           <tr><td><code>releaseMeshMessage(threadId, messageId, &quot;deliver&quot; | &quot;discard&quot;)</code></td><td><code>FoundryMeshThread</code></td><td><code>POST /api/threads/:id/held/:messageId</code></td></tr>
+          <tr><td colSpan={3}><strong>Terminals &amp; caches</strong></td></tr>
+          <tr><td><code>terminals.list(filter?)</code>, <code>.get(id)</code>, <code>.find(token)</code>, <code>.close(id)</code>, <code>.withdraw(id)</code>, <code>.read</code>, <code>.act</code>, <code>.watch</code></td><td><code>FoundryTerminal</code>, with <code>url</code> and <code>ownerId</code></td><td><code>/api/terminals</code>. See <Link href="/foundry/docs/terminals#api">Terminals &amp; caches</Link>.</td></tr>
+          <tr><td><code>caches.list(agentId)</code>, <code>.definition</code>, <code>.define</code>, <code>.query</code>, <code>.write</code>, <code>.remove</code></td><td>Designs, records, and what was changed or refused</td><td><code>/api/caches/:agentId</code></td></tr>
           <tr><td colSpan={3}><strong>Workspace data</strong></td></tr>
           <tr><td><code>workspaceEntries(workspaceId)</code> / <code>putWorkspaceEntry(workspaceId, key, value)</code></td><td><code>WorkspaceEntry[]</code> / <code>WorkspaceEntry</code></td><td><code>GET</code> / <code>PUT /api/workspaces/:id/entries</code></td></tr>
           <tr><td><code>sharedInbox(workspaceId)</code> / <code>postSharedInbox(workspaceId, {"{ topic, payload?, agentId?, conversationId? }"})</code></td><td><code>SharedInboxItem[]</code> / <code>SharedInboxItem</code></td><td><code>GET</code> / <code>POST /api/workspaces/:id/inbox</code></td></tr>
@@ -268,13 +271,13 @@ await summary.wait();`} />
           <tr><td><code>POST /api/conversations</code></td><td><code>agentId</code>, <code>id?</code>, <code>workspaceId?</code>, <code>title?</code>, <code>context?</code></td><td><code>201</code> <code>Conversation</code></td></tr>
           <tr><td><code>PATCH /api/conversations/:id</code></td><td><code>agentId</code>, <code>title?</code> (1–120 chars), <code>context?</code></td><td><code>Conversation</code></td></tr>
           <tr><td><code>GET /api/conversations/:id/messages</code></td><td><code>?agent=</code> (required), <code>offset</code>, <code>limit</code> (1–500, default 100 = latest page)</td><td><code>FoundryConversationTranscript</code></td></tr>
-          <tr><td><code>POST /api/conversations/:id/messages</code></td><td><code>agentId</code>, <code>message</code>, <code>payload?</code>, <code>context?</code></td><td><code>202</code> <code>FoundryRun</code></td></tr>
+          <tr><td><code>POST /api/conversations/:id/messages</code></td><td><code>agentId</code>, <code>message</code>, <code>payload?</code>, <code>context?</code>, <code>sender?</code></td><td><code>202</code> <code>FoundryRun</code></td></tr>
           <tr><td><code>POST /api/agents/:route/runs</code></td><td><code>FoundryRequest</code> (string <code>message</code>)</td><td><code>202</code> <code>FoundryRun</code></td></tr>
           <tr><td><code>GET /api/runs</code></td><td><code>?agent=</code> (definition route)</td><td><code>FoundryRun[]</code></td></tr>
           <tr><td><code>GET /api/runs/:id</code></td><td>—</td><td><code>FoundryRun</code> or <code>404</code></td></tr>
           <tr><td><code>GET /api/runs/:id/events</code></td><td>—</td><td>Up to 5 000 events of that run.</td></tr>
           <tr><td><code>POST /api/runs/:id/cancel</code></td><td>—</td><td><code>{"{ cancelled: boolean }"}</code></td></tr>
-          <tr><td><code>POST /api/runs/:id/steer</code></td><td><code>message</code> (or <code>input</code> / <code>guidance</code>)</td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code></td></tr>
+          <tr><td><code>POST /api/runs/:id/steer</code></td><td><code>message</code> (or <code>input</code> / <code>guidance</code>), <code>sender?</code></td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code></td></tr>
           <tr><td><code>POST /api/events</code></td><td><code>target: {"{ agentId, conversationId }"}</code> (required; the conversation must belong to the agent), <code>event</code> (an <code>AgentEvent</code>), <code>policy?</code>: <code>{"{ whenIdle?, deferTimeoutMs? }"}</code></td><td><code>202</code> <code>AgentMessageReceipt</code>. Durable acceptance into the event journal, not completion.</td></tr>
           <tr><td><code>GET /api/events</code></td><td><code>runId</code>, <code>agent</code>, <code>category</code>, <code>after</code>, <code>limit</code></td><td>JSON array, or SSE with <code>Accept: text/event-stream</code></td></tr>
           <tr><td colSpan={3}><strong>Approvals</strong></td></tr>
@@ -291,6 +294,8 @@ await summary.wait();`} />
           <tr><td><code>POST /api/threads/:id/messages</code></td><td><code>authorId</code>, <code>text</code>, <code>name?</code>, <code>id?</code></td><td><code>201</code> with the person&apos;s <code>FoundryMeshMessage</code></td></tr>
           <tr><td><code>POST /api/threads/:id/take-over</code></td><td><code>by</code>, <code>agentId?</code></td><td><code>FoundryMeshThread</code>; <code>400</code> for an agent not in the thread</td></tr>
           <tr><td><code>POST /api/threads/:id/held/:messageId</code></td><td><code>decision</code>: <code>&quot;deliver&quot;</code> | <code>&quot;discard&quot;</code></td><td><code>FoundryMeshThread</code>; <code>404</code> when nothing is held under that id, <code>409</code> for a draft (decide its approval)</td></tr>
+          <tr><td colSpan={3}><strong>Terminals &amp; caches</strong></td></tr>
+          <tr><td><code>/api/terminals…</code>, <code>/api/caches/:agentId…</code></td><td colSpan={2}>Listed in <Link href="/foundry/docs/terminals#api">Terminals &amp; caches</Link>. <code>400</code> with what to add when the application has none.</td></tr>
           <tr><td colSpan={3}><strong>Workspaces</strong></td></tr>
           <tr><td><code>GET</code> / <code>PUT /api/workspaces/:id/entries</code></td><td>PUT: <code>key</code>, <code>value</code></td><td>entries / <code>WorkspaceEntry</code></td></tr>
           <tr><td><code>GET</code> / <code>POST /api/workspaces/:id/inbox</code></td><td>POST: <code>topic</code>, <code>payload?</code>, <code>agentId?</code>, <code>conversationId?</code></td><td>items / <code>201</code> item (<code>pending</code>)</td></tr>
@@ -367,7 +372,7 @@ data: {"id":"…","sequence":412,"timestamp":"…","type":"agent.text_delta","ca
           <tr><td><code>GET /v1/runs/:id</code></td><td><code>FoundryRun</code> or <code>404</code></td></tr>
           <tr><td><code>GET /v1/runs/:id/events</code></td><td>JSON array, or SSE with <code>Accept: text/event-stream</code> (closes when the run ends); <code>after</code> and <code>category</code> filters apply</td></tr>
           <tr><td><code>POST /v1/runs/:id/stop</code></td><td><code>{"{ id, stopped: boolean }"}</code></td></tr>
-          <tr><td><code>POST /v1/runs/:id/steer</code></td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code>; body <code>input</code>, <code>message</code> or <code>guidance</code></td></tr>
+          <tr><td><code>POST /v1/runs/:id/steer</code></td><td><code>202</code> <code>{"{ fromRunId, interrupted, run }"}</code>; body <code>input</code>, <code>message</code> or <code>guidance</code>, and <code>sender</code></td></tr>
           <tr><td><code>GET /v1/approvals</code>, <code>POST /v1/approvals/:id</code></td><td>Same as the <code>/api/approvals</code> pair</td></tr>
           <tr><td><code>POST /v1/agent-instances/:id/children</code>, <code>PUT …/child-access</code>, <code>GET …/reports</code>, <code>GET /v1/ledger</code></td><td>Same as the <code>/api</code> routes for child instances, reports and the ledger</td></tr>
           <tr><td><code>GET /v1/capabilities</code></td><td>Which protocols and controls this server supports</td></tr>
@@ -381,6 +386,7 @@ data: {"id":"…","sequence":412,"timestamp":"…","type":"agent.text_delta","ca
           <tr><td><code>conversation_id</code></td><td>Conversation key. A key starting with <code>control-</code> (under 128 chars) is used verbatim; any other key maps to a stable <code>control-&lt;hash&gt;</code> id per instance; no key starts a new conversation.</td></tr>
           <tr><td><code>user</code></td><td>Fallback conversation key when <code>conversation_id</code> is absent.</td></tr>
           <tr><td><code>context</code></td><td>Object merged into <code>request.context</code>, plus <code>protocol: &quot;foundry-control&quot;</code>.</td></tr>
+          <tr><td><code>sender</code></td><td><Link href="/foundry/docs/approvals#who-wrote">Who wrote it</Link>, when that isn&apos;t the person the agent works for.</td></tr>
         </tbody>
       </table>
       <p>
@@ -412,7 +418,8 @@ curl -s -X POST http://127.0.0.1:4141/v1/runs/RUN_ID/stop`} />
       "create": true, "status": true, "events": true, "stop": true, "steer": true,
       "steeringMode": "interrupt-and-restart"
     },
-    "approvals": { "list": true, "resolve": true, "default": "deny" }
+    "approvals": { "list": true, "resolve": true, "default": "deny" },
+    "terminals": true, "caches": true
   },
   "runtime": { "ok": true, "execution": true, "environment": true, "activations": true, "agents": 1, "capabilities": 3, "surfaces": 0 }
 }`} />
@@ -425,7 +432,8 @@ curl -s -X POST http://127.0.0.1:4141/v1/runs/RUN_ID/stop`} />
           <tr><td><code>message</code></td><td><code>FoundryMessageInput</code>: a string or Glove <code>ContentPart[]</code>.</td></tr>
           <tr><td><code>payload?</code></td><td>Arbitrary JSON for your resolvers and <code>run</code> handler (<code>ctx.request.payload</code>).</td></tr>
           <tr><td><code>context?</code></td><td>Per-run key/values (<code>ctx.request.context</code>). The <code>/v1</code> endpoints add <code>protocol</code>; steered runs carry <code>steeredFromRunId</code> and <code>steeringMode</code>.</td></tr>
-          <tr><td><code>source?</code></td><td><code>{"{ kind: \"direct\" | \"transmission\" | \"activation\" | \"spawn\" | \"background\", … }"}</code>; <code>send</code> sets <code>direct</code>.</td></tr>
+          <tr><td><code>source?</code></td><td><code>{"{ kind, … }"}</code>: <code>direct</code> (what <code>send</code> sets), <code>transmission</code>, <code>activation</code>, <code>spawn</code>, <code>background</code>, <code>delegation</code>, <code>agent-message</code>, <code>mesh</code> or <code>terminal</code>. <code>sender</code> is who wrote it, and <code>outside: true</code> says that it wasn&apos;t the person the agent works for.</td></tr>
+          <tr><td><code>chain?</code></td><td>What led to this run, oldest first. Set by Foundry. See <Link href="/foundry/docs/terminals#chains">Nothing sets itself off again</Link>.</td></tr>
         </tbody>
       </table>
       <table>

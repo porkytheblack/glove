@@ -70,6 +70,7 @@ function fakeContext(data = new MemoryFoundryDataAdapter(), options: { runId?: s
     emit: (event: { type: string; data?: unknown }) => { emitted.push(event); },
     onDelegationUpdate: (handler: typeof deliverUpdates) => { deliverUpdates = handler; return async () => { deliverUpdates = undefined; }; },
     onMeshMessage: () => async () => {},
+    onTerminal: () => async () => {},
     onEvent: (handler: typeof onEvent) => {
       onEvent = handler;
       for (const event of options.events ?? []) deliver(event, true);

@@ -105,7 +105,7 @@ export const parts: Part[] = [
     name: "State",
     question: "What does it remember?",
     answer:
-      "A store holds the conversation, tasks, permissions and inbox. glove-memory, glove-facts, forms and goals hold what the agent learns and what it is trying to get done.",
+      "A store holds the conversation, tasks, permissions and inbox. glove-memory, glove-facts, forms and goals hold what the agent learns and what it is trying to get done, and glove-caches holds the records it keeps.",
   },
   {
     id: "workspace",
@@ -121,7 +121,7 @@ export const parts: Part[] = [
     name: "Surface",
     question: "How do people reach it?",
     answer:
-      "Tools push UI onto a display stack and can wait for the user's answer. React, Next.js, voice pipelines, realtime speech and avatars all read the same stack and the same agent.",
+      "Terminals are screens the agent describes, with a link people can answer days later, and caches keep the records those screens show. React, Next.js, voice pipelines, realtime speech and avatars all read the same agent.",
   },
   {
     id: "team",
@@ -227,7 +227,7 @@ export const primitives: Primitive[] = [
   {
     name: "Agent loop",
     part: "loop",
-    api: "new Glove({ model, store, displayManager, systemPrompt, compaction_config }).build().processRequest(text)",
+    api: "new Glove({ model, store, systemPrompt, compaction_config }).build().processRequest(text)",
     pkg: "glove-core",
     gives: "Model → tool calls → results → model, until it answers. Matched tool call/result pairs, retries, a per-request turn limit.",
     insteadOf: "a while-loop that calls the model, parses tool calls, runs them and appends results",
@@ -269,6 +269,15 @@ export const primitives: Primitive[] = [
     insteadOf: "wrapping the loop to stream text, log tool calls or count tokens",
     href: "/docs/core#subscriber-events",
   },
+  {
+    name: "Reply readers",
+    part: "loop",
+    api: "glove.addReplyReader(reader)",
+    pkg: "glove-core",
+    gives: "Take a part of what the agent writes out of its reply before anyone reads or hears it, also while it streams. History keeps the reply as written.",
+    insteadOf: "a regex over the streamed text in every client",
+    href: "/docs/core#reply-readers",
+  },
 
   // ── Tools ────────────────────────────────────────────────────────────────
   {
@@ -288,6 +297,15 @@ export const primitives: Primitive[] = [
     gives: "Ask before a tool runs, per call or always; decisions are stored per tool and input. In Foundry it becomes an approval record.",
     insteadOf: "confirm-before-delete logic inside each tool",
     href: "/docs/display-stack",
+  },
+  {
+    name: "Tool call guards",
+    part: "tools",
+    api: "glove.addToolCallGuard(({ tool, input }) => ({ message }) | undefined)",
+    pkg: "glove-core",
+    gives: "Your code is asked about every call before the permission check, in text turns, live calls and REPL programs alike, and can refuse it with a message for the model.",
+    insteadOf: "wrapping every tool to look at its input first",
+    href: "/docs/core#tool-call-guards",
   },
   {
     name: "Tools that change at runtime",
@@ -457,6 +475,15 @@ export const primitives: Primitive[] = [
     href: "/docs/memory",
   },
   {
+    name: "Caches",
+    part: "state",
+    api: "mountCaches(glove, { store, agent })",
+    pkg: "glove-caches",
+    gives: "Tables the agent designs itself: checked fields, writes that happen whole or not at all, saved queries, and design changes that lose nothing. They work with no agent running.",
+    insteadOf: "a JSON file the agent rewrites, or a migration for every new kind of record",
+    href: "/docs/caches",
+  },
+  {
     name: "Forms",
     part: "state",
     api: "defineForm(…) · useFormRunner(glove, adapter, { registry, subject })",
@@ -533,11 +560,20 @@ export const primitives: Primitive[] = [
 
   // ── Surface ──────────────────────────────────────────────────────────────
   {
+    name: "Terminals",
+    part: "surface",
+    api: "mountTerminals(glove, { store, link }) · createTerminalHandler({ terminals, access })",
+    pkg: "glove-terminals",
+    gives: "Screens the agent describes as data, with a link that works in your app, a chat app or a browser. One answer counts once and starts a turn of its own, however much later it comes.",
+    insteadOf: "a form page, a token and a callback for everything an agent asks",
+    href: "/docs/terminals",
+  },
+  {
     name: "Display stack",
     part: "surface",
     api: "display.pushAndForget({ renderer, input }) · await display.pushAndWait({ renderer, input })",
     pkg: "glove-core",
-    gives: "Tools render UI mid-conversation; pushAndWait suspends the tool until the person answers.",
+    gives: "Tools render components you wrote mid-conversation; pushAndWait suspends the tool until the person answers. Terminals and caches are its successors.",
     insteadOf: "a side channel from tools to the UI and a pause/resume protocol",
     href: "/docs/display-stack",
   },
@@ -766,6 +802,15 @@ export const primitives: Primitive[] = [
     href: "/foundry/docs/automation#playbooks",
   },
   {
+    name: "Playbooks that write records",
+    part: "arrival",
+    api: "composePlaybook({ …, caches: [{ cache, write: [ … ] }] })",
+    pkg: "glove-foundry",
+    gives: "An event changes records in an agent's cache, and no agent runs unless the playbook says so or the write is refused.",
+    insteadOf: "a whole agent run to mark one invoice as paid",
+    href: "/foundry/docs/terminals#playbooks",
+  },
+  {
     name: "Subscriptions",
     part: "arrival",
     api: "definePlaybookSubscription(…) · runtime.putPlaybookSubscription(…)",
@@ -793,6 +838,15 @@ export const primitives: Primitive[] = [
     gives: "Gated tool calls pause the run on an expiring, fail-closed approval record with the exact input.",
     insteadOf: "an approvals table and a pause/resume flow",
     href: "/foundry/docs/approvals",
+  },
+  {
+    name: "Whose words these are",
+    part: "oversight",
+    api: "defineApplication({ owner, sender })",
+    pkg: "glove-foundry",
+    gives: "The application says whom an agent works for and who wrote to it. What a person allowed for good holds only for work they started themselves.",
+    insteadOf: "taking every message on a channel for the owner's",
+    href: "/foundry/docs/approvals#who-wrote",
   },
   {
     name: "Steering",

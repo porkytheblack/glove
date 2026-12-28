@@ -217,6 +217,15 @@ function describeEvent(event){
     if(status==="aborted")return level("warn",name+" aborted"+time);
     return level("info",name+" returned"+time+": "+tracePreview(data.result&&data.result.data,120));
   }
+  if(type==="tool_use_refused")return level("warn",data.name+" refused ("+data.reason+"): "+tracePreview(data.message,140),"tool");
+  if(type==="terminal_draft")return level("verbose","Terminal being written: "+tracePreview((data.document||{}).title,80),"terminal");
+  if(type==="terminal_opened")return level("info","Terminal opened: "+data.url,"terminal");
+  if(type==="terminal_changed")return level("info","Terminal "+data.id+" is "+data.status+" (revision "+data.revision+")","terminal");
+  if(type==="terminal_dropped"){
+    if(data.reason==="retried")return level("verbose","Terminal taken back: the request is sent again","terminal");
+    return level("warn","Terminal not opened: "+(data.message?tracePreview(data.message,200):"the reply ended before the terminal did"),"terminal");
+  }
+  if(type==="foundry.builtin.refused")return level("warn","Refused: "+tracePreview(data.error,140),"tool");
   if(type==="token_consumption")return level("verbose","Tokens: "+tracePreview(data.consumption,120));
   if(type==="runtime_context")return level("verbose","Runtime context: "+(data.messages||[]).map(m=>tracePreview(m.text,60)).join(" | "));
   if(type==="compaction_start")return level("info","Compacting the conversation at "+data.current_token_consumption+" tokens");

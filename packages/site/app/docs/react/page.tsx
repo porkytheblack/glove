@@ -323,6 +323,7 @@ function Chat() {
           {entry.kind === "user" && <p>{entry.text}</p>}
           {entry.kind === "agent_text" && <p>{entry.text}</p>}
           {entry.kind === "tool" && <p>Tool: {entry.name}</p>}
+          {entry.kind === "terminal" && entry.url && <a href={entry.url}>Open</a>}
         </div>
       ))}
       {streamingText && <p>{streamingText}</p>}
@@ -997,7 +998,8 @@ const askPreference = defineTool({
         code={`type TimelineEntry =
   | { kind: "user"; text: string; images?: string[] }
   | { kind: "agent_text"; text: string }
-  | { kind: "tool"; id: string; uid?: string; name: string; input: unknown; status: "running" | "success" | "error" | "aborted"; output?: string; renderData?: unknown };`}
+  | { kind: "tool"; id: string; uid?: string; name: string; input: unknown; status: "running" | "success" | "error" | "aborted"; output?: string; renderData?: unknown }
+  | { kind: "terminal"; id?: string; url?: string; draft?: unknown };`}
         language="typescript"
       />
 
@@ -1018,6 +1020,11 @@ const askPreference = defineTool({
             '"tool"',
             "id, uid?, name, input, status, output?, renderData?",
             "A tool invocation. Shows the tool name, its input arguments, execution status, optional output, and optional client-only renderData. status is \"aborted\" when the run was aborted while the tool was running, or its result was aborted (for example a deferred call that was dropped). id is the provider's id for the call; uid is Glove's own, unique in the conversation, and the one to key on.",
+          ],
+          [
+            '"terminal"',
+            "id?, url?, draft?",
+            "A screen the agent opened with glove-terminals, where the agent wrote it. draft is what is complete of it while the agent writes; id and url come once it is open. It is there again after a reload. What the agent wrote to describe it is never shown.",
           ],
         ]}
       />
@@ -1704,6 +1711,11 @@ for await (const event of parseSSEStream(response)) {
             "renderToolStatus?",
             "(props: ToolStatusRenderProps) => ReactNode",
             "Render a tool status indicator. Default: hidden.",
+          ],
+          [
+            "renderTerminal?",
+            "(props: TerminalRenderProps) => ReactNode",
+            "Render a terminal the agent opened, or is still writing. Receives { entry, index }. Default: its link. createTerminalView from glove-react/terminals draws it with your own components.",
           ],
           [
             "renderStreaming?",

@@ -1,3 +1,13 @@
+/**
+ * A write a playbook makes to one of its agent's caches, before anybody hears
+ * of the event. The event is there as `$event`, so a value can be
+ * `"{{$event.id}}"`.
+ */
+export interface PlaybookCacheWrite {
+  readonly cache: string;
+  readonly write: ReadonlyArray<CacheOperation>;
+}
+
 /** A serializable instruction rendered into an inbound transmission turn. */
 export interface PlaybookDirective {
   readonly action: string;
@@ -48,7 +58,9 @@ export interface AgentPlaybook {
   readonly transmissionId: string;
   readonly enabled?: boolean;
   readonly match?: PlaybookMatch;
+  /** What to tell the agent to do. With none, and only `caches`, no agent runs. */
   readonly directives: ReadonlyArray<PlaybookDirective>;
+  readonly caches?: ReadonlyArray<PlaybookCacheWrite>;
   readonly applications?: ReadonlyArray<string>;
   readonly outbound?: ReadonlyArray<PlaybookOutboundDirective>;
   readonly serialization?: Readonly<Record<string, unknown>>;
@@ -85,7 +97,8 @@ export interface AgentPlaybookInput extends Omit<
   readonly id?: string;
   readonly transmission: AnyFoundryTransmission;
   readonly match?: PlaybookMatchInput;
-  readonly directives: ReadonlyArray<PlaybookDirectiveInput>;
+  /** What to tell the agent to do. Leave it out when `caches` is all there is to do: no agent runs then. */
+  readonly directives?: ReadonlyArray<PlaybookDirectiveInput>;
   readonly applications?: ReadonlyArray<FoundryAgentApplication>;
   readonly outbound?: ReadonlyArray<PlaybookOutboundInput>;
 }
@@ -121,6 +134,16 @@ function assertData(value: unknown, path: string, seen = new Set<object>()): voi
     for (const [key, item] of Object.entries(value)) assertData(item, `${path}.${key}`, seen);
   }
   seen.delete(value);
+}
+
+const CACHE_OPERATIONS: ReadonlyArray<unknown> = ["insert", "update", "upsert", "delete"] satisfies ReadonlyArray<CacheOperation["op"]>;
+
+/** Whether these are writes at all. What the cache makes of them shows when they are made. */
+function assertCacheWrites(caches: unknown): void {
+  const fits = Array.isArray(caches) && caches.length > 0 && caches.every((entry: Partial<PlaybookCacheWrite> | null) =>
+    typeof entry?.cache === "string" && entry.cache !== "" && Array.isArray(entry.write) && entry.write.length > 0
+      && entry.write.every((operation: Partial<CacheOperation> | null) => CACHE_OPERATIONS.includes(operation?.op)));
+  if (!fits) throw new Error('The caches of a playbook must be a list of writes, such as { cache: "shop", write: [{ op: "insert", table: "payments", row: { id: "{{$event.id}}" } }] }. An operation is an insert, update, upsert or delete.');
 }
 
 function cloneData<T>(value: T): T {
@@ -179,12 +202,13 @@ function normalizePlaybook(
         }
       : {}),
     directives: authored
-      ? playbook.directives.map((directive) => ({
+      ? (playbook.directives ?? []).map((directive) => ({
           action: directive.action.id,
           instruction: directive.instruction,
           ...(directive.parameters ? { parameters: directive.parameters } : {}),
         }))
-      : playbook.directives,
+      : playbook.directives ?? [],
+    ...(playbook.caches ? { caches: playbook.caches } : {}),
     ...(playbook.applications
       ? {
           applications: authored
@@ -225,8 +249,9 @@ function normalizePlaybook(
   if (!ID.test(transmissionId)) {
     throw new Error(`Invalid transmission id "${transmissionId}" in playbook "${playbook.id}".`);
   }
-  if (normalized.directives.length === 0) {
-    throw new Error(`Playbook "${playbook.id}" must define at least one action directive.`);
+  if (normalized.caches) assertCacheWrites(normalized.caches);
+  else if (normalized.directives.length === 0) {
+    throw new Error(`Playbook "${playbook.id}" must define at least one action directive, or a write to a cache.`);
   }
   if (normalized.match?.predicate && !normalized.match.predicate.name) {
     throw new Error(`Playbook "${playbook.id}" predicate must reference a definition.`);
@@ -243,8 +268,10 @@ export function composePlaybook(
   playbook: ComposedAgentPlaybookInput,
 ): ComposedAgentPlaybook {
   if (!playbook.name.trim()) throw new Error("A composed playbook name is required.");
-  if (playbook.directives.length === 0) throw new Error("A playbook must define an action directive.");
-  for (const directive of playbook.directives) {
+  const { directives = [] } = playbook;
+  if (playbook.caches) assertCacheWrites(playbook.caches);
+  else if (directives.length === 0) throw new Error("A playbook must define an action directive, or a write to a cache.");
+  for (const directive of directives) {
     if (!directive.instruction) throw new Error("A playbook directive must have an instruction.");
     if (directive.parameters) assertData(directive.parameters, "directive.parameters");
   }
@@ -262,7 +289,7 @@ export function composePlaybook(
   if (playbook.serialization) assertData(playbook.serialization, "serialization");
   return Object.freeze({
     ...playbook,
-    directives: Object.freeze([...playbook.directives]),
+    directives: Object.freeze([...directives]),
     [FOUNDRY_COMPOSED_PLAYBOOK_BRAND]: true as const,
   });
 }
@@ -290,6 +317,7 @@ export function reconstructPlaybook(
 }
 import type { FoundryAgentApplication } from "./capabilities.js";
 import { createHash } from "node:crypto";
+import type { CacheOperation } from "glove-caches";
 import type { AccountReference, InboundRoute, OutboundRoute } from "./domain.js";
 import { fileDefinitionKey, fileIdentified } from "./identity.js";
 import type {

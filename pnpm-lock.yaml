@@ -2015,6 +2015,28 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/glove-caches:
+    dependencies:
+      glove-core:
+        specifier: workspace:*
+        version: link:../glove
+      glove-sql:
+        specifier: workspace:*
+        version: link:../glove-sql
+      zod:
+        specifier: ^4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: ^25.2.3
+        version: 25.2.3
+      tsx:
+        specifier: ^4.19.0
+        version: 4.21.0
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/glove-classifier:
     dependencies:
       effect:
@@ -2520,6 +2542,9 @@ importers:
       eslint:
         specifier: '>=9'
         version: 9.39.5
+      glove-caches:
+        specifier: workspace:*
+        version: link:../glove-caches
       glove-core:
         specifier: workspace:*
         version: link:../glove
@@ -2544,6 +2569,9 @@ importers:
       glove-python:
         specifier: workspace:*
         version: link:../glove-python
+      glove-terminals:
+        specifier: workspace:*
+        version: link:../glove-terminals
       glove-voice-s2s:
         specifier: workspace:*
         version: link:../glove-voice-s2s
@@ -2848,6 +2876,31 @@ importers:
       '@types/better-sqlite3':
         specifier: ^7.6.13
         version: 7.6.13
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/glove-terminals:
+    dependencies:
+      glove-core:
+        specifier: workspace:*
+        version: link:../glove
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
+      zod:
+        specifier: ^4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: ^25.2.3
+        version: 25.2.3
+      glove-caches:
+        specifier: workspace:*
+        version: link:../glove-caches
+      tsx:
+        specifier: ^4.19.0
+        version: 4.21.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -3163,6 +3216,9 @@ importers:
       glove-core:
         specifier: workspace:*
         version: link:../glove
+      glove-terminals:
+        specifier: workspace:>=0.0.0 <1.0.0
+        version: link:../glove-terminals
       glove-voice:
         specifier: workspace:^
         version: link:../glove-voice
@@ -3176,6 +3232,12 @@ importers:
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.2.3(@types/react@19.2.14)
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.4(react@19.2.4)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

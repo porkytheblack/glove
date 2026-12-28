@@ -75,6 +75,8 @@ Read the [Foundry handbook](https://glove.dterminal.net/foundry/docs) or run the
 | [`glove-facts`](packages/glove-facts) | Shared evidence, revisioned facts and model preparation for goals and forms | [![npm](https://img.shields.io/npm/v/glove-facts)](https://www.npmjs.com/package/glove-facts) |
 | [`glove-classifier`](packages/glove-classifier) | Structured-decision (classifier) models: TypeSafe's Jev or any classifier behind one adapter, with typed noul/choice/score answers, an LLM fallback, confidence-gated cascades and agent tools | [![npm](https://img.shields.io/npm/v/glove-classifier)](https://www.npmjs.com/package/glove-classifier) |
 | [`glove-mesh`](packages/glove-mesh) | Inter-agent mesh networking — direct/broadcast/ack messaging on top of the inbox primitive, BYO transport | [![npm](https://img.shields.io/npm/v/glove-mesh)](https://www.npmjs.com/package/glove-mesh) |
+| [`glove-terminals`](packages/glove-terminals) | Answers people can tap: an agent describes a screen as plain data, in its reply or with a tool, and people open it from a link. Choices, forms, lists of records, templates, buttons that call a tool with the tap as permission; an answer counts once, however late it comes. Web page, handler and file store included | — |
+| [`glove-caches`](packages/glove-caches) | Tables an agent designs for itself, for records that last: checked fields, writes that happen whole or not at all, saved SQL queries, design changes in steps, and an event for every change | — |
 | [`glove-foundry`](packages/glove-foundry) | Effect-native agent application framework — filename-owned, agent-colocated headless composition; separate runtime identities and multi-conversation state; message-aware lazy Glove assembly; application-owned transmissions and instance-owned playbooks/installations; installable tools, applications, and MCP plus definition-owned lazy memory and inboxes; native mesh; shared workspace/inbox/tasks/environment primitives; schedules, ingress connections, core orchestration tools, ESLint guardrails, and a correlated observability workbench | — |
 | [`glove-scratchpad`](packages/glove-scratchpad) | A database emulator for LLM tool use — expose an agent's capabilities as a relational database it queries with one `execute_sql` tool. Resources become tables, `WHERE` pushes arguments down, `information_schema` is discovery, transactions stage outbound effects, and every statement is parsed before any tool runs; default backend is `glove-sql` | [![npm](https://img.shields.io/npm/v/glove-scratchpad)](https://www.npmjs.com/package/glove-scratchpad) |
 | [`glove-sql`](packages/glove-sql) | Zero-dependency, pure-JS Postgres-subset SQL engine — runtime-built tables, joins/CTEs/set-ops/subqueries/window functions, serialises to bytes; the default backend for `glove-scratchpad` | [![npm](https://img.shields.io/npm/v/glove-sql)](https://www.npmjs.com/package/glove-sql) |
@@ -105,7 +107,6 @@ npm install glove-core
 
 ```typescript
 import { Glove } from "glove-core/glove";
-import { DisplayManager } from "glove-core/display-manager";
 import { SqliteStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
@@ -122,7 +123,6 @@ const app = new Glove({
   store: new SqliteStore({ dbPath: "./glove.db", sessionId: "my-session" }),
   // Or use a simple in-memory store — see glove-core docs
   model,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation so far.",
@@ -495,7 +495,6 @@ Glove is built on five adapter interfaces. Swap any layer without changing appli
 │  PromptMachine — model wrapper          │
 │  Executor     — tool runner (Zod+Effect)│
 │  Observer     — session tracking        │
-│  DisplayManager — UI state machine      │
 │  GloveVoice   — voice pipeline          │
 └─────────────────────────────────────────┘
        ▼              ▼            ▼
@@ -521,7 +520,7 @@ Start here:
 Reference:
 
 - [Core API](https://glove.dterminal.net/docs/core) · [React](https://glove.dterminal.net/docs/react) · [Next.js](https://glove.dterminal.net/docs/next)
-- [Display Stack](https://glove.dterminal.net/docs/display-stack) · [Server-Side Agents](https://glove.dterminal.net/docs/server-side) · [Memory](https://glove.dterminal.net/docs/memory)
+- [Terminals](https://glove.dterminal.net/docs/terminals) · [Caches](https://glove.dterminal.net/docs/caches) · [Display Stack](https://glove.dterminal.net/docs/display-stack) · [Server-Side Agents](https://glove.dterminal.net/docs/server-side) · [Memory](https://glove.dterminal.net/docs/memory)
 - [Working Environment](https://glove.dterminal.net/docs/working-environment) · [Code Execution](https://glove.dterminal.net/docs/code-execution) · [Egress Control](https://glove.dterminal.net/docs/egress)
 - [Voice](https://glove.dterminal.net/docs/voice) · [Realtime Voice & Avatars](https://glove.dterminal.net/docs/realtime-voice) · [MCP](https://glove.dterminal.net/docs/mcp)
 

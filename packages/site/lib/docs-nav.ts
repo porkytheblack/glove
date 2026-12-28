@@ -211,13 +211,13 @@ export const docsSections: DocsNavSection[] = [
         label: "Core Concepts",
         href: "/docs/concepts",
         summary:
-          "The agent loop, tools, the display stack, stores, adapters, runtime context, events and context compaction.",
+          "The agent loop, tools, screens, stores, adapters, runtime context, events and context compaction.",
       },
       {
         label: "Core API Reference",
         href: "/docs/core",
         summary:
-          "Glove, Agent, PromptMachine, Executor, Observer, DisplayManager and every adapter contract.",
+          "Glove, Agent, PromptMachine, Executor, Observer and every adapter contract.",
         packages: ["glove-core"],
       },
       {
@@ -316,6 +316,14 @@ export const docsSections: DocsNavSection[] = [
         packages: ["glove-memory"],
       },
       {
+        label: "Caches",
+        href: "/docs/caches",
+        badge: "new",
+        summary:
+          "Tables an agent designs for itself, for records that last: checked fields, writes that happen whole or not at all, and saved queries that work with no agent running.",
+        packages: ["glove-caches"],
+      },
+      {
         label: "Goal-Oriented Agents",
         href: "/docs/goal-oriented-agents",
         badge: "new",
@@ -409,11 +417,12 @@ export const docsSections: DocsNavSection[] = [
       "Reference: how people reach the agent \u2014 rendered UI, speech and a live face.",
     items: [
       {
-        label: "The Display Stack",
-        href: "/docs/display-stack",
+        label: "Terminals",
+        href: "/docs/terminals",
+        badge: "new",
         summary:
-          "Tools push UI mid-conversation — pushAndWait, pushAndForget, display strategies.",
-        packages: ["glove-core", "glove-react"],
+          "Screens an agent describes as plain data and people answer with a tap, in your app, a chat app or a browser. One answer counts once, even days later.",
+        packages: ["glove-terminals"],
       },
       {
         label: "React",
@@ -427,6 +436,13 @@ export const docsSections: DocsNavSection[] = [
         href: "/docs/next",
         summary: "createChatHandler — SSE streaming route handlers for the App Router.",
         packages: ["glove-next"],
+      },
+      {
+        label: "The Display Stack",
+        href: "/docs/display-stack",
+        summary:
+          "Components you wrote, pushed by a tool while its turn waits. Terminals and caches are its successors.",
+        packages: ["glove-core", "glove-react"],
       },
       {
         label: "Voice Agent Architectures",

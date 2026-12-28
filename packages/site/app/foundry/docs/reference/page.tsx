@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { CodeBlock } from "@/components/code-block";
 
@@ -122,7 +122,7 @@ const groups: ReadonlyArray<Group> = [
       ["definePlaybookSubscription", "function", "Durable subscription evaluated even when no instance exists (`*.subscription.ts`); provisions targets by policy: `singleton`, `per-thread`, `per-event`, `existing`, `custom`."],
       ["reconstructPlaybookSubscription", "function", "Rehydrate a stored subscription."],
     ],
-    types: ["AgentPlaybookInput", "ComposedAgentPlaybook", "ComposedAgentPlaybookInput", "PlaybookMatchInput", "PlaybookOutboundInput", "AgentPlaybook", "FoundryPlaybookAction", "PlaybookActionOptions", "PlaybookDirective", "PlaybookDirectiveInput", "PlaybookMatch", "PlaybookOutboundDirective", "AgentProvisioningPolicy", "CustomProvisionedAgent", "CustomProvisioningContext", "DefinePlaybookSubscriptionOptions", "FoundryInstanceProvisioner", "PlaybookSubscription", "PlaybookSubscriptionTarget", "PlaybookSubscriptionTargetInput"],
+    types: ["AgentPlaybookInput", "ComposedAgentPlaybook", "ComposedAgentPlaybookInput", "PlaybookMatchInput", "PlaybookOutboundInput", "AgentPlaybook", "FoundryPlaybookAction", "PlaybookActionOptions", "PlaybookCacheWrite", "PlaybookDirective", "PlaybookDirectiveInput", "PlaybookMatch", "PlaybookOutboundDirective", "AgentProvisioningPolicy", "CustomProvisionedAgent", "CustomProvisioningContext", "DefinePlaybookSubscriptionOptions", "FoundryInstanceProvisioner", "PlaybookSubscription", "PlaybookSubscriptionTarget", "PlaybookSubscriptionTargetInput"],
   },
   {
     id: "schedules",
@@ -135,12 +135,27 @@ const groups: ReadonlyArray<Group> = [
       ["scheduleOccurrenceId", "function", "`scheduleOccurrenceId(activationId, revision, scheduledFor)`: the stable id of one occurrence, the same after a crash or restart."],
       ["scheduleRevisionMatches", "function", "`scheduleRevisionMatches(activation, revision)`: whether a stored revision belongs to this configuration (the canonical one, or one 0.10.0 stored), so existing occurrence ids are kept."],
       ["createFoundryCoreTools", "function", "Build the built-in `glove_foundry_*` tools for an assembly context. The runtime mounts them on every run the definition's `builtins` policy allows."],
-      ["FOUNDRY_BUILTIN_TOOLS", "const", "Every built-in tool as `{ name, group, workspaceWide }`. `group` is `scheduling`, `spawning`, `transmission`, `conversations`, `workspace`, `environment`, `delegation`, `messaging` or `mesh`; `workspaceWide` marks tools that reach the whole workspace or every conversation of the instance."],
+      ["FOUNDRY_BUILTIN_TOOLS", "const", "Every built-in tool as `{ name, group, workspaceWide }`. `group` is `scheduling`, `spawning`, `transmission`, `conversations`, `workspace`, `environment`, `delegation`, `messaging`, `mesh`, `terminals` or `caches`; `workspaceWide` marks tools that reach the whole workspace or every conversation of the instance."],
       ["builtinAllowed", "function", "`builtinAllowed(policy)` → `(name) => boolean`: whether a tool is on under a `builtins` policy. Names that are not built-ins are always on."],
       ["isFoundryBuiltin", "function", "Whether a tool name is one of Foundry's built-ins."],
       ["FOUNDRY_CORE_COMMAND_EVENT", "const", "`\"foundry.core.command\"` — the event type that carries tool-issued commands to the runtime."],
     ],
     types: ["DefineFoundryScheduleOptions", "FoundryScheduleDefinition", "FoundryScheduleTiming", "FoundryScheduleTimingInput", "FoundryScheduleMisfirePolicy", "FoundryScheduleOccurrence", "FoundryScheduleOccurrenceFilter", "FoundryScheduleOccurrenceStatus", "FoundryCoreCommand", "FoundryBuiltinsPolicy", "FoundryBuiltinTool", "FoundryBuiltinGroup"],
+  },
+  {
+    id: "terminals-caches",
+    title: "Terminals & caches",
+    guide: { href: "/foundry/docs/terminals", label: "Terminals & caches" },
+    values: [
+      ["FileCacheStore", "class", "`new FileCacheStore({ directory })`: the records of agents' caches in files, for `caches` of `defineApplication`. From `glove-caches/file`."],
+      ["FileTemplateStore", "class", "`new FileTemplateStore(file)`: designs that agents keep, for `terminals.savedTemplates`. From `glove-terminals/file`."],
+      ["FileTerminalFiles", "class", "`new FileTerminalFiles({ directory })`: files people give on a terminal, for `terminals.files`. From `glove-terminals/file`."],
+      ["terminalHasWork", "function", "For a data adapter of your own: whether a stored terminal waits for something, such as telling its agent. `listTerminals({ work: true })` gives those."],
+      ["cacheTransmission", "const", "Foundry's own transmission `cache`: what changes in an agent's caches. A playbook on it needs no app and no route."],
+      ["cacheChangedEvent", "const", "Its only event, `changed`: the cache, its revision, and which records and fields changed."],
+      ["cacheChangePredicate", "const", "Its predicate. `parameters`: `cache`, `table`, `op`, `field`, each optional; together they have to fit one record that changed."],
+    ],
+    types: ["FoundryApplicationTerminals", "FoundryTerminalsOptions", "FoundryTerminals", "FoundryTerminal", "FoundryTerminalFilter", "FoundryTerminalTold", "FoundryTypedSecret", "FoundryCaches", "CacheChangeFilter", "FoundryArrival", "FoundryCause", "FoundryChain"],
   },
   {
     id: "mesh",
@@ -209,7 +224,7 @@ const groups: ReadonlyArray<Group> = [
     title: "Runtime, server & client",
     guide: { href: "/foundry/docs/runtime", label: "Client & HTTP API" },
     values: [
-      ["defineApplication", "function", "Default export of `foundry.application.ts`: `name` plus optional `data`, `conversationStore`, `toolCallIds` (where tool call uids come from for agents that name none), `accounts`, `routes`, `bindings`, `requestAuthorization`, `provisioner`, `approvals`, `mesh` (peers, gate, record binding and commit for the hosted mesh), `ledger` (one row per tool call), `recordOwners` (who created each external record), `services`, `daemon`."],
+      ["defineApplication", "function", "Default export of `foundry.application.ts`: `name` plus optional `data`, `conversationStore`, `toolCallIds` (where tool call uids come from for agents that name none), `accounts`, `routes`, `bindings`, `requestAuthorization`, `provisioner`, `approvals`, `mesh` (peers, gate, record binding and commit for the hosted mesh), `ledger` (one row per tool call), `recordOwners` (who created each external record), `owner`, `sender` and `shownAs` (whom an agent works for, who wrote to it, and who people are told is asking), `terminals`, `caches`, `services`, `daemon`."],
       ["isFoundryApplication", "function", "Brand guard."],
       ["EMPTY_FOUNDRY_APPLICATION", "const", "`defineApplication({ name: \"Glove Foundry\" })`, used when there is no application file."],
       ["FoundryRuntime", "class", "The control process: `FoundryRuntime.discover({ rootDir, agentsDir, application?, applicationFilePath?, config? })`, then `start()` / `stop()`. Owns data, activations, approvals, delegations, durable workers, mesh threads and the execution daemon; every HTTP endpoint calls one of its methods. `listDelegations({ agentId?, conversationId?, status? })` lists delegations, newest first; `listSubagents(parentId)` lists durable workers; `listThreads({ agentId?, conversationId?, to?, status? })` lists mesh threads by who started them, the conversation that started them, the recipient or status; `meshHumanMessage(threadId, { authorId, name?, text, id? })` puts a person's message in a thread; `meshTakeOver(threadId, { by, agentId? })` takes agents out of one; `releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\")` decides a message the application's gate held. `spawnChild(parentId, { access, … })` sends out a child instance, `setChildAccess(childId, update)` changes its grants, `listReports(agentId, status?)` lists reports sent to it and `listLedger({ instanceId?, uid?, limit? })` reads the tool call ledger."],
@@ -224,7 +239,7 @@ const groups: ReadonlyArray<Group> = [
       ["createManifest", "function", "Build the `FoundryManifest` (per-agent tools, calls, schedules, lazy fields …)."],
       ["writeGeneratedTypes", "function", "Write `.foundry/routes.d.ts` (the `FoundryRoutes` type) and `.foundry/manifest.json`. The CLI runs it on every start."],
     ],
-    types: ["FoundryApplication", "FoundryApplicationOptions", "FoundryRequestAuthorizationAdapter", "FoundryRequestAuthorizationInput", "FoundryRuntimeOptions", "FoundryRun", "FoundrySteerResult", "FoundryConversationTranscript", "FoundryServerOptions", "FoundryClientOptions", "FoundryClientAuthorizationAdapter", "FoundryHealth", "FoundrySteerHandleResult", "WaitOptions", "DiscoveredAgent", "FoundryManifest", "FoundryManifestAgent"],
+    types: ["FoundryApplication", "FoundryApplicationOptions", "FoundryRequestAuthorizationAdapter", "FoundryRequestAuthorizationInput", "FoundryRuntimeOptions", "FoundryRun", "FoundrySendOptions", "FoundrySteerResult", "FoundryConversationTranscript", "FoundryServerOptions", "FoundryClientOptions", "FoundryClientAuthorizationAdapter", "FoundryHealth", "FoundrySteerHandleResult", "WaitOptions", "DiscoveredAgent", "FoundryManifest", "FoundryManifestAgent"],
   },
   {
     id: "approvals",
@@ -304,6 +319,16 @@ const coreTools: ReadonlyArray<Row> = [
   ["glove_mesh_send_message", "{ to, content, in_reply_to?, blocking? }", "Only with hosted `mesh`. Message an agent by instance id. A new message starts a thread; the recipient's final reply, or a question it sends, comes back as a `<mesh-message>` message. `in_reply_to` answers a message in a thread. `blocking` waits up to `waitMs` in the run, then the run suspends until the reply arrives."],
   ["glove_mesh_broadcast", "{ content }", "Only with hosted `mesh`. Start a thread with every agent this one can message."],
   ["glove_mesh_acknowledge", "{ message_id, note? }", "Only with hosted `mesh`. Tell an agent its message arrived without answering yet; it reaches only a run that is waiting."],
+  ["glove_terminal_open", "the fields of a terminal", "With `terminals`. Open one with a call; it can also be written in a reply. Returns its id and link."],
+  ["glove_terminal_update", "{ terminal, change }", "With `terminals`. Change an open one by the parts that differ."],
+  ["glove_terminal_check", "{ terminal?, close? }", "With `terminals`. Read one as it stands, list the latest, or close one that needs no answer any more."],
+  ["glove_terminal_answer", "{ terminal, tab?, button, inputs? }", "With `terminals`. Answer for somebody who said it in words."],
+  ["glove_terminal_save", "{ template, about, terminal? | document?, data? }", "Only with `terminals`, and `savedTemplates` on the application. Keep a design to use again."],
+  ["glove_terminal_icons", "{ query }", "Only with `terminals`, and `icons` on the application. Find the names of icons."],
+  ["glove_terminal_<template>", "the data of the template", "With `terminals: { templates }`. One tool for each."],
+  ["glove_cache_define", "{ cache, version, about?, tables, queries?, steps? }", "With `caches`. Make a cache, or change its design by the next version."],
+  ["glove_cache_write", "{ cache, key?, write: [{ op, table, id?, row?, set?, if? }] }", "With `caches`. Insert, update, upsert or delete records. All of it happens, or none."],
+  ["glove_cache_query", "{ cache?, query?, sql?, args? }", "With `caches`. Run a saved query or one `SELECT`; without a query, list the caches."],
   ["glove_app_<app>__<transmission>_send", "{ routeId, payload }", "Generated per outbound transmission of each installed application."],
 ];
 
@@ -314,7 +339,7 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
   ["configureAgent(agentId, { name?, description?, context?, installations?, playbooks? }) · setAgentPlaybooks(agentId, playbooks)", "PATCH /api/agent-instances/:id · PUT …/:id/playbooks"],
   ["installations(agentId) · install(agentId, installation) · uninstall(agentId, installation)", "GET · PUT · DELETE /api/installations"],
   ["createConversation · conversations · updateConversation · conversationTranscript", "/api/conversations[/:id[/messages]]"],
-  ["send(agentId, conversationId, message, { payload?, context? })", "POST /api/conversations/:id/messages"],
+  ["send(agentId, conversationId, message, { payload?, context?, sender? })", "POST /api/conversations/:id/messages"],
   ["getRun · runs(route?) · cancelRun · steerRun · getEvents(filter?)", "/api/runs/:id · /api/runs · …/cancel · …/steer · /api/events"],
   ["approvals(filter?) · approval(id) · resolveApproval(id, decision)", "GET /api/approvals · GET /api/approvals/:id · POST /api/approvals/:id"],
   ["emitEvent(target, event, policy?)", "POST /api/events"],
@@ -323,6 +348,8 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
   ["ledger({ instanceId?, uid?, limit? })", "GET /api/ledger"],
   ["threads(filter?) · thread(threadId)", "GET /api/threads · GET /api/threads/:id"],
   ["meshHumanMessage(threadId, input) · meshTakeOver(threadId, options) · releaseMeshMessage(threadId, messageId, decision)", "POST /api/threads/:id/messages · POST …/take-over · POST …/held/:messageId"],
+  ["terminals.list(filter?) · .get(id) · .find(token) · .read(id, reader) · .act(id, request, reader) · .watch(terminal, listener) · .close(id) · .withdraw(id) · .keepFile · .readFile", "/api/terminals, /api/terminals/find, /api/terminals/:id[/read|/acts|/stream|/files|/close|/withdraw]"],
+  ["caches.list(agentId) · .definition(agentId, cache) · .define(agentId, definition) · .query(agentId, query) · .write(agentId, write) · .remove(agentId, cache)", "/api/caches/:agentId[/:cache[/query|/write]]"],
   ["workspaceEntries · putWorkspaceEntry · sharedInbox · postSharedInbox · updateSharedInbox · tasks · createTask · updateTask · dataEnvironment", "/api/workspaces/:ws/{entries,inbox,tasks,environment}"],
   ["dispatchInbound(input) · dispatchOutbound(input)", "POST /api/transmissions/:routeId/{fire,deliver}"],
   ["playbookSubscriptions · putPlaybookSubscription · deletePlaybookSubscription · activations · scheduleOccurrences(filter?)", "/api/playbook-subscriptions · /api/activations · /api/schedule-occurrences"],
@@ -360,13 +387,19 @@ const envVars: ReadonlyArray<readonly [string, string]> = [
   ["FOUNDRY_URL", "Not read by Foundry. The generated Next.js `lib/foundry.ts` uses it as the client `baseUrl`."],
 ];
 
+/** In a narrow column a name goes on in the next line between two of its words, and not in the middle of one. */
+function Name({ children }: { children: string }) {
+  const words = children.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=_)/);
+  return <code>{words.map((word, index) => <Fragment key={index}>{index > 0 && <wbr />}{word}</Fragment>)}</code>;
+}
+
 export default function ReferencePage() {
   return (
     <article className="docs-content">
       <span className="foundry-doc-kicker">Reference / API reference</span>
       <h1>API reference</h1>
       <p className="blog-lede">
-        Every value exported by <code>glove-foundry</code> (0.15.0) and its subpaths, grouped
+        Every value exported by <code>glove-foundry</code> and its subpaths, grouped
         by purpose, with the built-in agent tools, client methods, CLI, config keys and
         environment variables. Each group links to the handbook page that explains it.
       </p>
@@ -379,7 +412,8 @@ export default function ReferencePage() {
           <tr><td><code>glove-foundry/client</code></td><td><code>createFoundryClient</code>, <code>FoundryClient</code>, <code>FoundryRunHandle</code>; types <code>FoundryClientOptions</code>, <code>FoundryClientAuthorizationAdapter</code>, <code>FoundryHealth</code>, <code>FoundrySteerHandleResult</code>, <code>WaitOptions</code></td><td>No runtime imports: safe in browsers, route handlers and voice hosts.</td></tr>
           <tr><td><code>glove-foundry/config</code></td><td><code>defineConfig</code>, <code>DEFAULT_FOUNDRY_CONFIG</code>; types <code>FoundryConfig</code>, <code>FoundryExecutionConfig</code>, <code>FoundryBrandingConfig</code></td><td><code>DEFAULT_FOUNDRY_CONFIG</code> is only exported here.</td></tr>
           <tr><td><code>glove-foundry/station</code></td><td><code>stationDaemon</code>; types <code>FoundryStationDaemonOptions</code>, <code>FoundryStationDaemonAdapter</code>, <code>FoundryStationConnection</code>, <code>FoundryStationResources</code></td><td>Only exported here.</td></tr>
-          <tr><td><code>glove-foundry/voice</code></td><td><code>voiceCall</code>, <code>webSocketRoom</code>, <code>announceDelegationUpdate</code>, <code>announceMeshMessage</code>, <code>defaultEventTranscript</code>, <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code>; types <code>VoiceCallOptions</code>, <code>VoiceCallEvents</code>, <code>VoiceEventContext</code>, <code>VoiceCallResult</code>, <code>FoundryVoiceRoom</code>, <code>FoundryVoiceCall</code>, <code>WebSocketRoomOptions</code>, <code>VoiceRoomClientMessage</code>, <code>VoiceRoomServerMessage</code></td><td>Only exported here. See <Link href="/foundry/docs/voice">Voice agents</Link>.</td></tr>
+          <tr><td><code>glove-foundry/terminals</code></td><td><code>createTerminalHandler</code>; types <code>FoundryTerminalHandlerOptions</code>, <code>TerminalAccessDecision</code>, <code>FoundryTerminal</code>, <code>FoundryTerminalFilter</code>, <code>FoundryTerminals</code></td><td>Only exported here. For the routes that serve terminals&apos; links. See <Link href="/foundry/docs/terminals#links">Terminals &amp; caches</Link>.</td></tr>
+          <tr><td><code>glove-foundry/voice</code></td><td><code>voiceCall</code>, <code>webSocketRoom</code>, <code>announceDelegationUpdate</code>, <code>announceMeshMessage</code>, <code>announceTerminal</code>, <code>defaultEventTranscript</code>, <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code>; types <code>VoiceCallOptions</code>, <code>VoiceCallEvents</code>, <code>VoiceEventContext</code>, <code>VoiceCallResult</code>, <code>FoundryVoiceRoom</code>, <code>FoundryVoiceCall</code>, <code>WebSocketRoomOptions</code>, <code>VoiceRoomClientMessage</code>, <code>VoiceRoomServerMessage</code></td><td>Only exported here. See <Link href="/foundry/docs/voice">Voice agents</Link>.</td></tr>
           <tr><td><code>glove-foundry/eslint</code></td><td><code>foundryEslintConfig</code> (also the default export), <code>foundryEslintPlugin</code></td><td>Requires <code>eslint</code> 9+ (optional peer dependency).</td></tr>
           <tr><td>bin <code>glove</code>, <code>glove-foundry</code></td><td>The CLI</td><td>See <a href="#cli">CLI</a>.</td></tr>
         </tbody>
@@ -396,7 +430,7 @@ export default function ReferencePage() {
             <tbody>
               {group.values.map(([name, kind, purpose]) => (
                 <tr key={name}>
-                  <td><code>{name}</code></td>
+                  <td><Name>{name}</Name></td>
                   <td>{kind}</td>
                   <td>{md(purpose)}</td>
                 </tr>
@@ -442,10 +476,11 @@ export default function ReferencePage() {
       <table>
         <thead><tr><th>Export</th><th>Kind</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td><code>voiceCall</code></td><td>function</td><td>Returns a <code>run</code> that hosts a live call over the assembled agent: <code>{"{ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?, transcript?, realtime?, announce?, announceMesh?, offCall?, events? }"}</code>. <code>events</code> (<code>{"{ accept, prepare?, transcript?, afterCall?, resolveUncertain?, respond? }"}</code>) tells addressed events at a pause in speech, with durable delivery receipts. The agent&apos;s model must be <code>s2sDrivenModel(...)</code>, or pass <code>realtime.adapter</code>.</td></tr>
+          <tr><td><code>voiceCall</code></td><td>function</td><td>Returns a <code>run</code> that hosts a live call over the assembled agent: <code>{"{ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?, transcript?, realtime?, announce?, announceMesh?, announceTerminal?, offCall?, events? }"}</code>. <code>events</code> (<code>{"{ accept, prepare?, transcript?, afterCall?, resolveUncertain?, respond? }"}</code>) tells addressed events at a pause in speech, with durable delivery receipts. The agent&apos;s model must be <code>s2sDrivenModel(...)</code>, or pass <code>realtime.adapter</code>.</td></tr>
           <tr><td><code>webSocketRoom</code></td><td>function</td><td>A room served by the run on its own port: <code>{"{ port, token, host?, path?, sampleRate?, agentName?, model? }"}</code>. PCM16 both ways plus JSON captions and state.</td></tr>
           <tr><td><code>announceDelegationUpdate</code></td><td>function</td><td>The default wording for a delegation update put to the model mid-call.</td></tr>
           <tr><td><code>announceMeshMessage</code></td><td>function</td><td>The default wording for a mesh message (a reply, a failure or a question from another agent) put to the model mid-call.</td></tr>
+          <tr><td><code>announceTerminal</code></td><td>function</td><td>The default wording for what people did on a terminal.</td></tr>
           <tr><td><code>defaultEventTranscript</code></td><td>function</td><td>The default transcript line for an event told on a call: <code>[event from &lt;source&gt;] &lt;what was said&gt;</code>. Replace it with <code>events.transcript</code>.</td></tr>
           <tr><td><code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code></td><td>const</td><td>Foundry tools kept off every call. Tools with <code>requiresPermission</code> are kept off too.</td></tr>
         </tbody>
@@ -482,18 +517,20 @@ export default [
         withholds them; no installation needed. Guides:{" "}
         <Link href="/foundry/docs/automation">Automation</Link>,{" "}
         <Link href="/foundry/docs/conversations#agent-tools">Conversations</Link>,{" "}
-        <Link href="/foundry/docs/multi-agent#spawn">Multi-agent</Link>. Definitions with{" "}
-        <code>subagents</code> also get Glove&apos;s <code>glove_invoke_subagent</code>;
-        <code>mesh</code> adds the four <code>glove_mesh_*</code> tools at the end of the
-        table (unless its <code>mount</code> leaves them out of a run); calls with{" "}
-        <code>exposeToAgent</code> appear under their own names.
+        <Link href="/foundry/docs/multi-agent#spawn">Multi-agent</Link>,{" "}
+        <Link href="/foundry/docs/terminals">Terminals &amp; caches</Link>. Those that say{" "}
+        <em>with</em> or{" "}
+        <em>only with</em> need that field on the definition. Definitions with{" "}
+        <code>subagents</code> also get Glove&apos;s <code>glove_invoke_subagent</code>, a{" "}
+        <code>mount</code> on <code>mesh</code> can leave its tools out of a run, and calls
+        with <code>exposeToAgent</code> appear under their own names.
       </p>
       <table>
         <thead><tr><th>Tool</th><th>Input</th><th>Effect</th></tr></thead>
         <tbody>
           {coreTools.map(([name, input, effect]) => (
             <tr key={name}>
-              <td><code>{name}</code></td>
+              <td style={{ whiteSpace: "nowrap" }}><code>{name}</code></td>
               <td><code>{input}</code></td>
               <td>{md(effect)}</td>
             </tr>

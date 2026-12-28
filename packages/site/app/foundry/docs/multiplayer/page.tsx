@@ -21,7 +21,7 @@ export default function MultiplayerPage() {
       <tr><td><code>redact</code> on a tool</td><td>glove-core</td><td>Filters a result before the model sees it: show, redact or omit records that are not the caller&apos;s.</td></tr>
       <tr><td>Record owners</td><td>glove-core + Foundry</td><td>Records a call reports as created are kept as the acting instance&apos;s; tools ask <code>recordOwnershipOf(call, refs)</code> instead of stamping records.</td></tr>
       <tr><td><code>ToolCallRefused</code></td><td>glove-core</td><td>Thrown from a tool to refuse a call outside a partial grant. Not retried.</td></tr>
-      <tr><td><code>tool_use_refused</code></td><td>glove-core</td><td>An event for every refusal, with a reason: <code>permission</code>, <code>access</code>, <code>unavailable</code> or <code>tool</code>.</td></tr>
+      <tr><td><code>tool_use_refused</code></td><td>glove-core</td><td>An event for every refusal, with a reason: <code>permission</code>, <code>access</code>, <code>unavailable</code>, <code>guard</code> or <code>tool</code>.</td></tr>
       <tr><td>Child instances</td><td>Foundry</td><td><code>runtime.spawnChild</code>: the same agent with fixed, narrower grants that reports to its parent.</td></tr>
       <tr><td>Reports</td><td>Foundry</td><td>Child-to-parent messages in the shared inbox, marked as carrying outside words.</td></tr>
       <tr><td>Mesh link policy</td><td>Foundry</td><td><code>mesh.link(self, peer)</code>: what a peer&apos;s message can make an instance do.</td></tr>

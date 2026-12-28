@@ -119,6 +119,7 @@ export {
   type InboundDeliveryClaim,
   type ProvisionAgentOptions,
   type FoundryRequest,
+  type FoundrySendOptions,
   type FoundryResult,
   type FoundrySuspension,
   type FoundryTask,
@@ -175,6 +176,7 @@ export {
   type AgentPlaybook,
   type FoundryPlaybookAction,
   type PlaybookActionOptions,
+  type PlaybookCacheWrite,
   type PlaybookDirective,
   type PlaybookDirectiveInput,
   type PlaybookMatch,
@@ -493,4 +495,27 @@ export {
   type FoundryResolvedLink,
   type SpawnChildOptions,
 } from "./multiplayer.js";
+export type { FoundryArrival } from "./owners.js";
 export { FileRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
+export type {
+  FoundryApplicationTerminals,
+  FoundryTerminal,
+  FoundryTerminalFilter,
+  FoundryTerminals,
+  FoundryTerminalsOptions,
+  FoundryTypedSecret,
+} from "./terminals.js";
+export type { FoundryTerminalTold } from "./terminal-run.js";
+export type { FoundryCaches } from "./caches.js";
+export {
+  cacheChangedEvent,
+  cacheChangePredicate,
+  cacheTransmission,
+  type CacheChangeFilter,
+} from "./cache-transmission.js";
+export type { FoundryCause, FoundryChain } from "./chain.js";
+// What an application needs in its own file, beside FileFoundryDataAdapter.
+export { FileCacheStore } from "glove-caches/file";
+export { FileTemplateStore, FileTerminalFiles } from "glove-terminals/file";
+// What a data adapter of one's own has to know of the terminals it keeps.
+export { hasWork as terminalHasWork, type StoredTerminal, type TerminalFilter } from "glove-terminals";

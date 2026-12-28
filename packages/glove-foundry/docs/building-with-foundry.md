@@ -840,6 +840,47 @@ implement Glove permissions may persist the decision under their own policy.
 The inspector shows pending decisions on its overview and on the blocked run, with
 the exact payload and direct approve/deny controls.
 
+A button on a terminal is a permission of its own: the person pressed what it
+says.
+
+## Screens and tables
+
+Two fields are off until you ask for them, and each needs a word from the
+application:
+
+```ts
+// foundry.application.ts
+export default defineApplication({
+  name: "travel",
+  data: new FileFoundryDataAdapter({ file: "./.data/foundry.json" }),
+  terminals: { url: ({ token }) => `https://app.example.com/t/${token}` },
+  caches: new FileCacheStore({ directory: "./.data/caches" }),
+  owner: (agent) => String(agent.context.customer),
+  sender: ({ event }) => (event as { from?: string }).from,
+});
+
+// agents/travel/agent.ts
+export default defineAgent({
+  description: "Finds and books buses",
+  terminals: { templates: [busChoice], scope: "conversation" },
+  caches: true,
+  // model, prompt, tools …
+});
+```
+
+- **`terminals`** lets the agent answer with something to tap. Serve the links
+  from your web server with `createTerminalHandler`, since it knows who is signed
+  in. Choose `scope: "conversation"` when one instance talks with several people.
+- **`caches`** gives the agent tables of its own, which terminals can show and
+  playbooks can write to and follow.
+- **`owner`** and **`sender`** use the same ids. `owner` says whom an agent works
+  for, the workspace unless you say otherwise. `sender` says who wrote what came
+  in by a route. When it is the owner, it is their word. Otherwise it is
+  information, and what they allowed for good is asked again.
+
+The defaults for both keep data in files, which suits one machine. See
+[terminals and caches](./terminals.md).
+
 ## Agents that act among other people
 
 When an agent acts for its owner with someone outside the owner's trust
@@ -946,6 +987,8 @@ run cleanup. See the [document adapter](../../glove-env-documents/README.md).
 - A definition is what a kind of agent can be; each agent, its name and its job are instance data.
 - Interactors keep the person's context; workers keep one task's. Delegation results and questions come back to the conversation that delegated.
 - Agents that already exist as peers in one workspace can message each other on the hosted mesh. Replies come back to the conversation that sent the message.
+- A terminal belongs to the conversation that opened it, and that conversation hears of the answer. Your web server says who is answering.
+- A cache belongs to one instance. Code reaches it through `runtime.caches`, other agents don't.
 
 ## Durable subagents
 

@@ -3,25 +3,57 @@ import { test } from "node:test";
 import { DisplayManager } from "glove-core/display-manager";
 import { Glove } from "glove-core/glove";
 import type { ModelAdapter, ModelPromptResult, NotifySubscribersFunction, ToolCall } from "glove-core/core";
+import type { ReplyOutput, ReplyReader } from "glove-core/reply";
 import z from "zod";
 import { MemoryStore } from "../src/adapters/memory-store";
 import { messagesToTimeline, ReactSubscriber } from "../src/hooks/use-glove";
-import type { GloveState } from "../src/types";
+import type { GloveState, TimelineEntry } from "../src/types";
 
 /** Streams its text and calls, then ends as `finish` says: `finish` may throw. `whole` sends them at the end only. */
 interface Reply { text?: string; calls?: ToolCall[]; after?: string; whole?: boolean; finish?: () => Partial<ModelPromptResult> }
 
 const dropped = () => { throw new TypeError("network error"); };
 
+/** Opens each `<name>` in a reply as a terminal, the way glove-terminals does. `<bad>` is refused. */
+const terminalReader = (notify: NotifySubscribersFunction): ReplyReader => ({
+  begin: ({ request_id }) => {
+    const draft = (name: string) => `${request_id}:${name}`;
+    return {
+      text: (chunk) => chunk.split(/(<\w+>)/).filter(Boolean).map((piece): ReplyOutput => {
+        const name = /^<(\w+)>$/.exec(piece)?.[1];
+        return name ? { type: "terminal_draft", data: { draft: draft(name), document: { title: name } } } : piece;
+      }),
+      end: () => [],
+      async settle(text) {
+        const parts = [...text.matchAll(/<(\w+)>/g)].map(({ 0: { length }, 1: name, index }) => {
+          const place = { kind: "terminal", start: index, end: index + length };
+          return name === "bad" ? place : { ...place, id: name, url: `https://go.example.com/${name}` };
+        });
+        for (const [index, name] of [...text.matchAll(/<(\w+)>/g)].map((match) => match[1]!).entries()) {
+          if (name === "bad") await notify("terminal_dropped", { draft: draft(name), reason: "refused" });
+          else await notify("terminal_opened", { draft: draft(name), id: parts[index]!.id!, url: parts[index]!.url! });
+        }
+        return { parts };
+      },
+      async drop() {
+        await notify("terminal_dropped", { draft: draft("menu"), reason: "retried" });
+      },
+    };
+  },
+});
+
 /** A conversation with a scripted model, and what the person sees of it. */
 function chat(...replies: Reply[]) {
   let state = { timeline: [], streamingText: "", stats: { turns: 0, tokens_in: 0, tokens_out: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } as unknown as GloveState;
   const texts: string[] = [];
+  const drafts: unknown[] = [];
   let looks = 0;
   const subscriber = new ReactSubscriber((update) => {
     state = typeof update === "function" ? update(state) : update;
     if (state.streamingText) texts.push(state.streamingText);
+    for (const entry of state.timeline) if (entry.kind === "terminal" && entry.draft && !drafts.includes(entry.draft)) drafts.push(entry.draft);
   });
+  const store = new MemoryStore("timeline");
   const model: ModelAdapter = {
     name: "scripted",
     setSystemPrompt() {},
@@ -37,17 +69,37 @@ function chat(...replies: Reply[]) {
     },
   };
   const agent = new Glove({
-    model, store: new MemoryStore("timeline"), displayManager: new DisplayManager(), systemPrompt: "Help.",
+    model, store, displayManager: new DisplayManager(), systemPrompt: "Help.",
     compaction_config: { compaction_instructions: "Summarize" },
     modelRetries: { retries: 1, delayMs: 0 },
   });
   agent.fold({ name: "look", description: "Look.", inputSchema: z.object({}), do: async () => ({ status: "success", data: `seen ${++looks}` }) });
+  agent.fold({
+    name: "glove_terminal_open", description: "Open.", inputSchema: z.object({}),
+    async do() {
+      const terminal = { id: "form", url: "https://go.example.com/form" };
+      await built.notifySubscribers("terminal_opened", terminal);
+      return { status: "success", data: "It is open.", renderData: { terminal } };
+    },
+  });
   const built = agent.build();
   built.addSubscriber(subscriber);
+  built.addReplyReader!(terminalReader((type, data) => built.notifySubscribers(type, data)));
+  const inWords = (timeline: TimelineEntry[]) => timeline.map((entry) => {
+    switch (entry.kind) {
+      case "tool": return `${entry.name}: ${entry.status}`;
+      case "terminal": return `→ ${entry.url}`;
+      default: return entry.text;
+    }
+  });
   return {
     say: (text: string) => built.processRequest(text).finally(() => subscriber.flushStreamToTimeline()),
+    /** What is there after a reload. */
+    reloaded: async () => inWords(messagesToTimeline(await store.getMessages())).slice(1),
     shown: () => ({
-      timeline: state.timeline.map((entry) => entry.kind === "tool" ? `${entry.name}: ${entry.status}` : entry.text),
+      timeline: inWords(state.timeline),
+      /** What was drawn of terminals that weren't open yet. */
+      drafts,
       /** Every text that was on the screen while it streamed. */
       texts,
       outputs: state.timeline.flatMap((entry) => entry.kind === "tool" ? [entry.output] : []),
@@ -122,6 +174,36 @@ for (const whole of [false, true]) {
     assert.ok(!shown.texts.some((text) => text.includes("said hi")));
   });
 }
+
+test("a terminal stands where the agent wrote it, and is still there after a reload", async () => {
+  const { say, shown, reloaded } = chat(
+    { text: "Pick one:\n<menu>\nOr call us.", calls: [{ id: "call_0", tool_name: "glove_terminal_open", input_args: {} }] },
+    { text: "Both are open." },
+  );
+  await say("Hi");
+  const timeline = ["Pick one:", "→ https://go.example.com/menu", "Or call us.", "glove_terminal_open: success", "→ https://go.example.com/form", "Both are open."];
+  assert.deepEqual(shown().timeline, timeline);
+  assert.deepEqual(shown().drafts, [{ title: "menu" }]);
+  assert.deepEqual(await reloaded(), timeline);
+});
+
+test("nothing stands where a terminal didn't open", async () => {
+  const { say, shown, reloaded } = chat(
+    { text: "Pick one: <menu>", finish: dropped },
+    { text: "Pick one: <bad> or call us." },
+  );
+  await say("Hi");
+  assert.deepEqual(shown().drafts, [{ title: "menu" }, { title: "bad" }]);
+  assert.deepEqual(shown().timeline, ["Pick one:", "or call us."]);
+  assert.deepEqual(await reloaded(), ["Pick one:", "or call us."]);
+});
+
+test("a reply that arrives whole keeps its text beside its terminal", async () => {
+  const { say, shown, reloaded } = chat({ text: "Pick one: <menu>", whole: true });
+  await say("Hi");
+  assert.deepEqual([...shown().timeline].sort(), ["Pick one:", "→ https://go.example.com/menu"]);
+  assert.deepEqual(await reloaded(), ["Pick one:", "→ https://go.example.com/menu"]);
+});
 
 test("replies are shown again after a compaction that failed", async () => {
   const { say, shown } = chat(

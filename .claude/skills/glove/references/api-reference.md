@@ -78,6 +78,10 @@ await agent.getRuntimeContext(signal?, delivery?);       // resolve snapshots wi
 await agent.emitEvent({ id, source, kind?, content, whenIdle?, expiresAt?, metadata? }); // → "queued" | "woke" | "deferred" | "dropped" | "duplicate"
 agent.notifyUserActivity();                              // the user is present; the default policy defers instead of waking
 agent.addTurnPreparer(async (signal) => { … });          // runs inside the turn queue before every request AND event wake; a throw fails that turn
+agent.addReplyReader?.(reader);                          // take a part of each reply out before any subscriber hears of it (on the builder too)
+agent.addToolCallGuard?.(({ tool, input, call }) => refusal | undefined); // a rule for every tool call, after access, before permission (on the builder too)
+await agent.runToolCall?.({ name, input, uid? }, { approved?, authority?, retries?, signal? }); // your code runs one of the agent's tools, through every check
+                                                         // see terminals-and-caches.md, "Between the model and the tools"
 agent.setModel(newModelAdapter);  // Hot-swap model at runtime — an adapter, or a function like `model` above
 agent.fold({ ... });              // Legal post-build — adds tools mid-session (used by the MCP discovery subagent)
 agent.rebuild(store?);            // Alias for build(store?) when re-binding to a new store post-construction
@@ -407,7 +411,7 @@ type SubscriberEvent =
   | { type: "turn_start"; turn_id: string; trigger: "request" | "events" | "resume" }
   | { type: "turn_end"; turn_id: string; trigger: "request" | "events" | "resume"; status: "success" | "error" | "aborted" | "suspended"; duration_ms: number; error?: string }
   // Streamed events carry the request_id of their model request (>= 4.8)
-  | { type: "text_delta"; text: string; request_id?: string }
+  | { type: "text_delta"; text: string; request_id?: string; reasoning?: boolean } // reasoning: true is thought, not part of the reply
   | { type: "model_request_retry"; request_id: string; attempt: number; max_retries: number; delay_ms: number; error: string; discarded_text: string; discarded_tool_calls: Array<{ id: string; uid?: string; name: string }> }
   | { type: "model_response_incomplete"; request_id?: string; reason: "output_limit" | "empty" | "declined"; continued: boolean; call_uid?: string; stop_reason?: string }
   | { type: "tool_use"; id: string; name: string; input: unknown; request_id?: string }
@@ -416,7 +420,7 @@ type SubscriberEvent =
   | { type: "tool_use_start"; id?: string; uid?: string; name: string; input: unknown; waited_ms: number; actor?: ToolCallActor }
   | { type: "tool_use_deferred"; id?: string; name: string; input: unknown }
   | { type: "tool_use_result"; tool_name: string; call_id?: string; call_uid?: string; result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number; actor?: ToolCallActor; redacted?: boolean }
-  | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown; reason: "permission" | "access" | "unavailable" | "tool"; message: string; actor?: ToolCallActor }
+  | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown; reason: "permission" | "access" | "unavailable" | "guard" | "tool"; message: string; actor?: ToolCallActor }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number; summary_message: Message }
   | { type: "token_consumption"; consumption: TokenConsumptionCounter }
@@ -424,7 +428,12 @@ type SubscriberEvent =
   | { type: "skill_invoked"; name: string; source: "user" | "agent"; args?: string }
   | { type: "subagent_invoked"; name: string; prompt: string; call_id?: string }
   | { type: "subagent_completed"; name: string; status: "success" | "error"; message?: string; call_id?: string }
-  | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" };
+  | { type: "inbox_injected"; ids: string[]; tags: string[]; phase: "request" | "loop" }
+  // Emitted by glove-terminals
+  | { type: "terminal_draft"; draft: string; request_id?: string; document: unknown }
+  | { type: "terminal_dropped"; draft: string; reason: "refused" | "cut_off" | "retried"; message?: string }
+  | { type: "terminal_opened"; id: string; url: string; draft?: string }
+  | { type: "terminal_changed"; id: string; revision: number; status: "open" | "resolved" | "expired" | "cancelled" };
 
 // Mapped type: extracts data shape (minus "type") for each event
 type SubscriberEventDataMap = { [E in SubscriberEvent as E["type"]]: Omit<E, "type"> };
@@ -451,7 +460,7 @@ interface SubscriberAdapter {
 | `model_request_end` | Core (PromptMachine) | `{ request_id, model, duration_ms, status, error?, messages?, tokens_in?, tokens_out?, cache_* }` | That call ended: success, error or aborted, with the response |
 | `turn_start` | Core (Glove) | `{ turn_id, trigger }` | A turn began: `request` (`processRequest`), `events` (an event wake) or `resume` (`resumeToolCalls`). A subagent's turns arrive inside its parent's |
 | `turn_end` | Core (Glove) | `{ turn_id, trigger, status, duration_ms, error? }` | It ended: `success`, `error`, `aborted`, or `suspended` at a deferred permission |
-| `text_delta` | Adapter (streaming) | `{ text: string, request_id? }` | Incremental text fragment. Core adds `request_id` |
+| `text_delta` | Adapter (streaming) | `{ text: string, request_id?, reasoning? }` | Incremental text fragment. Core adds `request_id`. `reasoning: true` marks the model's thought, from an adapter set to include it: don't show it as the reply or speak it |
 | `tool_use` | Adapter (streaming) | `{ id, name, input, request_id? }` | The model asked for a call (often mid-stream, before it runs). Core adds `request_id` |
 | `model_response` | Adapter (non-streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Complete non-streaming response |
 | `model_response_complete` | Adapter (streaming) | `{ text, tool_calls?, stop_reason?, tokens_in?, tokens_out? }` | Final aggregated streaming response |

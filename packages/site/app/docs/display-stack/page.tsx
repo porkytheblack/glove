@@ -21,6 +21,16 @@ export default async function DisplayStackPage() {
         stack that your app renders. This guide walks through how to use it.
       </p>
 
+      <p>
+        Its successors are <a href="/docs/terminals">terminals</a>, screens the
+        agent describes itself and people can answer days later, and{" "}
+        <a href="/docs/caches">caches</a>, which keep the records behind them.
+        Start with those when the agent should decide what a screen looks like,
+        or when the answer may come after the turn. Use the display stack for a
+        component you write yourself, in your own app, while the turn waits.{" "}
+        <a href="/docs/terminals#display-stack">What becomes what</a>.
+      </p>
+
       {/* ------------------------------------------------------------------ */}
       <h2>How it works</h2>
 
@@ -626,6 +636,11 @@ glove.defineSubAgent({
             <td><code>pushAndWait</code></td>
             <td>You need user input before the tool can continue</td>
             <td>Confirmations, forms, preference pickers, payment flows, approval dialogs</td>
+          </tr>
+          <tr>
+            <td>A <a href="/docs/terminals">terminal</a></td>
+            <td>The answer may come after the turn, or the agent decides what the screen shows</td>
+            <td>Choices, approvals and forms sent as a link, lists that follow a <a href="/docs/caches">cache</a></td>
           </tr>
           <tr>
             <td>No display</td>

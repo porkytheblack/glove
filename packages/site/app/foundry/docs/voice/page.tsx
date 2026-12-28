@@ -105,7 +105,9 @@ return Response.json({ url: \`ws://127.0.0.1:\${port}/call?token=\${token}\` });
       </ul>
       <p>
         Add more with <code>realtime: {"{ excludeTools: [...] }"}</code>: anything that takes
-        long enough to leave the caller in silence.
+        long enough to leave the caller in silence. The agent&apos;s{" "}
+        <Link href="/docs/core#tool-call-guards">guards</Link> are asked before every call, as in
+        a text turn.
       </p>
 
       <h2 id="updates">Results during and after the call</h2>
@@ -194,7 +196,7 @@ return Response.json({ url: \`ws://127.0.0.1:\${port}/call?token=\${token}\` });
         <thead><tr><th>Direction</th><th>Frames</th></tr></thead>
         <tbody>
           <tr><td>Page → room</td><td>Binary PCM16 mono at <code>sampleRate</code> (16 kHz); JSON <code>{"{ t: \"say\", text }"}</code> to type instead of speak; <code>{"{ t: \"barge_in\" }"}</code> to stop the agent.</td></tr>
-          <tr><td>Room → page</td><td>Binary PCM16 of the agent&apos;s voice; JSON <code>ready</code>, <code>utterance</code>, <code>speech</code> / <code>speech_end</code> (live captions), <code>state</code>, <code>tool</code>, <code>clear</code> (stop playback) and <code>error</code>. Types: <code>VoiceRoomServerMessage</code>, <code>VoiceRoomClientMessage</code>.</td></tr>
+          <tr><td>Room → page</td><td>Binary PCM16 of the agent&apos;s voice; JSON <code>ready</code>, <code>utterance</code>, <code>speech</code> / <code>speech_end</code> (live captions), <code>state</code>, <code>tool</code>, <code>terminal</code> (the agent opened one: <code>{"{ id, url }"}</code>), <code>clear</code> (stop playback) and <code>error</code>. Types: <code>VoiceRoomServerMessage</code>, <code>VoiceRoomClientMessage</code>.</td></tr>
         </tbody>
       </table>
       <p>
@@ -256,7 +258,8 @@ export const call = voiceCall({ room: (context) => liveKitRoom(roomNameFor(conte
           <tr><td><code>realtime</code></td><td>Passed to <code>RealtimeAgent</code>: <code>adapter</code>, <code>voice</code>, <code>instructions</code>, <code>excludeTools</code> (added to the defaults), <code>onToolCall</code>.</td></tr>
           <tr><td><code>announce</code></td><td>How a delegation update is put to the model. Return <code>null</code> to keep it silent.</td></tr>
           <tr><td><code>announceMesh</code></td><td>How a message from a mesh peer is put to the model, for an agent on the <Link href="/foundry/docs/multi-agent#mesh">hosted mesh</Link>. Default: <code>announceMeshMessage</code>.</td></tr>
-          <tr><td><code>offCall</code></td><td>Handles a delegation update or mesh message that arrives when no call is live. Default: save it to the conversation.</td></tr>
+          <tr><td><code>announceTerminal</code></td><td>How what people did on a <Link href="/foundry/docs/terminals#voice">terminal</Link> is put to the model.</td></tr>
+          <tr><td><code>offCall</code></td><td>Handles a delegation update, a mesh message or an answer on a terminal that arrives when no call is live. Default: save it to the conversation.</td></tr>
           <tr><td><code>events</code></td><td>None. Tell addressed events on the call: <code>accept</code> (required), <code>prepare</code>, <code>afterCall</code>, <code>resolveUncertain</code>, <code>transcript</code>, <code>respond</code> (default <code>true</code>). See <Link href="#events">Product events</Link>.</td></tr>
         </tbody>
       </table>

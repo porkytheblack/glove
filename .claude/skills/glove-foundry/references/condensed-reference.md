@@ -1,6 +1,6 @@
 # Glove Foundry — condensed reference
 
-> Read for exact field names, endpoints, CLI flags and built-in tool inputs. This is the same text served at https://glove.dterminal.net/foundry/llms-full.txt.
+> Read for exact field names, endpoints, CLI flags and built-in tool inputs. A shorter version of the text served at https://glove.dterminal.net/foundry/llms-full.txt, which also has a worked example.
 >
 > Part of the `glove-foundry` skill. Start from [SKILL.md](../SKILL.md).
 
@@ -122,8 +122,8 @@ Fields: description, tags, components, store, model, systemPrompt, displayManage
 serverMode, maxRetries, maxConsecutiveErrors, compactionLimit,
 compactionInstructions, maxTurns, enableToolResultSummary, filterTools, tools, hooks, skills,
 subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
-function), subscribers, layers, calls, schedules, playbooks, mesh,
-workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
+function), subscribers, layers, calls, schedules, playbooks, mesh, terminals,
+caches, workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
 spawn(agent, ctx, message), run(agent, ctx), delegates, durableSubagents,
 answerWaitMs, eventDelivery, eventFormatter, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
 accountSessions.
@@ -248,9 +248,11 @@ exposeToAgent? }) (exposed as a tool by default; callable via ctx.invoke).
 composePlaybook({ name, transmission, match: { event, routes, predicate: {
 definition, parameters } }, directives: [{ action, instruction, parameters? }],
 applications, outbound?: [{ route, application, account, event, instruction }],
-serialization? }) is called at runtime (usually returned from the agent's playbooks
-resolver) and persisted on the instance as id-based data. A playbook can bind only
-transmissions owned by installed apps.
+serialization?, caches?: [{ cache, write }] }) is called at runtime (usually
+returned from the agent's playbooks resolver) and persisted on the instance as
+id-based data. A playbook can bind only transmissions owned by installed apps, or
+Foundry's own cacheTransmission. caches makes writes from the event ({{$event.id}})
+before any run; without directives, the agent starts only when a write was refused.
 Playbook subscriptions (runtime.putPlaybookSubscription / client.putPlaybookSubscription /
 PUT /api/playbook-subscriptions) are evaluated even when no instance exists and can
 provision agents: singleton, per-thread, per-event, existing, or custom (the
@@ -273,6 +275,13 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 | glove_foundry_shared_inbox | List or post shared inbox items |
 | glove_foundry_tasks | List or create shared tasks |
 | glove_foundry_environment | List non-secret environment metadata |
+
+With terminals: glove_terminal_open, glove_terminal_update ({ terminal, change }),
+glove_terminal_check ({ terminal?, close? }), glove_terminal_answer ({ terminal,
+tab?, button, inputs? }), one glove_terminal_<template> per template, and
+glove_terminal_save / glove_terminal_icons when the application has savedTemplates /
+icons. With caches: glove_cache_define, glove_cache_write, glove_cache_query. See
+section 18.
 
 Durations: "30s", "20m", "2h", or Effect forms like "20 minutes".
 defineSchedule({ name, description?, timing, message, payload?, enabled? }) values
@@ -466,6 +475,11 @@ POST /api/approvals/:id, /api/workspaces/:id/entries|inbox|tasks|environment,
 /api/playbook-subscriptions, /api/activations, /api/transmissions,
 POST /api/transmissions/:routeId/fire, /api/accounts, /api/routes, /api/bindings,
 /api/application-connections, /api/capabilities, /api/surfaces.
+Terminals and caches: GET /api/terminals (?agentId, ?conversationId, ?status),
+POST /api/terminals/find ({ token }), GET /api/terminals/:id, POST …/:id/{read,acts,
+files,close,withdraw}, GET …/:id/{stream,files/:file}; GET|POST /api/caches/:agentId,
+GET|DELETE …/:cache, POST …/:cache/{query,write}. Client: foundry.terminals,
+foundry.caches. send(…, { sender }) says who wrote a direct message.
 Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
@@ -509,7 +523,8 @@ Steering (handle.steer(message), /api/runs/:id/steer, /v1/runs/:id/steer, WebCha
 Redirect) is interrupt-and-restart: cooperative cancel, a wait (at most 10 s) for
 the cancelled run's process to finish unAbortable tools and cleanup, then a
 replacement run in the same conversation with lineage. It never injects text mid
-side effect.
+side effect. A press on a terminal still counts: calls that a cancelled or
+steered run hadn't begun are made by the conversation's next run.
 
 ## 15. Inspector and observability
 
@@ -574,7 +589,8 @@ activations are reconstructed on startup but interrupted live runs are not resum
 ## 17. Application, config and security
 
 defineApplication({ name, data, conversationStore, accounts, routes, bindings,
-requestAuthorization, provisioner, services, daemon }).
+requestAuthorization, provisioner, approvals, mesh, owner, sender, shownAs,
+terminals, caches, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
@@ -585,6 +601,60 @@ host unless requestAuthorization ({ identifier, challenge, authorize(request) =>
 Effect<boolean> }) is supplied; the typed client sends matching headers via
 authorization: { identifier, headers }. Put TLS and rate limits in front.
 glove foundry start runs without watching.
+
+## 18. Terminals and caches
+
+```ts
+// foundry.application.ts
+export default defineApplication({
+  data: new FileFoundryDataAdapter({ file: ".data/foundry.json" }), // keeps the terminals too
+  terminals: { url: ({ token }) => `https://app.example.com/t/${token}` },
+  caches: new FileCacheStore({ directory: ".data/caches" }),        // glove-caches/file
+  owner: (agent) => agent.workspaceId,                               // this is the default
+});
+// agents/<route>/agent.ts
+export default defineAgent({ /* … */ terminals: true, caches: true });
+// the route the links lead to, e.g. app/t/[token]/[[...path]]/route.ts
+const handler = createTerminalHandler({                              // glove-foundry/terminals
+  foundry, // the runtime or a client
+  access: async ({ request, terminal }) => {
+    const user = await currentUser(request);                         // yours
+    if (!user) return { access: "sign_in", signInUrl: "/sign-in" };
+    // Only outside: false makes somebody the person the agent works for.
+    return { access: "full", by: { id: user.id, name: user.name, outside: user.id !== terminal.ownerId } };
+  },
+});
+```
+
+An agent writes <terminal> … </terminal> (YAML) in a reply, or calls
+glove_terminal_open. One screen has inputs and buttons, in one tab or several, and
+rows from the agent's caches. It is answered once, whenever somebody gets to it; the
+answer wakes the conversation that opened it. An answer by the owner is their word.
+An answer by anybody else is information, never permission: standing approvals and
+grants are asked again in all the work it starts. Expiry wakes nobody.
+A run's text has the link where a terminal stands. terminals also takes
+{ templates, inReplies, describe, speaker, scope: "agent" | "conversation" }; use
+"conversation" when one instance talks with several people. Files, secret inputs,
+saved templates, icons and backgrounds need files, keepSecret, savedTemplates,
+icons and backgrounds in the application.
+A cache is defined by the agent (or runtime.caches.define) with tables, a key and
+saved queries; writes are conditional and all-or-nothing; open terminals show a
+change at once. Changing the design means the next version with steps.
+A playbook on cacheTransmission follows changes: match: { event: cacheChangedEvent,
+predicate: { definition: cacheChangePredicate, parameters: { cache, table, op, field
+} } }, every parameter optional. A playbook runs at most once in a chain of events, so
+two can't set each other off for ever.
+Details: https://glove.dterminal.net/foundry/docs/terminals and https://glove.dterminal.net/docs/terminals.
+
+## 19. Who wrote
+
+owner(agent) is whom an agent works for (default: the workspace id). An event that
+arrives counts as from outside, unless sender({ route, account, agent, eventId,
+eventName, threadKey, event }) returns the owner's id: then its text is the owner's
+own words. Answers on a terminal say who answered through access. send(…, { sender })
+does the same for a direct message; left out, it is the owner. What came from outside
+stays marked in every run, delegation, message and schedule that follows from it.
+Details: https://glove.dterminal.net/foundry/docs/approvals#who-wrote.
 
 ## Goals, facts, and form preparation
 

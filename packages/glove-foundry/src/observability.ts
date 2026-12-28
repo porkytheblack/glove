@@ -125,6 +125,7 @@ function categoryForAgentEvent(type: string): FoundryEventCategory {
   if (type.startsWith("mcp") || type.includes("discovermcp")) return "mcp";
   if (type.startsWith("inbox")) return "inbox";
   if (
+    type.startsWith("terminal_") ||
     type.startsWith("hook_") ||
     type.startsWith("skill_") ||
     type.startsWith("subagent_")

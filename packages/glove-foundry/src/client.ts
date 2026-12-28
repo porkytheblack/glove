@@ -36,6 +36,7 @@ import type {
   CreateConversationOptions,
   UpdateConversationOptions,
   FoundryRequest,
+  FoundrySendOptions,
   FoundryMessageInput,
   FoundryResult,
   FoundryTask,
@@ -53,6 +54,11 @@ import type {
   FoundryApprovalStatus,
 } from "./approval.js";
 import type { FoundryMeshMessage, FoundryMeshThread, FoundryMeshThreadStatus } from "./mesh.js";
+import type { FoundryCaches } from "./caches.js";
+import { cachesOver } from "./cache-client.js";
+import { readResponse } from "./client-io.js";
+import { terminalsOver } from "./terminal-client.js";
+import type { FoundryTerminals } from "./terminals.js";
 
 export interface FoundryClientOptions {
   baseUrl?: string;
@@ -91,14 +97,6 @@ export interface FoundryHealth {
   readonly surfaces: number;
 }
 
-async function readResponse<T>(response: Response): Promise<T> {
-  const payload = (await response.json()) as { error?: string } & T;
-  if (!response.ok) {
-    throw new Error(payload.error ?? `Foundry request failed (${response.status}).`);
-  }
-  return payload;
-}
-
 function routePath(route: string): string {
   return route.split("/").map(encodeURIComponent).join("/");
 }
@@ -128,8 +126,9 @@ export class FoundryRunHandle<TOutput> {
 
   async steer(
     message: FoundryMessageInput,
+    options?: Pick<FoundrySendOptions, "sender">,
   ): Promise<FoundrySteerHandleResult<TOutput>> {
-    const result = await this.client.steerRun<TOutput>(this.id, message);
+    const result = await this.client.steerRun<TOutput>(this.id, message, options);
     return {
       fromRunId: result.fromRunId,
       interrupted: result.interrupted,
@@ -176,6 +175,10 @@ export class FoundryRunHandle<TOutput> {
 export class FoundryClient<TRoutes extends FoundryRouteMap> {
   private readonly baseUrl: string;
   private readonly fetcher: typeof globalThis.fetch;
+  /** The terminals of every agent. `createTerminalHandler` of `glove-foundry/terminals` serves their links with this. */
+  readonly terminals: FoundryTerminals;
+  /** The caches of every agent. */
+  readonly caches: FoundryCaches;
 
   constructor(options: FoundryClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? "http://127.0.0.1:4141").replace(
@@ -198,6 +201,9 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
           return fetcher(input, { ...init, headers });
         }
       : fetcher;
+    const send = (path: string, init?: RequestInit) => this.fetcher(`${this.baseUrl}${path}`, init);
+    this.terminals = terminalsOver(send);
+    this.caches = cachesOver(send);
   }
 
   /** Resolves with `ok: false` when a subsystem is down (the server answers 503). */
@@ -473,7 +479,7 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
     agentId: string,
     conversationId: string,
     message: FoundryMessageInput,
-    options: { readonly payload?: unknown; readonly context?: Readonly<Record<string, unknown>> } = {},
+    options: FoundrySendOptions = {},
   ): Promise<FoundryRunHandle<FoundryResult>> {
     const run = await readResponse<FoundryRun<FoundryResult>>(
       await this.fetcher(`${this.baseUrl}/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
@@ -509,6 +515,7 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
   async steerRun<TOutput = FoundryResult>(
     runId: string,
     message: FoundryMessageInput,
+    options: Pick<FoundrySendOptions, "sender"> = {},
   ): Promise<FoundrySteerResult<TOutput>> {
     return readResponse(
       await this.fetcher(
@@ -516,7 +523,7 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ message }),
+          body: JSON.stringify({ message, ...options }),
         },
       ),
     );

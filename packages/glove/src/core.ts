@@ -3,7 +3,21 @@ import z from "zod";
 import { splitAtLastCompaction, abortablePromise, isBlankAgentMessage } from "./utils";
 import { defaultEventFormatter, escapeXml } from "./events";
 import {
+  LeadingThought,
+  joinReplies,
+  placeParts,
+  readReply,
+  readableReply,
+  reasoningLead,
+  replyNotes,
+  type ReplyOutput,
+  type ReplyPart,
+  type ReplyReader,
+  type ReplyReading,
+} from "./reply";
+import {
   createdRecordClaims,
+  guardRefusal,
   isToolCallRefused,
   recordOwnership,
   resolveToolCallActor,
@@ -13,6 +27,7 @@ import {
   type ToolAccessKind,
   type ToolCallActor,
   type ToolCallActorSource,
+  type ToolCallGuard,
   type ToolRedact,
   type ToolRefusalReason,
 } from "./actor";
@@ -52,11 +67,18 @@ import {
  *   output token limit, was empty or was declined, and whether the model was
  *   sent back
  *
+ * **Terminal events** (emitted by `glove-terminals`, which reads terminals
+ * out of the reply before any subscriber gets its text):
+ * - `terminal_draft` — A terminal is being written: what there is of it so far
+ * - `terminal_dropped` — That draft goes away: refused, cut off, or replaced by a retry
+ * - `terminal_opened` — A terminal is ready to use, at its link
+ * - `terminal_changed` — It changed: an answer, a change by the agent, or its end
+ *
  * **Executor events** (emitted during tool execution):
  * - `tool_use_deferred` — A call to a `deferred` tool was queued until the turn ends
  * - `tool_use_start` — A tool began running, after its permission check and input validation
  * - `tool_use_result` — Result of a tool execution (success, error, or aborted)
- * - `tool_use_refused` — A call was refused: by the permission gate, the actor's access, the request's tool set, or the tool itself
+ * - `tool_use_refused` — A call was refused: by the permission gate, the actor's access, a guard, the request's tool set, or the tool itself
  *
  * **Context events** (emitted when something outside the loop joins history):
  * - `inbox_injected` — Resolved inbox items were saved to history for the model to read
@@ -132,7 +154,13 @@ export type SubscriberEvent =
    * to (the one `model_request` announced), so a consumer can tell which
    * request a chunk came from and when its first token arrived.
    */
-  | { type: "text_delta"; text: string; request_id?: string }
+  | {
+      type: "text_delta";
+      text: string;
+      request_id?: string;
+      /** The model's reasoning, from an adapter set to include it in the text. Not part of what it says to the person. */
+      reasoning?: boolean;
+    }
   /**
    * `uid` is Glove's id for the call, the one its `tool_use_start`,
    * `tool_use_deferred` and `tool_use_result` carry. Key on it: `id` is the
@@ -260,7 +288,25 @@ export type SubscriberEvent =
   | { type: "event_received"; id: string; source: string; kind?: string; disposition: "queued" | "woke" | "deferred" | "dropped" | "duplicate"; preview?: string }
   | { type: "event_injected"; ids: string[]; phase: "loop" | "request" | "wake" }
   | { type: "event_dropped"; id: string; reason: "policy" | "expired" }
-  | { type: "event_wake_failed"; ids: string[]; message: string };
+  | { type: "event_wake_failed"; ids: string[]; message: string }
+  /**
+   * The agent is writing a terminal in its reply. `document` is what is
+   * complete of it so far, and each event replaces the one before. A draft can
+   * still change or go away: nothing in it works yet, and it has no link.
+   */
+  | { type: "terminal_draft"; draft: string; request_id?: string; document: unknown }
+  /**
+   * A draft goes away. `refused`: the document can't work, and `message` says
+   * why. `cut_off`: the reply ended before the terminal did. `retried`: the
+   * model request failed and is sent again.
+   */
+  | { type: "terminal_dropped"; draft: string; reason: "refused" | "cut_off" | "retried"; message?: string }
+  /** A terminal is open. `draft` names the one it takes the place of, when it was written in a reply. */
+  | { type: "terminal_opened"; id: string; url: string; draft?: string }
+  | { type: "terminal_changed"; id: string; revision: number; status: TerminalStatus };
+
+/** Where a terminal is in its life. Only an open one takes an answer or a change. */
+export type TerminalStatus = "open" | "resolved" | "expired" | "cancelled";
 
 /** What started a turn: a request, queued events waking the agent, or a resumed tool step. */
 export type TurnTrigger = "request" | "events" | "resume";
@@ -598,6 +644,12 @@ export interface ToolCallContext {
   /** The tool name as the model called it. */
   name: string;
   /**
+   * A program the agent wrote makes this call, such as code in a REPL. Its
+   * arguments can hold what the program read somewhere, which the model
+   * neither wrote nor saw.
+   */
+  program?: true;
+  /**
    * Who the call runs for: the acting instance, its parents, who asked, the
    * mesh thread, and the access dials for this tool. Present when the host
    * gave the Glove an `actor`.
@@ -751,6 +803,12 @@ export interface Message {
   context_key?: string;
   id?: string;
   text: string;
+  /**
+   * Stretches of an agent's `text` that aren't for reading, because something
+   * else stands in their place (a terminal the agent wrote). The model gets
+   * its text whole; {@link replyText} gives what people read.
+   */
+  reply_parts?: Array<ReplyPart>;
   // in cases where a user is using a hook that will rewrite the existing text, we wanna be able to still know the original message, especially in instances where we need to display it to the user
   pre_modified_text?: string;
   content?: Array<ContentPart>;
@@ -1249,6 +1307,10 @@ export class PromptMachine {
   modelRetryDelayMs: number = 1000
   /** Where the uid of each call the model makes comes from. */
   toolCallIds: ToolCallIdAdapter;
+  /** Read each reply ahead of the subscribers. See {@link ReplyReader}. */
+  replyReaders: ReadonlySet<ReplyReader> = new Set();
+  /** Replies that were read and are neither saved nor dropped yet, by `request_id`. */
+  private readings = new Map<string, ReplyReading>();
   private source: ModelSource;
 
   constructor(model: ModelSource, ctx: Context, systemPrompt: string, enableToolResultSummary?: boolean, toolCallIds?: ToolCallIdAdapter) {
@@ -1348,8 +1410,9 @@ export class PromptMachine {
    * one after it. Each attempt is a request of its own, with its own
    * `request_id`; `model_request_retry` tells subscribers that what the
    * failed attempt streamed is discarded. An abort is never retried.
+   * `continues` says the reply goes on from one that was cut off.
    */
-  async run(messages: Array<Message>, tools?: Array<Tool<unknown>>, signal?: AbortSignal): Promise<ModelPromptResult> {
+  async run(messages: Array<Message>, tools?: Array<Tool<unknown>>, signal?: AbortSignal, continues = false): Promise<ModelPromptResult> {
     const prunedMessages = this.enableToolResultSummary ? this.summarizeOlderToolResults(messages) : messages
     const request = { messages: prunedMessages, tools };
     // Retries go to the adapter the request was first sent to.
@@ -1359,10 +1422,12 @@ export class PromptMachine {
       const streamed: StreamedOutput = { text: "", calls: [] };
       const request_id = newRequestId();
       try {
-        return await this.attempt(adapter, request, request_id, streamed, signal);
+        return await this.attempt(adapter, request, request_id, streamed, signal, continues);
       } catch (error) {
         const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
-        if (aborted || attempt >= retries || !isTransientModelError(error)) throw error;
+        const final = aborted || attempt >= retries || !isTransientModelError(error);
+        await this.dropReplies(final ? "failed" : "retried");
+        if (final) throw error;
         const delay_ms = retryDelay(this.modelRetryDelayMs, attempt);
         // A subscriber's failure must not turn a recoverable request into a failed one.
         await this.notifySubscribers("model_request_retry", {
@@ -1385,10 +1450,15 @@ export class PromptMachine {
     request: PromptRequest,
     request_id: string,
     streamed: StreamedOutput,
-    signal?: AbortSignal,
+    signal: AbortSignal | undefined,
+    continues: boolean,
   ): Promise<ModelPromptResult> {
     const prunedMessages = request.messages;
     const tools = request.tools;
+    const summarising = prunedMessages.at(-1)?.is_compaction_request === true;
+    // A summary is for the model, not something the agent says to the person.
+    const reading = summarising ? undefined : readReply(this.replyReaders, { request_id, continues });
+    if (reading) this.readings.set(request_id, reading);
     // What the adapter streams says which request it belongs to: a subagent's
     // requests run while its parent's tool call waits, on the same subscribers.
     // A call is given its uid when the adapter first reports it, so the
@@ -1416,7 +1486,7 @@ export class PromptMachine {
       streamed.calls.push({ id: call.id, uid, name: call.name });
       await emit("tool_use", { ...call, uid });
     };
-    const stream: NotifySubscribersFunction = (event_name, event_data) => {
+    const deliver: NotifySubscribersFunction = (event_name, event_data) => {
       // Kept so a retry can say what this attempt streamed, and so a stop
       // reason reported only on the response event still reaches the loop.
       if (event_name === "text_delta") {
@@ -1448,10 +1518,13 @@ export class PromptMachine {
       waiting = sent.catch(() => undefined);
       return sent;
     };
+    const reply = reading && new ReplyStream(reading, deliver);
+    const stream = reply?.receive ?? deliver;
     const send = async (): Promise<ModelPromptResult> => {
       let result: ModelPromptResult;
       try {
         result = await this.send(adapter, request, stream, signal);
+        await reply?.finish(result);
       } catch (error) {
         // Everything this attempt streamed reaches subscribers before anything a retry sends.
         await waiting;
@@ -1473,7 +1546,7 @@ export class PromptMachine {
     await notify("model_request", {
       request_id,
       model,
-      purpose: prunedMessages.at(-1)?.is_compaction_request ? "compaction" : "turn",
+      purpose: summarising ? "compaction" : "turn",
       system_prompt: this.systemPrompt,
       messages: prunedMessages,
       tools: (tools ?? []).map(requestTool),
@@ -1507,6 +1580,115 @@ export class PromptMachine {
     });
     return result;
   }
+
+  /**
+   * Finish reading the reply in `result`, which is about to be saved. Its
+   * messages come back with what was taken out marked on them
+   * (`reply_parts`). `continued` says the model is sent back to go on with a
+   * reply that was cut off; `again` asks for it to be sent back to put
+   * something right.
+   */
+  async settleReply(result: ModelPromptResult, state: { readonly continued: boolean }): Promise<{ messages: Array<Message>; again: boolean }> {
+    const reading = result.request_id === undefined ? undefined : this.readings.get(result.request_id);
+    if (!reading) return { messages: result.messages, again: false };
+    this.readings.delete(result.request_id!);
+    const text = replyTextOf(result.messages);
+    const lead = reasoningLead(text, leadingReasoning(result.messages));
+    const settled = await reading.settle(text.slice(lead.length), state);
+    const parts = (settled.parts ?? []).map((part) => ({ ...part, start: part.start + lead.length, end: part.end + lead.length }));
+    return { messages: placeParts(result.messages, parts), again: settled.again === true };
+  }
+
+  /** Let go of every reply that was read and will not be saved. */
+  async dropReplies(reason: "retried" | "failed"): Promise<void> {
+    const readings = [...this.readings.values()];
+    this.readings.clear();
+    // The error that ended the reply is the one to surface.
+    for (const reading of readings) await Promise.resolve(reading.drop(reason)).catch(() => undefined);
+  }
+}
+
+/** The text of a reply, over all its messages. */
+function replyTextOf(messages: ReadonlyArray<Message>): string {
+  return messages.filter((message) => message.sender === "agent").map((message) => message.text ?? "").join("");
+}
+
+function leadingReasoning(messages: ReadonlyArray<Message>): string {
+  return messages.find((message) => message.sender === "agent")?.reasoning_content ?? "";
+}
+
+/**
+ * Passes what an adapter reports about a reply through its reader, so that
+ * subscribers get only the text people read. Reasoning goes past the reader:
+ * nothing in it counts as something the agent said.
+ */
+class ReplyStream {
+  /** The reply's text so far as subscribers have it, without reasoning. */
+  private readable = "";
+  /** Reasoning the adapter reported as such. */
+  private reasoning = "";
+  private readonly front = new LeadingThought();
+  private streamed = false;
+  private ended = false;
+
+  constructor(private readonly reading: ReplyReading, private readonly deliver: NotifySubscribersFunction) {}
+
+  readonly receive: NotifySubscribersFunction = (event_name, event_data) => {
+    if (event_name === "text_delta") {
+      const chunk = event_data as SubscriberEventDataMap["text_delta"];
+      if (chunk.reasoning) {
+        this.reasoning += chunk.text ?? "";
+        return this.deliver(event_name, event_data);
+      }
+      this.streamed = true;
+      return this.read(this.front.split(chunk.text ?? ""));
+    }
+    if (event_name === "model_response" || event_name === "model_response_complete") {
+      const response = event_data as SubscriberEventDataMap["model_response"];
+      const sent = this.end(response.text ?? "", isOutputLimitStop(response.stop_reason));
+      const text = reasoningLead(response.text ?? "", this.reasoning) + this.readable;
+      const reported = this.deliver(event_name, { ...event_data, text });
+      return Promise.all([sent, reported]).then(() => undefined);
+    }
+    return this.deliver(event_name, event_data);
+  };
+
+  /** For an adapter that reports nothing: the reply is read from what it returned. */
+  async finish(result: ModelPromptResult): Promise<void> {
+    this.reasoning ||= leadingReasoning(result.messages);
+    await this.end(replyTextOf(result.messages), outputLimitReached(result));
+  }
+
+  private end(text: string, cutOff: boolean): Promise<void> {
+    if (this.ended) return Promise.resolve();
+    this.ended = true;
+    if (this.streamed) {
+      return Promise.all([this.read(this.front.end()), this.pass(this.reading.end({ cutOff }), true)]).then(() => undefined);
+    }
+    // An adapter that doesn't stream hands over the whole text at once, and
+    // reports it once: no chunk of it goes out on its own.
+    return this.pass([...this.reading.text(text.slice(reasoningLead(text, this.reasoning).length)), ...this.reading.end({ cutOff })], false);
+  }
+
+  private read({ thought, text }: { readonly thought: string; readonly text: string }): Promise<void> {
+    const sent = [
+      ...(thought ? [this.deliver("text_delta", { text: thought, reasoning: true })] : []),
+      ...(text ? [this.pass(this.reading.text(text), true)] : []),
+    ];
+    return Promise.all(sent).then(() => undefined);
+  }
+
+  private pass(outputs: ReadonlyArray<ReplyOutput>, stream: boolean): Promise<void> {
+    const sent: Array<Promise<void>> = [];
+    for (const output of outputs) {
+      if (typeof output !== "string") sent.push(this.deliver(output.type, output.data as never));
+      else if (output) {
+        this.readable += output;
+        if (stream) sent.push(this.deliver("text_delta", { text: output }));
+      }
+    }
+    return Promise.all(sent).then(() => undefined);
+  }
 }
 
 // Tools are converted once; a request offers the same tool objects again and again.
@@ -1528,7 +1710,7 @@ interface StreamedOutput {
 }
 
 /** Events an adapter emits during a request, tagged with its `request_id`. */
-const STREAMED_EVENTS: ReadonlySet<string> = new Set(["text_delta", "tool_use", "model_response", "model_response_complete"]);
+const STREAMED_EVENTS: ReadonlySet<string> = new Set(["text_delta", "tool_use", "model_response", "model_response_complete", "terminal_draft"]);
 
 let requestCount = 0;
 function newRequestId(): string {
@@ -1696,6 +1878,13 @@ export class Executor {
   actor?: ToolCallActorSource;
   /** Who created each external record; claimed from results, looked up through `call.ownership`. */
   recordOwners?: RecordOwnerStore;
+  /** Rules the host applies to every call. See {@link ToolCallGuard}. */
+  guards: ReadonlySet<ToolCallGuard> = new Set();
+  /**
+   * Calls the person has just agreed to, by uid. An unset permission lets
+   * such a call run this once and stays unset; a denied one still refuses it.
+   */
+  approved: ReadonlySet<string> = new Set();
 
   constructor(MAX_RETRIES?: number, store?: StoreAdapter, toolCallIds?: ToolCallIdAdapter, actor?: ToolCallActorSource, recordOwners?: RecordOwnerStore) {
     this.MAX_RETRIES = MAX_RETRIES ?? 3
@@ -1773,6 +1962,7 @@ export class Executor {
     const status = await this.store.getPermission(tool.name, input);
     if (status === "granted") return true;
     if (status === "denied") return false;
+    if (this.approved.has(call.uid)) return true;
 
     // status is "unset" — ask the user via handOver
     if (!handOver) return true;
@@ -2027,6 +2217,19 @@ export class Executor {
             call_id: call.id,
             call_uid: call.uid,
             result: { status: "error", data: null, message: refusal },
+          });
+          await emitResult();
+          continue;
+        }
+
+        const guarded = await guardRefusal(this.guards, { tool, input: call.input_args, call: context });
+        if (guarded) {
+          await refuse(call, "guard", guarded.message);
+          toolResults.push({
+            tool_name: call.tool_name,
+            call_id: call.id,
+            call_uid: call.uid,
+            result: { status: "error", data: guarded.data ?? null, message: guarded.message },
           });
           await emitResult();
           continue;
@@ -2789,16 +2992,15 @@ function continuationNote(reason: "output_limit" | "empty", kept: boolean): Mess
  * host that reads the final message gets the whole answer. History keeps
  * each part as its own message.
  */
-function joinReply(parts: ReadonlyArray<string>, result: ModelPromptResult): ModelPromptResult {
+function joinReply(parts: ReadonlyArray<Message>, result: ModelPromptResult): ModelPromptResult {
   if (!parts.length) return result;
-  const head = parts.join("");
   const messages = [...result.messages];
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].sender !== "agent") continue;
-    messages[i] = { ...messages[i], text: head + (messages[i].text ?? "") };
+    messages[i] = { ...messages[i], ...joinReplies([...parts, messages[i]]) };
     return { ...result, messages };
   }
-  return { ...result, messages: [...messages, { sender: "agent", text: head }] };
+  return { ...result, messages: [...messages, { sender: "agent", ...joinReplies(parts) }] };
 }
 
 function insertBeforeTrigger(messages: Array<Message>, trigger: Message | undefined, frozen: Array<Message>): Array<Message> {
@@ -2895,6 +3097,12 @@ export class Agent {
     return calls.filter((call) => !results.some((result) => toolResultAnswers(result, call)));
   }
 
+  /** The reply whose calls a suspended turn is still waiting on. */
+  private async pendingStep(): Promise<Message[]> {
+    const steps = (await this.context.getMessages()).filter((message) => message.sender === "agent" && message.tool_calls?.length);
+    return steps.slice(-1);
+  }
+
   /**
    * Carry on a turn that stopped at its tool calls (`TurnSuspended`): run the
    * calls that have no result yet, then continue the loop as the turn would
@@ -2932,6 +3140,8 @@ export class Agent {
     try {
       result = await this.steps(state, handOver, signal);
     } catch (error) {
+      // A reply the turn ended without saving goes away for its readers too.
+      await this.prompt_machine.dropReplies("failed");
       if (!isTurnSuspended(error)) {
         const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError");
         // The turn's own error is the one to surface.
@@ -3002,9 +3212,15 @@ export class Agent {
     // The observer's session-level counter is still incremented for stats.
     let requestTurns = 0;
     // Times this request sent the model back after an incomplete reply, and
-    // the text of the cut-off replies the next one continues.
+    // the cut-off replies the next one continues, as people read them.
     let continuations = 0;
-    let parts: string[] = [];
+    let parts: Message[] = [];
+    // The next reply goes on from one that was cut off.
+    let continues = false;
+    // Times a reply's reader sent the model back to put something right.
+    let corrections = 0;
+    // The step's reply, whose notes the agent gets once its calls have results.
+    let noted: Message[] = toolsFirst ? await this.pendingStep() : [];
 
     while (true) {
       if (signal?.aborted) throw new AbortError();
@@ -3043,7 +3259,9 @@ export class Agent {
           messages,
           offered.tools,
           signal,
+          continues,
         );
+        continues = false;
 
         if (signal?.aborted) throw new AbortError();
 
@@ -3054,7 +3272,10 @@ export class Agent {
         // The model or a safety filter declined: the turn ends here.
         const declined = isDeclinedStop(results.stop_reason);
         const declinedCalls = declined ? results.messages.flatMap((m) => m.tool_calls ?? []) : [];
-        if (declined) results = declinedReply(results);
+        if (declined) {
+          results = declinedReply(results);
+          await this.prompt_machine.dropReplies("failed");
+        }
 
         const messages_with_tool_calls = results.messages.filter(
           (m) => (m.tool_calls?.length ?? 0) > 0,
@@ -3075,6 +3296,9 @@ export class Agent {
           : isEmptyReply(results.messages) ? "empty" as const : undefined;
         // Not after a declined reply: asking the same again usually gets the same answer.
         const continuing = incomplete !== undefined && incomplete !== "declined" && continuations < Math.max(0, this.maxContinuations);
+        // What the reply's readers took out of its text is marked on the messages before they are saved.
+        const settled = await this.prompt_machine.settleReply(results, { continued: continuing && incomplete === "output_limit" });
+        results = { ...results, messages: settled.messages };
         // A blank assistant message gives the model nothing to go on from, and
         // Anthropic and Bedrock reject one in a later request, also when the
         // turn ends with it.
@@ -3115,15 +3339,29 @@ export class Agent {
             // Send the model back with a note that says what happened. It is
             // saved, so the conversation keeps alternating roles.
             continuations++;
-            const kept = saved.filter((m) => m.sender === "agent").map((m) => m.text).join("");
-            if (kept) parts.push(kept);
-            await this.context.appendMessages([continuationNote(incomplete, Boolean(kept))]);
+            continues = incomplete === "output_limit";
+            const kept = saved.filter((m) => m.sender === "agent" && m.text);
+            parts.push(...kept.map(readableReply));
+            const notes = replyNotes(kept);
+            await this.context.appendMessages([...(notes ? [notes] : []), continuationNote(incomplete, kept.length > 0)]);
             continue;
           }
-          return joinReply(parts, results);
+          const notes = replyNotes(saved);
+          if (notes) await this.context.appendMessages([notes]);
+          const readable = results.messages.map(readableReply);
+          if (settled.again && corrections < Math.max(0, this.maxContinuations)) {
+            corrections++;
+            // The person has this text already, so it stays part of the answer.
+            for (const message of readable) {
+              if (message.sender === "agent" && message.text.trim()) parts.push({ ...message, text: `${message.text.trimEnd()}\n\n` });
+            }
+            continue;
+          }
+          return joinReply(parts, { ...results, messages: readable });
         }
         // A tool step ends a run of cut-off replies: the answer comes after it.
         parts = [];
+        noted = saved;
 
         if (cutOff) {
           await this.observer.notifySubscribers("model_response_incomplete", {
@@ -3179,6 +3417,12 @@ export class Agent {
         tool_results,
       };
       await this.context.appendMessages([toolResultMessage]);
+
+      // What came of what the reply's readers took out of it. Not sooner: a
+      // call has to be followed by its result.
+      const notes = replyNotes(noted);
+      if (notes) await this.context.appendMessages([notes]);
+      noted = [];
 
       // Things that happened while the tools ran join the loop now, once:
       // inbox items resolved mid-request and spontaneous events.

@@ -1,6 +1,7 @@
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { FoundryCoreCommand } from "./core-tools.js";
+import { createExclusiveFile } from "./exclusive-file.js";
 
 export const FOUNDRY_CORE_COMMAND_DIRECTORY_ENV =
   "GLOVE_FOUNDRY_CORE_COMMAND_DIRECTORY";
@@ -135,10 +136,9 @@ export async function createFoundryCoreCommandRequest(
     expiresAt: new Date(requestedAt.getTime() + timeoutMs).toISOString(),
     ...(input.command ? { command: jsonValue(input.command) as Extract<FoundryCoreCommand, { readonly type: "transmit" }> } : {}),
   });
-  await writeFile(
+  await createExclusiveFile(
     commandPath(directory, request.id, REQUEST_SUFFIX),
     `${JSON.stringify(request)}\n`,
-    { encoding: "utf8", flag: "wx", mode: 0o600 },
   );
   return request;
 }
@@ -157,10 +157,9 @@ export async function claimFoundryCoreCommandRequest(
   id: string,
 ): Promise<boolean> {
   try {
-    await writeFile(
+    await createExclusiveFile(
       commandPath(directory, id, CLAIM_SUFFIX),
       `${new Date().toISOString()}\n`,
-      { encoding: "utf8", flag: "wx", mode: 0o600 },
     );
     return true;
   } catch (cause) {
@@ -191,10 +190,9 @@ export async function settleFoundryCoreCommandRequest(
         resolvedAt: new Date().toISOString(),
       });
   try {
-    await writeFile(
+    await createExclusiveFile(
       commandPath(directory, id, RESULT_SUFFIX),
       `${JSON.stringify(result)}\n`,
-      { encoding: "utf8", flag: "wx", mode: 0o600 },
     );
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
@@ -212,10 +210,9 @@ async function cancelFoundryCoreCommandRequest(
     cancelledAt: new Date().toISOString(),
   });
   try {
-    await writeFile(
+    await createExclusiveFile(
       commandPath(directory, id, CANCELLATION_SUFFIX),
       `${JSON.stringify(cancellation)}\n`,
-      { encoding: "utf8", flag: "wx", mode: 0o600 },
     );
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;

@@ -79,7 +79,7 @@ export function createEndpointModel(endpoint: string): ModelAdapter {
       for await (const event of parseSSEStream(response)) {
         switch (event.type) {
           case "text_delta":
-            await notify("text_delta", { text: event.text });
+            await notify("text_delta", { text: event.text, ...(event.reasoning ? { reasoning: true } : {}) });
             break;
           case "tool_use":
             await notify("tool_use", {

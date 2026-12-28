@@ -78,12 +78,13 @@ export default definePlaybookAction({
         <thead><tr><th>Field</th><th>Rules</th></tr></thead>
         <tbody>
           <tr><td><code>name</code></td><td>Required, unique per agent definition. The stored id is derived from definition, instance and name (<code>playbook-</code> + hash).</td></tr>
-          <tr><td><code>transmission</code></td><td>Required. Must have an <code>inbound</code> contract and be owned by an app the instance installed.</td></tr>
+          <tr><td><code>transmission</code></td><td>Required. Must have an <code>inbound</code> contract and be owned by an app the instance installed. Or Foundry&apos;s own <code>cacheTransmission</code>, which needs no app: see <a href="#records">below</a>.</td></tr>
           <tr><td><code>enabled</code></td><td>Default <code>true</code>. <code>false</code> never matches.</td></tr>
           <tr><td><code>match.event</code></td><td>An event declared in the transmission’s <code>events</code>. Omit to match every event.</td></tr>
           <tr><td><code>match.routes</code></td><td>Inbound routes of this transmission. Omit to match every route.</td></tr>
           <tr><td><code>match.predicate</code></td><td><code>{"{ definition, parameters? }"}</code>. The definition must be listed in the transmission’s <code>inbound.predicates</code>.</td></tr>
-          <tr><td><code>directives</code></td><td>At least one <code>{"{ action, instruction, parameters? }"}</code>. <code>action</code> is a <code>definePlaybookAction</code> label; nothing executes. All three are rendered into the agent’s turn.</td></tr>
+          <tr><td><code>directives</code></td><td>At least one <code>{"{ action, instruction, parameters? }"}</code>, unless the playbook has <code>caches</code>. <code>action</code> is a <code>definePlaybookAction</code> label; nothing executes. All three are rendered into the agent’s turn.</td></tr>
+          <tr><td><code>caches</code></td><td><code>{"{ cache, write }"}</code>, one or more: what to write to the agent&apos;s <Link href="/foundry/docs/terminals#playbooks">caches</Link> when the event arrives, with values from it as <code>{"{{$event.…}}"}</code>.</td></tr>
           <tr><td><code>applications</code></td><td>Apps this playbook relies on. Each must be installed. Their send tools are offered the <code>outbound</code> entries that name no <code>application</code>.</td></tr>
           <tr><td><code>outbound</code></td><td><code>{"{ route, application?, account?, applicationAccount?, event?, instruction? }"}</code>. <code>route</code> must be outbound; <code>account</code> must equal the route’s account; <code>application</code> must be installed and own the route’s transmission; <code>event</code> must be declared by the transmission.</td></tr>
           <tr><td><code>serialization</code></td><td>Free-form JSON. The default XML renderer includes it as a <code>&lt;serialization&gt;</code> element; a custom <code>inbound.serialize</code> reads it from <code>context.playbooks</code>.</td></tr>
@@ -97,6 +98,17 @@ export default definePlaybookAction({
         instance. Listing an outbound route tells the agent where to reply and narrows the
         send tool’s <code>routeId</code>; it does not authorize delivery. A{" "}
         <Link href="/foundry/docs/applications#topology">binding</Link> does.
+      </p>
+
+      <h3 id="records">Playbooks that keep records</h3>
+      <p>
+        An agent with <Link href="/foundry/docs/terminals">caches</Link> doesn&apos;t have to run
+        for every event. A playbook with <code>caches</code> writes the records itself, and
+        without <code>directives</code> no agent runs, unless the write is refused. The other
+        way round, a playbook on <code>cacheTransmission</code> wakes the agent when a record
+        changes, whoever changed it. A playbook runs at most once in a chain of events, so two
+        that set each other off stop.{" "}
+        <Link href="/foundry/docs/terminals#playbooks">Both are shown there</Link>.
       </p>
 
       <h3 id="definition-playbooks">Playbooks from the agent definition</h3>

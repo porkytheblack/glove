@@ -43,7 +43,8 @@ export interface RemotePromptResponse {
 
 /** Streaming events from the user's backend */
 export type RemoteStreamEvent =
-  | { type: "text_delta"; text: string }
+  /** `reasoning` marks what the model thinks, where the backend includes that in the text. */
+  | { type: "text_delta"; text: string; reasoning?: boolean }
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | {
       type: "done";
@@ -152,7 +153,7 @@ export function createRemoteModel(
         for await (const event of actions.promptStream(remoteReq, signal)) {
           switch (event.type) {
             case "text_delta":
-              await notify("text_delta", { text: event.text });
+              await notify("text_delta", { text: event.text, ...(event.reasoning ? { reasoning: true } : {}) });
               break;
             case "tool_use":
               await notify("tool_use", {

@@ -9,4 +9,6 @@ import { PostgresFoundryDataAdapter } from "./src/postgres-data.js";
 export default defineApplication({
   name: "Foundry on PostgreSQL",
   data: new PostgresFoundryDataAdapter({ pool }),
+  // Kept by the adapter as well. Your web server answers under this address.
+  terminals: { url: ({ token }) => `https://app.example.com/t/${token}` },
 });

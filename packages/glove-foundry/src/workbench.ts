@@ -6,7 +6,6 @@ import {
   type IGloveRunnable,
   type Tool,
   type ToolCallContext,
-  type ToolCallIdAdapter,
 } from "glove-core";
 import {
   JsSession,
@@ -354,12 +353,9 @@ function parseProgrammaticToolData(data: unknown): unknown {
 async function runProgrammaticTool(
   tool: Tool<unknown>,
   input: unknown,
-  ids: ToolCallIdAdapter,
+  call: ToolCallContext,
   signal?: AbortSignal,
 ) {
-  // Each call a program makes is its own call, with its own uid, from the
-  // same source as the agent's other calls.
-  const call: ToolCallContext = { uid: await issueToolCallUid(ids, { tool_name: tool.name, input_args: input }), name: tool.name };
   if (tool.unAbortable || !signal) return tool.run(input, undefined, signal, undefined, call);
   if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
   return new Promise<Awaited<ReturnType<Tool<unknown>["run"]>>>((resolve, reject) => {
@@ -421,6 +417,18 @@ function programmaticToolFunction(
         );
       }
       options.budget.used += 1;
+      const refuse = (reason: string, message: string): never => {
+        options.context.controls.emit({ type: "foundry.repl.programmatic-tool.denied", data: { tool: tool.name, function: name, reason } });
+        throw new Error(message);
+      };
+      // Each call a program makes is its own call, with its own uid, from the
+      // same source as the agent's other calls.
+      const call: ToolCallContext = {
+        uid: await issueToolCallUid(options.glove.toolCallIds ?? defaultToolCallIds, { tool_name: tool.name, input_args: input }),
+        name: tool.name, program: true,
+      };
+      const guarded = await options.glove.guardToolCall?.({ tool, input, call });
+      if (guarded) refuse("guard", guarded.message);
       const parsed = tool.input_schema?.safeParse(input);
       if (parsed && !parsed.success) {
         throw new Error(
@@ -435,11 +443,8 @@ function programmaticToolFunction(
         ? Boolean(await tool.requiresPermission(validated))
         : Boolean(tool.requiresPermission);
       if (permission) {
-        options.context.controls.emit({
-          type: "foundry.repl.programmatic-tool.denied",
-          data: { tool: tool.name, function: name, reason: "interactive-approval-required" },
-        });
-        throw new Error(
+        refuse(
+          "interactive-approval-required",
           `Tool "${tool.name}" requires interactive approval and cannot run inside a programmatic workflow. Call it directly so the approval can be shown.`,
         );
       }
@@ -449,7 +454,7 @@ function programmaticToolFunction(
         data: { tool: tool.name, function: name, call: options.budget.used },
       });
       try {
-        const result = await runProgrammaticTool(tool, validated, options.glove.toolCallIds ?? defaultToolCallIds, fnContext.signal);
+        const result = await runProgrammaticTool(tool, validated, call, fnContext.signal);
         if (result.status !== "success") {
           throw new Error(result.message ?? `Tool "${tool.name}" failed.`);
         }

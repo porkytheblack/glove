@@ -95,10 +95,11 @@ export default function GettingStartedPage() {
       </p>
 
       <p>
-        <strong>The display stack</strong> is how a tool shows UI mid-run.{" "}
-        <code>pushAndForget</code> renders and keeps going;{" "}
-        <code>pushAndWait</code> renders and pauses the tool until the user
-        responds. Section 6 uses it.
+        <strong>Screens</strong> are how it shows something and asks.{" "}
+        <a href="/docs/terminals">Terminals</a> are screens the agent describes
+        and people answer whenever they like. A tool can also push a React
+        component you wrote and pause until the user responds; section 6 does
+        that.
       </p>
 
       {/* ================================================================== */}
@@ -241,8 +242,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <p>
         <code>useGlove()</code> gives you the timeline, the streaming text, a
         busy flag and <code>sendMessage</code>. <code>&lt;Render&gt;</code>{" "}
-        wires them together — including display-stack slots and tool result
-        rendering — so you only supply the pieces you care about.
+        wires them together, with the components your tools show, so you only supply the pieces you care about.
       </p>
 
       <CodeBlock
@@ -290,7 +290,8 @@ export default function Chat() {
       <p>
         Prefer to drive the timeline yourself? <code>useGlove()</code> returns
         it as a plain array — map over <code>entry.kind</code> (
-        <code>user</code>, <code>agent_text</code>, <code>tool</code>) and
+        <code>user</code>, <code>agent_text</code>, <code>tool</code>,{" "}
+        <a href="/docs/terminals"><code>terminal</code></a>) and
         render whatever you like. <code>&lt;Render&gt;</code> is a convenience,
         not a requirement.
       </p>
@@ -329,7 +330,9 @@ export default function Chat() {
         <code>&lt;Render&gt;</code> mounts it in the conversation. The full
         story — renderers, display strategies, typed props via{" "}
         <code>defineTool</code> — is in{" "}
-        <a href="/docs/display-stack">The Display Stack</a>.
+        <a href="/docs/display-stack">The Display Stack</a>. For a screen you
+        don&apos;t want to write a component for, or an answer that may come
+        later, use a <a href="/docs/terminals">terminal</a>.
       </p>
 
       <h3 id="7-run">7. Run it</h3>
@@ -360,13 +363,12 @@ export default function Chat() {
       <CodeBlock
         filename="scripts/run-agent.ts"
         language="typescript"
-        code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
+        code={`import { Glove, MemoryStore, createAdapter } from "glove-core";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("local-session"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful weather assistant.",
   compaction_config: {
     // Runs automatically when the context gets long.
@@ -453,10 +455,10 @@ console.log(result);`}
             desc: "Memory, sandboxes, mesh, MCP, voice — what each one solves and the snippet that turns it on.",
           },
           {
-            href: "/docs/display-stack",
+            href: "/docs/terminals",
             kicker: "Build",
-            title: "The Display Stack",
-            desc: "Confirmation dialogs, forms and data cards pushed by the tools that need them.",
+            title: "Terminals",
+            desc: "Forms, tables and buttons the agent describes itself, answered in your app or from a link.",
           },
           {
             href: "/docs/concepts",

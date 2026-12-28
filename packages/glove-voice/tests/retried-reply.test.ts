@@ -7,13 +7,14 @@ import type { AudioIO, STTAdapter, TTSAdapter } from "../src/adapters/types";
 
 console.debug = () => {};
 
-/** Streams each text in turn. All but the last break off, as a dropped connection does. */
+/** Streams each text in turn, after thinking aloud. All but the last break off, as a dropped connection does. */
 function breaking(...texts: string[]): ModelAdapter {
   return {
     name: "breaking",
     setSystemPrompt() {},
     async prompt(_request, notify) {
       const text = texts.shift()!;
+      await notify("text_delta", { text: "The clock says five. ", reasoning: true });
       for (const word of text.split(/(?<= )/)) await notify("text_delta", { text: word });
       if (texts.length) throw new TypeError("fetch failed");
       await notify("model_response_complete", { text });
@@ -22,7 +23,7 @@ function breaking(...texts: string[]): ModelAdapter {
   };
 }
 
-test("a reply that broke off and came again starts its sentence over", async () => {
+test("a reply that broke off and came again starts its sentence over, and thinking isn't spoken", async () => {
   const spoken: string[] = [];
   const stt = Object.assign(new EventEmitter(), { isConnected: true, currentPartial: "", async connect() {}, sendAudio() {}, flushUtterance() {}, disconnect() {} });
   const createTTS = () => {

@@ -180,7 +180,7 @@ export function HarnessDiagram({ highlight, caption }: { highlight?: PartId; cap
           <Edge m="dgh" d="M286,250 L286,144" label="history" lx={276} ly={198} anchor="end" on={loopOn || lit("context") || lit("state")} />
           <Edge m="dgh" d="M136,285 L192,285" label="message" lx={166} ly={277} on={lit("surface")} dim={highlight !== undefined && !lit("surface")} />
           <Edge m="dgh" d="M546,70 L546,30 L76,30 L76,56" label="answer" lx={311} ly={24} on={lit("surface")} dim={highlight !== undefined && !lit("surface")} />
-          <Edge m="dgh" d="M546,320 L546,382 L76,382 L76,354" label="display stack: show · ask · wait" lx={311} ly={398} on={lit("surface")} dim={highlight !== undefined && !lit("surface")} both />
+          <Edge m="dgh" d="M546,320 L546,382 L76,382 L76,354" label="screens: show · ask · answer" lx={311} ly={398} on={lit("surface")} dim={highlight !== undefined && !lit("surface")} both />
           <Edge m="dgh" d="M636,262 L702,144" label="a subagent is a tool" lx={676} ly={210} anchor="start" on={lit("team")} dim={highlight !== undefined && !lit("team")} />
           <Edge m="dgh" d="M636,295 L686,295" label="acts on" lx={663} ly={287} on={lit("workspace")} dim={highlight !== undefined && !lit("workspace")} />
         </svg>

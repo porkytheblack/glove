@@ -39,6 +39,14 @@
       "types": "./dist/content-skills-fs.d.ts",
       "import": "./dist/content-skills-fs.js"
     },
+    "./json-file": {
+      "types": "./dist/json-file.d.ts",
+      "import": "./dist/json-file.js"
+    },
+    "./reply": {
+      "types": "./dist/reply.d.ts",
+      "import": "./dist/reply.js"
+    },
     "./display-manager": {
       "types": "./dist/display-manager.d.ts",
       "import": "./dist/display-manager.js"

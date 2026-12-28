@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
-import type { IGloveRunnable, Message } from "glove-core";
+import type { IGloveRunnable, Message, SubscriberAdapter } from "glove-core";
 import type { S2SAdapter, S2SEvents, S2SSessionConfig } from "glove-voice-s2s";
 import { WebSocket } from "ws";
 import type { AgentHandlerContext } from "../src/definition.js";
 import type { FoundryDelegationUpdate } from "../src/delegation.js";
 import type { FoundryMeshMessage } from "../src/mesh.js";
+import type { FoundryTerminalTold } from "../src/terminal-run.js";
 import {
   VOICE_EXCLUDED_FOUNDRY_TOOLS,
   voiceCall,
@@ -52,8 +53,10 @@ const tool = (name: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-function fakeAgent(saved: Message[]): IGloveRunnable {
+function fakeAgent(saved: Message[], subscribers = new Set<SubscriberAdapter>()): IGloveRunnable {
   return {
+    addSubscriber: (subscriber: SubscriberAdapter) => { subscribers.add(subscriber); },
+    removeSubscriber: (subscriber: SubscriberAdapter) => { subscribers.delete(subscriber); },
     tools: [
       tool("lookup_order"),
       tool("refund", { requiresPermission: true }),
@@ -71,6 +74,7 @@ function fakeContext(options: { kind?: string; messageText?: string } = {}) {
   const controller = new AbortController();
   let deliver: ((updates: ReadonlyArray<FoundryDelegationUpdate>) => void | Promise<void>) | undefined;
   let deliverMesh: ((messages: ReadonlyArray<FoundryMeshMessage>) => void | Promise<void>) | undefined;
+  let tell: ((told: ReadonlyArray<FoundryTerminalTold>) => void | Promise<void>) | undefined;
   let listening = false;
   let listeningMesh = false;
   const context = {
@@ -90,6 +94,10 @@ function fakeContext(options: { kind?: string; messageText?: string } = {}) {
       listeningMesh = true;
       return async () => { listeningMesh = false; };
     },
+    onTerminal: (handler: typeof tell) => {
+      tell = handler;
+      return async () => { tell = undefined; };
+    },
   } as unknown as AgentHandlerContext;
   return {
     context,
@@ -97,6 +105,8 @@ function fakeContext(options: { kind?: string; messageText?: string } = {}) {
     abort: () => controller.abort(),
     deliver: (updates: FoundryDelegationUpdate[]) => deliver!(updates),
     deliverMesh: (messages: FoundryMeshMessage[]) => deliverMesh!(messages),
+    tell: (told: FoundryTerminalTold) => tell!([told]),
+    get hearsTerminals() { return tell !== undefined; },
     get listening() { return listening; },
     get listeningMesh() { return listeningMesh; },
   };
@@ -270,6 +280,30 @@ test("a peer's question nobody heard stays in the conversation for the next turn
   assert.match(saved.at(-1)!.text, /<mesh-message id="msg_2"[^>]*>\nIndoors or outside\?[\s\S]*needs an answer to go on/);
 });
 
+test("an answer on a terminal waits for a pause, then is spoken and saved", async () => {
+  const adapter = new FakeAdapter();
+  const saved: Message[] = [];
+  const hand = handRoom();
+  const fake = fakeContext();
+  const running = voiceCall({ room: hand.room, realtime: { adapter } })(fakeAgent(saved), fake.context);
+  await hand.opened;
+  hand.call.joined();
+
+  const note = "The terminal \"Which bus?\" (trm_1) was answered by Jo, with a tap.\n- Early bus (early): Pick this one (pick).";
+  adapter.emit("user_speech_started");
+  await fake.tell({ terminalId: "trm_1", about: "answered", note, outside: false });
+  assert.equal(adapter.injected.length, 0, "never over the caller");
+  adapter.emit("user_speech_stopped");
+  assert.deepEqual(adapter.injected, [{ text: `${note}\nSay what matters about it, briefly and in plain speech.`, respond: true }]);
+  await tick();
+  assert.deepEqual(saved.at(-1), { sender: "user", framework_context: "event", text: note });
+  assert.deepEqual(fake.events.find((event) => event.type === "foundry.voice.updates.spoken")!.data, { delegationIds: [], threadIds: [], terminalIds: ["trm_1"] });
+
+  hand.call.end("done");
+  assert.equal((await running as VoiceCallResult).updatesSpoken, 1);
+  assert.equal(fake.hearsTerminals, false);
+});
+
 test("a call ends when nobody joins, when the run is cancelled, or when it runs too long", async () => {
   const idle = handRoom();
   const idleRun = voiceCall({ room: idle.room, idleMs: 30, realtime: { adapter: new FakeAdapter() } })(
@@ -322,6 +356,17 @@ test("a mesh run on a voice agent saves the message instead of opening a room", 
   assert.deepEqual(saved, [{ sender: "user", framework_context: "event", text: "<mesh-message id=\"m\">…</mesh-message>" }]);
 });
 
+test("a terminal answered with nobody calling is saved for the next call", async () => {
+  const saved: Message[] = [];
+  const room: FoundryVoiceRoom = { open: () => assert.fail("no room for this"), close: () => undefined };
+  const result = await voiceCall({ room, realtime: { adapter: new FakeAdapter() } })(
+    fakeAgent(saved),
+    fakeContext({ kind: "terminal", messageText: "The terminal \"Which bus?\" (trm_1) was answered." }).context,
+  );
+  assert.equal((result as VoiceCallResult).endedBecause, "not a call");
+  assert.deepEqual(saved, [{ sender: "user", framework_context: "event", text: "The terminal \"Which bus?\" (trm_1) was answered." }]);
+});
+
 async function freePort(): Promise<number> {
   return new Promise((resolvePort, rejectPort) => {
     const probe = createServer();
@@ -339,10 +384,11 @@ test("the WebSocket room carries audio and text both ways and refuses a wrong to
   const port = await freePort();
   const token = "a".repeat(32);
   const fake = fakeContext();
+  const subscribers = new Set<SubscriberAdapter>();
   const running = voiceCall({
     room: webSocketRoom({ port, token, agentName: "Nova" }),
     realtime: { adapter },
-  })(fakeAgent(saved), fake.context);
+  })(fakeAgent(saved, subscribers), fake.context);
   await new Promise<void>((resolveReady) => {
     const check = () => fake.events.some((event) => event.type === "foundry.voice.room.ready")
       ? resolveReady()
@@ -377,6 +423,7 @@ test("the WebSocket room carries audio and text both ways and refuses a wrong to
   adapter.emit("audio", new Int16Array(480), { sampleRate: 24_000, channels: 1, encoding: "pcm_s16le" });
   adapter.emit("agent_transcript_delta", "Hi");
   adapter.emit("agent_transcript_done", "Hi");
+  for (const subscriber of subscribers) await subscriber.record("terminal_opened", { id: "trm_1", url: "https://go.example.com/t/secret", draft: "d" });
   await new Promise((resolveWait) => setTimeout(resolveWait, 150));
 
   assert.deepEqual(adapter.audioIn, [320]);
@@ -385,10 +432,12 @@ test("the WebSocket room carries audio and text both ways and refuses a wrong to
   assert.deepEqual(audio, [640], "24 kHz agent audio is resampled to the room's 16 kHz");
   assert.ok(messages.some((message) => message.t === "speech" && message.text === "Hi"));
   assert.ok(messages.some((message) => message.t === "speech_end"));
+  assert.deepEqual(messages.find((message) => message.t === "terminal"), { t: "terminal", id: "trm_1", url: "https://go.example.com/t/secret" }, "nobody can hear a link, so the page is given it");
   assert.ok(saved.some((message) => message.text === "hello there"));
 
   socket.close();
   await new Promise((resolveWait) => setTimeout(resolveWait, 50));
   fake.abort();
   assert.equal((await running as VoiceCallResult).endedBecause, "cancelled");
+  assert.equal(subscribers.size, 0);
 });

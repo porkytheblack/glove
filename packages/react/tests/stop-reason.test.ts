@@ -66,3 +66,15 @@ for (const [name, connect] of Object.entries(models)) {
     assert.deepEqual(await run(reply("The first half", "length"), reply(" and the rest.", "stop")), { text: "The first half and the rest.", reasons: ["output_limit"], asked: 2 });
   });
 }
+
+test("what a model thinks is still marked as that in the browser", async () => {
+  const deltas: RemoteStreamEvent[] = [{ type: "text_delta", text: "A greeting.", reasoning: true }, { type: "text_delta", text: "Hello." }];
+  const events = [...deltas, reply("Hello.")];
+  globalThis.fetch = (async () => new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""))) as typeof fetch;
+  const remote = createRemoteModel("m", { prompt: async () => { throw new Error("not used"); }, async *promptStream() { yield* events; } });
+  for (const model of [createEndpointModel("/api/chat"), remote]) {
+    const heard: unknown[] = [];
+    await model.prompt({ messages: [], tools: [] }, async (type, data) => { if (type === "text_delta") heard.push({ type, ...data }); });
+    assert.deepEqual(heard, deltas);
+  }
+});
