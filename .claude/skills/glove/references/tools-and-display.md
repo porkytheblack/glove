@@ -4,6 +4,19 @@
 >
 > Part of the `glove` skill. Start from [SKILL.md](../SKILL.md) for the mental model and the primitives map.
 
+## Display stack, or terminals and caches
+
+Terminals (`glove-terminals`) and caches (`glove-caches`) are the successors to the display manager. For a new screen, take them unless the left column says otherwise. See [terminals-and-caches.md](terminals-and-caches.md).
+
+| Take the display stack when | Take a terminal when |
+| --- | --- |
+| You write the component, such as a payment form | The agent decides what the screen shows |
+| The turn has to wait for the answer | The answer may come after the turn, or after a restart |
+| The person has your app open | The person has a link: a chat app, a phone, a browser |
+| What it shows only matters now | It shows records that last: keep those in a cache, and open terminals follow them |
+
+Both work in one agent. Permission questions in the middle of a turn go through the display manager, so don't take it out of an app that has gated tools.
+
 ## Display Stack Patterns
 
 ### pushAndForget — Show results (non-blocking)

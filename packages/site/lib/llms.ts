@@ -110,7 +110,7 @@ export function buildLlmsTxt(): string {
     "GloveVoice speaks every text_delta sentence by sentence; <speech> tag filtering is an example-level parser (examples/layered-voice speech-parser.ts), not a glove-voice option. Layered voice puts a fast front model on every turn and delegates tool work to a heavy worker over glove-mesh.",
     "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Backends: Station 3 (glove-execution/station), Kuiper (glove-execution/kuiper), and any Chrome over the DevTools Protocol with cdpBrowser({ sessions, guard }) from glove-execution/cdp. Foundry can host providers via stationDaemon from glove-foundry/station.",
     "glove-classifier adds structured-decision models (TypeSafe's Jev, open System One models, zero-shot scorers). Jev is not a chat model; never pass it to createAdapter.",
-    "glove-terminals opens screens an agent describes as plain data (in its reply, between <terminal> and </terminal>, or with glove_terminal_open); an answer wakes the agent in a turn of its own. Use pushAndWait for components you wrote and an answer the turn waits for. Stores have no in-memory default: pass FileTerminalStore or your own.",
+    "glove-terminals opens screens an agent describes as plain data (in its reply, between <terminal> and </terminal>, or with glove_terminal_open); an answer wakes the agent in a turn of its own. Terminals and caches are the successors to the display manager: prefer them for new screens, and keep pushAndWait for components you wrote and an answer the turn waits for. Permission questions still go through the display manager. Stores have no in-memory default: pass FileTerminalStore or your own.",
     "glove-core ships a vercel provider (Vercel AI Gateway) that reads AI_GATEWAY_API_KEY, falling back to VERCEL_OIDC_TOKEN.",
     "Live state belongs in glove.addContextProvider(() => text): default iteration snapshots are transient; choose request or history delivery explicitly when needed. Do not rebuild the system prompt each turn.",
     "Capability packages mount onto an existing agent (mountX(glove, …) / useX(glove, …)) and never replace its model or loop, so they compose.",
@@ -178,7 +178,9 @@ ${"$"}{PRIMITIVES}
   back, repeat until it answers with text.
 - **Display stack** — tools push UI mid-run. \`display.pushAndForget()\` renders
   and keeps going; \`display.pushAndWait()\` renders and suspends the tool until
-  the user responds, then resumes with their value.
+  the user responds, then resumes with their value. Its successors are
+  terminals (screens the agent describes, answered whenever) and caches (the
+  records behind them).
 - **Store** — where conversation state lives (\`StoreAdapter\`).
 - **Adapters** — the seam at every layer: model, store, display, subscriber,
   voice. Swap the implementation, keep the app.

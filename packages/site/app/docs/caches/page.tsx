@@ -21,6 +21,11 @@ export default function CachesPage() {
         read the records when no agent is running. Records stay until somebody
         deletes them.
       </p>
+      <p>
+        <a href="/docs/terminals">Terminals</a> show them to people, and change
+        them with a tap. Together the two are the successors to the display
+        manager: <a href="/docs/terminals#display-stack">what becomes what</a>.
+      </p>
 
       <table>
         <thead>

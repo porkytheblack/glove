@@ -128,6 +128,9 @@ export default function ConceptsPage() {
         chatbot. When a tool runs, it can push a React component onto a stack
         that your app renders. This is how tools show UI to the user —
         product grids, forms, confirmation dialogs, data cards, anything.
+        Its successors are <a href="/docs/terminals">terminals</a>, screens the
+        agent describes and people can answer after the turn, and{" "}
+        <a href="/docs/caches">caches</a>, the records behind them.
       </p>
 
       <p>
