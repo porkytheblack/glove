@@ -31,7 +31,8 @@ const columns: { title: string; links: { label: string; href: string; external?:
   {
     title: "Capabilities",
     links: [
-      { label: "Display Stack", href: "/docs/display-stack" },
+      { label: "Terminals", href: "/docs/terminals" },
+      { label: "Caches", href: "/docs/caches" },
       { label: "Memory", href: "/docs/memory" },
       { label: "Scratchpad", href: "/docs/scratchpad" },
       { label: "Working Environment", href: "/docs/working-environment" },

@@ -14,28 +14,50 @@ export default function BuildSurfacePage() {
       <h1>Show your work</h1>
       <p className="blog-lede">
         A surface is how people reach the agent and see what it is doing. In Glove
-        it is two primitives: an event stream (text as it arrives, tool calls as they
-        happen) and a <strong>display stack</strong> that tools push UI onto, and can
-        wait on. The second is what lets a tool stop and ask a person, then carry on
-        with their answer.
+        it is an event stream (text as it arrives, tool calls as they happen) and
+        screens: <strong>terminals</strong>, which the agent describes itself and
+        people answer whenever they like, and components you write, which a tool
+        shows while its turn waits.
       </p>
 
       <HarnessDiagram highlight="surface" />
 
-      <h2 id="display-stack">The display stack in one paragraph</h2>
+      <h2 id="terminals">Let the agent make the screen</h2>
       <p>
-        Every tool receives <code>display</code> as its second argument.{" "}
-        <code>display.pushAndForget({"{ renderer, input }"})</code> renders something
-        and lets the tool continue: a card, a table, progress.{" "}
-        <code>await display.pushAndWait({"{ renderer, input }"})</code> renders
-        something and suspends the tool until the person resolves it, then returns
-        their answer to the tool, not to the model. (With glove-react&apos;s{" "}
-        <code>defineTool</code>, below, the renderer is the tool itself, so you pass
-        just the props.) Nothing about this is tied to chat: the same stack drives a
-        web UI, a terminal prompt, or a permission dialog in an IDE.
+        With <code>glove-terminals</code> the agent writes what a screen should show,
+        and Glove draws it, gives it a link and takes the answer. You write no
+        component. The link works in your app, in a chat app and in a browser, and the
+        answer starts a turn of its own, even if it comes tomorrow.
+      </p>
+      <CodeBlock
+        filename="release.ts, continued"
+        language="typescript"
+        code={`import { mountTerminals } from "glove-terminals";
+import { FileTerminalStore } from "glove-terminals/file";
+
+await mountTerminals(agent, {
+  store: new FileTerminalStore({ directory: "./data/terminals" }),
+  agent: "release-assistant",
+  shownAs: { name: "Ship" },
+  link: ({ token }) => \`https://ship.example.com/t/\${token}\`,
+});
+
+await agent.processRequest("Ask Ada which of these changes belong in the 2.4.0 notes.");`}
+      />
+      <p>
+        <Link href="/docs/terminals">Terminals</Link> has the few lines that serve the
+        link, and shows how to draw terminals with your own components. For records
+        those screens show and change, such as a list of releases, add{" "}
+        <Link href="/docs/caches">caches</Link>.
       </p>
 
       <h2 id="web">Put the release assistant on the web</h2>
+      <p>
+        When you want your own component in the conversation, and a tool that waits for
+        it, use the <Link href="/docs/display-stack">display stack</Link>:{" "}
+        <code>pushAndForget</code> shows something and lets the tool go on,{" "}
+        <code>pushAndWait</code> pauses the tool until the person answers.
+      </p>
       <p>
         With <code>glove-react</code> and <code>glove-next</code>, the model call goes
         through a one-line route, the tools run in the browser next to their

@@ -339,12 +339,11 @@ systemPrompt:
       <CodeBlock
         filename="lib/agent.ts"
         language="typescript"
-        code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core"
+        code={`import { Glove, MemoryStore, createAdapter } from "glove-core"
 
 const agent = new Glove({
   store: new MemoryStore("session"),  // optional — default is a fresh MemoryStore
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize so far." },
 }).build()`}

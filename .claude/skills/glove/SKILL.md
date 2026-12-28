@@ -1,6 +1,6 @@
 ---
 name: glove
-description: Build agent harnesses with Glove's TypeScript primitives instead of hand-rolling them — the agent loop, tools, model adapters, stores, the display stack, runtime context, skills/hooks/subagents, inbox, memory, forms, goals, facts, terminals (screens people answer from a link), caches (tables an agent keeps), a vault for passwords and keys, MCP, JS/Python/Lisp REPLs, scratchpad, VFS, working environments, browsers and sandboxes, classifiers, voice, realtime speech and realtime multimodal sessions, image/video workflows, mesh and continuum. Use whenever code imports glove-* packages, or when building a coding agent, personal assistant, support agent, voice agent, research agent or any other harness in TypeScript. For Foundry systems (instances, schedules, transmissions, approvals, APIs) also use glove-foundry; to deploy, use kuiper.
+description: Build agent harnesses with Glove's TypeScript primitives instead of hand-rolling them — the agent loop, tools, model adapters, stores, runtime context, skills/hooks/subagents, inbox, memory, forms, goals, facts, terminals (screens people answer from a link), caches (tables an agent keeps), a vault for passwords and keys, MCP, JS/Python/Lisp REPLs, scratchpad, VFS, working environments, browsers and sandboxes, classifiers, voice, realtime speech and realtime multimodal sessions, image/video workflows, mesh and continuum. Use whenever code imports glove-* packages, or when building a coding agent, personal assistant, support agent, voice agent, research agent or any other harness in TypeScript. For Foundry systems (instances, schedules, transmissions, approvals, APIs) also use glove-foundry; to deploy, use kuiper.
 ---
 
 # Glove
@@ -45,7 +45,7 @@ Loop ends when the model answers with text.
 
 | If you're about to write… | Use | API | Package |
 | --- | --- | --- | --- |
-| a while-loop that calls the model, parses tool calls, runs them and appends results | Agent loop | `new Glove({ model, store, displayManager, systemPrompt, compaction_config }).fold(...).build()` then `processRequest(text, signal?)` | `glove-core` |
+| a while-loop that calls the model, parses tool calls, runs them and appends results | Agent loop | `new Glove({ model, store, systemPrompt, compaction_config }).fold(...).build()` then `processRequest(text, signal?)` | `glove-core` |
 | provider SDK glue, a streaming parser, tool-call translation per provider | Model adapters | `createAdapter({ provider, model, cache: true, reasoning? })` from `glove-core/models/providers` | `glove-core` |
 | teardown/rebuild to switch models or prompts | Hot-swap | `glove.setModel(adapter)` · `glove.setSystemPrompt(text)` (between requests) | `glove-core` |
 | cancellation flags threaded through tools | Abort + un-abortable tools | `processRequest(text, signal)` · `fold({ …, unAbortable: true })` | `glove-core` |
@@ -79,10 +79,10 @@ Loop ends when the model answers with text.
 | pdf/docx/xlsx/pptx/media libraries wired into tools | Format adapters | `stdlib: [documents(), spreadsheets(), slides(), images(), media(), render(), fetchFiles(), secret()]` | `glove-env-*` |
 | Playwright wrapped in click/type tools | Browsers | `mountBrowser(glove, { adapter })` → `execute_browser` | `glove-execution` |
 | docker exec wrappers and container bookkeeping | Sandboxes | `mountSandbox(glove, { adapter })` → `execute_sandbox` | `glove-execution` |
-| a side channel from tools to the UI, for a component you wrote and an answer the turn waits for | Display stack (its successors are the next two) | `display.pushAndForget({ renderer, input })` · `await display.pushAndWait({ renderer, input })` | `glove-core` |
 | a page with a form or buttons for somebody to answer later, or from outside your app | Terminals | `await mountTerminals(glove, { store, link })` + `createTerminalHandler({ terminals, access })` | `glove-terminals` |
 | tables, checks and queries for records the agent keeps (invoices, bookings) | Caches | `mountCaches(glove, { store, agent })` → `glove_cache_define` / `_write` / `_query` | `glove-caches` |
 | a tool that takes a person's password or key, or a key in the prompt | The vault | `mountVault(glove, { access: vault, agent })` + `startExecutor({ folder })` | `glove-vault` |
+| a side channel from tools to the UI, for a component you wrote and an answer the turn waits for | Display stack (older; terminals and caches are its successors) | `display.pushAndForget({ renderer, input })` · `await display.pushAndWait({ renderer, input })` | `glove-core` |
 | a regex over streamed text to hide a part of the reply | Reply readers | `glove.addReplyReader(reader)` · `replyText(message, put?)` | `glove-core` |
 | a wrapper around every tool that looks at its input first | Tool call guards | `glove.addToolCallGuard(({ tool, input, call }) => ({ message }) \| undefined)` | `glove-core` |
 | calling a tool's `do` from a button or a job | Host tool calls | `agent.runToolCall?.({ name, input }, { approved, authority, retries: 0 })` | `glove-core` |
@@ -127,8 +127,8 @@ Knowing these lets you predict the API instead of inventing one.
 - `useContext` for standing information every turn should see.
 - `useFacts` → `record_fact` for details people mention early or several workflows reuse. Facts are unverified; they never complete a goal or fill a field on their own.
 - Forms (`useFormRunner`) for a specific set of validated answers, possibly over several steps or followed by an action.
-- A display-stack form (`pushAndWait`) for exact input or a final Confirm that must not pass through the model (not available in voice).
 - A terminal (`mountTerminals`) when the answer may come hours later, on a phone, or from somebody who doesn't have your app. It blocks nothing, and the answer starts a turn.
+- A display-stack form (`pushAndWait`) for exact input or a final Confirm that must not pass through the model (not available in voice).
 - Goals (`useGoalRunner`) for obligations across the conversation, with versioned progress and deferrals.
 
 **Which surface?** Web chat → `glove-react` + `glove-next` (or any SSE handler). CLI, backend, WebSocket → server-side `glove-core` with subscribers. Voice → `glove-voice` (pipeline), `glove-voice-s2s` (existing avatars, LiveKit, Foundry `voiceCall`) or `glove-realtime` (default for new realtime agents, voice-only or multimodal; the whole agent on a realtime model: enforced permissions, the call in the store, runtime context and goals, camera/screen input, text output, resumption); a fast front model that talks while a heavier worker uses tools is the layered-voice pattern (https://glove.dterminal.net/docs/voice-architectures).
@@ -136,14 +136,13 @@ Knowing these lets you predict the API instead of inventing one.
 ## The smallest harness
 
 ```ts
-import { Glove, DisplayManager, MemoryStore } from "glove-core";
+import { Glove, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("session-1"),          // implement StoreAdapter for durability
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
-  displayManager: new DisplayManager(),         // lowercase "m"
   systemPrompt: "You help a team ship releases. Use tools for facts.",
   compaction_config: { compaction_instructions: "Summarise the work so far." },
 })
@@ -165,7 +164,7 @@ const result = await agent.processRequest("What shipped since Monday?");
 
 The full list (95 items) is in [references/gotchas.md](references/gotchas.md). These are the ones that cost the most when missed:
 
-- **The class is `DisplayManager`** (lowercase m). `createAdapter` streams by default (`stream: true`).
+- **`displayManager` is optional**; pass one (`DisplayManager`, lowercase m) only when your app renders its slots. `createAdapter` streams by default (`stream: true`).
 - **`do()` returns `ToolResultData`**: `{ status: "success" | "error" | "aborted", data, message?, renderData? }`. `data` reaches the model; `renderData` never does. A raw object or string is NOT wrapped (only glove-react's `defineTool` wraps), so the model receives nothing.
 - **Event keys differ**: `tool_use` carries `{ id, name, input }`; `tool_use_result` carries `call_id`/`tool_name` (with `id`/`name` aliases on newer cores). Streaming adapters emit `model_response_complete`, not `model_response`; handle both.
 - **Permissions are keyed on (tool, input).** `requiresPermission` may be a function of the input. Without a UI, set `serverMode: true` (MCP then auto-picks and skips permission gating) or resolve permissions in your store.

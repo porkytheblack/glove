@@ -642,7 +642,6 @@ if (current) {
 
 const preparationAgent = new Glove({
   model: preparationModel, // its own adapter instance; a smaller model is fine
-  displayManager: new DisplayManager(),
   systemPrompt: "Prepare workflow answers from recorded evidence.",
   compaction_config: { compaction_instructions: "Summarize" },
 }).build();
