@@ -1,5 +1,12 @@
 # glove-working-environment-bench
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-working-environment@0.8.1
+
 ## 1.0.4
 
 ### Patch Changes

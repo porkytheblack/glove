@@ -1,5 +1,12 @@
 # glove-voice-avatar
 
+## 0.1.19
+
+### Patch Changes
+
+- Updated dependencies [[`c1949b2`](https://github.com/porkytheblack/glove/commit/c1949b25695c1aa957feb94748e4f62ca6991937)]:
+  - glove-voice-s2s@0.8.0
+
 ## 0.1.18
 
 ### Patch Changes

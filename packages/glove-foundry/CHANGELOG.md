@@ -1,5 +1,81 @@
 # glove-foundry
 
+## 0.17.0
+
+### Minor Changes
+
+- [#258](https://github.com/porkytheblack/glove/pull/258) [`59b7726`](https://github.com/porkytheblack/glove/commit/59b772611d4880b04addbf17825830c305dca176) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Factories: agents written in YAML. A `factory.yaml` in the agents folder defines one or more agents with the fields of `defineAgent`, and names the tools, apps, playbook parts and memory of the project by their files. Foundry assembles the definitions when it starts, and they run like any other.
+
+  - `stages` take an agent through a lifecycle, such as getting to know somebody before everyday work. A stage adds to what the agent always has, and can have goals to settle before the next one.
+  - `{{context.company}}` in a text is filled from the agent, its conversation or its installations.
+  - `glove foundry check` reads every factory and lists what is wrong, with line numbers. `loadFactory` from `glove-foundry/factories` does the same in code.
+  - `defineAgent` takes `installations`: what a new instance has installed when it is created without any of its own.
+  - `fileConversations` keeps transcripts in files, as the `conversationStore` of an application.
+  - A project without a `foundry.application.ts` keeps its agents, conversations and transcripts under `.foundry/data`. Before, they were gone when the process stopped.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`e5148d9`](https://github.com/porkytheblack/glove/commit/e5148d9756fb2ca54abf00d0d193599f6165bb65) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Foundry hosts caches, the tables of `glove-caches`. Give `defineApplication` `caches: new FileCacheStore({ directory })` and an agent `caches: true`. Open terminals follow the records they show. A playbook can write to a cache by itself with `caches: [{ cache, write }]`, and doesn't start the agent when it has no `directives`. What changes in a cache can match a playbook too, through Foundry's own transmission `cache` with `cacheChangedEvent` and `cacheChangePredicate`. `runtime.caches`, `client.caches` and `/api/caches` read and write the records. A transmission of your own can no longer be called `cache`.
+
+  Every run, cache write and message between agents now carries the chain of what led to it. A playbook runs at most once in a chain, so nothing sets itself off again. What somebody else than the agent's own person said on a terminal stays marked as theirs when work is handed on, and that work doesn't use what the person allowed for good.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`9f14233`](https://github.com/porkytheblack/glove/commit/9f142335818d16ea5e43a70e71cf8a0e7bb0e583) Thanks [@porkytheblack](https://github.com/porkytheblack)! - An application can say who wrote to an agent, in the same ids as `owner`. `sender` on `defineApplication` does it for what comes in by a route: `sender: async ({ event }) => (await users.byPhone(event.from))?.id`. `send(agentId, conversationId, message, { sender })` does it for a message in your own app, and so do `steer`, `POST /v1/runs` and the endpoints that speak OpenAI's API.
+
+  When it is the person the agent works for, it is their word wherever they wrote it. It reaches the agent as theirs and not as an event from outside, it can answer their terminals, and what they allowed for good covers it. A message from anybody else permits nothing in their name. Nothing changes for an application that says nothing: messages in its own chat are the owner's, and what comes in by a route is from outside.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`e5148d9`](https://github.com/porkytheblack/glove/commit/e5148d9756fb2ca54abf00d0d193599f6165bb65) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Foundry hosts terminals, the screens of `glove-terminals`. Give `defineApplication` `terminals: { url: (terminal) => … }` and turn them on in an agent with `terminals: true`. The agent can then answer with something to tap, in its reply or with a tool. An answer reaches the conversation it belongs to once, whichever process took it and however much later it comes, and a button can call one of the agent's tools with the tap as its permission. `createTerminalHandler` from `glove-foundry/terminals` serves the links in your own application, which knows who is signed in. `runtime.terminals`, `client.terminals` and `/api/terminals` list, read, answer, follow and close them. During a voice call a terminal can go to the screen next to it (`onTerminalOpened`, and `terminal` messages in a WebSocket room). A run's output has the link where a terminal stands, on a line of its own, and a reply that is streamed over the OpenAI-compatible endpoints is followed by it. The inspector says when a terminal was opened, changed or refused, and why. Terminals need a data adapter that keeps them: `FileFoundryDataAdapter` does, and one of your own needs `claimTerminal`, `getTerminal`, `listTerminals` and `replaceTerminal`. `terminalHasWork` tells it which ones to give for `listTerminals({ work: true })`.
+
+  New on `defineApplication` for this are `owner`, which says whom an agent works for (its workspace when left out), and `shownAs`, the name people read for an agent.
+
+- [#257](https://github.com/porkytheblack/glove/pull/257) [`2b2ee6b`](https://github.com/porkytheblack/glove/commit/2b2ee6b97c13371a3dcc3a7730fb34748602d884) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Foundry keeps a vault for everybody its agents work for, with `glove-vault`. Give `defineApplication` `vault: { store: new FileVaultStore(folder), executor: { folder } }` and an agent `vault: true`. The agent sees what the person saved by name only, asks them for what is missing, and uses a secret in a web request or in a tool of yours (`vault: { tools }`). No run ever holds the value. When the person takes long, the agent goes on with other work, and its conversation is told what became of it, after a restart too.
+
+  `runtime.vault(owner)` is that person's side: what they saved, what they are asked, and their answers. `client.vault(owner)` has the same over HTTP, for an application that has `requestAuthorization`. Without it Foundry serves no vault, because any program on the machine could say yes in the person's name.
+
+  What a person allows for good covers the work they started, and their own schedules. They are asked again as soon as anybody else had a part in it: an event, a message on a channel, an agent that works for somebody else, or a schedule that one of these set up or changed.
+
+  What somebody types into a `secret` input of a terminal can go there too: `terminals: { url, keepSecret: (_value, { saveInVault }) => saveInVault({ title: "Airline", origins: ["https://api.airline.example"] }) }`. The agent hears that it was given, with a reference it can use.
+
+  Whose vault it is follows from `owner` on the application, and the name people read when they are asked from `shownAs`.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`2837304`](https://github.com/porkytheblack/glove/commit/28373044929000507d92117211d73e1ff1213c2d) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Tool call guards hold for the calls that a program makes too. When an agent uses its tools from code in a REPL (`programmaticTools`), every guard added with `glove.addToolCallGuard` is asked before the tool runs, sees `call.program: true`, and can refuse. The program gets the guard's message as an error.
+
+- [#255](https://github.com/porkytheblack/glove/pull/255) [`e856aaa`](https://github.com/porkytheblack/glove/commit/e856aaa9b99884d56682a94f12d7790232b4219c) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A web page of another site can't use Foundry's API any more. A browser sends what a page asks it to, also to `127.0.0.1`, so any page somebody opened while Foundry ran on their computer could write to their agents or decide what those had asked. The server now refuses whatever a page of another site sends to change something. Clients, scripts and the inspector aren't affected.
+
+  `FoundryServer` takes `hosts`, the names it is reached by. It then refuses a request that was addressed to any other name, which is what somebody gets who has a name of theirs lead to your computer.
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`59ca47f`](https://github.com/porkytheblack/glove/commit/59ca47f0676ec70e230b7b92727d7f7cc9415bd6) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A resolver can close what it opens. `ctx.onCleanup(fn)` was only there in `configure` and `run`, and is now in the context of every resolver, so `tools: async (_agent, ctx) => { const crm = await connect(); ctx.onCleanup(() => crm.close()); return crm.tools(); }` leaves nothing open. It is called when the run ends, however it ends, and also when the run never starts because another resolver fails.
+
+### Patch Changes
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`657cb93`](https://github.com/porkytheblack/glove/commit/657cb93b77fa96c1c814d0379d18112560e53207) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A run and the runtime pass approvals and calls to each other in files. Such a file could be read
+  while it was still being written, and then the run or the list of approvals failed with a JSON
+  error. A file now appears whole or not at all.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`86c7ba7`](https://github.com/porkytheblack/glove/commit/86c7ba7751ad10289ab9e485776b15ad1dea9d7a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - An agent that knew the id of an agent in another workspace could start work for it, with `glove_foundry_spawn`, `glove_foundry_background` or `glove_foundry_schedule`, and could put work into a conversation that belongs to another agent. Both are refused now: agents start work in their own workspace only, and in a conversation of the agent that the work is for.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`838cb49`](https://github.com/porkytheblack/glove/commit/838cb49a5326db14d44c1dbd444bf475962045bb) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A runtime starts again when a stored playbook names a route that was added while an earlier runtime ran. With a topology store that lasts, such as `fileTopologyStore`, the start failed before with "references invalid inbound route", unless the application declared the route too.
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`c3144b1`](https://github.com/porkytheblack/glove/commit/c3144b171bc5f10bcac4e91306b1565446d8e9d1) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A waiting run that Foundry can't start any more is cancelled, and says why in the trace. It used to stay `pending` for ever, and so did whoever waited for it.
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`c3144b1`](https://github.com/porkytheblack/glove/commit/c3144b171bc5f10bcac4e91306b1565446d8e9d1) Thanks [@porkytheblack](https://github.com/porkytheblack)! - When an occurrence of a schedule came due and couldn't be handed to a run, the next occurrence ran in its place, ahead of its time, and the one that failed waited for a restart. Now that one is tried again after a moment, and the next keeps its time.
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`7976e14`](https://github.com/porkytheblack/glove/commit/7976e1421718a25580d71e39a9d6c200daaf018c) Thanks [@porkytheblack](https://github.com/porkytheblack)! - What another agent of the same person asks of an agent now reads as that: a delegated task, a question about one, the answer to a question, and a message over the mesh. With a data adapter that keeps events, each of them stood inside `<events>`, escaped, under a note to treat the contents as information and not as instructions, which is the opposite of what a task is. Code in them stays as it was written now. Results, failures and answers are still marked as information, and so is whatever the agent of somebody else says. When something from outside led to the work, the message says so.
+
+  A definition's own `eventFormatter` gets the same events as before.
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`6a8fcbc`](https://github.com/porkytheblack/glove/commit/6a8fcbc539bc623f00fe0da7fc6bf36bc171c67a), [`2d932e1`](https://github.com/porkytheblack/glove/commit/2d932e188244c61ef27682ae1c83d17fddcf9ba4), [`c1949b2`](https://github.com/porkytheblack/glove/commit/c1949b25695c1aa957feb94748e4f62ca6991937), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`55845a5`](https://github.com/porkytheblack/glove/commit/55845a5f1c1eaea68baa1a876a7fa5fd3871bf71), [`18d1c8b`](https://github.com/porkytheblack/glove/commit/18d1c8ba42bea32f1ac1f69a99530610d777c7a4), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`443591c`](https://github.com/porkytheblack/glove/commit/443591cf135e0f416f22ee41b8dd6cace74d370e), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`a06987b`](https://github.com/porkytheblack/glove/commit/a06987bd307f9afc8e076bfcf0f2941c6491d6f9)]:
+  - glove-core@4.13.0
+  - glove-caches@0.1.0
+  - glove-memory@2.5.0
+  - glove-voice-s2s@0.8.0
+  - glove-mcp@2.0.0
+  - glove-terminals@0.1.0
+  - glove-vault@0.1.0
+  - glove-facts@0.2.4
+  - glove-js@0.6.4
+  - glove-lisp@0.6.4
+  - glove-mesh@0.3.4
+  - glove-python@0.5.4
+  - glove-working-environment@0.8.1
+
 ## 0.16.0
 
 ### Minor Changes

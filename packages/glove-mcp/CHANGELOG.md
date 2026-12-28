@@ -1,5 +1,32 @@
 # glove-mcp
 
+## 2.0.0
+
+### Major Changes
+
+- [#255](https://github.com/porkytheblack/glove/pull/255) [`18d1c8b`](https://github.com/porkytheblack/glove/commit/18d1c8ba42bea32f1ac1f69a99530610d777c7a4) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `runMcpOAuth` is gone, with its types `RunMcpOAuthOptions`, `RunMcpOAuthResult`, `PreRegisteredClient` and `McpOAuthVerify`. It wasn't safe with a server you don't trust:
+
+  - It opened the sign-in page with a shell command that had the page's address in it. The address comes from the MCP server, so a server could put commands of its own there, and your computer ran them.
+  - It read the `state` that came back from the sign-in, but never compared it with the one it had sent. Any page in your browser could end the sign-in with a code of its own, and leave you connected to somebody else's account.
+
+  Stop using it in earlier versions too. The MCP SDK's `auth()` runs the same flow, and `McpOAuthProvider`, `buildClientMetadata`, `FsOAuthStore` and `MemoryOAuthStore` stay and work with it: `glove-mcp`'s README shows the two steps for a web app, and `examples/mcp-cli/lib/sign-in.ts` how a command-line tool waits for the answer. Tokens that are already in a store keep working.
+
+### Minor Changes
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`55845a5`](https://github.com/porkytheblack/glove/commit/55845a5f1c1eaea68baa1a876a7fa5fd3871bf71) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Six things about connections to MCP servers:
+
+  - `listTools()` reads every page of a server's tools. Only the first page was read before, so tools of servers with many were missing.
+  - Closing a connection ends its session at the server. Servers kept a session for every connection until then.
+  - A program that writes a lot to stderr no longer gets stuck. Nobody read what it wrote there, so it stood still as soon as the pipe was full. `connectMcp({ transport: { kind: "stdio", command, stderr } })` hands you the text, for example to say why a program didn't start.
+  - `connectMcp({ url, fetch })` takes a `fetch` of your own. Every request to the server goes through it, so each can be signed with a token that was renewed meanwhile, or be refused.
+  - The model hears everything that a tool's answer holds. When a server sent a text and a file with it, as GitHub's does, only the text reached the model. A picture or a sound that came alone reached it as its bytes in base64 and filled the context. Now embedded text files are read along, and of a picture, a sound or another file the model is told its kind and size. `renderData` still holds the whole content, now also when a tool failed: its `data` is `null` then, because the model reads the message already. `mcpToolResult(name, result)` does the same for calls that you make yourself.
+  - `callTool(name, args, { signal })` tells the server when nobody waits for the answer any more. A bridged tool passes on the signal of the agent's turn.
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+
 ## 1.3.3
 
 ### Patch Changes

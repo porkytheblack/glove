@@ -1,5 +1,17 @@
 # glove-execution
 
+## 0.6.0
+
+### Minor Changes
+
+- [#257](https://github.com/porkytheblack/glove/pull/257) [`61440a2`](https://github.com/porkytheblack/glove/commit/61440a2dfad99665eb696f98791fc851c6d8370a) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `hideWhile` on `cdpBrowser` and `kuiperBrowser`: a CSS selector. While something on the page matches it, the model gets no picture, text or script result of that page and can't act on it, and is told to look again soon. A result that was on its way when the match appeared is dropped too. Use it when a program of yours types something into the page that the model shouldn't see: mark the field first, and take the mark away when nothing of it is left.
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+  - glove-js@0.6.4
+
 ## 0.5.0
 
 ### Minor Changes

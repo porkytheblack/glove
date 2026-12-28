@@ -1,5 +1,23 @@
 # glove-core
 
+## 4.13.0
+
+### Minor Changes
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A tool can ask for permission on every call. So far a person's answer was kept for a tool and its input, and it also answered the same call when the agent made it again. With `rememberPermission: false` an answer counts for the one call it was given for: a payment that was allowed once is asked about the next time, and a no doesn't refuse it for good. It holds in the agent's loop and on a `RealtimeSession`, and for a decision that arrives late: the call that takes it uses it up. For runtimes that run an agent's tools themselves, `glove-core` exports `takePermission` and `keepPermission`.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Host tool calls: `glove.runToolCall({ name, input }, options)` runs one of the agent's tools outside the loop, for a button that carries a call out. It passes every check a call of the model's does (access, guards, permission, input, redaction), is reported to the subscribers, and returns the result without saving it to history. `approved: true` says the person has just agreed to this exact call, which counts as an unset permission given once and never gets past a denied one. `retries: 0` runs a tool that throws only once, and `authority` says who asked for the call when that isn't who the agent's actor names.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9) Thanks [@porkytheblack](https://github.com/porkytheblack)! - New `glove-core/json-file`: one JSON value kept in a file, for the file store of a package. `new JsonFile(path).update((current) => ({ next, result }))` reads, changes and replaces it in one step that no other process can come between; a crash leaves the old value or the new one, never half of each.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Reply readers: take part of what the agent writes out of its reply before anyone reads it. `glove.addReplyReader(reader)` puts a reader ahead of every subscriber, so a voice pipeline, a chat and a server that forwards `text_delta` all get the text without it, and a line that could still turn out to belong to it is held back. A reader gets only what the agent says to the person: never its reasoning (a `<think>` block a model writes itself included), a tool result, a subagent's words or a compaction summary. It reads on across a reply that was cut off at the output limit, hears when a request is sent again, can tell the agent what came of what it wrote, and can send the model back in the same turn to put it right.
+
+  History keeps each reply as the agent wrote it, with what was taken out marked on the message (`reply_parts`). `replyText(message, replace?)` gives a message as people read it, and can put a link where something stood, which never runs into the words next to it. `replyPieces(message)` gives its text and those places in order, for whoever draws it. `processRequest` returns the readable text. The first reader is `glove-terminals`, whose events (`terminal_draft`, `terminal_dropped`, `terminal_opened`, `terminal_changed`) are part of the subscriber events.
+
+  `text_delta` carries `reasoning: true` for reasoning that `OpenAICompatAdapter` and `MimoAdapter` are set to include in the text.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Tool call guards: `glove.addToolCallGuard(guard)` applies a rule to every tool call, whichever tool it is for. The guard sees the tool, the arguments as the model wrote them and who the call runs for, and can refuse it with a message for the model. It is asked after the actor's access and before the permission gate, so a person is never asked to approve a call that would be refused anyway. `tool_use_refused` reports it with reason `guard`. Runtimes that run the agent's tools themselves can ask with `glove.guardToolCall(call)`. When a program that the agent wrote makes the call, `call.program` is true.
+
 ## 4.12.0
 
 ### Minor Changes

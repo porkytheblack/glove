@@ -1,5 +1,16 @@
 # glove-voice-s2s
 
+## 0.8.0
+
+### Minor Changes
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`c1949b2`](https://github.com/porkytheblack/glove/commit/c1949b25695c1aa957feb94748e4f62ca6991937) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Tool call guards (`glove.addToolCallGuard`) hold on a live call as well. A `RealtimeSession` and a `RealtimeAgent` ask them about every call before it runs, and the model gets the message of the one that refuses. On a `RealtimeSession` it comes before anybody is asked for permission, and `tool_use_refused` reports it with reason `guard`.
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+
 ## 0.7.1
 
 ### Patch Changes
