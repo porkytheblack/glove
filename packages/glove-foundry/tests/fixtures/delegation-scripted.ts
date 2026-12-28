@@ -46,7 +46,9 @@ export function delegationIdIn(text: string): string {
 }
 
 export function eventText(message: Message): string {
-  return message.framework_context === "event"
-    ? [...message.text.matchAll(/<event [^>]*>\n([\s\S]*?)\n<\/event>/g)].map((match) => match[1]!.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&")).join("\n\n")
-    : message.text;
+  if (message.framework_context !== "event") return message.text;
+  // What another agent asks stands by itself, before anything else that happened.
+  const [asked = ""] = message.text.split(/(?:^|\n\n)<events? /);
+  const others = [...message.text.matchAll(/<event [^>]*>\n([\s\S]*?)\n<\/event>/g)].map((match) => match[1]!.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
+  return [...(asked ? [asked] : []), ...others].join("\n\n");
 }

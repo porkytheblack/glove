@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { FoundryCause } from "./chain.js";
 import type { AgentAssemblyContext } from "./definition.js";
 import type { AgentInstance } from "./primitives.js";
+import { escapeAttribute, quotedIn } from "./quoted.js";
 
 // Glove Mesh, hosted by Foundry, for agents that are peers: existing instances
 // in one workspace, addressed by instance id. Who they are (name, description)
@@ -215,10 +216,6 @@ export function threadSubject(content: string): string {
   return clip(content, 120);
 }
 
-function escapeAttribute(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("\"", "&quot;").replaceAll("<", "&lt;");
-}
-
 /** How a message reads when it arrives in a conversation. */
 export function renderMeshMessage(message: FoundryMeshMessage, side: "recipient" | "starter", peer?: string): string {
   const who = `${message.from.name} (${message.from.agentId})`;
@@ -226,7 +223,7 @@ export function renderMeshMessage(message: FoundryMeshMessage, side: "recipient"
   const human = message.from.kind === "human";
   const open = `<mesh-message id="${escapeAttribute(message.id)}" thread="${escapeAttribute(message.threadId)}" from="${escapeAttribute(message.from.agentId)}" name="${escapeAttribute(message.from.name)}"${human ? ' party="human"' : ""}${status}>`;
   const body = message.kind === "failed" ? `It stopped: ${message.content}` : message.content;
-  const lines = [open, body, "</mesh-message>"];
+  const lines = [open, quotedIn("mesh-message", body), "</mesh-message>"];
   if (human) {
     lines.push(side === "recipient"
       ? `${message.from.name} is a person in this thread, not an agent. Your final reply goes to the thread on its own.`

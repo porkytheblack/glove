@@ -3924,7 +3924,7 @@ export class FoundryRuntime {
           await this.admitInbound({
             id: `task:${delegation.id}`, definitionId: worker.definitionId, createdAt: delegation.createdAt,
             request: carrying({ agentId: worker.id, conversationId: delegation.id, workspaceId: worker.workspaceId,
-              message: renderDelegatedTask({ delegationId: delegation.id, from: delegation.from.definitionId, task: delegation.task }),
+              message: renderDelegatedTask({ delegationId: delegation.id, from: delegation.from.definitionId, task: delegation.task, outside: delegation.cause?.outside }),
               payload: { delegation }, source: { kind: "delegation", id: delegation.id } }, delegation.cause ?? {}),
           });
         }
@@ -4159,7 +4159,7 @@ export class FoundryRuntime {
       agentId: workerId,
       conversationId: delegation.id,
       workspaceId: command.workspaceId,
-      message: renderDelegatedTask({ delegationId: delegation.id, from: command.definitionId, task: command.task }),
+      message: renderDelegatedTask({ delegationId: delegation.id, from: command.definitionId, task: command.task, outside: cause.outside }),
       payload: { delegation },
       source: { kind: "delegation", id: delegation.id },
     }, cause);
