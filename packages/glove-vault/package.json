@@ -1,0 +1,71 @@
+{
+  "name": "glove-vault",
+  "version": "0.0.0",
+  "description": "Lets an agent use a person's passwords, API keys and signing keys without seeing them. A separate process puts in the real value, after the person allowed it, and only where it was saved for.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/porkytheblack/glove.git",
+    "directory": "packages/glove-vault"
+  },
+  "homepage": "https://github.com/porkytheblack/glove",
+  "bugs": "https://github.com/porkytheblack/glove/issues",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./keyholder": {
+      "types": "./dist/keyholder.d.ts",
+      "import": "./dist/keyholder.js"
+    },
+    "./executor": {
+      "types": "./dist/executor.d.ts",
+      "import": "./dist/executor.js"
+    },
+    "./file": {
+      "types": "./dist/file.d.ts",
+      "import": "./dist/file.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "prepublishOnly": "pnpm build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 --import tsx tests/*.test.ts"
+  },
+  "keywords": [
+    "glove",
+    "agents",
+    "secrets",
+    "vault",
+    "credentials",
+    "hpke"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "glove-core": "workspace:*",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  }
+}
