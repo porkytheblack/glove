@@ -370,6 +370,11 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Gate the tool behind a permission check. Pass true to gate every call. Pass (input, call) => boolean | Promise<boolean> to gate per-call — it is awaited on every call; resolve true to require a check for that input, false to skip (e.g. read-only commands). call identifies the call being checked ({ uid, id?, name }). When the gate is on, the store is consulted via getPermission(name, input) and a permission_request slot is pushed via handOver; its input carries toolCallUid. Defaults to false.",
           ],
           [
+            "rememberPermission?",
+            "boolean",
+            "Whether an answer also holds for the same call made again. Defaults to true: the store keeps a yes or a no for this input. With false every call is asked about, however often it is made. Use it for what must not happen twice on one yes, such as a payment or a message.",
+          ],
+          [
             "unAbortable?",
             "boolean",
             "When true, the tool runs to completion even if the abort signal fires (e.g. from voice barge-in). Use for mutation-critical tools. Defaults to false.",
@@ -2299,6 +2304,11 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
             "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited on every call and decides per-input whether a check is needed. The Executor consults the store via getPermission(name, input) when the gate is on.",
           ],
           [
+            "rememberPermission?",
+            "boolean",
+            "Whether an answer also holds for the same call made again. Defaults to true: the store keeps a yes or a no for this input. With false every call is asked about, however often it is made. Use it for what must not happen twice on one yes, such as a payment or a message.",
+          ],
+          [
             "access?",
             "\"read\" | \"write\"",
             "Whether a call reads records or changes them. With an actor whose access dial for this tool has write none, a write call is refused. See Who a call runs for.",
@@ -2987,6 +2997,36 @@ export const readFile: GloveFoldArgs<{ path: string; from?: number; to?: number 
         that input, <code>false</code> to skip it entirely. This lets a single
         tool gate writes but not reads without store-side rules, or consult a
         policy service before deciding.
+      </p>
+
+      <p>
+        A saved decision also answers the same call when it is made again. That
+        fits a command that is safe to repeat, and not a payment. With{" "}
+        <code>rememberPermission: false</code> an answer counts for the one call
+        it was given for, and the next one is asked about, even with the same
+        input:
+      </p>
+
+      <CodeBlock
+        code={`glove.fold({
+  name: "pay_invoice",
+  description: "Pay an invoice from the company's account.",
+  inputSchema: z.object({ invoice: z.string() }),
+  requiresPermission: true,
+  rememberPermission: false,
+  async do({ invoice }, _display, _glove, _signal, _selection, call) {
+    return { status: "success", data: await bank.pay(invoice, { key: call?.uid }) };
+  },
+});`}
+        language="typescript"
+      />
+
+      <p>
+        A decision that arrives late is still saved with{" "}
+        <code>store.setPermission</code>. The call that takes it uses it up. A
+        runtime that runs an agent&apos;s tools itself keeps to this with{" "}
+        <code>takePermission(store, tool, input)</code> before it asks and{" "}
+        <code>keepPermission(store, tool, input, allowed)</code> after.
       </p>
 
       <h3 id="permission-key">permissionKey</h3>

@@ -41,7 +41,7 @@ function scripted(...answers: Array<Message>): ModelAdapter & { readonly seen: M
 const lookUp = { id: "call-look", tool_name: "look_up", input_args: { who: "Lena" } };
 const sendEmail = { id: "call-send", tool_name: "send_email", input_args: { to: "lena@example.com", body: "Yes, 8 works." } };
 
-function build(model: ModelAdapter, store: MemoryStore, display: DisplayManager, ran: string[]) {
+function build(model: ModelAdapter, store: MemoryStore, display: DisplayManager, ran: string[], rememberPermission?: boolean) {
   const glove = new Glove({ model, store, displayManager: display, systemPrompt: "You help.", compaction_config: { compaction_instructions: "Summarize" } });
   glove.fold({ name: "look_up", description: "Look someone up", inputSchema: z.object({ who: z.string() }), do: async ({ who }) => { ran.push(`look_up ${who}`); return { status: "success", data: `${who} is at Northwind.` }; } });
   glove.fold({
@@ -49,6 +49,7 @@ function build(model: ModelAdapter, store: MemoryStore, display: DisplayManager,
     description: "Send an email",
     inputSchema: z.object({ to: z.string(), body: z.string() }),
     requiresPermission: true,
+    ...(rememberPermission === undefined ? {} : { rememberPermission }),
     do: async ({ to }) => { ran.push(`send_email ${to}`); return { status: "success", data: "sent" }; },
   });
   return glove.build();
@@ -122,4 +123,19 @@ test("once the conversation moved on, there is nothing to resume in place", asyn
   const agent = build(model, store, new DeferringDisplay(), ran);
   assert.equal(await agent.resumeToolCalls?.(), undefined);
   assert.equal(model.seen.length, 0, "the model was not called");
+});
+
+test("a late yes to a tool that asks every time is used up by the call it was given for", async () => {
+  const store = new MemoryStore("late-once");
+  const ran: string[] = [];
+  const again = { ...sendEmail, id: "call-again" };
+  await build(scripted({ sender: "agent", text: "", tool_calls: [sendEmail] }), store, new DeferringDisplay(), ran, false).processRequest("Tell Lena").catch(() => undefined);
+  await store.setPermission("send_email", "granted", sendEmail.input_args);
+
+  const display = new DeferringDisplay();
+  const resumed = build(scripted({ sender: "agent", text: "", tool_calls: [again] }), store, display, ran, false);
+  await assert.rejects(resumed.resumeToolCalls!(), (cause: unknown) => isTurnSuspended(cause));
+  assert.deepEqual(ran, ["send_email lena@example.com"]);
+  assert.deepEqual(display.asked.map((question) => question.toolCallId), ["call-again"], "the same email once more is a question of its own");
+  assert.equal(await store.getPermission("send_email", sendEmail.input_args), "unset");
 });

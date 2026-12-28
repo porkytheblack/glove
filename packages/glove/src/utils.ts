@@ -5,6 +5,7 @@ import type {
   StoreAdapter,
   Task,
   TokenConsumptionCounter,
+  Tool,
 } from "./core";
 
 /**
@@ -29,6 +30,25 @@ export function permissionKey(toolName: string, input?: unknown): string {
     payload = "null";
   }
   return `${toolName}::${payload}`;
+}
+
+type PermissionStore = Pick<StoreAdapter, "getPermission" | "setPermission">;
+type AskedAbout = Pick<Tool<never>, "name" | "rememberPermission">;
+
+/**
+ * What the store says about a call that needs permission. For whoever runs an
+ * agent's tools: an answer that counts for one call only
+ * (`rememberPermission: false`) is used up by the call that takes it.
+ */
+export async function takePermission(store: PermissionStore, tool: AskedAbout, input: unknown): Promise<PermissionStatus> {
+  const status = await store.getPermission?.(tool.name, input) ?? "unset";
+  if (status !== "unset" && tool.rememberPermission === false) await store.setPermission?.(tool.name, "unset", input);
+  return status;
+}
+
+/** Keep what a person just answered about a call, unless it counts for that call only. */
+export async function keepPermission(store: PermissionStore, tool: AskedAbout, input: unknown, allowed: boolean): Promise<void> {
+  if (tool.rememberPermission !== false) await store.setPermission?.(tool.name, allowed ? "granted" : "denied", input);
 }
 
 /**

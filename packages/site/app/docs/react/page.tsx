@@ -662,6 +662,11 @@ function DebugPanel() {
             "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited per-call — resolve true to require a check for that input, false to skip (e.g. read-only commands). The store is consulted via getPermission(name, input) when the gate is on. Defaults to false.",
           ],
           [
+            "rememberPermission?",
+            "boolean",
+            "Whether an answer also holds for the same call made again (default true). With false every call is asked about.",
+          ],
+          [
             "unAbortable?",
             "boolean",
             "When true, the tool runs to completion even if the abort signal fires (e.g. from voice barge-in or manual interrupt). Use for mutation-critical tools like checkout forms. Defaults to false.",
@@ -769,6 +774,11 @@ const weatherTool: ToolConfig<{ city: string }> = {
             "requiresPermission?",
             "boolean | ((input: z.infer<I>, call?: ToolCallContext) => boolean | Promise<boolean>)",
             "Permission gate. boolean applies to every call; (input, call) => boolean | Promise<boolean> is awaited per-call — resolve true to require a check for that input, false to skip. See the core docs for full semantics.",
+          ],
+          [
+            "rememberPermission?",
+            "boolean",
+            "Whether an answer also holds for the same call made again (default true). With false every call is asked about.",
           ],
           [
             "unAbortable?",

@@ -15,7 +15,7 @@ export type {
   ReplyStart,
 } from "./reply"
 export * from "./content-skills"
-export { MemoryStore, permissionKey } from "./utils"
+export { MemoryStore, keepPermission, permissionKey, takePermission } from "./utils"
 export * from "./models/anthropic"
 export * from "./models/anthropic-compat"
 export * from "./models/bedrock"

@@ -31,6 +31,11 @@ interface DefineToolConfig<
    *   commands). `call` identifies the call being checked.
    */
   requiresPermission?: boolean | ((input: z.infer<I>, call?: ToolCallContext) => boolean | Promise<boolean>);
+  /**
+   * Whether an answer also holds for the same call made again (default). With
+   * `false` each call is asked about, however often it is made.
+   */
+  rememberPermission?: boolean;
   unAbortable?: boolean;
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:
@@ -80,6 +85,7 @@ export function defineTool<
     // but Zod v4 internals make this hard to express generically
     inputSchema: config.inputSchema as any,
     requiresPermission: config.requiresPermission,
+    rememberPermission: config.rememberPermission,
     unAbortable: config.unAbortable,
     deferred: config.deferred,
     include: config.include,

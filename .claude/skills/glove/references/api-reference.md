@@ -128,6 +128,7 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   inputSchema?: z.ZodType<I>,             // Optional. Provide either inputSchema (Zod, validated locally) or jsonSchema (raw, passthrough).
   jsonSchema?: Record<string, unknown>,   // Raw JSON Schema. When set, executor skips local Zod validation. Used by bridgeMcpTool.
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),  // boolean gates every call; function form gates per-input (return true to require check, false to skip)
+  rememberPermission?: boolean,           // Default true: an answer also holds for the same call made again. false: ask about every call (payments, messages)
   unAbortable?: boolean,                  // When true, tool runs to completion even if abort signal fires (e.g. voice barge-in)
   deferred?: boolean,                     // When true, `do` runs when the turn ends, not when the model calls it (e.g. end a call). See "Deferred tools"
   access?: "read" | "write",              // What a call does, for the actor's access dials. See "Who a call runs for" in tools-and-display.md
@@ -275,7 +276,7 @@ const childStore = await store.createSubAgentStore("researcher", false);
 
 Used as the default `StoreAdapter` when `Glove` is constructed without a `store`. Implements messages, tokens (`tokens_in` + `tokens_out`), turns, tasks, permissions, inbox, and `createSubAgentStore`. Process-local — data is lost on restart.
 
-Permission decisions are keyed on `(toolName, input)` via the exported `permissionKey(name, input)` helper — distinct inputs prompt independently and identical inputs hit the cached decision.
+Permission decisions are keyed on `(toolName, input)` via the exported `permissionKey(name, input)` helper — distinct inputs prompt independently and identical inputs hit the cached decision, unless the tool sets `rememberPermission: false`. A runtime that runs an agent's tools itself uses `takePermission(store, tool, input)` before asking and `keepPermission(store, tool, input, allowed)` after.
 
 ```typescript
 import { permissionKey } from "glove-core";
@@ -895,6 +896,7 @@ interface ToolConfig<I = any> {
   renderResult?: (props: ToolResultRenderProps) => ReactNode;
   displayStrategy?: SlotDisplayStrategy;
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);  // function form gates per-input
+  rememberPermission?: boolean;            // false: ask about every call, not only once per input
   unAbortable?: boolean;
 }
 ```
@@ -916,6 +918,7 @@ const tool = defineTool<I, D, R>({
   resolveSchema?: R,                       // z.ZodType — resolve value schema (default: z.ZodVoid)
   displayStrategy?: SlotDisplayStrategy,
   requiresPermission?: boolean | ((input: z.infer<I>) => boolean | Promise<boolean>),  // function form gates per-input
+  rememberPermission?: boolean,            // false: ask about every call, not only once per input
   unAbortable?: boolean,                   // Tool runs to completion even if abort signal fires
   do(input: z.infer<I>, display: TypedDisplay<z.infer<D>, z.infer<R>>): Promise<ToolResultData>,
   render?({ props, resolve, reject }): ReactNode,
@@ -2167,6 +2170,7 @@ interface Tool<I> {
    * on, the Executor consults the store via getPermission(name, input).
    */
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
+  rememberPermission?: boolean;  // false: an answer counts for one call only
   unAbortable?: boolean;
   run(
     input: I,
@@ -2182,6 +2186,7 @@ interface GloveFoldArgs<I> {
   inputSchema?: z.ZodType<I>;
   jsonSchema?: Record<string, unknown>;
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);  // see Tool<I> for semantics
+  rememberPermission?: boolean;
   unAbortable?: boolean;
   do: (
     input: I,

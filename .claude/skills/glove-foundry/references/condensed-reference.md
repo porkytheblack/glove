@@ -513,7 +513,9 @@ A Glove tool with requiresPermission: true (or a function of its input), or an
 outbound transmission with requiresPermission, pauses the run on an approval
 record: status pending | approved | denied | expired | cancelled; identity = instance
 + conversation + run + tool + serialized input; fails closed (deny) on expiry,
-cancellation or channel loss. With a data adapter that stores approvals and
+cancellation or channel loss. A decision is saved for that tool and input; with
+rememberPermission: false on the tool it counts for one call, and the same call
+made again asks again. With a data adapter that stores approvals and
 events (FileFoundryDataAdapter and MemoryFoundryDataAdapter do), approvals are
 durable: the run waits defineApplication({ approvals: { waitMs } }) (default 60 s)
 and then suspends, the approval stays open expiresAfterMs (default 7 days), and a

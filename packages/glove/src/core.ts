@@ -1,6 +1,6 @@
 import { Effect, Either } from "effect";
 import z from "zod";
-import { splitAtLastCompaction, abortablePromise, isBlankAgentMessage } from "./utils";
+import { splitAtLastCompaction, abortablePromise, isBlankAgentMessage, keepPermission, takePermission } from "./utils";
 import { defaultEventFormatter, escapeXml } from "./events";
 import {
   LeadingThought,
@@ -525,6 +525,14 @@ export interface Tool<I> {
    * and the tool can find it.
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>);
+  /**
+   * Whether an answer also holds for the same call made again. True without
+   * it: a yes lets every later call with this input through, for as long as
+   * the store keeps it, and a no refuses them. With `false` each call is
+   * asked about, however often it is made. For what must not happen twice on
+   * one yes, such as a payment or a message.
+   */
+  rememberPermission?: boolean;
   /**
    * Whether a call reads records or changes them, for the actor's access
    * dials. When the call's actor carries `access`, Glove refuses every call
@@ -1959,7 +1967,7 @@ export class Executor {
     if (!gate) return true;
     if (!this.store?.getPermission || !this.store?.setPermission) return true;
 
-    const status = await this.store.getPermission(tool.name, input);
+    const status = await takePermission(this.store, tool, input);
     if (status === "granted") return true;
     if (status === "denied") return false;
     if (this.approved.has(call.uid)) return true;
@@ -1975,7 +1983,7 @@ export class Executor {
       toolCallUid: call.uid,
     });
     const allowed = Boolean(result);
-    await this.store.setPermission(tool.name, allowed ? "granted" : "denied", input);
+    await keepPermission(this.store, tool, input, allowed);
     return allowed;
   }
 

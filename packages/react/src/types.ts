@@ -174,6 +174,11 @@ export interface ToolConfig<I = any> {
    *   commands). `call` identifies the call being checked.
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>);
+  /**
+   * Whether an answer also holds for the same call made again (default). With
+   * `false` each call is asked about, however often it is made.
+   */
+  rememberPermission?: boolean;
   unAbortable?: boolean;
   /**
    * Run `do` when the turn ends instead of when the model calls the tool:

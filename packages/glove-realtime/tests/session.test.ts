@@ -138,6 +138,24 @@ test("permissions: a serverMode agent denies by default without remembering it",
   assert.equal(await store.getPermission("refund", { id: "42" }), "unset");
 });
 
+test("permissions: an answer that isn't remembered counts for one call", async () => {
+  const { agent, store } = buildAgent();
+  agent.tools.find((tool) => tool.name === "refund")!.rememberPermission = false;
+  const adapter = new FakeAdapter();
+  const answers = [true, false];
+  const session = new RealtimeSession({ agent, adapter, permissions: () => answers.shift()! });
+  await session.start();
+  // Somebody said yes before the call: it lets this one through and is gone.
+  await store.setPermission("refund", "granted", { id: "42" });
+  for (const callId of ["stored", "asked", "refused"]) {
+    adapter.fire({ type: "tool.call", callId, name: "refund", arguments: '{"id":"42"}' });
+    await settle();
+  }
+  assert.deepEqual(adapter.results.map((result) => (result.output as any).status), ["success", "success", "error"]);
+  assert.equal(answers.length, 0);
+  assert.equal(await store.getPermission("refund", { id: "42" }), "unset");
+});
+
 test("a guard's refusal reaches the model, and nobody is asked about the call", async () => {
   const { agent } = buildAgent();
   const adapter = new FakeAdapter();

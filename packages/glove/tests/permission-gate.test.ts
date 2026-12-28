@@ -39,3 +39,28 @@ test("a synchronous predicate still works", async () => {
   await gated.agent.processRequest("go");
   assert.equal(gated.ran(), 0);
 });
+
+/** An agent that makes the same payment in each of three requests, and a person who answers in turn. */
+async function paying(rememberPermission: boolean | undefined, answers: boolean[]) {
+  let step = 0; let paid = 0; const asked: unknown[] = [];
+  const model: ModelAdapter = { name: "test", setSystemPrompt() {}, async prompt() {
+    const calls = step++ % 2 === 0;
+    return { messages: [{ sender: "agent", text: calls ? "" : "done", ...(calls ? { tool_calls: [{ id: `c${step}`, tool_name: "pay", input_args: { amount: 5 } }] } : {}) }], tokens_in: 1, tokens_out: 1 };
+  } };
+  class Person extends DisplayManager {
+    override async pushAndWait<I, O>(slot: { input: I }): Promise<O> { asked.push(slot.input); return answers.shift() as O; }
+  }
+  const agent = new Glove({ model, store: new MemoryStore("pay"), displayManager: new Person(), systemPrompt: "s", compaction_config: { compaction_instructions: "c" } })
+    .fold({ name: "pay", description: "Pay", inputSchema: z.object({ amount: z.number() }), requiresPermission: true, ...(rememberPermission === undefined ? {} : { rememberPermission }),
+      do: async () => { paid++; return { status: "success", data: "paid" }; } })
+    .build();
+  for (let turn = 0; turn < 3; turn++) await agent.processRequest("go");
+  return { asked: asked.length, paid };
+}
+
+test("a yes holds for the same call made again, unless the tool asks every time", async () => {
+  assert.deepEqual(await paying(undefined, [true]), { asked: 1, paid: 3 });
+  assert.deepEqual(await paying(true, [false]), { asked: 1, paid: 0 });
+  // Each answer is about one call: neither a yes nor a no goes on to the next.
+  assert.deepEqual(await paying(false, [true, false, true]), { asked: 3, paid: 2 });
+});
