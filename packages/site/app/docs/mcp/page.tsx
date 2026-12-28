@@ -404,53 +404,73 @@ const conn = await connectMcp({
       <h3 id="oauth-helpers">OAuth helpers (opt-in)</h3>
 
       <p>
-        For the common case of running the MCP authorization spec OAuth
-        flow yourself, <code>glove-mcp</code> ships an opt-in subpath:
+        The MCP SDK&apos;s own <code>auth()</code> speaks the MCP authorization
+        spec: Dynamic Client Registration, PKCE, and the exchange of the code
+        for tokens. <code>glove-mcp/oauth</code> has what it needs beside that:
       </p>
 
       <CodeBlock
         code={`import {
-  runMcpOAuth,
-  FsOAuthStore,        // file-backed (atomic writes, mode 0600)
-  MemoryOAuthStore,    // in-process (tests / single-shot scripts)
   McpOAuthProvider,    // SDK provider impl, store-backed
   buildClientMetadata,
+  FsOAuthStore,        // file-backed (atomic writes, mode 0600)
+  MemoryOAuthStore,    // in-process (tests / single-shot scripts)
 } from "glove-mcp/oauth";`}
         language="ts"
       />
 
       <p>
-        <code>runMcpOAuth</code> drives the full dance — discovery,
-        Dynamic Client Registration (or pre-registered creds for servers
-        like Google&apos;s), PKCE, callback listener, token persist, and
-        a verification call:
+        Somebody signs in in two steps. In a web app each is a route handler:
       </p>
 
       <CodeBlock
-        code={`import { FsOAuthStore, runMcpOAuth } from "glove-mcp/oauth";
+        code={`import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { buildClientMetadata, FsOAuthStore, McpOAuthProvider } from "glove-mcp/oauth";
 
-await runMcpOAuth({
-  serverUrl: "https://mcp.notion.com/mcp",
-  store: new FsOAuthStore(".mcp-oauth.json"),
-  key: "notion",
-  port: 53683,
-});
+const serverUrl = "https://mcp.notion.com/mcp";
+const redirectUrl = "https://app.example.com/oauth/notion/callback";
+const store = new FsOAuthStore(".mcp-oauth.json");
 
-// For servers that don't support DCR (Google):
-await runMcpOAuth({
-  serverUrl: "https://gmailmcp.googleapis.com/mcp/v1",
-  store: new FsOAuthStore(".mcp-oauth.json"),
-  key: "gmail",
-  port: 53684,
-  preRegisteredClient: {
-    client_id: process.env.GMAIL_OAUTH_CLIENT_ID!,
-    client_secret: process.env.GMAIL_OAUTH_CLIENT_SECRET!,
-  },
-  scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose",
-  verify: { type: "callTool", name: "list_labels" },
-});`}
+const providerFor = (key: string, onAuthorizeUrl: (url: URL) => void) =>
+  new McpOAuthProvider({ store, key, redirectUrl, clientMetadata: buildClientMetadata({ redirectUrl }), onAuthorizeUrl });
+
+/** Where to sign in. Send the person's browser there, and keep the address's \`state\` in their session. */
+export async function startSignIn(key: string): Promise<URL> {
+  let page: URL | undefined;
+  await auth(providerFor(key, (url) => { page = url; }), { serverUrl });
+  if (!page) throw new Error("They are signed in already.");
+  return page;
+}
+
+/** They are back at \`redirectUrl\`. \`state\` is the one in their session. */
+export async function finishSignIn(key: string, callback: URL, state: string): Promise<void> {
+  const { searchParams } = callback;
+  if (searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
+  const code = searchParams.get("code");
+  if (!code) throw new Error(\`The sign-in was refused: \${searchParams.get("error")}\`);
+  await auth(providerFor(key, () => { throw new Error("Sign in again."); }), { serverUrl, authorizationCode: code });
+}`}
         language="ts"
       />
+
+      <ul>
+        <li>
+          <strong>The address comes from the server.</strong> Redirect a
+          browser to it, or print it for somebody to open. Never put it into a
+          shell command such as <code>open &quot;…&quot;</code>: the shell would
+          run whatever commands the server has put in it.
+        </li>
+        <li>
+          <strong>Compare <code>state</code>.</strong> Any page can send a
+          browser to your callback with a code of its own.
+        </li>
+        <li>
+          <strong>Servers without Dynamic Client Registration</strong>, such as
+          Google&apos;s, need the client that you registered with the service.
+          Save it with <code>provider.saveClientInformation(…)</code> before the
+          first step.
+        </li>
+      </ul>
 
       <p>
         The acquired <code>access_token</code> <em>is</em> the bearer token —
@@ -648,11 +668,9 @@ class MyAdapter implements McpAdapter {
           <code>get</code>, <code>set</code>, <code>delete</code>).
         </li>
         <li>
-          <strong>OAuth flow</strong> — move <code>runMcpOAuth</code> from
-          a CLI into route handlers.{" "}
-          <code>GET /oauth/&lt;id&gt;/start</code> redirects;{" "}
-          <code>GET /oauth/&lt;id&gt;/callback</code> exchanges. Same
-          machinery.
+          <strong>OAuth flow</strong> — move the two steps from a CLI into
+          route handlers. <code>GET /oauth/&lt;id&gt;/start</code> redirects;{" "}
+          <code>GET /oauth/&lt;id&gt;/callback</code> exchanges.
         </li>
         <li>
           <strong>Refresh</strong> — background-refresh expired tokens

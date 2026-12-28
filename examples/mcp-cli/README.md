@@ -14,37 +14,35 @@ the multi-MCP discovery CLI.
 | `pnpm mcp:gmail-auth`        | `gmail-mcp-auth.ts`   | OAuth flow for Gmail's hosted MCP at `gmailmcp.googleapis.com/mcp/v1`. Requires manually-registered Google Cloud OAuth client (Gmail's MCP doesn't support DCR). |
 | `pnpm mcp:gmail`             | `gmail-agent.ts`      | Focused Gmail agent — search, read, label, draft. Pre-activates Gmail at startup. |
 
-**Auth model.** The framework's only auth seam is `McpAdapter.getAccessToken(id)` — a function that returns a bearer-token string. How you get and refresh that token is entirely your concern. The `glove-mcp/oauth` subpath ships an opt-in OAuth-flow runner (`runMcpOAuth`) and a file-backed token store (`FsOAuthStore`, `MemoryOAuthStore`) — the auth CLIs in this folder use them as a reference implementation. In production, swap the store for your DB and run the OAuth dance from a route handler instead of a CLI; the adapter still just reads `state.tokens.access_token` from wherever you persisted it.
+**Auth model.** The framework's only auth seam is `McpAdapter.getAccessToken(id)` — a function that returns a bearer-token string. How you get and refresh that token is entirely your concern. The `glove-mcp/oauth` subpath has a provider for the MCP SDK's `auth()` (`McpOAuthProvider`) and two token stores (`FsOAuthStore`, `MemoryOAuthStore`) — the auth CLIs in this folder use them as a reference implementation. In production, swap the store for your DB and run the OAuth dance from a route handler instead of a CLI; the adapter still just reads `state.tokens.access_token` from wherever you persisted it.
 
 When a token expires mid-conversation the bridged tool returns `{ status: "error", message: "auth_expired" }`. React in your app — refresh, write the new token to your store, the next call uses it. The framework never touches refresh logic.
 
-Bare-minimum auth flow:
+Bare-minimum auth flow, from a terminal:
 
 ```ts
-import { FsOAuthStore, runMcpOAuth } from "glove-mcp/oauth";
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { buildClientMetadata, FsOAuthStore, McpOAuthProvider } from "glove-mcp/oauth";
+import { listenForSignIn } from "./lib/sign-in";
 
-await runMcpOAuth({
-  serverUrl: "https://mcp.notion.com/mcp",
+const serverUrl = "https://mcp.notion.com/mcp";
+const redirectUrl = "http://localhost:53683/callback";
+
+const signIn = await listenForSignIn(53683);
+const provider = new McpOAuthProvider({
   store: new FsOAuthStore(".mcp-oauth.json"),
   key: "notion",
+  redirectUrl,
+  clientMetadata: buildClientMetadata({ redirectUrl }),
+  onAuthorizeUrl: (address) => signIn.show(address),
 });
+await auth(provider, { serverUrl });
+await auth(provider, { serverUrl, authorizationCode: await signIn.code });
 ```
 
-For servers that don't support DCR (e.g. Google), pass `preRegisteredClient`:
+[`lib/sign-in.ts`](lib/sign-in.ts) shows the address and waits on localhost for the answer to it. It doesn't open the browser itself, because the address comes from the server: a shell that is given it would run whatever commands are in it.
 
-```ts
-await runMcpOAuth({
-  serverUrl: "https://gmailmcp.googleapis.com/mcp/v1",
-  store: new FsOAuthStore(".mcp-oauth.json"),
-  key: "gmail",
-  preRegisteredClient: {
-    client_id: process.env.GMAIL_OAUTH_CLIENT_ID!,
-    client_secret: process.env.GMAIL_OAUTH_CLIENT_SECRET!,
-  },
-  scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose",
-  verify: { type: "callTool", name: "list_labels" },
-});
-```
+Servers that don't support DCR (e.g. Google) need the client you registered with them. `gmail-mcp-auth.ts` saves it with `provider.saveClientInformation(…)` before the first `auth()`.
 
 Bare-minimum adapter:
 
@@ -71,7 +69,7 @@ class MyAdapter implements McpAdapter {
 }
 ```
 
-That's the whole shape. Persistence is whatever store you give it; refresh is your app's problem. Full reference consumer code lives in this folder — each `*-mcp-auth.ts` is ~50 lines on top of `runMcpOAuth`.
+That's the whole shape. Persistence is whatever store you give it; refresh is your app's problem. Full reference consumer code lives in this folder.
 
 ---
 
@@ -85,7 +83,7 @@ pnpm mcp:notion-mcp-auth          # one-time OAuth dance
 pnpm mcp:notion                   # chat with Notion
 ```
 
-That's it. Workspace-level access, no Public-integration setup, no page-sharing dance. The first command opens your browser to Notion's MCP consent screen, you pick a workspace, and a token is persisted to `.mcp-oauth.json`.
+That's it. Workspace-level access, no Public-integration setup, no page-sharing dance. The first command shows the address of Notion's MCP consent screen. Open it, pick a workspace, and a token is persisted to `.mcp-oauth.json`.
 
 ---
 
@@ -114,37 +112,33 @@ pnpm mcp:notion-mcp-auth
 1. Local server listens on http://localhost:53683/callback
    │
    ▼
-2. transport = new StreamableHTTPClientTransport(url, { authProvider })
-   client.connect(transport)
+2. auth(provider, { serverUrl })
         │
         ├─► SDK fetches mcp.notion.com/.well-known/oauth-authorization-server
         ├─► SDK POSTs to the registration endpoint (DCR) → saveClientInformation()
         ├─► SDK generates PKCE verifier               → saveCodeVerifier()
-        ├─► SDK builds authorize URL                  → redirectToAuthorization()
-        │       │
-        │       ▼ we open the user's browser
-        │
-        └─► SDK throws UnauthorizedError (no token yet)
-            (we expect this — caught and ignored)
+        └─► SDK builds authorize URL                  → onAuthorizeUrl()
+                │
+                ▼ we show it in the terminal
    │
    ▼
-3. User grants in browser → Notion redirects to /callback?code=...
-   │
+3. User opens it and grants → Notion redirects to /callback?code=...&state=...
+   │                          (another `state` than ours is turned away)
    ▼
-4. transport.finishAuth(code)
+4. auth(provider, { serverUrl, authorizationCode })
         │
         ├─► SDK loads saved client info + code verifier
         ├─► SDK POSTs to the token endpoint
         └─► SDK calls saveTokens(tokens)
    │
    ▼
-5. Reconnect with a fresh transport — tokens load automatically, listTools() works
+5. connectMcp with the token, listTools() works
    │
    ▼
 6. Print success, exit
 ```
 
-The whole thing — including DCR — is roughly 80 lines in `notion-mcp-auth.ts`. The complexity lives in the `FsMcpOAuthProvider` which is just persistence (atomic write, mode 0600).
+`McpOAuthProvider` is just persistence, and `FsOAuthStore` is where it goes (atomic write, mode 0600).
 
 ---
 
@@ -224,7 +218,7 @@ The discovery CLI (`pnpm mcp:cli`) also picks Gmail up from the catalogue, so a 
 For a multi-user app:
 
 - Replace `FsOAuthStore` with a per-user `OAuthStore` implementation backed by your DB. The interface is three methods (`get`, `set`, `delete`).
-- Move the OAuth flow from a CLI into route handlers — `GET /oauth/<id>/start` calls `runMcpOAuth` (or runs the lower-level `auth()` from the SDK directly), `GET /oauth/<id>/callback` finishes it. Same machinery, different invocation.
+- Move the OAuth flow from a CLI into route handlers — `GET /oauth/<id>/start` makes the first call to `auth()` and redirects, `GET /oauth/<id>/callback` compares `state` and makes the second.
 - Background-refresh expired tokens however your stack does it; the agent reads bearer strings from your store via `getAccessToken`.
 - The agent code in `notion-agent.ts` doesn't change — `McpAdapter.getAccessToken` is the only seam.
 

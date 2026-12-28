@@ -12,7 +12,7 @@ Requires `glove-core` as a peer. Streamable HTTP and stdio transports are suppor
 
 ## Minimal usage
 
-Wire a static catalogue of MCP servers into a `Glove` instance via `mountMcp`. The auth seam is `McpAdapter.getAccessToken(id) -> string` — return a bearer token, however you obtained it. For servers that don't take a bearer token, implement `getAuthHeaders(id) -> Record<string, string>` instead (see [Auth model](#auth-model)).
+Wire a static catalogue of MCP servers into a `Glove` instance via `mountMcp`. The auth seam is `McpAdapter.getAccessToken(id) -> string` — return a bearer token, however you obtained it. For servers that don't take a bearer token, implement `getAuthHeaders(id) -> Record<string, string>` instead (see [Auth model](#connection-credential-model)).
 
 ```ts
 import { Glove } from "glove-core/glove";
@@ -237,27 +237,44 @@ That's the contract. Watch for it in your subscriber / UI, refresh the token in 
 
 ## OAuth (opt-in via `glove-mcp/oauth`)
 
-Consumers with static tokens (personal API keys, service accounts) skip this entirely. For the MCP authorization spec OAuth flow against hosted servers (Notion, Linear, Gmail, ...), the `glove-mcp/oauth` subpath ships a runner and two reference stores:
+Consumers with static tokens (personal API keys, service accounts) skip this entirely. For the MCP authorization spec OAuth flow against hosted servers (Notion, Linear, Gmail, ...), the MCP SDK's own `auth()` speaks the protocol: Dynamic Client Registration, PKCE, and the exchange of the code for tokens. `glove-mcp/oauth` has what it needs beside that: `McpOAuthProvider`, which keeps the state of a sign-in in an `OAuthStore`, and two reference stores.
+
+Somebody signs in in two steps. In a web app each is a route handler:
 
 ```ts
-import { FsOAuthStore, runMcpOAuth } from "glove-mcp/oauth";
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { buildClientMetadata, FsOAuthStore, McpOAuthProvider } from "glove-mcp/oauth";
 
-await runMcpOAuth({
-  serverUrl: "https://mcp.notion.com/mcp",
-  store: new FsOAuthStore(".mcp-oauth.json"),
-  key: "notion",
-});
+const serverUrl = "https://mcp.notion.com/mcp";
+const redirectUrl = "https://app.example.com/oauth/notion/callback";
+const store = new FsOAuthStore(".mcp-oauth.json");
+
+const providerFor = (key: string, onAuthorizeUrl: (url: URL) => void) =>
+  new McpOAuthProvider({ store, key, redirectUrl, clientMetadata: buildClientMetadata({ redirectUrl }), onAuthorizeUrl });
+
+/** Where to sign in. Send the person's browser there, and keep the address's `state` in their session. */
+export async function startSignIn(key: string): Promise<URL> {
+  let page: URL | undefined;
+  await auth(providerFor(key, (url) => { page = url; }), { serverUrl });
+  if (!page) throw new Error("They are signed in already.");
+  return page;
+}
+
+/** They are back at `redirectUrl`. `state` is the one in their session. */
+export async function finishSignIn(key: string, callback: URL, state: string): Promise<void> {
+  const { searchParams } = callback;
+  if (searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
+  const code = searchParams.get("code");
+  if (!code) throw new Error(`The sign-in was refused: ${searchParams.get("error")}`);
+  await auth(providerFor(key, () => { throw new Error("Sign in again."); }), { serverUrl, authorizationCode: code });
+}
 ```
 
-The runner:
+- **The address comes from the server.** Redirect a browser to it, or print it for somebody to open. Never put it into a shell command such as `open "…"`: the shell would run whatever commands the server has put in it.
+- **Compare `state`.** Any page can send a browser to your callback with a code of its own.
+- **Servers without Dynamic Client Registration** (e.g. Google's hosted MCP) need the client that you registered with the service. Save it before the first step: `await provider.saveClientInformation({ ...buildClientMetadata({ redirectUrl, scope, tokenEndpointAuthMethod: "client_secret_basic" }), client_id, client_secret })`.
 
-1. Spins up a local HTTP listener on `localhost:53683/callback`.
-2. Drives the SDK's `auth()` — Dynamic Client Registration + PKCE.
-3. Opens the user's browser; waits for them to grant access.
-4. Exchanges the code for tokens; persists them via the store.
-5. Optionally verifies by listing tools.
-
-For servers without DCR (e.g. Google's hosted MCP), pass `preRegisteredClient: { client_id, client_secret }` and a `scope`.
+A command-line tool does the same with a listener on localhost, as [`examples/mcp-cli/lib/sign-in.ts`](../../examples/mcp-cli/lib/sign-in.ts) shows.
 
 `FsOAuthStore` writes a single 0600 JSON file — fine for CLIs and local dev. `MemoryOAuthStore` for tests. In production, implement `OAuthStore` against your own DB; the interface is three methods (`get`, `set`, `delete`).
 
@@ -300,7 +317,7 @@ Use it for headless agents — cron jobs, server-side automation, evals.
 
 ## Production lift-and-shift
 
-The reference CLIs in `examples/mcp-cli/` are a single-user shape: `FsOAuthStore`, one bearer token, the OAuth dance run from a terminal. For a multi-user app, swap `FsOAuthStore` for a per-user `OAuthStore` against your DB, move the OAuth flow from a CLI into route handlers (`GET /oauth/<id>/start` calls `runMcpOAuth`, `GET /oauth/<id>/callback` finishes it), and refresh expired tokens however your stack does it. The agent code doesn't change — the relevant `McpAdapter` connection method remains the seam.
+The reference CLIs in `examples/mcp-cli/` are a single-user shape: `FsOAuthStore`, one bearer token, the OAuth dance run from a terminal. For a multi-user app, swap `FsOAuthStore` for a per-user `OAuthStore` against your DB, move the OAuth flow from a CLI into route handlers (`GET /oauth/<id>/start` and `GET /oauth/<id>/callback`, the two steps [above](#oauth-opt-in-via-glove-mcpoauth)), and refresh expired tokens however your stack does it. The agent code doesn't change — the relevant `McpAdapter` connection method remains the seam.
 
 ## Key exports
 
@@ -320,13 +337,12 @@ The reference CLIs in `examples/mcp-cli/` are a single-user shape: `FsOAuthStore
 
 From `glove-mcp/oauth`:
 
-- **`runMcpOAuth(opts)`** — end-to-end MCP-spec OAuth flow.
+- **`McpOAuthProvider`** / **`buildClientMetadata`** — the provider that the SDK's `auth()` runs the MCP-spec OAuth flow with.
 - **`FsOAuthStore`** / **`MemoryOAuthStore`** — reference `OAuthStore` impls.
-- **`McpOAuthProvider`** / **`buildClientMetadata`** — lower-level pieces if you want to drive the SDK's `auth()` yourself.
 
 ## Examples
 
-Full reference consumer code lives in [`examples/mcp-cli/`](../../examples/mcp-cli/) — a multi-MCP CLI with `discovermcp` discovery, plus focused single-server agents for Notion and Gmail. Each `*-mcp-auth.ts` is ~50 lines on top of `runMcpOAuth`.
+Full reference consumer code lives in [`examples/mcp-cli/`](../../examples/mcp-cli/) — a multi-MCP CLI with `discovermcp` discovery, plus focused single-server agents for Notion and Gmail. Each `*-mcp-auth.ts` signs somebody in from a terminal.
 
 ## Documentation
 

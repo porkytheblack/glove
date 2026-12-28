@@ -4,8 +4,6 @@ import { dirname, join } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: join(__dirname, ".env") });
 
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { exec } from "node:child_process";
 import { stdout as output } from "node:process";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -19,10 +17,12 @@ import {
   type McpOAuthProviderOptions,
 } from "glove-mcp/oauth";
 
+import { listenForSignIn } from "./lib/sign-in";
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // MCP-spec OAuth flow against https://gmailmcp.googleapis.com/mcp/v1.
 //
-// Two Gmail-specific quirks this file handles, beyond what `runMcpOAuth` does:
+// Two Gmail-specific quirks this file handles, beyond `notion-mcp-auth.ts`:
 //
 //  1. **No DCR.** Gmail's MCP rejects Dynamic Client Registration; you create
 //     an OAuth 2.0 client manually in Google Cloud Console (Web app type)
@@ -37,8 +37,8 @@ import {
 //     below overrides `validateResourceURL` to return undefined, which makes
 //     the SDK skip the param everywhere.
 //
-// Both quirks are app-specific Gmail workarounds — they don't belong in the
-// generic `runMcpOAuth` helper.
+// Both quirks are app-specific Gmail workarounds — they don't belong in
+// `McpOAuthProvider`.
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 const STORE_PATH = join(__dirname, ".mcp-oauth.json");
@@ -119,9 +119,11 @@ async function main() {
     ].join("\n"),
   );
 
-  const store = new FsOAuthStore(STORE_PATH);
+  // The listener is up before anybody is sent anywhere, because their browser
+  // comes back as soon as they grant access.
+  const signIn = await listenForSignIn(PORT);
   const provider = new GmailOAuthProvider({
-    store,
+    store: new FsOAuthStore(STORE_PATH),
     key: "gmail",
     redirectUrl: REDIRECT_URL,
     clientMetadata: buildClientMetadata({
@@ -130,20 +132,7 @@ async function main() {
       tokenEndpointAuthMethod: "client_secret_basic",
       clientName: CLIENT_INFO.name,
     }),
-    onAuthorizeUrl(url: URL) {
-      output.write(
-        [
-          "Opening Google authorization page in your browser. If it doesn't",
-          "open automatically, copy this URL into a browser yourself:",
-          "",
-          `  ${url.toString()}`,
-          "",
-          "Waiting for you to grant access...",
-          "",
-        ].join("\n"),
-      );
-      openInBrowser(url.toString());
-    },
+    onAuthorizeUrl: (address) => signIn.show(address),
   });
 
   // Wipe any half-completed state, then pre-seed the manually-registered
@@ -159,10 +148,6 @@ async function main() {
     token_endpoint_auth_method: "client_secret_basic",
     scope: GMAIL_SCOPES,
   });
-
-  // Start the local callback listener *before* triggering the redirect — the
-  // user's browser will hit it as soon as they grant access.
-  const callbackPromise = awaitCallback(PORT, 5 * 60 * 1000);
 
   let initial: "AUTHORIZED" | "REDIRECT";
   try {
@@ -182,13 +167,14 @@ async function main() {
   }
 
   if (initial === "AUTHORIZED") {
+    signIn.close();
     output.write("\nAlready authorized (existing valid tokens). Closing.\n\n");
     return;
   }
 
-  let cb: { code: string };
+  let code: string;
   try {
-    cb = await callbackPromise;
+    code = await signIn.code;
   } catch (err) {
     output.write(`\nAuth flow aborted: ${err instanceof Error ? err.message : String(err)}\n\n`);
     process.exit(1);
@@ -200,7 +186,7 @@ async function main() {
   try {
     final = await auth(provider, {
       serverUrl: SERVER_URL,
-      authorizationCode: cb.code,
+      authorizationCode: code,
       scope: GMAIL_SCOPES,
     });
   } catch (err) {
@@ -249,99 +235,6 @@ async function main() {
         `Try running the agent — if it fails too, re-run \`pnpm mcp:gmail-auth\`.\n\n`,
     );
   }
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// Local callback listener
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-function awaitCallback(port: number, timeoutMs: number): Promise<{ code: string }> {
-  return new Promise((resolve, reject) => {
-    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-      const url = new URL(req.url ?? "/", `http://localhost:${port}`);
-      if (url.pathname !== "/callback") {
-        res.writeHead(404, { "Content-Type": "text/plain" });
-        res.end("Not found");
-        return;
-      }
-
-      const code = url.searchParams.get("code");
-      const oauthError = url.searchParams.get("error");
-
-      if (oauthError) {
-        respondHtml(res, 400, "Authorization failed", [
-          `<p>Google returned <code>${escapeHtml(oauthError)}</code>.</p>`,
-        ]);
-        cleanup();
-        reject(new Error(`Authorization denied: ${oauthError}`));
-        return;
-      }
-
-      if (!code) {
-        respondHtml(res, 400, "Missing code", [
-          "<p>Callback did not include an authorization code.</p>",
-        ]);
-        cleanup();
-        reject(new Error("Callback received without `code` parameter."));
-        return;
-      }
-
-      respondHtml(res, 200, "Gmail connected", [
-        '<p style="font-size:1.1rem">✅ <strong>Gmail access granted.</strong></p>',
-        "<p>You can close this tab and return to the terminal.</p>",
-      ]);
-      cleanup();
-      resolve({ code });
-    });
-
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s waiting for callback.`));
-    }, timeoutMs);
-
-    function cleanup() {
-      clearTimeout(timer);
-      server.close();
-    }
-
-    server.on("error", (err) => {
-      cleanup();
-      reject(err);
-    });
-
-    server.listen(port, "127.0.0.1");
-  });
-}
-
-function respondHtml(res: ServerResponse, status: number, title: string, body: string[]): void {
-  const html =
-    "<!doctype html><html><head>" +
-    `<meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
-    '<style>body{font-family:-apple-system,system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;color:#222;}code{background:#eee;padding:.1em .3em;border-radius:.25em;}</style>' +
-    "</head><body>" +
-    `<h1>${escapeHtml(title)}</h1>` +
-    body.join("\n") +
-    "</body></html>";
-  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(html);
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-function openInBrowser(url: string): void {
-  const cmd =
-    process.platform === "darwin"
-      ? `open "${url}"`
-      : process.platform === "win32"
-        ? `start "" "${url}"`
-        : `xdg-open "${url}"`;
-  exec(cmd, (err) => {
-    if (err) {
-      output.write(`\n(Could not auto-open browser. Visit the URL above manually.)\n`);
-    }
-  });
 }
 
 main().catch((err) => {
