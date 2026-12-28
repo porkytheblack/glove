@@ -109,6 +109,10 @@ or an identity from a trusted proxy; Foundry never stores or observes the creden
 The typed client accepts a matching per-request `authorization` adapter. Terminate
 TLS and apply rate/network policy at the deployment boundary.
 
+Without `requestAuthorization`, every program on the machine can call the API over
+loopback, an agent's own shell included. It could then answer approvals and
+terminals. Add one wherever agents run code.
+
 ## The mental model
 
 Foundry keeps code and data deliberately separate.
@@ -122,6 +126,8 @@ Foundry keeps code and data deliberately separate.
 | Playbook subscription | `FoundryDataAdapter` | Background policy that may provision zero, one, or many instances |
 | Route/account/binding | Application data or topology adapter | External integration topology without credential material |
 | Application connection | Application definition | Long-lived inbound provider worker |
+| Terminal | `FoundryDataAdapter` | A screen an agent opened, and what people answered |
+| Cache | The application's `CacheStore` | Tables an agent designed for itself |
 | Schedule definition | Lazy agent resolver | Agent-local desired timing policy |
 | Scheduled activation | `FoundryDataAdapter` | Reconstructed trigger created from a definition or agent tool |
 
@@ -498,6 +504,30 @@ needs an approval stay off the call; delegate that work instead. A room is any
 `{ open(call), close() }`: `webSocketRoom` serves PCM16 over one WebSocket, and
 a LiveKit or phone room calls `call.joined()` and `call.left()` the same way.
 
+## Terminals and caches
+
+An agent can answer with something to tap: a choice, a form, a list, a whole
+screen. It describes the screen as plain data, in its reply or with a tool, and
+people open it from a link. The answer reaches the conversation once, however
+much later it comes. A button can call one of the agent's tools, with the tap as
+its permission.
+
+```ts
+defineApplication({
+  data: new FileFoundryDataAdapter({ file: "./.data/foundry.json" }),
+  terminals: { url: ({ token }) => `https://app.example.com/t/${token}` },
+  caches: new FileCacheStore({ directory: "./.data/caches" }),
+})
+
+defineAgent({ terminals: true, caches: true /* model, prompt, tools … */ })
+```
+
+Your web server answers the links with `createTerminalHandler` from
+`glove-foundry/terminals`, since it knows who is signed in. With `caches`, an
+agent designs tables, writes to them and shows them on terminals that keep up.
+Playbooks can write to them before the agent starts, and follow changes in them.
+See [terminals and caches](./docs/terminals.md).
+
 ## Programmatic tool workflows
 
 `defineRepl` can expose an explicit projection of the fully assembled agent as
@@ -567,6 +597,8 @@ GET  /api/application-connections
 POST /api/transmissions/:routeId/fire
 GET  /api/runs
 GET  /api/events
+GET  /api/terminals?agentId=:agentId&status=open
+GET  /api/caches/:agentId
 GET  /v1/models
 POST /v1/chat/completions
 ```

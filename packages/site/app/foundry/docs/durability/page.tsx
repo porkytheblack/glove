@@ -65,6 +65,8 @@ export default function DurabilityPage() {
           <tr><td>Addressed events (<code>emitEvent</code>, agent messages, durable-worker mail)</td><td>Data adapter: event journal</td><td>Pending events are delivered again; acknowledged ids stay for deduplication.</td><td>Journal id (<code>handled.id</code>), from target and event id</td></tr>
           <tr><td>Delegated tasks and their results</td><td>Data adapter: the task&apos;s conversation and pending inbound record</td><td>A task queued or running is started again; an undelivered result or question is delivered again.</td><td>Delegation id</td></tr>
           <tr><td>Approvals</td><td>Data adapter, with the event journal</td><td>Stay open (7 days by default); a later decision resumes the conversation at the waiting call.</td><td>Approval id</td></tr>
+          <tr><td><Link href="/foundry/docs/terminals">Terminals</Link> and what people answered</td><td>Data adapter: the terminal itself, then the event journal</td><td>An answer counts from the moment it is stored; a conversation that hasn&apos;t heard of it is told at startup. A button&apos;s tool call is made at most once.</td><td>Terminal id and revision; the key of each request</td></tr>
+          <tr><td>Records in <Link href="/foundry/docs/terminals#storage">caches</Link></td><td>Your <code>CacheStore</code></td><td>Kept. Each write happens whole or not at all, and a write with the same key once.</td><td>Record key; the write&apos;s <code>key</code></td></tr>
           <tr><td>Schedules and sleeps</td><td>Data adapter: activation with cursor, occurrence journal</td><td>Re-armed from the stored cursor; an occurrence that came due is delivered under its original id and time.</td><td><code>source.occurrenceId</code></td></tr>
           <tr><td>Voice-call notices</td><td>Data adapter: delivery receipts</td><td>Never told twice; an uncertain dispatch is held; a late-chat effect is retried.</td><td>Journal id, <code>effectId</code></td></tr>
           <tr><td>Transcripts</td><td>Your <code>StoreAdapter</code></td><td>Kept. A run that is replayed appends its turn again after what the interrupted attempt wrote.</td><td>Message ids where Foundry sets them</td></tr>
@@ -111,6 +113,7 @@ export default function DurabilityPage() {
           <tr><td>an occurrence was stored but not yet handed to a run</td><td>Delivered at startup under its id.</td></tr>
           <tr><td>a run finished its side effect but its result was not recorded</td><td>Delivered again: the effect repeats unless it was idempotent.</td></tr>
           <tr><td>an approval was waiting</td><td>Still open; the decision resumes the conversation.</td></tr>
+          <tr><td>a button&apos;s call on a <Link href="/foundry/docs/terminals#answers">terminal</Link> was being made</td><td>Never made again; the agent is told that nobody knows how it ended. Calls that hadn&apos;t begun are made.</td></tr>
           <tr><td>a voice notice had been handed to the provider</td><td>Never told again; a missing transcript line is written once.</td></tr>
           <tr><td>a direct request (<code>runtime.request</code>, the API, WebChat) was running</td><td>Lost: the caller sends it again.</td></tr>
         </tbody>
@@ -141,7 +144,7 @@ export default function DurabilityPage() {
         <thead><tr><th>Adapter method</th><th>PostgreSQL</th><th>Redis</th><th>MongoDB</th><th>DynamoDB</th></tr></thead>
         <tbody>
           <tr>
-            <td><code>claimInboundDelivery</code>, <code>claimEvent</code>, <code>claimScheduleOccurrence</code>, <code>claimEventReceipt</code>: insert if absent, <code>true</code> only for the first caller</td>
+            <td><code>claimInboundDelivery</code>, <code>claimEvent</code>, <code>claimScheduleOccurrence</code>, <code>claimEventReceipt</code>, <code>claimTerminal</code>: insert if absent, <code>true</code> only for the first caller</td>
             <td><code>insert … on conflict (id) do nothing</code>; won when a row was inserted</td>
             <td><code>SET key value NX</code>; won on <code>OK</code></td>
             <td><code>insertOne</code> on <code>_id</code>; a duplicate-key error (11000) means lost</td>
@@ -155,7 +158,7 @@ export default function DurabilityPage() {
             <td><code>TransactWriteItems</code>: a key item with <code>attribute_not_exists</code> plus the agent item; on failure, read by key</td>
           </tr>
           <tr>
-            <td><code>compareAndSetWorkspaceEntry</code>: replace only if <code>updatedAt</code> is still the one you read</td>
+            <td><code>compareAndSetWorkspaceEntry</code>: replace only if <code>updatedAt</code> is still the one you read. <code>replaceTerminal</code>: the same, by <code>revision</code></td>
             <td><code>update … where updated_at = $expected</code>; insert-if-absent for <code>null</code></td>
             <td>A Lua script comparing the stored <code>updatedAt</code></td>
             <td><code>updateOne({"{ _id, updatedAt: expected }"})</code>; won when <code>matchedCount</code> is 1</td>

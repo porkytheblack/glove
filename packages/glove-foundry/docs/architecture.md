@@ -257,6 +257,22 @@ split between the agent process (a fresh process per run) and the controller
 Both new core commands follow the existing pattern (request file, emitted
 command event, settled result), so they work with every execution backend.
 
+## Terminals and caches: what lives where
+
+A person answers long after the run that asked has ended, so what they do comes
+to the controller. What an agent does with its own tools needs a run.
+
+| Piece | Where | How |
+| --- | --- | --- |
+| Terminals and caches, written by a run | Agent process | Directly on stores every process shares. The run then says which one it changed |
+| What follows from a change | Controller | On that event: open screens, terminals that show the records, playbooks |
+| An answer, a file, a secret somebody typed | Controller | Stored with a compare-and-set, then delivered to the conversation through the event journal |
+| The call of a button | Agent process | The run that takes the delivery makes it, as the agent would |
+| Writes of a playbook | Controller | Before the agent starts, under a key made from the event |
+| What led to a piece of work | Both | A chain in the request. The run reports it when something it is told becomes part of it |
+
+See [Terminals and caches](./terminals.md).
+
 ## Observability
 
 All public events use Foundry categories: agent, run, model, tool, extension, application, inbox, memory, MCP, activation, system, and log. Each event may correlate definition id, run id, sequence, timestamp, and safe data.

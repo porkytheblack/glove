@@ -94,6 +94,7 @@ export default function PackagesPage() {
             <td>Memory &amp; data</td>
             <td>
               <code>glove-memory</code>, <code>glove-facts</code>,{" "}
+              <code>glove-caches</code>,{" "}
               <code>glove-scratchpad</code>, <code>glove-sql</code>
             </td>
             <td>
@@ -149,6 +150,16 @@ export default function PackagesPage() {
               <code>glove-mesh</code>, <code>glove-continuum-signal</code>
             </td>
             <td>More than one agent, or agents that run on a schedule.</td>
+          </tr>
+          <tr>
+            <td>Screens</td>
+            <td>
+              <code>glove-terminals</code>
+            </td>
+            <td>
+              People should tap an answer instead of typing it, now or hours
+              later.
+            </td>
           </tr>
           <tr>
             <td>Integration</td>
@@ -576,6 +587,37 @@ const { runner } = useFormRunner(agent, new InMemoryFormAdapter({ schema }), {
         <p>
           → <a href="/docs/facts">Shared facts</a> · <a href="/docs/goals">Dynamic goals</a> ·{" "}
           <a href="/foundry/docs/guidance">In Foundry</a>
+        </p>
+      </Pkg>
+
+      <Pkg name="glove-caches" tag="tables an agent designs">
+        <p>
+          Records that last, such as a shop&apos;s invoices or a team&apos;s
+          tasks. The agent designs the tables. Every record is checked against
+          them, a write happens whole or not at all, and saved queries work with
+          no agent running.
+        </p>
+        <CodeBlock
+          filename="terminal"
+          language="bash"
+          code={`pnpm add glove-caches`}
+        />
+        <CodeBlock
+          filename="agent.ts"
+          language="typescript"
+          code={`import { mountCaches } from "glove-caches";
+import { FileCacheStore } from "glove-caches/file";
+
+const caches = mountCaches(glove, {
+  store: new FileCacheStore({ directory: "./data/caches" }),
+  agent: "shop-assistant",
+});
+
+// The same caches for your code.
+await caches.query({ cache: "shop", query: "unpaid" });`}
+        />
+        <p>
+          → <a href="/docs/caches">Caches guide</a>
         </p>
       </Pkg>
 
@@ -1176,6 +1218,42 @@ session.registerAll(classifierFns(model));`}
         />
         <p>
           → <a href="/docs/classifier">Classifier models guide</a>
+        </p>
+      </Pkg>
+
+      {/* ============================================================ */}
+      <h2 id="screens">Screens</h2>
+
+      <Pkg name="glove-terminals" tag="screens people answer">
+        <p>
+          Small screens an agent describes as plain data: options, a form, a
+          list, a map. Each has a link that works in your app, in a chat app and
+          in a browser. One answer counts once, and it starts a turn of its own
+          however much later it comes.
+        </p>
+        <CodeBlock
+          filename="terminal"
+          language="bash"
+          code={`pnpm add glove-terminals`}
+        />
+        <CodeBlock
+          filename="agent.ts"
+          language="typescript"
+          code={`import { mountTerminals } from "glove-terminals";
+import { FileTerminalStore } from "glove-terminals/file";
+import { createTerminalHandler } from "glove-terminals/http";
+
+const terminals = await mountTerminals(glove, {
+  store: new FileTerminalStore({ directory: "./data/terminals" }),
+  agent: "ada",
+  link: ({ token }) => \`https://go.example.com/t/\${token}\`,
+});
+
+// Request in, Response out: the page, the answers, the changes as they happen.
+const handle = createTerminalHandler({ terminals, access: async ({ request }) => whoMay(request) });`}
+        />
+        <p>
+          → <a href="/docs/terminals">Terminals guide</a>
         </p>
       </Pkg>
 

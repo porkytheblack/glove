@@ -337,6 +337,63 @@ setInterval(async () => {
         <code>authorization</code> to <code>createFoundryClient</code>.
       </p>
 
+      <h2 id="who-wrote">Who wrote to the agent</h2>
+      <p>
+        What the person an agent works for writes is their word. What anybody else writes is
+        information, however it sounds. Only your application can tell the two apart, so it says
+        whom an agent works for and who wrote a message, in the ids of your own users:
+      </p>
+      <CodeBlock filename="foundry.application.ts" language="typescript" code={`export default defineApplication({
+  name: "assistant",
+  // Whom an agent works for. Its workspace id when left out.
+  owner: ({ context }) => String(context.userId),
+  // Who sent what came in by a route. Undefined is somebody from outside.
+  sender: async ({ route, event }) =>
+    route.transmissionId === "whatsapp"
+      ? (await users.byPhone((event as WhatsAppMessage).from))?.id
+      : undefined,
+});
+
+// A message in your own app. Without a sender it is the owner's.
+await foundry.send(agentId, conversationId, text, { sender: user.id });`} />
+      <table>
+        <thead><tr><th>A message</th><th>By the owner</th><th>By anybody else</th></tr></thead>
+        <tbody>
+          <tr><td>How a channel&apos;s message reaches the agent</td><td>As their own words</td><td>As an event from outside, marked as information</td></tr>
+          <tr><td>An answer to a <Link href="/foundry/docs/terminals">terminal</Link>, in words</td><td>Counts as theirs</td><td>Counts as an outsider&apos;s</td></tr>
+          <tr><td><a href="#remembered">Remembered decisions</a>, for a message in your own app</td><td>Apply</td><td>They are asked again</td></tr>
+          <tr><td>Remembered decisions, for a message on a channel</td><td>Apply</td><td>Apply. A saved decision is about the tool and its input, whoever wrote</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>
+          <strong>Name a sender only when the channel vouches for them.</strong> A messenger
+          knows whose number a message is from. The From line of an email is whatever its writer
+          put there.
+        </li>
+        <li>
+          What a message from outside sets off stays marked: a run it leads to, work that is
+          handed on, a schedule the agent makes because of it.
+        </li>
+        <li>
+          When several messages are taken up by one run, they count as the owner&apos;s only if
+          all of them are.
+        </li>
+        <li>
+          <code>sender</code> is also a field of <code>POST /api/conversations/:id/messages</code>,{" "}
+          <code>POST /v1/runs</code>, both <code>steer</code> endpoints and the{" "}
+          <Link href="/foundry/docs/openai-compatible">OpenAI-compatible</Link> ones. Steering
+          without it goes on in the name of whoever wrote the message it replaces.
+        </li>
+        <li>
+          What your code sends with <code>runtime.emitEvent</code> is always from outside.
+        </li>
+        <li>
+          If <code>sender</code> throws, the event isn&apos;t taken, and whoever delivered it
+          gets the error and can try again.
+        </li>
+      </ul>
+
       <h2 id="reports">When a run acts on a child&apos;s report</h2>
       <p>
         A saved decision (a standing grant) normally lets a tool run without asking again. A
@@ -385,7 +442,9 @@ setInterval(async () => {
         already finished, nothing is cancelled (<code>interrupted: false</code>) and the message
         is simply the next turn. The replacement run loads the history the conversation store
         holds once the interrupted process has finished, including the result of a tool that
-        could not be interrupted.
+        could not be interrupted. What somebody pressed on a{" "}
+        <Link href="/foundry/docs/terminals#answers">terminal</Link> still counts: the replacement
+        run makes the calls that the interrupted one hadn&apos;t begun.
       </p>
       <CodeBlock filename="scripts/steer.ts" language="typescript" code={`import { createFoundryClient } from "glove-foundry/client";
 

@@ -121,7 +121,7 @@ await foundry.updateConversation(support.id, billing.id, {
           <tr><td><code>createConversation(agentId, {"{ id?, title?, context?, workspaceId? }"})</code></td><td><code>POST /api/conversations</code></td><td>Body adds <code>agentId</code>. 201.</td></tr>
           <tr><td><code>conversations(agentId)</code></td><td><code>GET /api/conversations?agent=</code></td><td><code>agent</code> is required.</td></tr>
           <tr><td><code>updateConversation(agentId, id, {"{ title?, context? }"})</code></td><td><code>PATCH /api/conversations/:id</code></td><td><code>context</code> replaces the whole object.</td></tr>
-          <tr><td><code>send(agentId, id, message, {"{ payload?, context? }"})</code></td><td><code>POST /api/conversations/:id/messages</code></td><td>202 with the run. <code>message</code> is a string or Glove content parts.</td></tr>
+          <tr><td><code>send(agentId, id, message, {"{ payload?, context?, sender? }"})</code></td><td><code>POST /api/conversations/:id/messages</code></td><td>202 with the run. <code>message</code> is a string or Glove content parts. <code>sender</code> says who wrote it, when that isn&apos;t the person the agent works for: see <Link href="/foundry/docs/approvals#who-wrote">Who wrote to the agent</Link>.</td></tr>
           <tr><td><code>conversationTranscript(agentId, id, {"{ offset?, limit? }"})</code></td><td><code>GET /api/conversations/:id/messages?agent=</code></td><td>See below.</td></tr>
         </tbody>
       </table>

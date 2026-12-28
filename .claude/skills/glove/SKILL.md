@@ -1,6 +1,6 @@
 ---
 name: glove
-description: Build agent harnesses with Glove's TypeScript primitives instead of hand-rolling them — the agent loop, tools, model adapters, stores, the display stack, runtime context, skills/hooks/subagents, inbox, memory, forms, goals, facts, MCP, JS/Python/Lisp REPLs, scratchpad, VFS, working environments, browsers and sandboxes, classifiers, voice, realtime speech and realtime multimodal sessions, image/video workflows, mesh and continuum. Use whenever code imports glove-* packages, or when building a coding agent, personal assistant, support agent, voice agent, research agent or any other harness in TypeScript. For Foundry systems (instances, schedules, transmissions, approvals, APIs) also use glove-foundry; to deploy, use kuiper.
+description: Build agent harnesses with Glove's TypeScript primitives instead of hand-rolling them — the agent loop, tools, model adapters, stores, the display stack, runtime context, skills/hooks/subagents, inbox, memory, forms, goals, facts, terminals (screens people answer from a link), caches (tables an agent keeps), MCP, JS/Python/Lisp REPLs, scratchpad, VFS, working environments, browsers and sandboxes, classifiers, voice, realtime speech and realtime multimodal sessions, image/video workflows, mesh and continuum. Use whenever code imports glove-* packages, or when building a coding agent, personal assistant, support agent, voice agent, research agent or any other harness in TypeScript. For Foundry systems (instances, schedules, transmissions, approvals, APIs) also use glove-foundry; to deploy, use kuiper.
 ---
 
 # Glove
@@ -80,6 +80,11 @@ Loop ends when the model answers with text.
 | Playwright wrapped in click/type tools | Browsers | `mountBrowser(glove, { adapter })` → `execute_browser` | `glove-execution` |
 | docker exec wrappers and container bookkeeping | Sandboxes | `mountSandbox(glove, { adapter })` → `execute_sandbox` | `glove-execution` |
 | a side channel from tools to the UI and a pause/resume protocol | Display stack | `display.pushAndForget({ renderer, input })` · `await display.pushAndWait({ renderer, input })` | `glove-core` |
+| a page with a form or buttons for somebody to answer later, or from outside your app | Terminals | `await mountTerminals(glove, { store, link })` + `createTerminalHandler({ terminals, access })` | `glove-terminals` |
+| tables, checks and queries for records the agent keeps (invoices, bookings) | Caches | `mountCaches(glove, { store, agent })` → `glove_cache_define` / `_write` / `_query` | `glove-caches` |
+| a regex over streamed text to hide a part of the reply | Reply readers | `glove.addReplyReader(reader)` · `replyText(message, put?)` | `glove-core` |
+| a wrapper around every tool that looks at its input first | Tool call guards | `glove.addToolCallGuard(({ tool, input, call }) => ({ message }) \| undefined)` | `glove-core` |
+| calling a tool's `do` from a button or a job | Host tool calls | `agent.runToolCall?.({ name, input }, { approved, authority, retries: 0 })` | `glove-core` |
 | a chat UI state machine | React bindings | `defineTool({ …, render, renderResult })` · `useGlove()` · `<Render />` | `glove-react` |
 | an SSE protocol between server and client | Streaming route | `export const POST = createChatHandler({...})` | `glove-next` |
 | STT + agent + TTS glue | Voice pipeline | `new GloveVoice(glove, { stt, createTTS, vad, turnMode })` (`"vad"` · `"manual"` · `"stt"`) · `useGloveVoice` · `useGlovePTT` | `glove-voice` |
@@ -122,6 +127,7 @@ Knowing these lets you predict the API instead of inventing one.
 - `useFacts` → `record_fact` for details people mention early or several workflows reuse. Facts are unverified; they never complete a goal or fill a field on their own.
 - Forms (`useFormRunner`) for a specific set of validated answers, possibly over several steps or followed by an action.
 - A display-stack form (`pushAndWait`) for exact input or a final Confirm that must not pass through the model (not available in voice).
+- A terminal (`mountTerminals`) when the answer may come hours later, on a phone, or from somebody who doesn't have your app. It blocks nothing, and the answer starts a turn.
 - Goals (`useGoalRunner`) for obligations across the conversation, with versioned progress and deferrals.
 
 **Which surface?** Web chat → `glove-react` + `glove-next` (or any SSE handler). CLI, backend, WebSocket → server-side `glove-core` with subscribers. Voice → `glove-voice` (pipeline), `glove-voice-s2s` (existing avatars, LiveKit, Foundry `voiceCall`) or `glove-realtime` (default for new realtime agents, voice-only or multimodal; the whole agent on a realtime model: enforced permissions, the call in the store, runtime context and goals, camera/screen input, text output, resumption); a fast front model that talks while a heavier worker uses tools is the layered-voice pattern (https://glove.dterminal.net/docs/voice-architectures).
@@ -156,7 +162,7 @@ const result = await agent.processRequest("What shipped since Monday?");
 
 ## Rules that prevent silent bugs
 
-The full list (74 items) is in [references/gotchas.md](references/gotchas.md). These are the ones that cost the most when missed:
+The full list (95 items) is in [references/gotchas.md](references/gotchas.md). These are the ones that cost the most when missed:
 
 - **The class is `DisplayManager`** (lowercase m). `createAdapter` streams by default (`stream: true`).
 - **`do()` returns `ToolResultData`**: `{ status: "success" | "error" | "aborted", data, message?, renderData? }`. `data` reaches the model; `renderData` never does. A raw object or string is NOT wrapped (only glove-react's `defineTool` wraps), so the model receives nothing.
@@ -189,6 +195,7 @@ Read the one that matches the task; each starts with when to read it.
 | [references/react-next.md](references/react-next.md) | Next.js quick start, `GloveClient`, `useGlove`, `<Render>`, `GloveHandle`, timeline entries |
 | [references/extensions.md](references/extensions.md) | Hooks, `/skill` injection, content skills, subagents and their events |
 | [references/memory-and-workflows.md](references/memory-and-workflows.md) | glove-memory (entity, episodic, resources, context), forms, goals, facts and preparation |
+| [references/terminals-and-caches.md](references/terminals-and-caches.md) | glove-terminals and glove-caches; reply readers, tool call guards and calls your own code makes |
 | [references/mcp.md](references/mcp.md) | glove-mcp: `mountMcp`, catalogue, adapter, discovery, auth, OAuth |
 | [references/execution-and-workspace.md](references/execution-and-workspace.md) | Scratchpad, REPLs, VFS, working environment and `glove-env-*` adapters, browsers and sandboxes |
 | [references/classifier.md](references/classifier.md) | glove-classifier models, tools, cascades, REPL/env/browser/Foundry integrations |

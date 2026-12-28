@@ -24,7 +24,8 @@ const synonyms: Record<string, string> = {
   "/foundry/docs/openai-compatible": "openai sdk chat completions responses compatible v1 api langchain",
   "/foundry/docs/runtime": "http rest endpoints client sdk createFoundryClient api run handle sse events",
   "/foundry/docs/multiplayer": "multiplayer child instance spawnChild access grant read write mine all redact report refused actor ledger audit mesh link policy outside trust",
-  "/foundry/docs/approvals": "human in the loop permission approve deny confirm redirect interrupt cancel",
+  "/foundry/docs/approvals": "human in the loop permission approve deny confirm redirect interrupt cancel who wrote sender owner outsider",
+  "/foundry/docs/terminals": "generative ui form buttons link whatsapp screen ask later answer database table records invoices cacheTransmission createTerminalHandler playbook without model",
   "/foundry/docs/automation": "cron timer setTimeout recurring wake later webhook trigger background spawn",
   "/foundry/docs/persistence": "database postgres sqlite durable restart storage save store",
   "/foundry/docs/durability": "crash recovery idempotent idempotency at least once exactly once journal claim postgres redis mongodb dynamodb kill restart guarantee",
@@ -47,6 +48,8 @@ const synonyms: Record<string, string> = {
   "/docs/realtime-voice": "openai realtime gemini live livekit avatar",
   "/docs/realtime": "realtime multimodal gemini live openai realtime gpt-live camera video image session resumption compaction permissions",
   "/docs/memory": "remember recall knowledge graph rag",
+  "/docs/terminals": "generative ui form buttons choice link whatsapp telegram screen page preview template map price comparison ask later",
+  "/docs/caches": "database table schema records crud invoices tasks storage sql persist rows",
   "/docs/code-execution": "repl eval javascript python lisp",
 };
 

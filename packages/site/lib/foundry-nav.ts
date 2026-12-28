@@ -151,6 +151,12 @@ export const foundrySections: FoundryNavSection[] = [
         href: "/foundry/docs/automation",
         summary: "Event-driven playbooks, subscriptions that provision agents, cron and interval schedules, sleep, spawn and the built-in agent tools.",
       },
+      {
+        label: "Terminals & caches",
+        href: "/foundry/docs/terminals",
+        badge: "new",
+        summary: "Screens an agent opens and people answer when they like, by link or in your app, and tables it designs for records that last. Playbooks that write records without a model, answers that wake the right conversation, and chains that keep what came from outside apart.",
+      },
     ],
   },
   {

@@ -16,6 +16,10 @@ pnpm add glove-caches
 The protocol itself is in [docs/caches.md](./docs/caches.md), with a table of where the
 code keeps each of its rules.
 
+In `glove-foundry`, `caches: true` on a definition does what `mountCaches` does here.
+Playbooks can write to an agent's caches there, and follow what changes in them. See
+[terminals and caches in Foundry](../glove-foundry/docs/terminals.md).
+
 ## An agent that keeps records
 
 ```ts

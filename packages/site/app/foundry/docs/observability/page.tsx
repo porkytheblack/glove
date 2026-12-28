@@ -375,12 +375,12 @@ assert.equal((started?.data as { to: string }).to, "coder");`} />
           <tr><td><code>model</code></td><td><code>agent.model_request</code>, <code>agent.model_request_end</code>, <code>agent.model_request_retry</code>, <code>agent.model_response_incomplete</code>, <code>agent.text_delta</code>, <code>agent.model_response</code>, <code>agent.model_response_complete</code>, <code>agent.token_consumption</code></td></tr>
           <tr><td><code>tool</code></td><td><code>agent.tool_use</code>, <code>agent.tool_use_result</code>, <code>agent.tool_use_refused</code></td></tr>
           <tr><td><code>agent</code></td><td><code>agent.instance.created</code>, <code>agent.instance.configured</code>, <code>conversation.created</code>, <code>conversation.updated</code></td></tr>
-          <tr><td><code>application</code></td><td><code>installation.installed</code>, <code>transmission.dispatched</code>, <code>transmission.outbound.delivered</code>, playbook subscription changes</td></tr>
+          <tr><td><code>application</code></td><td><code>installation.installed</code>, <code>transmission.dispatched</code>, <code>transmission.outbound.delivered</code>, playbook subscription changes, what playbooks did to caches (<code>playbook.cache-written</code>, <code>playbook.cache-refused</code>, <code>playbook.chain-stopped</code>)</td></tr>
           <tr><td><code>activation</code></td><td><code>scheduled-action.created</code>, <code>…paused</code>, <code>…resumed</code>, <code>…cancelled</code></td></tr>
           <tr><td><code>memory</code></td><td><code>agent.foundry.guidance.state</code>, Glove memory events</td></tr>
-          <tr><td><code>extension</code></td><td>Layer and subscriber mounts, hooks, skills, subagents</td></tr>
+          <tr><td><code>extension</code></td><td>Layer and subscriber mounts, hooks, skills, subagents, and the terminals a run opens or changes (<code>agent.terminal_opened</code>, <code>…dropped</code>, <code>…changed</code>)</td></tr>
           <tr><td><code>mcp</code>, <code>inbox</code></td><td>MCP connection and discovery events; inbox activity (MCP tool calls are <code>tool</code> events)</td></tr>
-          <tr><td><code>system</code></td><td>Assembly (<code>agent.foundry.assembly.*</code>), steering, approvals, and any custom event you emit</td></tr>
+          <tr><td><code>system</code></td><td>Assembly (<code>agent.foundry.assembly.*</code>), steering, approvals, answers on terminals (<code>terminal.answered</code>, <code>terminal.changed</code>, <code>terminal.undeliverable</code>, <code>terminal.failed</code>), and any custom event you emit</td></tr>
           <tr><td><code>log</code></td><td><code>log.stdout</code>, <code>log.stderr</code>: plain output lines from a job process</td></tr>
         </tbody>
       </table>
@@ -560,7 +560,7 @@ process.once("SIGINT", () => void stop());`} />
         follow from that:
       </p>
       <ul>
-        <li><strong><code>tool_use_refused</code></strong> is on the event stream (as <code>agent.tool_use_refused</code>) for every call that did not run or that its tool refused: <code>{"{ uid, name, input, reason, message, actor }"}</code>, with reason <code>permission</code>, <code>access</code>, <code>unavailable</code> or <code>tool</code>. <code>tool_use_start</code> and <code>tool_use_result</code> carry the <code>actor</code> too, and a result filtered by <code>redact</code> has <code>redacted: true</code>.</li>
+        <li><strong><code>tool_use_refused</code></strong> is on the event stream (as <code>agent.tool_use_refused</code>) for every call that did not run or that its tool refused: <code>{"{ uid, name, input, reason, message, actor }"}</code>, with reason <code>permission</code>, <code>access</code>, <code>unavailable</code>, <code>guard</code> or <code>tool</code>. <code>tool_use_start</code> and <code>tool_use_result</code> carry the <code>actor</code> too, and a result filtered by <code>redact</code> has <code>redacted: true</code>.</li>
         <li><strong>The ledger</strong> is one row per call, kept in a store you choose. Set <code>ledger</code> on <code>defineApplication</code>; the controller writes it from the events each run streams, so it needs nothing in the agent.</li>
       </ul>
       <CodeBlock filename="foundry.application.ts" language="typescript" code={`import { MemoryToolCallLedger } from "glove-core";

@@ -316,6 +316,14 @@ export const docsSections: DocsNavSection[] = [
         packages: ["glove-memory"],
       },
       {
+        label: "Caches",
+        href: "/docs/caches",
+        badge: "new",
+        summary:
+          "Tables an agent designs for itself, for records that last: checked fields, writes that happen whole or not at all, and saved queries that work with no agent running.",
+        packages: ["glove-caches"],
+      },
+      {
         label: "Goal-Oriented Agents",
         href: "/docs/goal-oriented-agents",
         badge: "new",
@@ -414,6 +422,14 @@ export const docsSections: DocsNavSection[] = [
         summary:
           "Tools push UI mid-conversation — pushAndWait, pushAndForget, display strategies.",
         packages: ["glove-core", "glove-react"],
+      },
+      {
+        label: "Terminals",
+        href: "/docs/terminals",
+        badge: "new",
+        summary:
+          "Screens an agent describes as plain data and people answer with a tap, in your app, a chat app or a browser. One answer counts once, even days later.",
+        packages: ["glove-terminals"],
       },
       {
         label: "React",

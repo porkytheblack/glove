@@ -1,6 +1,11 @@
 # Glove Foundry implementation backlog
 
-This file records accepted architectural gaps and their implementation status.
+This file records accepted architectural gaps and their implementation status. What is open comes first.
+
+## Open — what tests don't reach
+
+[Terminals and caches](./terminals.md#what-no-test-covers) lists the cases whose
+parts are tested, and that nothing runs from end to end.
 
 ## Completed — filename-owned definitions and typed config flow
 

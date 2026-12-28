@@ -290,7 +290,8 @@ export default function Chat() {
       <p>
         Prefer to drive the timeline yourself? <code>useGlove()</code> returns
         it as a plain array — map over <code>entry.kind</code> (
-        <code>user</code>, <code>agent_text</code>, <code>tool</code>) and
+        <code>user</code>, <code>agent_text</code>, <code>tool</code>,{" "}
+        <a href="/docs/terminals"><code>terminal</code></a>) and
         render whatever you like. <code>&lt;Render&gt;</code> is a convenience,
         not a requirement.
       </p>

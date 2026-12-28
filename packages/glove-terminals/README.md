@@ -111,7 +111,14 @@ Subscribers of the agent get four events. `text_delta` never holds a part of a d
 | `terminal_changed` | `id`, `revision`, `status` | Read it again |
 
 Opening the address in a web view is the least you can do. To draw it yourself, see
-[Clients of your own](#clients-of-your-own).
+[Clients of your own](#clients-of-your-own). In React, `glove-react` listens to the events
+and puts a link where the terminal stands. To show the terminal itself there, list your
+app's address in `frames` of the [web handler](#links), and give `Render` this:
+
+```tsx
+<Render glove={glove} renderTerminal={({ entry }) =>
+  entry.url ? <iframe src={entry.url} title="Terminal" /> : <p>One moment…</p>} />
+```
 
 The agent's history keeps its reply as it wrote it, and `reply_parts` says where the
 terminals stood. `replyText` gives what people read, with whatever you put in their place:
@@ -353,7 +360,7 @@ you didn't set up is refused, or the part is left out, and the agent hears why.
 
 | Option | |
 | --- | --- |
-| `keepSecret` | Gets what somebody typed into a `secret` input, and returns a reference to it. Everything else, the agent and the store included, only ever has the reference |
+| `keepSecret` | Gets what somebody typed into a `secret` input, with the terminal and who it was, and returns a reference to it. Everything else, the agent and the store included, only ever has the reference |
 | `files` | Where files go that people give, and where the ones the agent shows come from. `FileTerminalFiles` keeps them in a folder |
 | `pictures` | Sites that pictures may come from, such as `["images.example.com"]`, or a function that decides. **No picture is shown without it**, because an address can carry words out to whoever runs the site |
 | `icons` | The names of the icons you draw. The page gets the drawings from `createTerminalPage({ icon })`. One emoji always works |
@@ -479,10 +486,29 @@ only when there is something for them to do:
   a terminal that has such an action while other tabs still wait for their answer.
 - The process that has the agent's tools has `actions.run`, and no `wake` or `tell`. It calls
   `makeCalls(id)` first, which makes each call once, and tells the agent `answerNote(terminal)`
-  afterwards.
+  afterwards. `buttonCalls(glove)` gives you `actions` for an agent: its calls go through every
+  check the agent's own go through, with the tap as the permission. One from outside never
+  makes a call that needs permission.
 
-`glove-foundry` works like this. A store that knows of changes other processes make can say so
-with `watch`. Whoever has the terminal open then sees them at once, and not two seconds later.
+When the work with the tools is stopped halfway:
+
+- Give `signal` to `createTerminals` there. Once it aborts, the call that is being made hears of
+  it, and no other one begins. Nobody knows then how far that call got, so it isn't made again,
+  and the agent is told exactly that.
+- A process that is killed can't say so. Another one takes over after 90 seconds of silence, or
+  at once if you know better and call `giveUpCalls(id)`.
+- The calls that still wait are owed all the same, since a press counts from the moment it is
+  stored. The next process that calls `makeCalls(id)` makes them.
+
+`glove-foundry` works like this, and so has all of it already: see
+[how it splits the work](../glove-foundry/docs/terminals.md). A store that knows of changes
+other processes make can say so with `watch`. Whoever has the terminal open then sees them at
+once, and not two seconds later.
+
+A server in front of the terminals has two helpers: `readActRequest(body)` gives what a client
+sent, or `undefined` when that isn't a request, and `isUnknownTerminal(error)` says whether
+something failed because there is no such terminal, also when the error came from another
+process.
 
 ## Clients of your own
 

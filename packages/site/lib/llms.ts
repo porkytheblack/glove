@@ -64,7 +64,8 @@ export function buildLlmsTxt(): string {
       "personal assistants, support desks, voice agents, research tools and multi-agent workforces. " +
       "glove-core is the harness itself (the agent loop, Zod-validated tools, runtime context, stores, a display " +
       "stack that renders UI and waits for people, model adapters for every major provider). Capability packages " +
-      "add memory, forms, goals, facts, working environments, JS/Python/Lisp REPLs, browsers and sandboxes, MCP, " +
+      "add memory, forms, goals, facts, caches (tables an agent designs), working environments, JS/Python/Lisp REPLs, " +
+      "browsers and sandboxes, MCP, terminals (screens people answer with a tap), " +
       "voice, realtime speech, image and video workflows, classifiers and agent mesh. Glove Foundry (glove-foundry) " +
       "turns harnesses into a running system: file-routed definitions, persisted instances and conversations, " +
       "schedules and sleep, inbound channels, approvals, a typed client, REST and OpenAI-compatible APIs and an " +
@@ -109,6 +110,7 @@ export function buildLlmsTxt(): string {
     "GloveVoice speaks every text_delta sentence by sentence; <speech> tag filtering is an example-level parser (examples/layered-voice speech-parser.ts), not a glove-voice option. Layered voice puts a fast front model on every turn and delegates tool work to a heavy worker over glove-mesh.",
     "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Backends: Station 3 (glove-execution/station), Kuiper (glove-execution/kuiper), and any Chrome over the DevTools Protocol with cdpBrowser({ sessions, guard }) from glove-execution/cdp. Foundry can host providers via stationDaemon from glove-foundry/station.",
     "glove-classifier adds structured-decision models (TypeSafe's Jev, open System One models, zero-shot scorers). Jev is not a chat model; never pass it to createAdapter.",
+    "glove-terminals opens screens an agent describes as plain data (in its reply, between <terminal> and </terminal>, or with glove_terminal_open); an answer wakes the agent in a turn of its own. Use pushAndWait for components you wrote and an answer the turn waits for. Stores have no in-memory default: pass FileTerminalStore or your own.",
     "glove-core ships a vercel provider (Vercel AI Gateway) that reads AI_GATEWAY_API_KEY, falling back to VERCEL_OIDC_TOKEN.",
     "Live state belongs in glove.addContextProvider(() => text): default iteration snapshots are transient; choose request or history delivery explicitly when needed. Do not rebuild the system prompt each turn.",
     "Capability packages mount onto an existing agent (mountX(glove, …) / useX(glove, …)) and never replace its model or loop, so they compose.",
@@ -326,7 +328,7 @@ export default function Chat() {
 }
 \`\`\`
 
-Timeline entries have \`kind\`: \`"user"\` | \`"agent_text"\` | \`"tool"\`.
+Timeline entries have \`kind\`: \`"user"\` | \`"agent_text"\` | \`"tool"\` | \`"terminal"\` (a screen from glove-terminals: \`{ id?, url?, draft? }\`; \`<Render renderTerminal={…}>\` draws it, its link by default).
 
 ## 5. Display stack
 
@@ -383,6 +385,8 @@ provider prompt caching. Cache usage is reported on every response as
 | glove-memory | entity graph, episodic timeline, resource filesystem, standing context, forms, dynamic goals (glove-memory/goals; no separate glove-goals package) |
 | glove-classifier | classifier models (TypeSafe Jev, LLM-backed, cascades): typed noul/choice/score answers, agent tools, REPL/env/browser/Foundry integrations |
 | glove-facts | scoped evidence, revisions and reusable links; preparation through a supplied Glove agent |
+| glove-terminals | screens an agent describes as data and people answer once, by link: mount, web handler, page, stores, templates |
+| glove-caches | tables an agent designs for records that last: checked writes, saved queries, design changes in steps |
 | glove-scratchpad | expose tools as a relational database driven by one execute_sql tool |
 | glove-sql | zero-dependency Postgres-subset SQL engine (scratchpad's default backend) |
 | glove-vfs | one Vfs the working environment, memory resources and the REPLs share: backends, mounts, access policy, metadata, search |
@@ -932,6 +936,65 @@ Code:
   escalateKinds?, confidence?, timeoutMs? }) answers permission-gated tool calls for the person and escalates the rest;
   reviewedTools(tools, { reviewer, messages: () => store.getMessages(), store, onReview? }) mounts it. Errors, timeouts
   and unsure answers go to the person, and so does every call of a turn the person's own words didn't start.
+
+### glove-terminals — screens people answer with a tap
+
+\`\`\`ts
+import { mountTerminals } from "glove-terminals";
+import { FileTerminalStore } from "glove-terminals/file";
+import { createTerminalHandler } from "glove-terminals/http";
+
+const terminals = await mountTerminals(glove, {           // a built agent
+  store: new FileTerminalStore({ directory: "./data/terminals" }),
+  agent: "ada",
+  shownAs: { name: "Ada", works_for: "Jo" },
+  link: ({ token }) => \`https://go.example.com/t/\${token}\`,
+});
+const handle = createTerminalHandler({                    // (request: Request) => Promise<Response>
+  terminals,
+  access: async ({ request }) => ({ access: "full", by: { id: "jo", outside: false } }),
+});
+\`\`\`
+
+- The model writes a terminal in its reply between \`<terminal>\` and \`</terminal>\`, each on a line of its own (YAML; also
+  format="json" | "toml" | "xml"), or calls \`glove_terminal_open\`. text_delta never holds the description.
+- A document: \`title\`, \`prompt\`, \`mode: single | multi\`, \`tabs: [{ id, label, inputs, buttons, list }]\`. Every tab and input has
+  a \`label\`. Buttons: \`{ id, label, value, style, confirm, quiet, action: { tool, input }, on_tap }\`.
+- One answer counts, once. It starts a turn of its own; nothing waits for it. One that runs out of time doesn't wake the agent.
+- Events: \`terminal_draft\` | \`terminal_dropped\` | \`terminal_opened { id, url, draft? }\` | \`terminal_changed\`. \`glove-react\` has them as
+  timeline entries of kind \`"terminal"\`. \`replyText(message, (part) => part.url)\` from glove-core puts links in saved replies.
+- Only \`outside: false\` in \`by\` makes somebody the person the agent works for. An outsider's answer permits nothing.
+- \`access\` returns \`full\` | \`reduced\` | \`sign_in\` (with \`signInUrl\`) | \`none\`. Node without a web framework: \`nodeListener(handle)\`
+  from "glove-terminals/node". Templates: "glove-terminals/templates". Mount with \`inReplies: false\` for a speech-to-speech model.
+- Options that switch things on: \`caches\`, \`templates\`, \`savedTemplates\`, \`keepSecret\`, \`files\`, \`pictures\`, \`icons\`, \`describeAction\`.
+
+### glove-caches — tables an agent designs
+
+\`\`\`ts
+import { mountCaches } from "glove-caches";
+import { FileCacheStore } from "glove-caches/file";
+
+const caches = mountCaches(glove, { store: new FileCacheStore({ directory: "./data/caches" }), agent: "shop" });
+await caches.define({
+  cache: "shop", version: 1, about: "Invoices of the shop",
+  tables: { invoices: { fields: {
+    id: "text", customer: "text", total: "number", due: "date",
+    status: { type: "text", values: ["unpaid", "paid"], default: "unpaid" },
+  } } },
+  queries: { unpaid: { about: "Invoices still to be paid", sql: "select id, customer, total from invoices where status = 'unpaid'" } },
+});
+await caches.write({ cache: "shop", key: "payment-8842", write: [
+  { op: "update", table: "invoices", id: "INV-204", set: { status: "paid" }, if: { status: "unpaid" } },
+] });
+\`\`\`
+
+- The word doesn't mean a temporary copy: records stay until somebody deletes them.
+- Tools: \`glove_cache_define\`, \`glove_cache_write\`, \`glove_cache_query\`. \`createCaches\` gives the same caches without an agent.
+- \`define\`, \`write\` and \`query\` answer \`{ ok: true, … }\` or \`{ ok: false, problems: [{ at, problem }] }\`; a write also says
+  \`reason: "condition" | "invalid"\`. All operations of a write happen or none. The same \`key\` writes once.
+- Types: text, integer, number, boolean, date, timestamp, json. Operations: insert (\`row\`), update (\`id\`, \`set\`, \`if\`), upsert, delete.
+- A new design has the next \`version\`; what happens to records goes in \`steps\` (rename, convert, drop).
+- \`caches.watch(listener)\` hears of changes made through the same store object: which records and fields, never what they hold.
 
 ### glove-image
 

@@ -325,7 +325,7 @@ export default defineConfig({
         reads. Anything under a child (its own children, durable workers it owns) is held to the
         narrowest grants along the chain, read again at each run. A refused call emits{" "}
         <code>tool_use_refused</code> with a reason (<code>access</code>,{" "}
-        <code>permission</code>, <code>unavailable</code> or <code>tool</code>) and appears in the
+        <code>permission</code>, <code>unavailable</code>, <code>guard</code> or <code>tool</code>) and appears in the
         ledger. Raise a grant with <code>{"client.setChildAccess(id, { access })"}</code> or{" "}
         <code>PUT /api/agent-instances/:id/child-access</code>; a child never asks anyone for
         approval. See <Link href="/foundry/docs/multiplayer">Multiplayer instances</Link>.

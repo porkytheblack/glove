@@ -430,6 +430,26 @@ const result = await agent.processRequest("What is the weather in Tokyo?");`}
             "Optional. Hold the turn's queued deferred tool calls until gate resolves, for a host that knows when the reply has been delivered. Returns a function that removes the gate. See Deferred tools below.",
           ],
           [
+            "addReplyReader?(reader)",
+            "(reader: ReplyReader) => () => void",
+            "Optional. Read each of the agent's replies ahead of every subscriber, to take out what isn't for reading. Returns a function that removes the reader. See Reply readers below.",
+          ],
+          [
+            "addToolCallGuard?(guard)",
+            "(guard: ToolCallGuard) => () => void",
+            "Optional. Apply a rule to every tool call: the guard is asked before the call runs and can refuse it. Returns a function that removes the guard. See Tool call guards below.",
+          ],
+          [
+            "guardToolCall?(call)",
+            "(call: GuardedToolCall) => Promise<ToolCallGuardRefusal | undefined>",
+            "Optional. What the guards say about a call, for a runtime that runs the agent's tools itself.",
+          ],
+          [
+            "runToolCall?(call, options?)",
+            "(call: HostToolCall, options?: HostToolCallOptions) => Promise<ToolResultData>",
+            "Optional. Run one of the agent's tools as the host, outside the loop, with every check a call of the model's passes. See Calls the host makes itself below.",
+          ],
+          [
             "fold<I>(args: GloveFoldArgs<I>)",
             "IGloveRunnable",
             "Fold a tool. Legal at any time, including after build.",
@@ -1308,6 +1328,103 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       </p>
 
       {/* ================================================================== */}
+      {/* REPLY READERS                                                      */}
+      {/* ================================================================== */}
+      <h2 id="reply-readers">Reply readers</h2>
+
+      <p>
+        A reply reader takes a part of what the agent writes out of its reply
+        before anyone reads it. Every subscriber listens to{" "}
+        <code>text_delta</code> for itself: a voice pipeline speaks it, a chat
+        draws it, a server forwards it. A reader comes before all of them, so
+        none of them needs to know about that part.{" "}
+        <a href="/docs/terminals">Terminals</a> are read this way.
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`import type { ReplyReader } from "glove-core";
+
+const TOPIC = /^Topic: .*\\n?/;
+
+/** A first line such as "Topic: Trip to Porto" names the chat in the sidebar. Nobody should read or hear it. */
+const topicLine: ReplyReader = {
+  begin({ continues }) {
+    let first = continues ? undefined : "";
+    const readable = () => {
+      const rest = (first ?? "").replace(TOPIC, "");
+      first = undefined;
+      return rest ? [rest] : [];
+    };
+    return {
+      // What people may read of this chunk now. Hold back what could still turn out to belong to the line.
+      text(chunk) {
+        if (first === undefined) return [chunk];
+        first += chunk;
+        const undecided = !first.includes("\\n") && (first.startsWith("Topic: ") || "Topic: ".startsWith(first));
+        return undecided ? [] : readable();
+      },
+      end: readable,
+      // The reply counts and is about to be saved. Say which part of it wasn't for reading.
+      async settle(text) {
+        const line = continues ? undefined : text.match(TOPIC)?.[0];
+        if (!line) return {};
+        await saveTopic(line.slice("Topic: ".length).trim()); // yours
+        return { parts: [{ kind: "topic", start: 0, end: line.length }] };
+      },
+      // The request failed and is sent again, or the turn ended without this reply.
+      drop() {},
+    };
+  },
+};
+
+const remove = glove.addReplyReader(topicLine);`}
+      />
+
+      <ul>
+        <li>
+          <strong>History keeps the reply as the agent wrote it</strong>, with
+          the parts marked in <code>reply_parts</code>. The message that{" "}
+          <code>processRequest</code> returns has the readable text.
+        </li>
+        <li>
+          A part can carry a <code>url</code> of what stands in its place, and a{" "}
+          <code>note</code> that tells the agent what came of it. With{" "}
+          <code>again: true</code> the model is sent back in the same turn, so
+          it can put right what the note says was wrong.
+        </li>
+        <li>
+          A reader gets only what the agent says to the person: never its
+          reasoning, a tool result, a subagent&apos;s words or a compaction
+          summary.
+        </li>
+        <li>
+          When a reply is cut off at the output limit and the model goes on, the
+          next reply begins with <code>continues: true</code>.
+        </li>
+      </ul>
+
+      <p>
+        <code>replyText(message)</code> gives a saved message as people read it.
+        With a second argument it puts text where a part stood, for a place that
+        can&apos;t draw it, and keeps it apart from the words around it.{" "}
+        <code>replyPieces(message)</code> gives the text and the parts in order,
+        for whoever draws the conversation.
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`import { replyPieces, replyText } from "glove-core";
+
+const text = replyText(message, (part) => part.url);   // "Here you go.\\nhttps://…"
+
+for (const piece of replyPieces(message)) {
+  if (typeof piece === "string") drawText(piece);
+  else drawPart(piece.kind, piece.url);
+}`}
+      />
+
+      {/* ================================================================== */}
       {/* MODEL ADAPTER                                                      */}
       {/* ================================================================== */}
       <h2 id="model-adapter">ModelAdapter</h2>
@@ -1430,7 +1547,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
   | { type: "turn_end"; turn_id: string; trigger: "request" | "events" | "resume";
       status: "success" | "error" | "aborted" | "suspended"; duration_ms: number; error?: string }
   // Streamed events carry the request_id of the model request they belong to
-  | { type: "text_delta"; text: string; request_id?: string }
+  | { type: "text_delta"; text: string; request_id?: string; reasoning?: boolean }
   | { type: "tool_use"; id: string; uid?: string; name: string; input: unknown; request_id?: string }
   | { type: "model_response"; text: string; tool_calls?: ToolCall[];
       stop_reason?: string; tokens_in?: number; tokens_out?: number; request_id?: string }
@@ -1450,7 +1567,8 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       result: ToolResultData; id?: string; uid?: string; name?: string; duration_ms?: number;
       actor?: ToolCallActor; redacted?: boolean }
   | { type: "tool_use_refused"; id?: string; uid: string; name: string; input: unknown;
-      reason: "permission" | "access" | "unavailable" | "tool"; message: string; actor?: ToolCallActor }
+      reason: "permission" | "access" | "unavailable" | "guard" | "tool";
+      message: string; actor?: ToolCallActor }
   | { type: "compaction_start"; current_token_consumption: number }
   | { type: "compaction_end"; current_token_consumption: number;
       summary_message: Message; consumption: TokenConsumptionCounter }
@@ -1468,7 +1586,14 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
       disposition: "queued" | "woke" | "deferred" | "dropped" | "duplicate"; preview?: string }
   | { type: "event_injected"; ids: string[]; phase: "loop" | "request" | "wake" }
   | { type: "event_dropped"; id: string; reason: "policy" | "expired" }
-  | { type: "event_wake_failed"; ids: string[]; message: string };`}
+  | { type: "event_wake_failed"; ids: string[]; message: string }
+  // Screens the agent opens (see Terminals)
+  | { type: "terminal_draft"; draft: string; request_id?: string; document: unknown }
+  | { type: "terminal_dropped"; draft: string;
+      reason: "refused" | "cut_off" | "retried"; message?: string }
+  | { type: "terminal_opened"; id: string; url: string; draft?: string }
+  | { type: "terminal_changed"; id: string; revision: number;
+      status: "open" | "resolved" | "expired" | "cancelled" };`}
         language="typescript"
       />
 
@@ -1500,7 +1625,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
           [
             "text_delta",
             "Model adapter (streaming)",
-            "Incremental text fragment from the model. Use to render streaming text in the UI. Core adds the request_id of the model request it came from.",
+            "Incremental text fragment from the model, without what a reply reader takes out. Use to render streaming text in the UI. Core adds the request_id of the model request it came from. reasoning is true for reasoning an adapter is set to include in the text: a chat may show it, a voice shouldn't say it.",
           ],
           [
             "tool_use",
@@ -1545,7 +1670,7 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
           [
             "tool_use_refused",
             "Executor",
-            "A call did not run, or its tool refused it, with a reason; its tool_use_result follows as an error. See Who a call runs for.",
+            "A call did not run, or its tool refused it, with a reason; its tool_use_result follows as an error. See Who a call runs for and Tool call guards.",
           ],
           [
             "compaction_start",
@@ -1611,6 +1736,26 @@ const result = await agent.resumeToolCalls(); // runs send_email, then the model
             "event_wake_failed",
             "Glove",
             "A turn started for queued events failed: ids and the error message.",
+          ],
+          [
+            "terminal_draft",
+            "glove-terminals",
+            "The agent is writing a terminal in its reply. document is what is complete of it so far, and each event replaces the one before with the same draft. Nothing in a draft works yet, and it has no link.",
+          ],
+          [
+            "terminal_dropped",
+            "glove-terminals",
+            'A draft goes away: "refused" (message says what is wrong with it), "cut_off" (the reply ended before the terminal did) or "retried" (the request is sent again).',
+          ],
+          [
+            "terminal_opened",
+            "glove-terminals",
+            "A terminal is open, with its id and link. draft names the one it takes the place of, when it was written in a reply; it arrives once the reply is saved, after model_response_complete.",
+          ],
+          [
+            "terminal_changed",
+            "glove-terminals",
+            "A terminal was changed, answered or closed: its new revision and status.",
           ],
         ]}
       />
@@ -1987,6 +2132,7 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
   is_compaction_request?: boolean;
   is_skill_injection?: boolean;
   reasoning_content?: string;
+  reply_parts?: ReplyPart[];
 }`}
         language="typescript"
       />
@@ -2048,6 +2194,11 @@ const durable = await store.createSubAgentStore("planner", true);        // cach
             "reasoning_content?",
             "string",
             "Provider-emitted reasoning trace captured by the OpenAI-compat adapter (when reasoning is enabled) or the MiMo adapter. DeepSeek V4 and MiMo require this to be echoed back on subsequent tool-calling turns — the adapters handle that round-trip automatically.",
+          ],
+          [
+            "reply_parts?",
+            "ReplyPart[]",
+            "Stretches of text that aren't for reading, because something else stands in their place: kind, start, end, and optionally id, url and note. text keeps the reply as the agent wrote it; replyText(message) gives what people read. See Reply readers.",
           ],
         ]}
       />
@@ -2474,11 +2625,92 @@ glove.fold({
       <p>
         Every refusal emits <code>tool_use_refused</code> with a reason:{" "}
         <code>permission</code>, <code>access</code>, <code>unavailable</code> (the tool was
-        not offered to this request) or <code>tool</code> (it threw{" "}
+        not offered to this request), <code>guard</code> (a{" "}
+        <a href="#tool-call-guards">tool call guard</a> said no) or <code>tool</code> (it threw{" "}
         <code>ToolCallRefused</code>, which is never retried). A result can list the{" "}
         <code>records</code> it touched, and <code>toolCallLedgerSubscriber(ledger)</code>{" "}
         writes one row per call to a <code>ToolCallLedger</code>{" "}
         (<code>MemoryToolCallLedger</code> for development).
+      </p>
+
+      <h2 id="tool-call-guards">Tool call guards</h2>
+
+      <p>
+        A guard is a rule for every tool call, whichever tool it is for. It is
+        asked before the call runs and can refuse it with a message for the
+        model.
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`const remove = glove.addToolCallGuard(({ tool, input, call }) => {
+  if (tool.name === "send_email" && !insideOffice(input)) {
+    return { message: "This agent writes to people in the office only." };
+  }
+  // Return nothing to let the call go on.
+});`}
+      />
+
+      <ul>
+        <li>
+          A guard comes after the actor&apos;s access and before the permission
+          gate, so nobody is asked to approve a call that would be refused
+          anyway. It is asked once per call, retries included.
+        </li>
+        <li>
+          <code>input</code> is what the model wrote. The tool&apos;s schema
+          hasn&apos;t checked it yet.
+        </li>
+        <li>
+          A guard that throws stops the call: a check that couldn&apos;t be made
+          hasn&apos;t been passed.
+        </li>
+        <li>
+          <code>tool_use_refused</code> reports the refusal with the reason{" "}
+          <code>guard</code>.
+        </li>
+        <li>
+          <code>call.program</code> is <code>true</code> when a program that the
+          agent wrote makes the call, such as code in a REPL. Its arguments can
+          hold text that the program read somewhere.
+        </li>
+      </ul>
+
+      <p>
+        Realtime and voice sessions and Foundry&apos;s REPL ask the guards too.
+        A runtime of your own that runs the agent&apos;s tools itself asks with{" "}
+        <code>glove.guardToolCall({"{ tool, input, call }"})</code>, which
+        resolves to the refusal, or to <code>undefined</code>.
+      </p>
+
+      <h2 id="host-tool-calls">Calls the host makes itself</h2>
+
+      <p>
+        <code>agent.runToolCall()</code> runs one of the agent&apos;s tools
+        outside the loop, for a button that carries a call out. The call passes
+        every check a call of the model&apos;s does: access, guards, permission,
+        input and redaction. Subscribers hear of it. The result is returned and
+        saved nowhere, and the call doesn&apos;t wait for a running turn. The
+        types make it optional, because a wrapper around an agent may not have
+        it.
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`const result = await agent.runToolCall?.(
+  { name: "place_order", input: { item: "beans", count: 2 }, uid: \`press:\${press.id}\` },
+  {
+    approved: true,                                   // they pressed a button that says what it does
+    authority: { kind: "person", id: user.id },       // who asked for it
+    retries: 0,                                       // at most once, even if the tool throws
+  },
+);
+if (result?.status !== "success") show(result?.message ?? "That didn't work.");`}
+      />
+
+      <p>
+        <code>approved: true</code> stands in for a permission nobody has given
+        or denied yet, for this call only. It never gets past a denied one.
       </p>
 
       <h2 id="tool-result-data">ToolResultData</h2>

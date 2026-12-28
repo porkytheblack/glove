@@ -44,7 +44,7 @@ export default function PersistencePage() {
         </thead>
         <tbody>
           <tr>
-            <td><strong>1. Foundry runtime data</strong>: agent instances, conversation records, playbook subscriptions, inbound delivery claims, schedule/sleep activations, workspace entries, shared inbox, tasks, environment values, VFS snapshots</td>
+            <td><strong>1. Foundry runtime data</strong>: agent instances, conversation records, playbook subscriptions, inbound delivery claims, schedule/sleep activations, workspace entries, shared inbox, tasks, environment values, terminals, VFS snapshots</td>
             <td><code>defineApplication({"{ data }"})</code>, a <code>FoundryDataAdapter</code></td>
             <td><code>MemoryFoundryDataAdapter</code> (a fresh one is used when <code>data</code> is omitted)</td>
             <td>A database adapter: PostgreSQL (the <a href="#postgres">reference below</a>), or Redis, MongoDB or DynamoDB meeting the <Link href="/foundry/docs/durability#database-requirements">requirements</Link>. The bundled <code>FileFoundryDataAdapter</code> is a simple default for development and one small host, not the production choice</td>
@@ -69,6 +69,12 @@ export default function PersistencePage() {
           </tr>
         </tbody>
       </table>
+
+      <p>
+        One optional part brings a store of its own. The records of{" "}
+        <Link href="/foundry/docs/terminals#storage">caches</Link> are in the application&apos;s{" "}
+        <code>CacheStore</code>.
+      </p>
 
       <h2 id="process-model">Why in-memory state disappears between runs</h2>
       <p>
@@ -461,7 +467,8 @@ export default defineApplication({
           <tr><td>Pending inbound events (optional)</td><td><code>putPendingInbound</code>, <code>deletePendingInbound</code>, <code>listPendingInbound</code></td><td>Upsert by id. An inbound event or delegated task stays here until the run handling it settles, so a restart delivers it again.</td></tr>
           <tr><td>Event journal (optional; required for addressed events)</td><td><code>claimEvent</code>, <code>putEvent</code>, <code>listEvents</code></td><td>Claim is insert-if-absent by record id and must refuse a purged worker; <code>putEvent</code> ignores one. Records move from <code>pending</code> to <code>acknowledged</code> or <code>expired</code> and are kept for deduplication.</td></tr>
           <tr><td>Approvals (optional)</td><td><code>putApproval</code>, <code>getApproval</code>, <code>listApprovals</code></td><td>Upsert by id. With the event journal, an approval outlives the run that asked for it.</td></tr>
-          <tr><td>Purge (optional)</td><td><code>purgeAgentData(agentId)</code></td><td>Only for an archived durable worker: remove everything it owns (events, pending inbound, approvals, activations, occurrences, receipts, conversations and their inbox, tasks and environment values, snapshots) atomically, and keep the agent as a <code>purged</code> tombstone.</td></tr>
+          <tr><td>Terminals (optional; required when the application has <code>terminals</code>)</td><td><code>claimTerminal</code>, <code>getTerminal</code>, <code>listTerminals(filter?)</code>, <code>replaceTerminal(terminal, revision)</code></td><td>Claim is insert-if-absent by id. Replace is compare-and-set: the new version takes the place of the stored one only while that is still at <code>revision</code>, which is what makes an answer count once. Filter by <code>agent</code> and <code>status</code>; <code>work: true</code> asks for those that <code>terminalHasWork</code> is true for.</td></tr>
+          <tr><td>Purge (optional)</td><td><code>purgeAgentData(agentId)</code></td><td>Only for an archived durable worker: remove everything it owns (terminals, events, pending inbound, approvals, activations, occurrences, receipts, conversations and their inbox, tasks and environment values, snapshots) atomically, and keep the agent as a <code>purged</code> tombstone.</td></tr>
           <tr><td>Activations</td><td><code>getActivation</code>, <code>putActivation</code>, <code>listActivations(workspaceId?)</code></td><td>Schedule and sleep records; read at startup to re-arm work from their stored <code>nextOccurrenceAt</code>.</td></tr>
           <tr><td>Schedule occurrences (optional)</td><td><code>claimScheduleOccurrence</code>, <code>putScheduleOccurrence</code>, <code>getScheduleOccurrence</code>, <code>listScheduleOccurrences(filter?)</code></td><td>Claim is an atomic insert-if-absent by <code>id</code>: <code>true</code> only for the first caller, and it changes nothing otherwise. Filter by <code>activationId</code>, <code>workspaceId</code>, <code>agentId</code> and <code>status</code> (one or several); return them oldest <code>scheduledFor</code> first. You may drop terminal occurrences beyond the latest 100 per activation. Activations and occurrences only need to round-trip as JSON values: a store that reorders object keys, such as a <code>jsonb</code> column, does not change a schedule&apos;s revision. Without these, occurrences are kept in memory and a crash can lose one that was due. See <Link href="/foundry/docs/automation#occurrences">Occurrences</Link>.</td></tr>
           <tr><td>Event delivery receipts (optional)</td><td><code>claimEventReceipt</code>, <code>putEventReceipt</code>, <code>getEventReceipt</code>, <code>listEventReceipts(filter?)</code></td><td>What a handler did with an event (a voice call telling it): <code>queued</code>, <code>dispatching</code>, <code>accepted</code>, <code>suppressed</code>, <code>redirecting</code>, <code>redirected</code>. Keyed by the event&apos;s journal id; claim is insert-if-absent. Store them apart from workspace entries so agent workspace tools never reach them. The child process writes them through the adapter <code>foundry.application.ts</code> builds, so construct it from configuration there, never from a handle passed in by the controller. Without these, receipts last only as long as the process. See <Link href="/foundry/docs/voice#receipts">Delivery receipts</Link>.</td></tr>
@@ -655,6 +662,8 @@ export function claimTicket(ctx: AgentAssemblyContext): GloveFoldArgs<z.infer<ty
           <tr><td>Run list and status (<code>/api/runs</code>)</td><td>Lost. The execution queue lives in memory in the managed daemon.</td></tr>
           <tr><td>Event history (<code>/api/events</code>)</td><td>Lost by default: the built-in buffer keeps the last <code>observability.maxEvents</code> (10,000) in memory.</td></tr>
           <tr><td>Pending approvals</td><td>Kept with a data adapter that stores approvals and the event journal (<code>FileFoundryDataAdapter</code> does). A run that was waiting on one is not resumed then; the decision, whenever it comes, resumes the conversation at the waiting call. See <Link href="/foundry/docs/approvals#durable">Durable approvals</Link>. Lost otherwise.</td></tr>
+          <tr><td>Terminals, and answers no conversation has heard of</td><td>Kept with a data adapter that stores terminals (<code>FileFoundryDataAdapter</code> does). Links go on working once your application is back, and answers are told at startup. A button&apos;s tool call that was interrupted isn&apos;t made twice: the agent is told that nobody knows how it ended.</td></tr>
+          <tr><td>Records in caches</td><td>Kept by their own store.</td></tr>
           <tr><td>Accounts, routes, bindings</td><td>Re-created from <code>foundry.application.ts</code>. Routes and bindings added at runtime through the API live in an in-memory store unless you supply a durable <code>services</code> layer.</td></tr>
         </tbody>
       </table>

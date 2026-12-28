@@ -130,7 +130,9 @@ export default function Chat() {
 
 - **`GloveProvider`** — Context provider wrapping your app
 - **`useGlove(config?)`** — Main hook returning `timeline`, `streamingText`, `busy`, `slots`, `tasks`, `stats`, `sessionReady`, `sessionId`, `newConversation`, `switchConversation`, `sendMessage`, `abort`, `renderSlot`, `renderToolResult`, `resolveSlot`, `rejectSlot`. Accepts an optional `getSessionId` async function to resolve the session ID at runtime (overrides the client-level one if set).
-- **`Render`** — Headless render component with automatic slot visibility, interleaving, and `renderResult` rendering
+- **`Render`** — Headless render component with automatic slot visibility, interleaving, and `renderResult` rendering. `renderTerminal={({ entry, index }) => …}` draws a terminal of [`glove-terminals`](../glove-terminals) where the agent wrote it. Without it, its link stands there.
+
+The `timeline` has an entry of the kind `"terminal"` for each one: `draft` while the agent still writes it, then `id` and `url`. Code that takes every entry that isn't a tool for text needs a look at it.
 
 ### Tool helpers
 

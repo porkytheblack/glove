@@ -140,6 +140,7 @@ export default defineApplication({
           <tr><td><code>conversation_id</code></td><td>Non-standard body field: conversation key.</td></tr>
           <tr><td><code>user</code></td><td>Conversation key when neither the header nor <code>conversation_id</code> is set.</td></tr>
           <tr><td>header <code>x-foundry-conversation-id</code></td><td>Conversation key; wins over both body fields.</td></tr>
+          <tr><td><code>sender</code></td><td>Non-standard body field: <Link href="/foundry/docs/approvals#who-wrote">who wrote it</Link>, when that isn&apos;t the person the agent works for.</td></tr>
         </tbody>
       </table>
       <p>
@@ -272,6 +273,7 @@ for await (const event of events) {
           <tr><td><code>instructions</code></td><td>Prepended to the turn as <code>&lt;instructions&gt;…&lt;/instructions&gt;</code> text (not the system prompt) and echoed back.</td></tr>
           <tr><td><code>stream</code></td><td><code>true</code> returns typed SSE events.</td></tr>
           <tr><td><code>conversation_id</code>, <code>user</code>, header</td><td>Conversation key, same precedence as Chat Completions.</td></tr>
+          <tr><td><code>sender</code></td><td>Who wrote it, as in Chat Completions.</td></tr>
           <tr><td><code>context</code></td><td>Non-standard object merged into the run&apos;s <code>request.context</code>.</td></tr>
           <tr><td><code>store</code></td><td>Echoed only; Foundry always persists the run.</td></tr>
         </tbody>
@@ -361,6 +363,7 @@ curl -N http://127.0.0.1:4141/v1/responses \\
         <li><strong>No token usage.</strong> Chat Completions omits <code>usage</code>; Responses reports zeros. Token counts are on the conversation transcript (<code>tokenCount</code>, <code>tokenConsumption</code>).</li>
         <li><strong>Errors are <code>{"{ \"error\": \"message\" }"}</code></strong> (a string), with <code>400</code> for invalid bodies, <code>401</code> unauthorized, <code>404</code> for an unknown model or path, <code>413</code> for an oversized body and <code>502</code> for a failed run. SDKs surface these as their API error type.</li>
         <li><strong>Approvals can hold a request open.</strong> A permission-gated tool makes the run wait for a human for up to <code>approvals.waitMs</code> (60 seconds by default); the HTTP request stays open meanwhile. If nobody decides, the run suspends and the response ends with a short note, such as <code>Waiting for approval to run send_email (approval_…).</code> The decision later resumes the conversation. See <Link href="/foundry/docs/approvals#durable">Durable approvals</Link>.</li>
+        <li><strong>A terminal arrives as its link.</strong> Where the agent opened a <Link href="/foundry/docs/terminals">terminal</Link> in its reply, the text has the link on a line of its own.</li>
         <li><strong>Long requests.</strong> Non-streaming calls wait for the whole run (default run timeout 5 minutes); set your client timeout above that, or stream.</li>
         <li><strong>Body size</strong> is capped at 1 MB unless <code>server.messageBodyBytes</code> is raised in <code>foundry.config.ts</code>.</li>
         <li><strong>Only these three endpoints exist.</strong> <code>/v1/embeddings</code>, <code>/v1/completions</code>, files and audio return <code>404</code>.</li>

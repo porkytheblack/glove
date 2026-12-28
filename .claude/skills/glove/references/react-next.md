@@ -174,6 +174,7 @@ import { Render } from "glove-react";
   strategy="interleaved"        // "interleaved" | "slots-before" | "slots-after" | "slots-only"
   renderMessage={({ entry, index, isLast }) => ...}
   renderToolStatus={({ entry, index, hasSlot }) => ...}
+  renderTerminal={({ entry, index }) => ...}   // a terminal of glove-terminals; its link by default
   renderStreaming={({ text }) => ...}
   renderInput={({ send, busy, abort }) => ...}
   renderSlotContainer={({ slots, renderSlot }) => ...}
@@ -238,7 +239,10 @@ interface GloveHandle {
 type TimelineEntry =
   | { kind: "user"; text: string; images?: string[] }
   | { kind: "agent_text"; text: string }
-  | { kind: "tool"; id: string; name: string; input: unknown; status: "running" | "success" | "error"; output?: string; renderData?: unknown };
+  | { kind: "tool"; id: string; name: string; input: unknown; status: "running" | "success" | "error"; output?: string; renderData?: unknown }
+  // A terminal of glove-terminals: `draft` while the agent still writes it, then `id` and `url`
+  | { kind: "terminal"; draft?: unknown; id?: string; url?: string };
 
 type ToolEntry = Extract<TimelineEntry, { kind: "tool" }>;
+type TerminalEntry = Extract<TimelineEntry, { kind: "terminal" }>;
 ```
