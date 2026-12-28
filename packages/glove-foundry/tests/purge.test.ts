@@ -1,0 +1,41 @@
+// What is left of a worker once it is purged: nothing that was its own, and
+// everything that belongs to another agent.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { FoundryRun } from "../src/runtime.js";
+import { ask, DESIGN, hire, withShop } from "./shop.js";
+
+const QUESTION = `
+title: Which paint?
+tabs:
+  - {id: paint, label: Paint, buttons: [{id: white, label: White}]}
+`;
+
+test("purging a worker takes its terminals and its caches along", { timeout: 90_000 }, () => withShop(async ({ start }) => {
+  const runtime = await start();
+  await runtime.createAgent("manager", { id: "boss", workspaceId: "acme" });
+  await hire(runtime, "ann");
+
+  const askBranch = async (message: string): Promise<FoundryRun> => {
+    const run = await runtime.waitForRun((await runtime.messageSubagent("boss", "branch", message)).runId!, { timeoutMs: 30_000 });
+    assert.equal(run?.status, "completed", run?.error);
+    return run!;
+  };
+  const branch = (await askBranch("hello")).agentId!;
+  /** Both of them have one of everything. */
+  const fill = async (agent: string, does: (message: string) => Promise<unknown>): Promise<void> => {
+    await does(`[[say <terminal>\n${QUESTION.trim()}\n</terminal>]]`);
+    await runtime.caches.define(agent, DESIGN);
+  };
+  await fill("ann", (message) => ask(runtime, "ann", message));
+  await fill(branch, askBranch);
+
+  const has = async (agent: string) => [(await runtime.terminals.list({ agentId: agent })).length, (await runtime.caches.list(agent)).length];
+  const { token } = (await runtime.terminals.list({ agentId: branch }))[0]!;
+  await runtime.archiveSubagent("boss", "branch");
+  assert.deepEqual([await has(branch), await has("ann")], [[1, 1], [1, 1]], "a worker that is put away may come back");
+  await runtime.purgeSubagent("boss", "branch");
+  assert.deepEqual([await has(branch), await has("ann")], [[0, 0], [1, 1]]);
+  assert.equal(await runtime.terminals.find(token), undefined, "its links lead nowhere");
+}));

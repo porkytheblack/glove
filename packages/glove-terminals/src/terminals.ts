@@ -106,10 +106,17 @@ export interface AgentTerminals extends TerminalBackend {
   withdraw(id: string): Promise<boolean>;
   /**
    * Make the calls that wait on a terminal, for a host whose other process
-   * hears of the answers. Resolves with the terminal once none is left, and
-   * says nothing to the agent. Undefined when there is no such terminal.
+   * hears of the answers. Resolves with the terminal once none is left or
+   * `signal` of the configuration has aborted, and says nothing to the agent.
+   * Undefined when there is no such terminal.
    */
-  makeCalls(id: string, options?: { readonly signal?: AbortSignal }): Promise<StoredTerminal | undefined>;
+  makeCalls(id: string): Promise<StoredTerminal | undefined>;
+  /**
+   * Say that the process which was making a call of this terminal has stopped.
+   * Nobody knows how that call ended, and the others can go on at once. Without
+   * this they wait until the process has been silent for a while.
+   */
+  giveUpCalls(id: string): Promise<void>;
   /** Go on with whatever an earlier process left: taps, actions, answers the agent wasn't told of, records that changed. */
   resume(): Promise<void>;
   /** Resolves when nothing is going on in the background. */
@@ -333,16 +340,20 @@ class Terminals implements AgentTerminals {
 
   // ─── In the background ─────────────────────────────────────────────────────
 
-  async makeCalls(id: string, { signal }: { readonly signal?: AbortSignal } = {}): Promise<StoredTerminal | undefined> {
+  async makeCalls(id: string): Promise<StoredTerminal | undefined> {
     if (!this.config.actions?.run) throw new Error("There is no `actions.run` here to make the calls of buttons with.");
     for (;;) {
       if (!await this.get(id)) return undefined;
       await this.delivery.deliver(id);
       const terminal = await this.get(id);
-      if (!terminal?.answers.some(isCalling) || signal?.aborted) return terminal;
+      if (!terminal?.answers.some(isCalling) || this.config.signal?.aborted) return terminal;
       // Another process is at one of them, or was when it stopped.
       await pause(LOOK_AGAIN_MS);
     }
+  }
+
+  async giveUpCalls(id: string): Promise<void> {
+    if (await this.get(id)) await this.delivery.giveUp(id);
   }
 
   async resume(): Promise<void> {

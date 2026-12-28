@@ -162,6 +162,11 @@ export class TerminalHost implements FoundryTerminals {
     if (agentId !== undefined) await this.serve(agentId).terminals.resume();
   }
 
+  /** The run that made the calls of this terminal is gone. */
+  async giveUpCalls(id: string): Promise<void> {
+    await (await this.serving(id))?.terminals.giveUpCalls(id);
+  }
+
   /** Go on with what an earlier process left: taps, and answers nobody was told of. */
   async resume(): Promise<void> {
     for (const agentId of await agentsWithWork(this.store)) await this.serve(agentId).terminals.resume();
@@ -213,6 +218,7 @@ export class TerminalHost implements FoundryTerminals {
     const before = this.served.get(agentId);
     if (before) return before;
     const { application, caches, report } = this.options;
+    const { keepSecret } = application.terminals;
     const about = (terminal: StoredTerminal) => {
       const { definitionId: agent, conversationId } = placeOf(terminal) ?? {};
       return { ...(agent ? { agent } : {}), data: { id: terminal.id, agentId, ...(conversationId ? { conversationId } : {}) } };
@@ -226,6 +232,7 @@ export class TerminalHost implements FoundryTerminals {
       refresh,
       terminals: createTerminals({
         ...terminalsConfig(application.terminals),
+        ...(keepSecret ? { keepSecret: (value, { terminal, ...typed }) => keepSecret(value, { ...typed, terminal: this.view(served, terminal)! }) } : {}),
         store: this.store,
         agent: agentId,
         get shownAs() { return served.agent ? shownAs(application, served.agent) : {}; },

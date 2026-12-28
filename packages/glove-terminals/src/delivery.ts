@@ -65,6 +65,15 @@ export class Delivery {
     return () => { if (this.listening.get(id) === listener) this.listening.delete(id); };
   }
 
+  /** Whoever was making a call of this terminal has stopped. It may have happened, so it isn't tried again. */
+  async giveUp(id: string): Promise<void> {
+    const given = await this.kept.change(id, (terminal) => {
+      const running = terminal.answers.find(({ action }) => action?.state === "running");
+      return running ? { fields: { ...this.withAction(terminal, running.tab, { state: "unknown" }), busy_until: undefined }, result: undefined } : { result: undefined };
+    });
+    if (given) this.after(given.terminal);
+  }
+
   /** Resolves when nothing is being delivered. */
   async idle(): Promise<void> {
     while (this.work.size) await Promise.all(this.work.values());
@@ -76,6 +85,11 @@ export class Delivery {
     this.timers.clear();
     for (const listener of this.listening.values()) listener(undefined);
     this.listening.clear();
+  }
+
+  /** Nothing begins here any more. */
+  private get isOver(): boolean {
+    return this.stopped || this.config.signal?.aborted === true;
   }
 
   /** Whether something waits that this process does. The rest is left for the one that does it. */
@@ -91,7 +105,7 @@ export class Delivery {
   private async carryOn(id: string): Promise<void> {
     for (;;) {
       const terminal = await this.kept.get(id);
-      if (!terminal || this.stopped) return;
+      if (!terminal || this.isOver) return;
       if (this.isDue(terminal)) {
         const waits = terminal.busy_until === undefined ? 0 : Date.parse(terminal.busy_until) - this.now().getTime();
         // Another process is at it. Look again when it should have spoken.
@@ -128,16 +142,14 @@ export class Delivery {
     });
     if (began?.result !== "run") return;
     const answer = began.terminal.answers.find((one) => one.tab === tab)!;
-    const { ok, note } = await this.speaking(id, () => run(answer.call!, { terminal: began.terminal, answer })
+    const { signal } = this.config;
+    const { ok, note } = await this.speaking(id, () => run(answer.call!, { terminal: began.terminal, answer, ...(signal ? { signal } : {}) })
       .catch((error: unknown): ActionResult => ({ ok: false, note: error instanceof Error ? error.message : String(error) })));
     const said = note?.trim();
-    await this.kept.change(id, (terminal) => ({
-      fields: {
-        ...this.withAction(terminal, tab, { state: ok ? "done" : "failed", ...(said ? { note: said.length > MOST_NOTE ? `${said.slice(0, MOST_NOTE)}…` : said } : {}) }),
-        busy_until: undefined,
-      },
-      result: undefined,
-    }));
+    const ended: AnswerAction = !ok && signal?.aborted
+      ? { state: "unknown" }
+      : { state: ok ? "done" : "failed", ...(said ? { note: said.length > MOST_NOTE ? `${said.slice(0, MOST_NOTE)}…` : said } : {}) };
+    await this.kept.change(id, (terminal) => ({ fields: { ...this.withAction(terminal, tab, ended), busy_until: undefined }, result: undefined }));
   }
 
   private async wake(id: string): Promise<void> {
@@ -206,7 +218,7 @@ export class Delivery {
   private later(id: string, ms: number): void {
     const at = Date.now() + ms;
     const waiting = this.timers.get(id);
-    if (this.stopped || (waiting && waiting.at <= at)) return;
+    if (this.isOver || (waiting && waiting.at <= at)) return;
     clearTimeout(waiting?.timer);
     const timer = setTimeout(() => {
       this.timers.delete(id);

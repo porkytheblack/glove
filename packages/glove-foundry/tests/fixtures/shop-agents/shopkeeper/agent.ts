@@ -31,7 +31,7 @@ export default defineAgent({
     description: "Count what is on the shelves. Takes until the file `counted` is there.",
     inputSchema: z.object({}),
     async do() {
-      writeFileSync(join(directory(), "counting"), "");
+      writeFileSync(join(directory(), "counting"), String(process.pid));
       while (!existsSync(join(directory(), "counted"))) await new Promise((resolveWait) => setTimeout(resolveWait, 10));
       return { status: "success" as const, data: "14 tins" };
     },

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { FileCacheStore } from "glove-caches/file";
 import { FileTerminalFiles } from "glove-terminals/file";
-import { defineApplication } from "../../src/application.js";
+import { defineApplication, type FoundryApplicationOptions } from "../../src/application.js";
 import { defineInboundRoute } from "../../src/authoring.js";
 import { defineAgentApplication } from "../../src/capabilities.js";
 import { defineConnection } from "../../src/connection.js";
@@ -16,7 +16,7 @@ import { defineTransmission, defineTransmissionEvent } from "../../src/integrati
 /** Whose number it is. The shop keeps nobody's but these. */
 export const numbers = { "+351 910 000 001": "acme", "+351 910 000 002": "usr_omar" } as const;
 
-export const shopApplication = (directory: string) => defineApplication({
+export const shopApplication = (directory: string, more: Partial<FoundryApplicationOptions> = {}) => defineApplication({
   name: "Shop",
   data: new FileFoundryDataAdapter({ file: join(directory, "foundry.json") }),
   // Everybody in a workspace works for the same person, unless their context says for whom.
@@ -25,6 +25,7 @@ export const shopApplication = (directory: string) => defineApplication({
   terminals: { url: ({ token }) => `https://go.example.com/t/${token}`, files: new FileTerminalFiles({ directory: join(directory, "files") }) },
   caches: new FileCacheStore({ directory: join(directory, "caches") }),
   approvals: { waitMs: 300 },
+  ...more,
 });
 
 export const paymentReceived = defineTransmissionEvent({ id: "received", direction: "inbound" });

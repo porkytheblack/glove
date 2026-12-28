@@ -6,20 +6,31 @@
  * process has gone the runtime takes the answer.
  */
 import { Effect } from "effect";
-import type { StoredTerminal, TerminalBackend, TerminalStatus, TerminalStore, TerminalTemplate, TerminalToolOptions, TerminalsConfig } from "glove-terminals";
+import type { StoredTerminal, TerminalBackend, TerminalStatus, TerminalStore, TerminalTemplate, TerminalToolOptions, TerminalsConfig, TypedSecret } from "glove-terminals";
 import type { FoundryApplicationOptions } from "./application.js";
 import { ownerOf } from "./owners.js";
 import { MemoryFoundryDataAdapter, type AgentInstance, type FoundryDataAdapter } from "./primitives.js";
 
 /** `terminals` on an application: where links lead, and what terminals have to work with. */
 export interface FoundryApplicationTerminals
-  extends Pick<TerminalsConfig, "savedTemplates" | "files" | "keepSecret" | "icons" | "pictures" | "backgrounds" | "describeAction" | "maxBytes"> {
+  extends Pick<TerminalsConfig, "savedTemplates" | "files" | "icons" | "pictures" | "backgrounds" | "describeAction" | "maxBytes"> {
   /**
    * The address of a terminal: a page of your app, served with
    * `createTerminalHandler` of `glove-foundry/terminals`. Whoever has the
    * address can open it, so it has to hold `terminal.token`.
    */
   readonly url: (terminal: StoredTerminal) => string;
+  /**
+   * Keep what somebody typed into a `secret` input, and return a reference to
+   * it, which is all the agent ever has. Without this, a document that asks
+   * for a secret is refused.
+   */
+  readonly keepSecret?: (value: string, about: FoundryTypedSecret) => Promise<string>;
+}
+
+/** A secret that somebody typed on a terminal: where, and who it was. */
+export interface FoundryTypedSecret extends TypedSecret {
+  readonly terminal: FoundryTerminal;
 }
 
 /** An application that has terminals. */
@@ -86,7 +97,7 @@ export function placeOf({ meta }: Pick<StoredTerminal, "meta">): TerminalPlace |
 }
 
 /** What a run and the runtime both give `createTerminals`. */
-export function terminalsConfig({ url, ...config }: FoundryApplicationTerminals): Omit<FoundryApplicationTerminals, "url"> & Pick<TerminalsConfig, "link"> {
+export function terminalsConfig({ url, keepSecret: _keepSecret, ...config }: FoundryApplicationTerminals): Omit<FoundryApplicationTerminals, "url" | "keepSecret"> & Pick<TerminalsConfig, "link"> {
   return { ...config, link: url };
 }
 

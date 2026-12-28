@@ -55,7 +55,7 @@ export class Acting {
       const context = { reader, by, via, now: this.now(), revision: request.revision, mine, knownFile: (file: string) => Object.hasOwn(terminal.files ?? {}, file) };
       let step = barred(reader) ?? workOut(terminal, act, context);
       if (step.ok && step.secrets.length) {
-        const kept = references[index] ??= await this.keepSecrets(terminal, `${request.key}:${index}`, step.secrets);
+        const kept = references[index] ??= await this.keepSecrets(terminal, `${request.key}:${index}`, step.secrets, by);
         step = workOut(terminal, act, { ...context, references: kept });
       }
       const place = { request: request.key, act: index, last: index === request.acts.length - 1 };
@@ -163,10 +163,10 @@ export class Acting {
     return rows && sameRows(terminal.rows, rows);
   }
 
-  private async keepSecrets(terminal: StoredTerminal, key: string, secrets: Step["secrets"]): Promise<Record<string, string>> {
+  private async keepSecrets(terminal: StoredTerminal, key: string, secrets: Step["secrets"], by: TerminalPerson): Promise<Record<string, string>> {
     const references: Record<string, string> = {};
     for (const { input, value } of secrets) {
-      const reference = await this.config.keepSecret?.(value, { terminal: terminal.id, input, key: `${terminal.id}:${key}:${input}` });
+      const reference = await this.config.keepSecret?.(value, { terminal, input, by, key: `${terminal.id}:${key}:${input}` });
       if (reference !== undefined) references[input] = reference;
     }
     return references;

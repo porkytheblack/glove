@@ -644,6 +644,12 @@ export interface ToolCallContext {
   /** The tool name as the model called it. */
   name: string;
   /**
+   * A program the agent wrote makes this call, such as code in a REPL. Its
+   * arguments can hold what the program read somewhere, which the model
+   * neither wrote nor saw.
+   */
+  program?: true;
+  /**
    * Who the call runs for: the acting instance, its parents, who asked, the
    * mesh thread, and the access dials for this tool. Present when the host
    * gave the Glove an `actor`.

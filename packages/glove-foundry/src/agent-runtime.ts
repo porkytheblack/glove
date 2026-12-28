@@ -1181,6 +1181,7 @@ async function executeDefinition(
         authority,
         outsider: () => actingOnReports || outsider(),
         emit: controls.emit,
+        signal: abortController.signal,
       });
       cleanups.push(() => mounted.stop());
       mountedBuiltins.push(...base.tools.flatMap(({ name }) => name.startsWith("glove_terminal_") ? [name] : []));
@@ -1188,7 +1189,6 @@ async function executeDefinition(
     }
     const terminalInbox = new TerminalInbox({
       terminals: runTerminals,
-      signal: abortController.signal,
       forward: (delivery) => forwardDeliveries([delivery]),
       reclaim: reclaimDeliveries,
       joined,

@@ -36,13 +36,14 @@ export function buttonCalls(glove: IGloveRunnable): ButtonCalls {
     has: (name) => glove.tools.some((tool) => tool.name.toLowerCase() === name.toLowerCase()),
     makes: (uid) => making.has(uid),
     remove: addToolCallGuard.call(glove, guard),
-    async run({ tool, input }, { terminal, answer: { by, via, tab } }) {
+    async run({ tool, input }, { terminal, answer: { by, via, tab }, signal }) {
       const uid = `terminal:${terminal.id}:${tab}`;
       making.set(uid, by.outside);
       try {
         const result = await runToolCall.call(glove, { name: tool, input: input ?? {}, uid }, {
           approved: via === "tap" && !by.outside,
           retries: 0,
+          ...(signal ? { signal } : {}),
           authority: { kind: "person", ...(by.id ? { id: by.id } : {}), ...(by.outside ? { outside: true } : {}) },
         });
         return { ok: result.status === "success", ...noteOf(result) };

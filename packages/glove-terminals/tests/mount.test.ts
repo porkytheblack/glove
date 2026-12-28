@@ -227,6 +227,23 @@ describe("the action of a button", () => {
     assert.deepEqual([(await run.terminals.get(terminal.id))!.status, run.errors], ["resolved", []]);
   });
 
+  it("hears that the work it belongs to is stopped, and nobody knows then how it ended", async () => {
+    const work = new AbortController();
+    const heard: boolean[] = [];
+    const run = await mounted([], { signal: work.signal }, { tools: [{
+      name: "pay_invoice", description: "Pay an invoice", jsonSchema: { type: "object" },
+      async do(_input, _display, _glove, signal) {
+        work.abort();
+        heard.push(signal!.aborted);
+        return { status: "success", data: "Payment 88 made" };
+      },
+    }] });
+    const terminal = await run.open(INVOICE);
+    await press(run.terminals, terminal, tap("invoice", "pay"));
+    await run.terminals.idle();
+    assert.deepEqual([heard, (await run.terminalStore.get(terminal.id))!.answers[0]!.action!.state, run.errors], [[true], "unknown", []]);
+  });
+
   it("is refused when it is written if there is no such tool", async () => {
     const run = await mounted([]);
     const reply = await run.terminals.open({ text: INVOICE });

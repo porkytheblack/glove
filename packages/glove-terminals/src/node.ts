@@ -24,7 +24,7 @@ export function nodeListener(handle: (request: Request) => Promise<Response>, { 
     } catch (error) {
       // Somebody who left doesn't need a reply.
       if (gone.signal.aborted) return;
-      console.error("A request for a terminal failed:", error);
+      console.error("A request failed:", error);
       if (!outgoing.headersSent) outgoing.writeHead(500);
       outgoing.end();
     }

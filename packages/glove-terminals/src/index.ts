@@ -20,7 +20,7 @@ export {
   type AgentTerminals, type SpokenAnswer, type SpokenAnswerOptions, type SpokenAnswerResult, type TerminalBackend,
 } from "./terminals";
 export type {
-  ActionResult, StoredFile, TerminalActions, TerminalCaches, TerminalFiles, TerminalIcons, TerminalOpened, TerminalsConfig,
+  ActionResult, StoredFile, TerminalActions, TerminalCaches, TerminalFiles, TerminalIcons, TerminalOpened, TerminalsConfig, TypedSecret,
 } from "./host";
 export { matches, MemoryTemplateStore, MemoryTerminalStore, type TerminalFilter, type TerminalStore } from "./store";
 export { agentOf, agentsWithWork } from "./agents";

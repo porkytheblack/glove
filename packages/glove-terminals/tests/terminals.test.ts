@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { ActionResult } from "../src/host";
 import { answerNote } from "../src/note";
 import { MemoryTerminalStore } from "../src/store";
-import type { ActionCall, StoredTerminal } from "../src/terminal";
+import type { ActionCall, StoredTerminal, TerminalPerson } from "../src/terminal";
 import { UnknownTerminalError, type AgentTerminals } from "../src/terminals";
 import { BUSES, LISBON, lineOf, owner, stranger, yaml } from "./helpers";
 import { ShopCache, opened, press, request, service, tap } from "./service";
@@ -427,6 +427,79 @@ describe("two processes: one hears of the answers, the other has the agent's too
     assert.equal(tries, 1);
   });
 
+  describe("when the process with the calls is stopped", () => {
+    const INVOICES = yaml`
+      title: Three invoices
+      mode: multi
+      tabs:
+        - {id: one, label: One, buttons: [{id: pay, label: Pay, action: {tool: pay_invoice, input: {id: 1}}}]}
+        - {id: two, label: Two, buttons: [{id: pay, label: Pay, action: {tool: pay_invoice, input: {id: 2}}}]}
+        - {id: three, label: Three, buttons: [{id: skip, label: Skip}]}
+    `;
+
+    /** Two invoices are to be paid. The first process is at the first of them, and the web and another process are there too. */
+    async function paying(signal?: AbortSignal) {
+      const store = new MemoryTerminalStore();
+      const handed: string[] = [];
+      const paid: unknown[] = [];
+      const web = start({ store, actions: { has, handOver: async ({ id }) => { handed.push(id); } } });
+      const first = start({
+        store, ...NO_TELLING, ...(signal ? { signal } : {}),
+        actions: { has, run: ({ input }, context) => new Promise((_, reject) => {
+          paid.push(input.id);
+          context.signal?.addEventListener("abort", () => { reject(new Error("Stopped.")); });
+        }) },
+      });
+      const next = start({ store, ...NO_TELLING, actions: { has, run: async ({ input }) => { paid.push(input.id); return { ok: true }; } } });
+      const terminal = await opened(web.terminals, INVOICES);
+      const states = async () => (await store.get(terminal.id))!.answers.map(({ action }) => action?.state);
+      await press(web.terminals, terminal, tap("one", "pay"));
+      await press(web.terminals, (await store.get(terminal.id))!, tap("two", "pay"));
+      const calling = first.terminals.makeCalls(terminal.id);
+      await wait(20);
+      await web.terminals.idle();
+      assert.deepEqual([paid, await states()], [[1], ["running", "pending"]]);
+      handed.length = 0;
+      return { store, web, first, next, id: terminal.id, calling, states, handed, paid };
+    }
+
+    it("the call hears of it, and the next one isn't begun", async () => {
+      const work = new AbortController();
+      const { first, next, id, calling, states, paid } = await paying(work.signal);
+      work.abort();
+      assert.deepEqual((await calling)!.answers.map(({ action }) => action!.state), ["unknown", "pending"]);
+      await first.terminals.idle();
+      assert.deepEqual([await states(), paid], [["unknown", "pending"], [1]]);
+      await next.terminals.makeCalls(id);
+      assert.deepEqual([await states(), paid], [["unknown", "done"], [1, 2]]);
+    });
+
+    it("another one goes on at once when the host says that it is gone", async () => {
+      const { store, web, first, next, id, states, handed, paid } = await paying();
+      first.terminals.stop();
+      await web.terminals.giveUpCalls(id);
+      await web.terminals.idle();
+      assert.deepEqual([await states(), handed], [["unknown", "pending"], [id]]);
+      await next.terminals.makeCalls(id);
+      assert.deepEqual([await states(), paid], [["unknown", "done"], [1, 2]]);
+      const { revision } = (await store.get(id))!;
+      await web.terminals.giveUpCalls(id);
+      await web.terminals.giveUpCalls("trm_none");
+      assert.equal((await store.get(id))!.revision, revision, "nothing is left to give up");
+    });
+
+    it("the agent hears what became of each of them", async () => {
+      const { store, web, first, next, id } = await paying();
+      first.terminals.stop();
+      await web.terminals.giveUpCalls(id);
+      await next.terminals.makeCalls(id);
+      await press(web.terminals, (await store.get(id))!, tap("three", "skip"));
+      await web.terminals.idle();
+      assert.equal(web.woken.length, 1);
+      assert.match(web.woken[0]!, /One .*pay_invoice, was started, and it isn't known how it ended\..*Two .*pay_invoice, has run\./s);
+    });
+  });
+
   it("an answer in words is told to the one who gave it, where nothing else would tell the agent", async () => {
     const store = new MemoryTerminalStore();
     const run = start({ store, ...NO_TELLING, actions: { has, run: async () => ({ ok: true, note: "Paid." }) } });
@@ -739,8 +812,8 @@ describe("who can do what", () => {
 
 describe("secrets and files", () => {
   it("a secret is kept elsewhere, and only its reference is stored", async () => {
-    const kept: string[] = [];
-    const { terminals, store, woken } = start({ keepSecret: async (value, { input }) => { kept.push(value); return `vault://vlt_1/${input}`; } });
+    const kept: Array<readonly [value: string, title: string, by: TerminalPerson]> = [];
+    const { terminals, store, woken } = start({ keepSecret: async (value, { terminal: { document }, input, by }) => { kept.push([value, document.title, by]); return `vault://vlt_1/${input}`; } });
     const terminal = await opened(terminals, yaml`
       title: Sign in
       tabs:
@@ -753,7 +826,7 @@ describe("secrets and files", () => {
     const reply = await press(terminals, terminal, tap("a", "save", { secrets: { key: "sk-very-secret" } }));
     assert.equal(reply.outcome, "answered");
     await terminals.idle();
-    assert.deepEqual(kept, ["sk-very-secret"]);
+    assert.deepEqual(kept, [["sk-very-secret", "Sign in", reply.terminal.answers[0]!.by]]);
     assert.equal(JSON.stringify(await store.list()).includes("very-secret"), false);
     assert.match(woken[0]!, /API key \(key\): a secret, kept as vault:\/\/vlt_1\/key\./);
     assert.equal(JSON.stringify(reply).includes("very-secret"), false);

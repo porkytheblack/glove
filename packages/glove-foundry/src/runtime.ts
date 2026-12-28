@@ -330,8 +330,8 @@ class MeshRefusal extends Error {
 
 /** Commit retries for a thread's outbox, before the next start takes over. */
 const MESH_COMMIT_RETRY_MS = [1_000, 5_000, 30_000, 120_000, 600_000] as const;
-/** How many runs may fail at one answer from a terminal, one after another, before it waits for the next one that starts for another reason. */
-const MOST_TERMINAL_RETRIES = 10;
+/** How many runs may fail at the same news from a terminal, one after another, before it waits for the next one that starts for another reason. */
+const MOST_NEWS_RETRIES = 10;
 
 function clipTitle(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -3569,12 +3569,21 @@ export class FoundryRuntime {
     return true;
   }
 
-  /** People wait for what follows from their answer, so a run that failed at it is followed by another one. */
-  private async retryTerminalDeliveries(runId: string): Promise<void> {
-    if (!this.terminalHost || !this.data.listEvents) return;
-    const untold = (await Effect.runPromise(this.data.listEvents())).filter((record) => record.runId === runId && record.status === "pending"
-      && isTerminalDelivery(record.delivery) && (this.eventRetries.get(record.id)?.attempts ?? 0) < MOST_TERMINAL_RETRIES);
-    this.scheduleEventRetries(untold.map(({ id }) => id));
+  /**
+   * A run ended before its agent was through with some news from a terminal.
+   * It stays owed, and so do the calls of buttons that hadn't begun: what
+   * somebody pressed counts, however the run ends. People wait for it, so
+   * another run goes on with it at once. A cancel starts none: then it is the
+   * conversation's next one, whatever that is for.
+   */
+  private async leaveNews({ id: runId, conversationId }: FoundryRun, cancelled: boolean, released: Promise<void>): Promise<void> {
+    if (!conversationId || !this.terminalHost || !this.data.listEvents) return;
+    // What the run was given may still be being written down.
+    const events = await this.inConversation(conversationId, () => Effect.runPromise(this.data.listEvents!()));
+    const news = events.filter((record) => record.runId === runId && record.status === "pending" && isTerminalDelivery(record.delivery));
+    await released;
+    for (const id of new Set(news.flatMap(({ delivery }) => delivery.kind === "terminal" ? [delivery.terminalId] : []))) await this.terminalHost.giveUpCalls(id);
+    if (!cancelled) this.scheduleEventRetries(news.flatMap(({ id }) => (this.eventRetries.get(id)?.attempts ?? 0) < MOST_NEWS_RETRIES ? [id] : []));
   }
 
   /** Start one run with everything held for a conversation, once nothing else holds it. */
@@ -5010,9 +5019,15 @@ export class FoundryRuntime {
     });
     if (this.terminalHost) this.inBackground(this.terminalHost.settled(event.run.id), (cause) => this.reportDeliveryFailure("terminals", cause));
     this.releaseConversationRun(event.run.id);
-    // The conversation's next run starts once this one's process has let go.
-    void this.waitForRunProcessRelease(this.toFoundryRun(event.run), event.route)
-      .finally(() => this.gate.settled(event.run.id));
+    const steered = this.steeredRuns.delete(event.run.id);
+    const run = this.toFoundryRun(event.run);
+    const released = this.waitForRunProcessRelease(run, event.route);
+    // What a run left because the runtime stopped, the next start goes on with.
+    const left = event.status === "completed" || this.stopping ? undefined : this.leaveNews(run, event.status === "cancelled" && !steered, released);
+    if (left) this.inBackground(left, (cause) => this.reportDeliveryFailure("news", cause));
+    // The conversation's next run starts once this one's process has let go, and
+    // once the calls it was making can't be taken for those of the next one.
+    void Promise.allSettled([released, left]).then(() => this.gate.settled(event.run.id));
     const finishDelivery = async (): Promise<void> => {
       this.settledRuns.add(event.run.id);
       if (this.settledRuns.size > 1_000) this.settledRuns.delete(this.settledRuns.values().next().value!);
@@ -5020,14 +5035,10 @@ export class FoundryRuntime {
         const result = parseJson(event.output) as FoundryResult | undefined;
         await this.finishEvents(this.toFoundryRun(event.run), result?.consumedEventIds ?? []);
         if (result?.retryEventIds?.length) this.scheduleEventRetries(result.retryEventIds);
-      } else if (event.status === "failed") {
-        await this.retryTerminalDeliveries(event.run.id);
       }
       await this.finishPendingInbound(event.run.id).catch((cause) =>
         this.reportDeliveryFailure(this.toFoundryRun(event.run).conversationId ?? "settle", cause));
     };
-    const steered = this.steeredRuns.delete(event.run.id);
-    const run = this.toFoundryRun(event.run);
     if (run.conversationId && (isThreadId(run.conversationId) || (this.application.mesh?.bindThread && await this.loadThread(run.conversationId)))) {
       await finishDelivery();
       await this.settleThread(event, run, steered);

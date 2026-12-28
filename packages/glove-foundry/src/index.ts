@@ -503,6 +503,7 @@ export type {
   FoundryTerminalFilter,
   FoundryTerminals,
   FoundryTerminalsOptions,
+  FoundryTypedSecret,
 } from "./terminals.js";
 export type { FoundryTerminalTold } from "./terminal-run.js";
 export type { FoundryCaches } from "./caches.js";

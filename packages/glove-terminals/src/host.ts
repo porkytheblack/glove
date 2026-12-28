@@ -5,7 +5,7 @@ import type { DataFields, TerminalProblem } from "./document";
 import type { DescribeAction } from "./present";
 import type { TerminalStore } from "./store";
 import type { TemplateStore, TerminalTemplate } from "./template";
-import type { ActionCall, RecordedAnswer, StoredTerminal, TerminalAnswer, TerminalRaised } from "./terminal";
+import type { ActionCall, RecordedAnswer, StoredTerminal, TerminalAnswer, TerminalPerson, TerminalRaised } from "./terminal";
 
 /** The caches of the agent. What `createCaches` of `glove-caches` returns is one. */
 export interface TerminalCaches {
@@ -35,10 +35,12 @@ export interface TerminalActions {
   readonly hasAccount?: (tool: string, account: string) => boolean;
   /**
    * Make the call, checked as if the agent had made it, for the person who
-   * pressed. It is asked once and never again, whatever comes of it. Left out
-   * when another process makes these calls, with `makeCalls`.
+   * pressed. It is asked once and never again, whatever comes of it. `signal`
+   * is the one of the configuration: once it has aborted, a call that isn't
+   * `ok` counts as one nobody knows the end of. Left out when another process
+   * makes these calls, with `makeCalls`.
    */
-  readonly run?: (call: ActionCall, context: { readonly terminal: StoredTerminal; readonly answer: TerminalAnswer }) => Promise<ActionResult>;
+  readonly run?: (call: ActionCall, context: { readonly terminal: StoredTerminal; readonly answer: TerminalAnswer; readonly signal?: AbortSignal }) => Promise<ActionResult>;
   /**
    * Without `run`: a call waits on a terminal that still has other tabs to
    * answer, so nothing else says so to the process that makes them. Asked
@@ -72,6 +74,16 @@ export interface TerminalIcons {
   find(query: string): ReadonlyArray<string> | Promise<ReadonlyArray<string>>;
 }
 
+/** A secret that somebody typed: where, and who it was. */
+export interface TypedSecret {
+  readonly terminal: StoredTerminal;
+  /** The id of the input. */
+  readonly input: string;
+  readonly by: TerminalPerson;
+  /** The same when the same value is given again after a failure. */
+  readonly key: string;
+}
+
 export interface TerminalsConfig {
   readonly store: TerminalStore;
   /** Whose terminals these are. No other agent's can be seen or changed here. */
@@ -86,12 +98,8 @@ export interface TerminalsConfig {
   /** Where templates the agent saves are kept. Without it the agent can't save any. */
   readonly savedTemplates?: TemplateStore;
   readonly caches?: TerminalCaches;
-  /**
-   * Keep a secret and return a reference to it. Without it, a document that
-   * asks for one is refused. `key` is the same when the same value is given
-   * again after a failure.
-   */
-  readonly keepSecret?: (value: string, about: { readonly terminal: string; readonly input: string; readonly key: string }) => Promise<string>;
+  /** Keep a secret and return a reference to it. Without it, a document that asks for one is refused. */
+  readonly keepSecret?: (value: string, about: TypedSecret) => Promise<string>;
   readonly actions?: TerminalActions;
   readonly files?: TerminalFiles;
   readonly icons?: TerminalIcons;
@@ -121,6 +129,12 @@ export interface TerminalsConfig {
   readonly changed?: (terminal: StoredTerminal) => void;
   /** Told of work that failed in the background. Printed when left out. */
   readonly failed?: (error: unknown, doing: string) => void;
+  /**
+   * Aborts when the work this is for is stopped, such as one run of an agent.
+   * The call that is being made hears of it, and none begins after that. Those
+   * that wait are left for another process.
+   */
+  readonly signal?: AbortSignal;
   /** The most a document may hold, in bytes. Never less than 256 KiB. */
   readonly maxBytes?: number;
   readonly now?: () => Date;

@@ -37,6 +37,30 @@ describe("what led to a run", () => {
     }
   }));
 
+  it("goes along with work that is handed to a worker, and comes back with the result", { timeout: 60_000 }, () => withShop(async ({ start }) => {
+    const runtime = await start();
+    await runtime.createAgent("manager", { id: "boss", workspaceId: "acme" });
+    const { id: conversationId } = await runtime.createConversation("boss", { id: "boss-chat" });
+    const delegating = call("glove_foundry_delegate", { to: "branch", task: "Count the tins" });
+    const seen = new Set<string>();
+    /** The worker's run, and the one in which the manager hears of the result. */
+    const handedOver = async () => {
+      const next = (worker: boolean, what: string) => eventually(async () => (await runtime.listRuns()).find((run) =>
+        run.status === "completed" && requestOf(run).source?.kind === "delegation" && (run.agentId !== "boss") === worker && !seen.has(run.id)), what);
+      const both = [await next(true, "the worker to count"), await next(false, "the manager to hear of it")];
+      for (const { id } of both) seen.add(id);
+      return both.map((run) => requestOf(run).chain);
+    };
+
+    await runtime.waitForRun((await runtime.send("boss", conversationId, delegating)).id, { timeoutMs: 30_000 });
+    for (const chain of await handedOver()) {
+      assert.match(chain![0]!, /^turn:/);
+      assert.equal(beganOutside(chain), false, `the owner's own: ${chain}`);
+    }
+    await runtime.emitEvent({ agentId: "boss", conversationId }, { id: "mail-1", source: "mail", content: delegating }, { whenIdle: "wake" });
+    for (const chain of await handedOver()) assert.equal(chain![0], "event:mail:mail-1");
+  }));
+
   it("stays with a schedule that was set up on somebody else's word", { timeout: 60_000 }, () => withShop(async ({ start }) => {
     const runtime = await start();
     await hire(runtime, "ann");

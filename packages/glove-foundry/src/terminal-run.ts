@@ -41,6 +41,8 @@ export interface RunTerminalsOptions {
   /** Somebody the agent doesn't work for has had a part in this run. No `speaker` can take that back. */
   readonly outsider: () => boolean;
   readonly emit: (event: { readonly type: string; readonly data?: unknown }) => void;
+  /** Aborts when the run is cancelled. */
+  readonly signal: AbortSignal;
 }
 
 export interface RunTerminals {
@@ -50,12 +52,12 @@ export interface RunTerminals {
    * are made first, so it hears how they ended. Undefined when there is
    * nothing to tell.
    */
-  told(delivery: FoundryTerminalDelivery, signal: AbortSignal): Promise<string | undefined>;
+  told(delivery: FoundryTerminalDelivery): Promise<string | undefined>;
   stop(): void;
 }
 
 export async function mountRunTerminals(glove: IGloveRunnable, run: RunTerminalsOptions): Promise<RunTerminals> {
-  const { application, agent, options, caches, emit, spoken } = run;
+  const { application, agent, options, caches, emit, spoken, signal } = run;
   const config = terminalsConfig(application.terminals);
   const { link, savedTemplates, icons, pictures } = config;
   const buttons = buttonCalls(glove);
@@ -64,6 +66,8 @@ export async function mountRunTerminals(glove: IGloveRunnable, run: RunTerminals
   };
   const terminals = createTerminals({
     ...config,
+    // A document may ask for a secret when there is somewhere to keep it. People type theirs where the runtime is.
+    ...(application.terminals.keepSecret ? { keepSecret: () => Promise.reject(new Error("Only the runtime takes what people type.")) } : {}),
     store: announced(terminalStoreOf(run.data), (terminal) => {
       emit({ type: FOUNDRY_TERMINAL_CHANGED_EVENT, data: { id: terminal.id, agentId: terminal.agent, revision: terminal.revision } satisfies FoundryTerminalChanged });
     }),
@@ -75,6 +79,7 @@ export async function mountRunTerminals(glove: IGloveRunnable, run: RunTerminals
     actions: buttons,
     changed: ({ id, revision, status }) => { void glove.notifySubscribers("terminal_changed", { id, revision, status }); },
     failed,
+    signal,
   });
 
   // An agent that isn't given the tool to open one can't open one by writing it either.
@@ -101,9 +106,9 @@ export async function mountRunTerminals(glove: IGloveRunnable, run: RunTerminals
 
   return {
     terminals,
-    async told({ terminalId, about, note }, signal) {
+    async told({ terminalId, about, note }) {
       if (about === "raised") return note;
-      const terminal = await terminals.makeCalls(terminalId, { signal });
+      const terminal = await terminals.makeCalls(terminalId);
       if (about === "call") return undefined;
       return terminal ? answerNote(terminal) : note;
     },
@@ -143,7 +148,6 @@ export class TerminalInbox {
   constructor(private readonly run: {
     /** Undefined when the application has no terminals any more. */
     readonly terminals: RunTerminals | undefined;
-    readonly signal: AbortSignal;
     /** Let the turn read it. */
     readonly forward: (delivery: Delivery) => Promise<void>;
     /** Take back what the turn hasn't read yet. */
@@ -209,8 +213,8 @@ export class TerminalInbox {
   private async prepare(delivery: Delivery): Promise<Delivery | undefined> {
     if (!isTerminalDelivery(delivery)) return delivery;
     try {
-      const { terminals, signal } = this.run;
-      const note = terminals ? await terminals.told(delivery, signal) : delivery.about === "call" ? undefined : delivery.note;
+      const { terminals } = this.run;
+      const note = terminals ? await terminals.told(delivery) : delivery.about === "call" ? undefined : delivery.note;
       if (note === undefined) {
         this.run.consumed([delivery]);
         return undefined;
