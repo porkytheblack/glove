@@ -81,7 +81,7 @@ agent.addTurnPreparer(async (signal) => { … });          // runs inside the tu
 agent.addReplyReader?.(reader);                          // take a part of each reply out before any subscriber hears of it (on the builder too)
 agent.addToolCallGuard?.(({ tool, input, call }) => refusal | undefined); // a rule for every tool call, after access, before permission (on the builder too)
 await agent.runToolCall?.({ name, input, uid? }, { approved?, authority?, retries?, signal? }); // your code runs one of the agent's tools, through every check
-                                                         // see terminals-and-caches.md, "Between the model and the tools"
+                                                         // see terminals-caches-vault.md, "Between the model and the tools"
 agent.setModel(newModelAdapter);  // Hot-swap model at runtime — an adapter, or a function like `model` above
 agent.fold({ ... });              // Legal post-build — adds tools mid-session (used by the MCP discovery subagent)
 agent.rebuild(store?);            // Alias for build(store?) when re-binding to a new store post-construction

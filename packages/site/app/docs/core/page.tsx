@@ -2637,7 +2637,8 @@ glove.fold({
       <p>
         A guard is a rule for every tool call, whichever tool it is for. It is
         asked before the call runs and can refuse it with a message for the
-        model.
+        model. A <a href="/docs/vault">vault</a> uses one to keep references to
+        secrets out of tools that don&apos;t take them.
       </p>
 
       <CodeBlock

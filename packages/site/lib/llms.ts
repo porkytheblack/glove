@@ -65,7 +65,7 @@ export function buildLlmsTxt(): string {
       "glove-core is the harness itself (the agent loop, Zod-validated tools, runtime context, stores, a display " +
       "stack that renders UI and waits for people, model adapters for every major provider). Capability packages " +
       "add memory, forms, goals, facts, caches (tables an agent designs), working environments, JS/Python/Lisp REPLs, " +
-      "browsers and sandboxes, MCP, terminals (screens people answer with a tap), " +
+      "browsers and sandboxes, MCP, terminals (screens people answer with a tap), a vault for secrets the agent never sees, " +
       "voice, realtime speech, image and video workflows, classifiers and agent mesh. Glove Foundry (glove-foundry) " +
       "turns harnesses into a running system: file-routed definitions, persisted instances and conversations, " +
       "schedules and sleep, inbound channels, approvals, a typed client, REST and OpenAI-compatible APIs and an " +
@@ -111,6 +111,7 @@ export function buildLlmsTxt(): string {
     "glove-execution mounts browser scripts (execute_browser) and persistent sandboxes (execute_sandbox) onto existing agents without replacing their model. Backends: Station 3 (glove-execution/station), Kuiper (glove-execution/kuiper), and any Chrome over the DevTools Protocol with cdpBrowser({ sessions, guard }) from glove-execution/cdp. Foundry can host providers via stationDaemon from glove-foundry/station.",
     "glove-classifier adds structured-decision models (TypeSafe's Jev, open System One models, zero-shot scorers). Jev is not a chat model; never pass it to createAdapter.",
     "glove-terminals opens screens an agent describes as plain data (in its reply, between <terminal> and </terminal>, or with glove_terminal_open); an answer wakes the agent in a turn of its own. Terminals and caches are the successors to the display manager: prefer them for new screens, and keep pushAndWait for components you wrote and an answer the turn waits for. Permission questions still go through the display manager. Stores have no in-memory default: pass FileTerminalStore or your own.",
+    "glove-vault: an agent writes { \"$vault\": \"vlt_…\" } in a tool call and never sees the value. For websites, a tool types the password into the page, and hideWhile: \"[data-vault]\" on cdpBrowser / kuiperBrowser shows the agent nothing of the page meanwhile.",
     "glove-core ships a vercel provider (Vercel AI Gateway) that reads AI_GATEWAY_API_KEY, falling back to VERCEL_OIDC_TOKEN.",
     "Live state belongs in glove.addContextProvider(() => text): default iteration snapshots are transient; choose request or history delivery explicitly when needed. Do not rebuild the system prompt each turn.",
     "Capability packages mount onto an existing agent (mountX(glove, …) / useX(glove, …)) and never replace its model or loop, so they compose.",
@@ -392,6 +393,7 @@ provider prompt caching. Cache usage is reported on every response as
 | glove-facts | scoped evidence, revisions and reusable links; preparation through a supplied Glove agent |
 | glove-terminals | screens an agent describes as data and people answer once, by link: mount, web handler, page, stores, templates |
 | glove-caches | tables an agent designs for records that last: checked writes, saved queries, design changes in steps |
+| glove-vault | secrets an agent uses by reference: vault, executor process, keyholders, grants, owner's HTTP side |
 | glove-scratchpad | expose tools as a relational database driven by one execute_sql tool |
 | glove-sql | zero-dependency Postgres-subset SQL engine (scratchpad's default backend) |
 | glove-vfs | one Vfs the working environment, memory resources and the REPLs share: backends, mounts, access policy, metadata, search |
@@ -1005,6 +1007,35 @@ await caches.write({ cache: "shop", key: "payment-8842", write: [
 - Types: text, integer, number, boolean, date, timestamp, json. Operations: insert (\`row\`), update (\`id\`, \`set\`, \`if\`), upsert, delete.
 - A new design has the next \`version\`; what happens to records goes in \`steps\` (rename, convert, drop).
 - \`caches.watch(listener)\` hears of changes made through the same store object: which records and fields, never what they hold.
+
+### glove-vault — secrets an agent uses without seeing them
+
+\`\`\`ts
+import { createVault, mountVault, vaultTool } from "glove-vault";
+import { startExecutor } from "glove-vault/executor";
+import { FileVaultStore } from "glove-vault/file";
+
+const executor = await startExecutor({ folder: "./private/executor", keyService: true }); // a process of its own
+const vault = createVault({ owner: "me", store: new FileVaultStore("./private/vault"), executor });
+mountVault(glove, { access: vault, agent: { id: "helper", name: "Helper" }, ownerStarted: true });
+
+vault.watch(async (event) => {
+  if (event.type !== "release.ask") return;
+  const yes = await ask(event.release);                                                  // yours; never the chat
+  await vault.decide(event.release.id, yes ? { allow: "once" } : { decline: true }, { id: "me", via: "terminal" });
+});
+\`\`\`
+
+- The agent writes \`{ "$vault": "vlt_8Q2F" }\`, or \`{ "$vaultText": ["Bearer ", { "$vault": "vlt_8Q2F" }] }\` in a header. The executor puts the
+  value in at the last step, for the site or tool the item is saved for, and takes it out of the result.
+- Tools: \`glove_vault_list\`, \`glove_vault_save\`, \`glove_http_request\`, and \`glove_vault_sign\` with \`sign: true\`.
+- \`allow: "once" | "task" | "always"\`. "task" and "always" count only for work the owner started. A question is open for 3 minutes.
+- Set up first: two ways in with \`createVaultKeys\` from "glove-vault/keyholder" (a key service or a device, and a recovery code).
+- Own tools: \`vaultTool({ name, description, inputSchema, accepts: { token: { kinds: ["secret"], destination: "tool" } }, handler })\`; the
+  handler is a file Node loads in the executor (no bundler, no tsx). \`markTool\` for somebody else's tool. Give them to both sides.
+- The owner's side over HTTP: \`createVaultHandler\` and \`createVaultClient\` from "glove-vault/http".
+- Agents with a browser: a vaultTool with \`destination: "page"\` whose handler types into the page over CDP and marks the field with \`data-vault\` (handler in the package's README), plus \`cdpBrowser({ sessions, hideWhile: "[data-vault]" })\`. Cover the field in your own screenshots (Playwright \`mask\`), and turn recordings and network logs off meanwhile.
+- An agent with a shell on the executor's user account can read its folder. Pass \`identity\`, or give it no shell.
 
 ### glove-image
 

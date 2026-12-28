@@ -504,9 +504,13 @@ export type {
   FoundryTerminals,
   FoundryTerminalsOptions,
   FoundryTypedSecret,
+  FoundryVaultedSecret,
 } from "./terminals.js";
 export type { FoundryTerminalTold } from "./terminal-run.js";
 export type { FoundryCaches } from "./caches.js";
+export type { FoundryApplicationVault, FoundryVaultOptions } from "./vaults.js";
+export type { FoundryVaultContext } from "./vault-host.js";
+export type { FoundryVaultTold } from "./vault-run.js";
 export {
   cacheChangedEvent,
   cacheChangePredicate,
@@ -517,5 +521,7 @@ export type { FoundryCause, FoundryChain } from "./chain.js";
 // What an application needs in its own file, beside FileFoundryDataAdapter.
 export { FileCacheStore } from "glove-caches/file";
 export { FileTemplateStore, FileTerminalFiles } from "glove-terminals/file";
+export { FileVaultStore } from "glove-vault/file";
+export { markTool, vaultTool } from "glove-vault";
 // What a data adapter of one's own has to know of the terminals it keeps.
 export { hasWork as terminalHasWork, type StoredTerminal, type TerminalFilter } from "glove-terminals";

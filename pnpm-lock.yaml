@@ -2572,6 +2572,9 @@ importers:
       glove-terminals:
         specifier: workspace:*
         version: link:../glove-terminals
+      glove-vault:
+        specifier: workspace:*
+        version: link:../glove-vault
       glove-voice-s2s:
         specifier: workspace:*
         version: link:../glove-voice-s2s
@@ -2898,6 +2901,25 @@ importers:
       glove-caches:
         specifier: workspace:*
         version: link:../glove-caches
+      tsx:
+        specifier: ^4.19.0
+        version: 4.21.0
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/glove-vault:
+    dependencies:
+      glove-core:
+        specifier: workspace:*
+        version: link:../glove
+      zod:
+        specifier: ^4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: ^25.2.3
+        version: 25.2.3
       tsx:
         specifier: ^4.19.0
         version: 4.21.0

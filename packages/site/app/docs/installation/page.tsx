@@ -165,6 +165,15 @@ npm install glove-react glove-next zod`}
             </td>
           </tr>
           <tr>
+            <td>Passwords and keys the agent never sees</td>
+            <td>
+              <code>glove-vault</code>
+            </td>
+            <td>
+              <a href="/docs/vault">Vault</a>
+            </td>
+          </tr>
+          <tr>
             <td>Many tools behind one SQL tool</td>
             <td>
               <code>glove-scratchpad</code>, <code>glove-sql</code>

@@ -7,6 +7,7 @@ import { defineAgent } from "../../../../src/index.js";
 import { FileStore } from "../../file-store.js";
 import { ShopModel } from "../../shop-model.js";
 import { paymentsApp } from "../../shop.js";
+import { shopVaultTools } from "../../vault-shop.js";
 
 const directory = () => process.env.FOUNDRY_TEST_SHOP_DIR!;
 
@@ -17,6 +18,9 @@ export default defineAgent({
   terminals: true,
   caches: true,
   mesh: true,
+  // Only where a test gives the shop a vault.
+  vault: (_agent, { agentInstance: { context } }) => context.vault === true ? { tools: shopVaultTools, waitMs: Number(context.waitMs ?? 20_000) } : undefined,
+  builtins: (_agent, { agentInstance: { context } }) => context.without === undefined ? undefined : { block: [String(context.without)] },
   tools: (_agent, ctx) => [{
     name: "place_order",
     description: "Order something",

@@ -128,6 +128,7 @@ Foundry keeps code and data deliberately separate.
 | Application connection | Application definition | Long-lived inbound provider worker |
 | Terminal | `FoundryDataAdapter` | A screen an agent opened, and what people answered |
 | Cache | The application's `CacheStore` | Tables an agent designed for itself |
+| Vault | The application's `VaultStore`, sealed | Secrets a person saved for their agents |
 | Schedule definition | Lazy agent resolver | Agent-local desired timing policy |
 | Scheduled activation | `FoundryDataAdapter` | Reconstructed trigger created from a definition or agent tool |
 
@@ -527,6 +528,25 @@ Your web server answers the links with `createTerminalHandler` from
 agent designs tables, writes to them and shows them on terminals that keep up.
 Playbooks can write to them before the agent starts, and follow changes in them.
 See [terminals and caches](./docs/terminals.md).
+
+## The vault
+
+`vault` lets agents use passwords, keys and tokens without ever seeing one. The
+agent writes a reference, the person allows the use, and a separate process puts
+the value in where it belongs and takes it out of whatever comes back.
+
+```ts
+defineApplication({
+  vault: { store: new FileVaultStore("./.data/vaults"), executor: { folder: "./.data/executor", keyService: true } },
+  owner: (agent) => String(agent.context.customer), // whose vault it is; the workspace by default
+})
+
+defineAgent({ vault: true /* … */ })
+```
+
+`sender` on the application says who wrote what came in by a route. Only what the
+owner wrote themself counts as their word, for a vault and for approvals. See
+[the vault](./docs/vault.md) for what it covers and what it doesn't.
 
 ## Programmatic tool workflows
 

@@ -286,6 +286,14 @@ export const docsSections: DocsNavSection[] = [
           "Fast, calibrated typed decisions — TypeSafe's Jev or any classifier — as agent tools, with an LLM fallback and confidence-gated cascades.",
         packages: ["glove-classifier"],
       },
+      {
+        label: "Vault",
+        href: "/docs/vault",
+        badge: "new",
+        summary:
+          "Let an agent use a person's password, API key or signing key without seeing it: references in tool calls, a separate process that puts the value in, and a person who says yes.",
+        packages: ["glove-vault"],
+      },
     ],
   },
   {

@@ -308,6 +308,15 @@ export const primitives: Primitive[] = [
     href: "/docs/core#tool-call-guards",
   },
   {
+    name: "Vault",
+    part: "tools",
+    api: "mountVault(glove, { access: vault, agent: { id } })",
+    pkg: "glove-vault",
+    gives: "The agent uses a person's password or key by reference. A separate process puts the value in, for one site or tool, after the person said yes. Results come back without it.",
+    insteadOf: "secrets in the prompt, in tool arguments or in the environment",
+    href: "/docs/vault",
+  },
+  {
     name: "Tools that change at runtime",
     part: "tools",
     api: "glove.fold(tool) after build · glove.replaceTools(previousNames, nextTools)",

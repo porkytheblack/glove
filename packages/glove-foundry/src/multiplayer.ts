@@ -210,6 +210,7 @@ export function authorityOf(context: {
     case "activation":
     case "spawn":
     case "background":
+    case "vault":
       return { kind: "system", ...(source.id ? { id: source.id } : {}), via: source.kind, ...outside };
     default:
       return personOf(source?.sender, outside);

@@ -428,7 +428,7 @@ await mountTerminals(glove, {
           <tr><th>Option</th><th>For</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>keepSecret</code></td><td>Keeps what somebody typed into a <code>secret</code> input and returns a reference to it. The agent, the store and the log only ever have the reference</td></tr>
+          <tr><td><code>keepSecret</code></td><td>Keeps what somebody typed into a <code>secret</code> input and returns a reference, such as one into a <a href="/docs/vault">vault</a>. The agent, the store and the log only ever have the reference</td></tr>
           <tr><td><code>files</code></td><td>Where files go that people give. <code>FileTerminalFiles</code> keeps them in a folder</td></tr>
           <tr><td><code>pictures</code></td><td>Sites that pictures may come from. No picture is shown without it, because an address can carry words out to whoever runs the site</td></tr>
           <tr><td><code>icons</code></td><td>The names of the icons you draw. One emoji always works</td></tr>
@@ -513,7 +513,7 @@ await mountTerminals(glove, {
           <a href="/foundry/docs/terminals">Terminals and caches in Foundry</a>:
           kept by the application, answered while no agent runs
         </li>
-        <li><a href="/docs/caches">Caches</a></li>
+        <li><a href="/docs/caches">Caches</a> and <a href="/docs/vault">Vault</a></li>
       </ul>
     </div>
   );

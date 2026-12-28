@@ -25,6 +25,15 @@ export interface BlogPost {
 
 export const posts: BlogPost[] = [
   {
+    slug: "a-vault-for-agents",
+    title: "An agent can use your password without ever seeing it",
+    summary:
+      "A key that is pasted into a chat ends up in the database, in the logs and in every request to the model. With a vault, the agent writes a reference, the person says yes, and a separate process puts the value in for the one site it is for. What that protects, and what it doesn't.",
+    date: "2026-12-28",
+    readingTime: 6,
+    tags: ["glove-vault", "security", "foundry", "design"],
+  },
+  {
     slug: "terminals-and-caches",
     title: "Agents that ask with a tap, and keep their own records",
     summary:

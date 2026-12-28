@@ -225,6 +225,7 @@ function describeEvent(event){
     if(data.reason==="retried")return level("verbose","Terminal taken back: the request is sent again","terminal");
     return level("warn","Terminal not opened: "+(data.message?tracePreview(data.message,200):"the reply ended before the terminal did"),"terminal");
   }
+  if(type==="foundry.vault.tools.missing")return level("warn","The vault knows tools this run doesn't have: "+(data.tools||[]).join(", "),"vault");
   if(type==="foundry.builtin.refused")return level("warn","Refused: "+tracePreview(data.error,140),"tool");
   if(type==="token_consumption")return level("verbose","Tokens: "+tracePreview(data.consumption,120));
   if(type==="runtime_context")return level("verbose","Runtime context: "+(data.messages||[]).map(m=>tracePreview(m.text,60)).join(" | "));

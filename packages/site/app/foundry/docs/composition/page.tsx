@@ -57,6 +57,7 @@ const surfaceFields: Field[] = [
   { name: "playbooks", type: "composePlaybook(...)[]", lazy: "yes", purpose: "Inbound-event policy persisted on the instance. Omit to keep the instance's own playbooks." },
   { name: "terminals", type: "true | { templates?, inReplies?, scope?, speaker?, prime? }", lazy: "yes", purpose: "Screens the agent makes for people, answered from a link. The application needs terminals too. See Terminals & caches." },
   { name: "caches", type: "boolean", lazy: "yes", purpose: "Tables the agent designs for records that last. The application needs caches too. See Terminals & caches." },
+  { name: "vault", type: "true | { tools?, waitMs?, http?, sign? }", lazy: "yes", purpose: "Uses secrets of the person it works for, without seeing one. The application needs vault too. See Vault." },
   { name: "mesh", type: "true | { peers?, waitMs?, mount?, include?, filter? } | { adapter: MeshAdapter, identity?, delivery?, whenIdle? }", lazy: "no", purpose: "Messaging between agents that already exist as instances. true or options: Glove Mesh hosted by Foundry, the glove_mesh_* tools, to message the other agents in the workspace by instance id; peers(self, peer) narrows who it can reach, waitMs is how long a blocking send waits in the run (default 90 000), mount(ctx) decides per run whether the tools are mounted, and include/filter choose which mounted mesh tools each model request is offered. A value with an adapter is the raw glove-mesh transport. For workers an agent owns, use delegates or durableSubagents. See Multi-agent." },
   { name: "workingEnvironment", type: "defineWorkingEnvironment(...)", lazy: "yes", purpose: "Persistent VFS and named scripts." },
   { name: "repl", type: "defineRepl(...)", lazy: "yes", purpose: "One JavaScript, Python or Lisp REPL, optionally with programmatic tool calling." },
@@ -274,14 +275,14 @@ type FoundryResolver<T, TInput> =
       <ol>
         <li>Loads <code>foundry.application.ts</code>, calls <code>store</code> (or the application&apos;s <code>conversationStore</code>), reads <code>history</code>, and builds the assembly context.</li>
         <li>Resolves <code>model</code>, <code>systemPrompt</code>, <code>displayManager</code>, <code>compactionLimit</code>, <code>compactionInstructions</code> and <code>maxTurns</code> concurrently, then constructs the Glove agent.</li>
-        <li>Resolves <code>tools</code>, <code>hooks</code>, <code>skills</code>, <code>subagents</code>, <code>memory</code>, <code>inboxes</code>, <code>layers</code>, <code>subscribers</code>, <code>calls</code>, <code>playbooks</code>, <code>schedules</code>, <code>terminals</code>, <code>caches</code>, <code>workingEnvironment</code> and <code>repl</code> concurrently.</li>
+        <li>Resolves <code>tools</code>, <code>hooks</code>, <code>skills</code>, <code>subagents</code>, <code>memory</code>, <code>inboxes</code>, <code>layers</code>, <code>subscribers</code>, <code>calls</code>, <code>playbooks</code>, <code>schedules</code>, <code>terminals</code>, <code>caches</code>, <code>vault</code>, <code>workingEnvironment</code> and <code>repl</code> concurrently.</li>
         <li>Reconciles <code>schedules</code> (every run) and <code>playbooks</code> (when the field is defined) onto the instance.</li>
         <li>Folds the built-in <code>glove_foundry_*</code> tools, then outbound-transmission tools of installed apps, then your <code>tools</code>, hooks, skills and subagents, then the <code>glove_mesh_*</code> tools when <code>mesh</code> is set and its <code>mount</code> allows this run, then the tools of its caches and terminals.</li>
         <li>Mounts the working environment and REPL. A REPL with <code>programmaticTools</code> waits until step 12.</li>
         <li>Resolves <code>facts</code>, <code>goals</code>, <code>forms</code> and <code>contextProviders</code> and mounts them.</li>
         <li>Registers <code>calls</code>, folding each as a tool unless <code>exposeToAgent: false</code>.</li>
         <li>Mounts <code>subscribers</code>, then runs each layer&apos;s <code>setup</code>.</li>
-        <li>Mounts the instance&apos;s installations — shared tools and app contributions in installation order, then every installed MCP server through <code>mcpAdapter</code> — followed by memory profiles, inbox items and a <code>mesh</code> transport of your own.</li>
+        <li>Mounts the instance&apos;s installations — shared tools and app contributions in installation order, then every installed MCP server through <code>mcpAdapter</code> — followed by memory profiles and the vault, which checks every call for references to a secret, and last inbox items and a <code>mesh</code> transport of your own.</li>
         <li>Calls <code>configure(agent, ctx)</code>.</li>
         <li>Mounts the programmatic REPL, so it sees every tool mounted so far.</li>
         <li>Calls <code>build(agent, ctx)</code>; its return value (or the same agent) is what runs.</li>

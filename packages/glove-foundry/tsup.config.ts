@@ -32,6 +32,7 @@ export default defineConfig({
     "glove-mesh",
     "glove-python",
     /^glove-terminals/,
+    /^glove-vault/,
     "glove-voice-s2s",
     "glove-working-environment",
     "station-env",

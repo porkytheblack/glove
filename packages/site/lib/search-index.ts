@@ -26,6 +26,7 @@ const synonyms: Record<string, string> = {
   "/foundry/docs/multiplayer": "multiplayer child instance spawnChild access grant read write mine all redact report refused actor ledger audit mesh link policy outside trust",
   "/foundry/docs/approvals": "human in the loop permission approve deny confirm redirect interrupt cancel who wrote sender owner outsider",
   "/foundry/docs/terminals": "generative ui form buttons link whatsapp screen ask later answer database table records invoices cacheTransmission createTerminalHandler playbook without model",
+  "/foundry/docs/vault": "password secret api key credentials passkey login never sees grant release owner requestAuthorization",
   "/foundry/docs/automation": "cron timer setTimeout recurring wake later webhook trigger background spawn",
   "/foundry/docs/persistence": "database postgres sqlite durable restart storage save store",
   "/foundry/docs/durability": "crash recovery idempotent idempotency at least once exactly once journal claim postgres redis mongodb dynamodb kill restart guarantee",
@@ -50,6 +51,7 @@ const synonyms: Record<string, string> = {
   "/docs/memory": "remember recall knowledge graph rag",
   "/docs/terminals": "createTerminalView useTerminal readTerminal headless components renderer generative ui form buttons choice link whatsapp telegram screen page preview template map price comparison ask later",
   "/docs/caches": "database table schema records crud invoices tasks storage sql persist rows",
+  "/docs/vault": "password secret api key credentials passkey encryption hpke 1password sign login never sees",
   "/docs/code-execution": "repl eval javascript python lisp",
 };
 

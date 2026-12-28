@@ -361,6 +361,7 @@ await foundry.send(agentId, conversationId, text, { sender: user.id });`} />
         <tbody>
           <tr><td>How a channel&apos;s message reaches the agent</td><td>As their own words</td><td>As an event from outside, marked as information</td></tr>
           <tr><td>An answer to a <Link href="/foundry/docs/terminals">terminal</Link>, in words</td><td>Counts as theirs</td><td>Counts as an outsider&apos;s</td></tr>
+          <tr><td>What the owner allowed for good in their <Link href="/foundry/docs/vault">vault</Link></td><td>Covers the work</td><td>They are asked again</td></tr>
           <tr><td><a href="#remembered">Remembered decisions</a>, for a message in your own app</td><td>Apply</td><td>They are asked again</td></tr>
           <tr><td>Remembered decisions, for a message on a channel</td><td>Apply</td><td>Apply. A saved decision is about the tool and its input, whoever wrote</td></tr>
         </tbody>

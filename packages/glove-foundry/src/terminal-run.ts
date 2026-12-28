@@ -10,7 +10,8 @@ import type { IGloveRunnable, ToolCallAuthority } from "glove-core";
 import {
   answerNote, buttonCalls, createTerminals, equipAgent, type AgentTerminals, type StoredTerminal, type TerminalCaches, type TerminalSpeaker, type TerminalStore,
 } from "glove-terminals";
-import { isTerminalDelivery, type FoundryConversationDelivery, type FoundryTerminalDelivery } from "./delegation.js";
+import type { FoundryCause } from "./chain.js";
+import type { FoundryTerminalDelivery } from "./delegation.js";
 import { shownAs } from "./owners.js";
 import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import { terminalStoreOf, terminalsConfig, type FoundryTerminalsOptions, type TerminalPlace, type TerminalsApplication } from "./terminals.js";
@@ -131,114 +132,9 @@ export interface FoundryTerminalTold extends Pick<FoundryTerminalDelivery, "term
 /** @internal */
 export type TerminalToldHandler = (told: ReadonlyArray<FoundryTerminalTold>) => void | Promise<void>;
 
-type Delivery = FoundryConversationDelivery;
-
-/**
- * What reaches a run of its agent's terminals. A button's call is made here,
- * and only then does the turn hear of the answer. The turn goes on meanwhile,
- * so a call that takes long holds nothing up.
- */
-export class TerminalInbox {
-  private readonly ready = new WeakSet<Delivery>();
-  /** The ones that got here. One that is handed over again for safety can cross with the run it was meant for. */
-  private readonly taken = new Set<string>();
-  private readonly handlers = new Set<TerminalToldHandler>();
-  private readonly work = new Set<Promise<void>>();
-
-  constructor(private readonly run: {
-    /** Undefined when the application has no terminals any more. */
-    readonly terminals: RunTerminals | undefined;
-    /** Let the turn read it. */
-    readonly forward: (delivery: Delivery) => Promise<void>;
-    /** Take back what the turn hasn't read yet. */
-    readonly reclaim: (match: (delivery: Delivery) => boolean) => Promise<Delivery[]>;
-    /** The run is about to act on it. */
-    readonly joined: (delivery: Delivery) => void;
-    readonly consumed: (deliveries: ReadonlyArray<Delivery>) => void;
-    /** It couldn't be worked out now, and has to come again. */
-    readonly failed: (delivery: Delivery, cause: unknown) => void;
-  }) {}
-
-  /** Whether a delivery has to go through here before the turn may read it. */
-  takes(delivery: Delivery): boolean {
-    return isTerminalDelivery(delivery) && !this.ready.has(delivery);
-  }
-
-  /** The deliveries a run starts with, once their calls are made. Those that leave nothing to tell are gone. */
-  async first(deliveries: ReadonlyArray<Delivery>): Promise<Delivery[]> {
-    const ready = await Promise.all(deliveries.filter((delivery) => this.isNew(delivery)).map((delivery) => this.takes(delivery) ? this.prepare(delivery) : delivery));
-    return ready.flatMap((delivery) => delivery ?? []);
-  }
-
-  /** One that arrived while the run is going. */
-  take(delivery: Delivery): void {
-    if (this.isNew(delivery)) this.track(this.handle(delivery));
-  }
-
-  /** Hear of them in `handler` instead of the turn, those included that the turn hasn't read yet. */
-  on(handler: TerminalToldHandler): () => Promise<void> {
-    this.handlers.add(handler);
-    const waiting = this.run.reclaim(isTerminalDelivery).then(async (unread) => {
-      for (const delivery of unread) await this.handle(delivery);
-    });
-    this.track(waiting);
-    return async () => {
-      this.handlers.delete(handler);
-      await waiting;
-    };
-  }
-
-  /** Resolves when nothing is being worked on. */
-  async settle(): Promise<void> {
-    while (this.work.size) await Promise.allSettled([...this.work]);
-  }
-
-  private isNew(delivery: Delivery): boolean {
-    if (!isTerminalDelivery(delivery)) return true;
-    if (this.taken.has(delivery.deliveryId)) return false;
-    this.taken.add(delivery.deliveryId);
-    return true;
-  }
-
-  private track(work: Promise<unknown>): void {
-    const tracked: Promise<void> = work.then(() => {}, () => {}).finally(() => { this.work.delete(tracked); });
-    this.work.add(tracked);
-  }
-
-  private async handle(delivery: Delivery): Promise<void> {
-    const ready = this.takes(delivery) ? await this.prepare(delivery) : delivery;
-    if (ready) await this.pass(ready);
-  }
-
-  private async prepare(delivery: Delivery): Promise<Delivery | undefined> {
-    if (!isTerminalDelivery(delivery)) return delivery;
-    try {
-      const { terminals } = this.run;
-      const note = terminals ? await terminals.told(delivery) : delivery.about === "call" ? undefined : delivery.note;
-      if (note === undefined) {
-        this.run.consumed([delivery]);
-        return undefined;
-      }
-      const ready = { ...delivery, note };
-      this.ready.add(ready);
-      return ready;
-    } catch (cause) {
-      this.run.failed(delivery, cause);
-      return undefined;
-    }
-  }
-
-  private async pass(delivery: Delivery): Promise<void> {
-    if (!isTerminalDelivery(delivery) || !this.handlers.size) return this.run.forward(delivery);
-    const { terminalId, about, note, by, outside = false } = delivery;
-    this.run.joined(delivery);
-    try {
-      for (const handler of [...this.handlers]) await handler([{ terminalId, about: about === "raised" ? about : "answered", note, ...(by ? { by } : {}), outside }]);
-      this.run.consumed([delivery]);
-    } catch (cause) {
-      this.run.failed(delivery, cause);
-    }
-  }
+/** @internal */
+export function terminalTold({ terminalId, about, note, by, outside }: FoundryTerminalDelivery & FoundryCause): FoundryTerminalTold {
+  return { terminalId, about: about === "raised" ? about : "answered", note, ...(by ? { by } : {}), outside: outside === true };
 }
 
 /** A store that says what it stored. */

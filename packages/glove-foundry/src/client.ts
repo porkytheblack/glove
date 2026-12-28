@@ -59,6 +59,8 @@ import { cachesOver } from "./cache-client.js";
 import { readResponse } from "./client-io.js";
 import { terminalsOver } from "./terminal-client.js";
 import type { FoundryTerminals } from "./terminals.js";
+import type { OwnerAccess } from "glove-vault";
+import { createVaultClient } from "glove-vault/http";
 
 export interface FoundryClientOptions {
   baseUrl?: string;
@@ -204,6 +206,16 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
     const send = (path: string, init?: RequestInit) => this.fetcher(`${this.baseUrl}${path}`, init);
     this.terminals = terminalsOver(send);
     this.caches = cachesOver(send);
+  }
+
+  /**
+   * The vault of one person: what they saved, what their agents ask for, and
+   * their answers. `owner` is who `owner` on the application says an agent
+   * works for. Whoever uses this can act as that person, so the runtime serves
+   * it only when the application has `requestAuthorization`.
+   */
+  vault(owner: string): OwnerAccess {
+    return createVaultClient({ url: `${this.baseUrl}/api/vaults/${encodeURIComponent(owner)}`, fetch: (url, init) => this.fetcher(url, init) });
   }
 
   /** Resolves with `ok: false` when a subsystem is down (the server answers 503). */

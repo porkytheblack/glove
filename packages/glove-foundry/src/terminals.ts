@@ -22,7 +22,8 @@ export interface FoundryApplicationTerminals
   readonly url: (terminal: StoredTerminal) => string;
   /**
    * Keep what somebody typed into a `secret` input, and return a reference to
-   * it, which is all the agent ever has. Without this, a document that asks
+   * it, which is all the agent ever has. `about.saveInVault` puts it into the
+   * vault of whoever the agent works for. Without this, a document that asks
    * for a secret is refused.
    */
   readonly keepSecret?: (value: string, about: FoundryTypedSecret) => Promise<string>;
@@ -31,6 +32,14 @@ export interface FoundryApplicationTerminals
 /** A secret that somebody typed on a terminal: where, and who it was. */
 export interface FoundryTypedSecret extends TypedSecret {
   readonly terminal: FoundryTerminal;
+  readonly saveInVault: (item: FoundryVaultedSecret) => Promise<string>;
+}
+
+/** What a secret is called in the vault, and where the agent can use it: at these sites, and in these tools of yours. */
+export interface FoundryVaultedSecret {
+  readonly title: string;
+  readonly origins?: ReadonlyArray<string>;
+  readonly tools?: ReadonlyArray<string>;
 }
 
 /** An application that has terminals. */

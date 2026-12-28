@@ -2,6 +2,7 @@ import { mkdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { FoundryCoreCommand } from "./core-tools.js";
 import { createExclusiveFile } from "./exclusive-file.js";
+import { isVaultWork, type FoundryVaultCommand } from "./vaults.js";
 
 export const FOUNDRY_CORE_COMMAND_DIRECTORY_ENV =
   "GLOVE_FOUNDRY_CORE_COMMAND_DIRECTORY";
@@ -12,17 +13,20 @@ const CANCELLATION_SUFFIX = ".cancellation.json";
 const RESULT_SUFFIX = ".result.json";
 const COMMAND_ID = /^command_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** Commands that the runtime reads here in full. The event that everybody can see leaves out what they carry. */
+type PrivateCommand = Extract<FoundryCoreCommand, { readonly type: "transmit" }> | FoundryVaultCommand;
+
 export interface FoundryCoreCommandRequest {
   readonly id: string;
   readonly runId: string;
   /**
-   * "transmit" carries its command privately; "agent.message" and "mesh" calls
-   * wait for the parent's answer.
+   * "transmit" and "vault" carry their command privately; "agent.message" and
+   * "mesh" calls wait for the parent's answer.
    */
-  readonly type: "transmit" | "agent.message" | "mesh" | "report" | "records";
+  readonly type: PrivateCommand["type"] | "agent.message" | "mesh" | "report" | "records";
   readonly requestedAt: string;
   readonly expiresAt: string;
-  readonly command?: Extract<FoundryCoreCommand, { readonly type: "transmit" }>;
+  readonly command?: PrivateCommand;
 }
 
 type FoundryCoreCommandResult =
@@ -59,30 +63,41 @@ async function readJson(path: string): Promise<unknown | null> {
   }
 }
 
+/** What each private command carries, besides the ids of who sends it. */
+const CARRIED: { readonly [Type in PrivateCommand["type"]]: (command: Readonly<Record<string, unknown>>) => boolean } = {
+  transmit: (command) => typeof command.routeId === "string" && "payload" in command,
+  vault: (command) => isVaultWork(command.work),
+};
+
 function requestRecord(value: unknown): FoundryCoreCommandRequest | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Partial<FoundryCoreCommandRequest>;
   const valid = typeof item.id === "string" && COMMAND_ID.test(item.id)
     && typeof item.runId === "string"
-    && (item.type === "transmit" || item.type === "agent.message" || item.type === "mesh")
+    && (item.type === "transmit" || item.type === "vault" || item.type === "agent.message" || item.type === "mesh")
     && typeof item.requestedAt === "string"
     && typeof item.expiresAt === "string";
   if (!valid) return null;
   if (item.command !== undefined) {
-    const command = item.command as Partial<Extract<FoundryCoreCommand, { readonly type: "transmit" }>>;
+    const command = item.command as unknown as Readonly<Record<string, unknown>>;
     if (
       !command || typeof command !== "object"
-      || command.type !== "transmit"
+      || (item.type !== "transmit" && item.type !== "vault")
+      || command.type !== item.type
       || command.id !== item.id
       || typeof command.definitionId !== "string"
       || typeof command.agentId !== "string"
       || typeof command.conversationId !== "string"
       || typeof command.workspaceId !== "string"
-      || typeof command.routeId !== "string"
-      || !("payload" in command)
+      || !CARRIED[item.type](command)
     ) return null;
   }
   return item as FoundryCoreCommandRequest;
+}
+
+/** What a run waits for, in the sentences that say it came to nothing. */
+function nameOf(type: FoundryCoreCommandRequest["type"]): string {
+  return type === "mesh" ? "The mesh call" : type === "vault" ? "The call to the vault" : "Foundry transmission call";
 }
 
 function resultRecord(value: unknown): FoundryCoreCommandResult | null {
@@ -120,9 +135,9 @@ export async function createFoundryCoreCommandRequest(
   input: {
     readonly id: string;
     readonly runId: string;
-    readonly type: "transmit" | "agent.message" | "mesh" | "report" | "records";
+    readonly type: FoundryCoreCommandRequest["type"];
     readonly timeoutMs?: number;
-    readonly command?: Extract<FoundryCoreCommand, { readonly type: "transmit" }>;
+    readonly command?: PrivateCommand;
   },
 ): Promise<FoundryCoreCommandRequest> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -134,7 +149,7 @@ export async function createFoundryCoreCommandRequest(
     type: input.type,
     requestedAt: requestedAt.toISOString(),
     expiresAt: new Date(requestedAt.getTime() + timeoutMs).toISOString(),
-    ...(input.command ? { command: jsonValue(input.command) as Extract<FoundryCoreCommand, { readonly type: "transmit" }> } : {}),
+    ...(input.command ? { command: jsonValue(input.command) as PrivateCommand } : {}),
   });
   await createExclusiveFile(
     commandPath(directory, request.id, REQUEST_SUFFIX),
@@ -231,18 +246,41 @@ export async function monitorFoundryCoreCommandRequest(
       await readJson(commandPath(directory, request.id, CANCELLATION_SUFFIX)),
     );
     if (cancellation) {
-      delivery.abort(new Error(
-        cancellation.status === "cancelled"
-          ? "Foundry transmission call was cancelled."
-          : "Foundry transmission call timed out.",
-      ));
+      delivery.abort(new Error(`${nameOf(request.type)} ${cancellation.status === "cancelled" ? "was cancelled" : "timed out"}.`));
       return;
     }
     if (Date.parse(request.expiresAt) <= Date.now()) {
-      delivery.abort(new Error("Foundry transmission call timed out."));
+      delivery.abort(new Error(`${nameOf(request.type)} timed out.`));
       return;
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 50));
+  }
+}
+
+/**
+ * Do what a run waits for, once. `work` is told to stop when the run no longer
+ * waits, and what it returns or throws is what the run gets.
+ */
+export async function answerFoundryCoreCommandRequest(
+  directory: string,
+  request: FoundryCoreCommandRequest,
+  runId: string,
+  work: (signal: AbortSignal) => Promise<unknown>,
+): Promise<void> {
+  if (!await claimFoundryCoreCommandRequest(directory, request.id)) return;
+  const delivery = new AbortController();
+  const monitoring = new AbortController();
+  const monitor = monitorFoundryCoreCommandRequest(directory, request, delivery, monitoring.signal);
+  try {
+    if (request.runId !== runId) throw new Error(`${nameOf(request.type)} does not belong to this run.`);
+    if (Date.parse(request.expiresAt) <= Date.now()) throw new Error(`${nameOf(request.type)} expired before delivery.`);
+    await settleFoundryCoreCommandRequest(directory, request.id, { status: "success", output: await work(delivery.signal) });
+  } catch (cause) {
+    await settleFoundryCoreCommandRequest(directory, request.id, { status: "error", error: cause instanceof Error ? cause.message : String(cause) });
+    throw cause;
+  } finally {
+    monitoring.abort();
+    await monitor;
   }
 }
 
@@ -264,11 +302,11 @@ export async function waitForFoundryCoreCommandResult(
     }
     if (signal.aborted) {
       await cancelFoundryCoreCommandRequest(directory, request.id, "cancelled");
-      throw new Error(request.type === "mesh" ? "The mesh call was cancelled." : "Foundry transmission call was cancelled.");
+      throw new Error(`${nameOf(request.type)} was cancelled.`);
     }
     if (Date.parse(request.expiresAt) <= Date.now()) {
       await cancelFoundryCoreCommandRequest(directory, request.id, "expired");
-      throw new Error(request.type === "mesh" ? "The mesh call timed out." : "Foundry transmission call timed out.");
+      throw new Error(`${nameOf(request.type)} timed out.`);
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 50));
   }

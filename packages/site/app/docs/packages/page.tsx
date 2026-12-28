@@ -152,13 +152,13 @@ export default function PackagesPage() {
             <td>More than one agent, or agents that run on a schedule.</td>
           </tr>
           <tr>
-            <td>Screens</td>
+            <td>Screens &amp; secrets</td>
             <td>
-              <code>glove-terminals</code>
+              <code>glove-terminals</code>, <code>glove-vault</code>
             </td>
             <td>
-              People should tap an answer instead of typing it, now or hours
-              later.
+              People should tap an answer instead of typing it, or the agent
+              needs a password it shouldn&apos;t see.
             </td>
           </tr>
           <tr>
@@ -1220,7 +1220,7 @@ session.registerAll(classifierFns(model));`}
       </Pkg>
 
       {/* ============================================================ */}
-      <h2 id="screens">Screens</h2>
+      <h2 id="screens-and-secrets">Screens &amp; secrets</h2>
 
       <Pkg name="glove-terminals" tag="screens people answer">
         <p>
@@ -1252,6 +1252,35 @@ const handle = createTerminalHandler({ terminals, access: async ({ request }) =>
         />
         <p>
           → <a href="/docs/terminals">Terminals guide</a>
+        </p>
+      </Pkg>
+
+      <Pkg name="glove-vault" tag="secrets it can't see">
+        <p>
+          The agent uses a person&apos;s password, API key or signing key by
+          reference. A separate process puts in the real value at the last step,
+          after the person said yes, and only for the site or tool the item was
+          saved for.
+        </p>
+        <CodeBlock
+          filename="terminal"
+          language="bash"
+          code={`pnpm add glove-vault`}
+        />
+        <CodeBlock
+          filename="agent.ts"
+          language="typescript"
+          code={`import { createVault, mountVault } from "glove-vault";
+import { startExecutor } from "glove-vault/executor";
+import { FileVaultStore } from "glove-vault/file";
+
+const executor = await startExecutor({ folder: "./private/executor", keyService: true });
+const vault = createVault({ owner: "me", store: new FileVaultStore("./private/vault"), executor });
+
+mountVault(glove, { access: vault, agent: { id: "helper", name: "Helper" }, ownerStarted: true });`}
+        />
+        <p>
+          → <a href="/docs/vault">Vault guide</a>
         </p>
       </Pkg>
 

@@ -6,7 +6,7 @@
 
 ## Display stack, or terminals and caches
 
-Terminals (`glove-terminals`) and caches (`glove-caches`) are the successors to the display manager. For a new screen, take them unless the left column says otherwise. See [terminals-and-caches.md](terminals-and-caches.md).
+Terminals (`glove-terminals`) and caches (`glove-caches`) are the successors to the display manager. For a new screen, take them unless the left column says otherwise. See [terminals-caches-vault.md](terminals-caches-vault.md).
 
 | Take the display stack when | Take a terminal when |
 | --- | --- |

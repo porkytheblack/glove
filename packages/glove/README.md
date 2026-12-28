@@ -171,7 +171,7 @@ The core defines four pluggable adapter interfaces:
 - **Tool call guards** — `glove.addToolCallGuard(guard)` is asked before every tool call, whichever tool it is for, and can refuse it with a message for the model. It comes after access and before permission. A guard that throws refuses. See [tool call guards](https://glove.dterminal.net/docs/core#tool-call-guards).
 - **Calls the host makes** — `glove.runToolCall({ name, input }, { approved, authority, retries, signal })` runs one of the agent's tools for a button or a job of yours, through every check a call of the model's goes through. The result comes back to you and isn't saved in the conversation. See [host tool calls](https://glove.dterminal.net/docs/core#host-tool-calls).
 
-`glove-terminals` is built on these three. The builder has the first two as well. On a built agent the types make all three optional, because a wrapper around an agent may not pass them on: `agent.runToolCall?.(…)`.
+`glove-terminals` and `glove-vault` are built on these three. The builder has the first two as well. On a built agent the types make all three optional, because a wrapper around an agent may not pass them on: `agent.runToolCall?.(…)`.
 
 ## Documentation
 

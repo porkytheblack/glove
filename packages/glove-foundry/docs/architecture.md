@@ -257,7 +257,7 @@ split between the agent process (a fresh process per run) and the controller
 Both new core commands follow the existing pattern (request file, emitted
 command event, settled result), so they work with every execution backend.
 
-## Terminals and caches: what lives where
+## Terminals, caches and the vault: what lives where
 
 A person answers long after the run that asked has ended, so what they do comes
 to the controller. What an agent does with its own tools needs a run.
@@ -269,9 +269,10 @@ to the controller. What an agent does with its own tools needs a run.
 | An answer, a file, a secret somebody typed | Controller | Stored with a compare-and-set, then delivered to the conversation through the event journal |
 | The call of a button | Agent process | The run that takes the delivery makes it, as the agent would |
 | Writes of a playbook | Controller | Before the agent starts, under a key made from the event |
+| A use of a secret | Executor, asked by the controller | A run sends the request through a private file. The controller adds whose vault, which agent and which task |
 | What led to a piece of work | Both | A chain in the request. The run reports it when something it is told becomes part of it |
 
-See [Terminals and caches](./terminals.md).
+See [Terminals and caches](./terminals.md) and [The vault](./vault.md).
 
 ## Observability
 
@@ -290,6 +291,10 @@ Foundry stores only account metadata and opaque access references. It does not:
 - expose credential material to prompts or the inspector.
 
 Applications define account-session and provider adapters. Playbooks and instance installation data select account references.
+
+A [vault](./vault.md) keeps to the same rule. What it stores is sealed for keys
+that Foundry never holds, and only its executor, a process of its own, has a
+value while it is used.
 
 The HTTP control plane follows the same rule. A non-loopback listener is rejected
 unless the application supplies a `requestAuthorization` adapter. The server passes

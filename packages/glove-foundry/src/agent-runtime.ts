@@ -18,9 +18,12 @@ import type {
 import { Glove, MemoryStore, isTurnSuspended, replyText, toolResultAnswers, type ToolCallAuthority } from "glove-core";
 import { cacheTools, describeCaches, type CacheOperation } from "glove-caches";
 import { assertHasCaches, openRunCaches } from "./caches.js";
-import { FOUNDRY_RUN_CAUSE_EVENT, causeOfRun, chainLink, joinCauses, sameCause, type FoundryCause } from "./chain.js";
-import { mountRunTerminals, TerminalInbox, type RunTerminals, type TerminalToldHandler } from "./terminal-run.js";
+import { FOUNDRY_RUN_CAUSE_EVENT, beganOutside, causeOfRun, chainLink, joinCauses, sameCause, type FoundryCause } from "./chain.js";
+import { DeliveryInbox } from "./delivery-inbox.js";
+import { mountRunTerminals, terminalTold, type RunTerminals, type TerminalToldHandler } from "./terminal-run.js";
 import { assertHasTerminals, terminalsOptions, type FoundryTerminalsOptions } from "./terminals.js";
+import { mountRunVault, vaultTold, type RunVault, type VaultToldHandler } from "./vault-run.js";
+import { assertHasVault, assertKnownVaultTools, vaultOptions, type FoundryVaultCommand, type FoundryVaultOptions, type VaultAnswer, type VaultWork } from "./vaults.js";
 import {
   actorFor,
   appsByTool,
@@ -176,7 +179,7 @@ import {
   formatRunEvents,
   isDelegationUpdate,
   isOpenDelegation,
-  isTerminalDelivery,
+  isNewsDelivery,
   normalizeDelegates,
   openRunMailbox,
   renderOpenDelegations,
@@ -616,6 +619,8 @@ async function executeDefinition(
       ? { kind: "report", id: reports.map((item) => item.id).join(","), from: [...new Set(reports.map((item) => item.payload.from))].join(","), outside: true }
       : authorityOf(assemblyContext, restricted);
     const authority = (): ToolCallAuthority => outsider() ? { ...startedFor, outside: true } : startedFor;
+    /** Nobody but whoever the agent works for has had a part in this run. What they allowed for good covers nothing else. */
+    const ownersWork = (): boolean => !restricted && authority().outside !== true && !beganOutside(runCause.chain);
     // A child's grants and the mesh link's policy each limit the run; the narrower wins.
     const accessSets = [
       ...(childGrant ? [childGrant.access] : []),
@@ -707,6 +712,18 @@ async function executeDefinition(
           return waitForFoundryCoreCommandResult(commandDirectory, pending, controls.signal, { cleanup: true });
         })
       : new MemoryRecordOwnerStore();
+    /** What the run needs of a vault. The event everybody can see says only that it asks. */
+    const askVault = async (work: VaultWork, { timeoutMs, signal }: { readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<VaultAnswer> => {
+      if (!commandDirectory) throw new Error("Foundry can't reach a vault from this run without its parent runtime.");
+      const { agentId, conversationId, workspaceId } = request;
+      const command: FoundryVaultCommand = { type: "vault", id: foundryId("command"), definitionId: id, agentId, conversationId, workspaceId, work };
+      const pending = await createFoundryCoreCommandRequest(commandDirectory, { id: command.id, runId, type: "vault", timeoutMs, command });
+      const announced = { ...command, work: { operation: work.operation } };
+      controls.commands.push(announced);
+      controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: announced });
+      const stop = signal ? AbortSignal.any([controls.signal, signal]) : controls.signal;
+      return await waitForFoundryCoreCommandResult(commandDirectory, pending, stop, { cleanup: true }) as VaultAnswer;
+    };
     const builder = new Glove({
       ...(gloveStore ? { store: gloveStore } : {}),
       ...(toolCallIds ? { toolCallIds } : {}),
@@ -737,7 +754,7 @@ async function executeDefinition(
     const assembly = assemblyRecorder(base);
     assembly.mark("glove", "Glove built-ins");
 
-    const [tools, hooks, skills, subagents, delegates, memory, inboxItems, layers, subscribers, calls, playbooks, schedules, mesh, workingEnvironment, repl, terminals, hasCaches] =
+    const [tools, hooks, skills, subagents, delegates, memory, inboxItems, layers, subscribers, calls, playbooks, schedules, mesh, workingEnvironment, repl, terminals, hasCaches, vault] =
       await Promise.all([
         resolveOptional<ReadonlyArray<GloveFoldArgs<any>>>("tools", definition.tools, []),
         resolveOptional<ReadonlyArray<FoundryHookDefinition>>("hooks", definition.hooks, []),
@@ -764,6 +781,7 @@ async function executeDefinition(
         resolveOptional<FoundryReplDefinition | undefined>("repl", definition.repl, undefined),
         resolveOptional<boolean | FoundryTerminalsOptions | undefined>("terminals", definition.terminals, undefined),
         resolveOptional<boolean | undefined>("caches", definition.caches, undefined),
+        resolveOptional<boolean | FoundryVaultOptions | undefined>("vault", definition.vault, undefined),
       ]);
     const playbookNames = new Set<string>();
     const desiredPlaybooks = definition.playbooks === undefined
@@ -935,7 +953,7 @@ async function executeDefinition(
     const forwardDeliveries = async (deliveries: ReadonlyArray<FoundryConversationDelivery>): Promise<void> => {
       if (!eventRecipient) { bufferedDeliveries.push(...deliveries); return; }
       for (const delivery of deliveries) {
-        if (terminalInbox.takes(delivery)) { terminalInbox.take(delivery); continue; }
+        if (newsInbox.takes(delivery)) { newsInbox.take(delivery); continue; }
         // A decision reaching a turn that moved on: the tool may be called again,
         // with that exact input, and the person's answer stands.
         const decision = approvalDecisionOf(delivery);
@@ -987,7 +1005,7 @@ async function executeDefinition(
               // Handler calls still running may yet acknowledge what they hold,
               // and a button's call that has begun is seen through.
               await settleEventCalls();
-              await terminalInbox.settle();
+              await newsInbox.settle();
               // An event that arrived mid-run goes back to the runtime; one that
               // started the run is already in the next run's events.
               const back = [...heldEvents].filter(([, held]) => !held.initial);
@@ -1187,8 +1205,14 @@ async function executeDefinition(
       mountedBuiltins.push(...base.tools.flatMap(({ name }) => name.startsWith("glove_terminal_") ? [name] : []));
       assembly.mark("terminals", "Terminals");
     }
-    const terminalInbox = new TerminalInbox({
-      terminals: runTerminals,
+    let runVault: RunVault | undefined;
+    const newsInbox = new DeliveryInbox({
+      tell: async (news, signal) => {
+        if (news.kind === "vault") return runVault ? runVault.told(news, signal) : news.note;
+        // The application may have no terminals any more.
+        return runTerminals ? runTerminals.told(news) : news.about === "call" ? undefined : news.note;
+      },
+      signal: abortController.signal,
       forward: (delivery) => forwardDeliveries([delivery]),
       reclaim: reclaimDeliveries,
       joined,
@@ -1199,12 +1223,6 @@ async function executeDefinition(
         controls.emit({ type: "foundry.event.prepare.failed", data: { id: event.id, message: cause instanceof Error ? cause.message : String(cause) } });
       },
     });
-    if (builtinsPolicy !== undefined) {
-      controls.emit({
-        type: FOUNDRY_BUILTINS_MOUNTED_EVENT,
-        data: { tools: mountedBuiltins, transmissionTools: applicationTransmissionTools.map((tool) => tool.name) },
-      });
-    }
     if (hostedMesh || assemblyContext.threads.length > 0 || ownThread) {
       base.addContextProvider(() => [
         ownThread ? renderOwnThread(ownThread) : null,
@@ -1290,7 +1308,12 @@ async function executeDefinition(
         return stop;
       },
       onTerminal: (handler: TerminalToldHandler) => {
-        const stop = terminalInbox.on(handler);
+        const stop = newsInbox.on("terminal", (news) => handler([terminalTold(news)]));
+        cleanups.push(stop);
+        return stop;
+      },
+      onVault: (handler: VaultToldHandler) => {
+        const stop = newsInbox.on("vault", (news) => handler([vaultTold(news)]));
         cleanups.push(stop);
         return stop;
       },
@@ -1442,6 +1465,31 @@ async function executeDefinition(
       }),
     );
     assembly.mark("memory", "Memory");
+    // After every tool that may take a secret, those of apps and MCP servers included.
+    const ownVault = vaultOptions(vault);
+    if (ownVault) {
+      assertHasVault(application, id);
+      // Only what a resolver picks can be a tool the executor doesn't know.
+      if (typeof definition.vault === "function") assertKnownVaultTools(application, ownVault.tools, id);
+      const mounted = runVault = mountRunVault(base, {
+        agentId: request.agentId,
+        options: ownVault,
+        ask: askVault,
+        withhold: isWithheld,
+        ownerStarted: ownersWork,
+        within: (waitMs) => waitWithin(waitMs, waitDeadline),
+        emit: controls.emit,
+      });
+      cleanups.push(() => mounted.remove());
+      mountedBuiltins.push(...mounted.tools.filter(isFoundryBuiltin));
+      assembly.mark("vault", "Vault");
+    }
+    if (builtinsPolicy !== undefined) {
+      controls.emit({
+        type: FOUNDRY_BUILTINS_MOUNTED_EVENT,
+        data: { tools: mountedBuiltins, transmissionTools: applicationTransmissionTools.map((tool) => tool.name) },
+      });
+    }
     if (definition.inboxes) {
       await hydrateInbox(base.store, inboxItems, controls.emit);
     }
@@ -1526,14 +1574,15 @@ async function executeDefinition(
         repl: Boolean(workbench.repl),
         terminals: Boolean(ownTerminals),
         caches: Boolean(caches),
+        vault: Boolean(ownVault),
         events: { initial: initialDeliveries.length, buffered: bufferedDeliveries.length },
       },
     });
     // The calls of buttons that people pressed are made before the turn that
     // hears of the answers, and nothing is left to tell of some of them.
-    const opening = await terminalInbox.first(initialDeliveries);
-    await forwardDeliveries(await terminalInbox.first(bufferedDeliveries.splice(0)));
-    const openingInput = opening.some(isTerminalDelivery) ? renderDeliveries(opening) : assemblyContext.messageInput;
+    const opening = await newsInbox.first(initialDeliveries);
+    await forwardDeliveries(await newsInbox.first(bufferedDeliveries.splice(0)));
+    const openingInput = opening.some(isNewsDelivery) ? renderDeliveries(opening) : assemblyContext.messageInput;
     const openingMessage = openingInput === assemblyContext.messageInput ? message : toGloveMessage(openingInput);
     const runtimeContext = {
       ...callContext, glove,
@@ -1678,7 +1727,7 @@ export function compileAgentDefinition(
     context: z.record(z.string(), z.unknown()).optional(),
     chain: z.array(z.string()).optional(),
     source: z.object({
-      kind: z.enum(["direct", "transmission", "activation", "spawn", "background", "delegation", "agent-message", "mesh", "terminal"]),
+      kind: z.enum(["direct", "transmission", "activation", "spawn", "background", "delegation", "agent-message", "mesh", "terminal", "vault"]),
       id: z.string().optional(),
       provider: z.string().optional(),
       eventId: z.string().optional(),

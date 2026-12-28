@@ -1,0 +1,22 @@
+{
+  "note" : "Made by hpke-ours.ts and hpke-cryptokit.swift. The keys are for this test only.",
+  "sealedByCryptoKit" : {
+    "ct" : "cd3e40h3_1j7tG376VfvyZLhbcEnNcUHadnNNPrpcimSSlmrdcXtFWo_cr3sGAnbYUMM1GoDqw",
+    "enc" : "BDzIfIDHJBaSsdfk4Cv0nRRY3Iblkoq9eSX21mbR1FcI2dBIwilvxE9WD0YmaL2wwPhm1raZa2069G280Y5G2_k",
+    "info" : "vault.key.v1:key_phone_1:1",
+    "plaintext" : "made-up secret, sealed by CryptoKit ✓",
+    "recipientPrivate" : "gn8AwyC__7POiw5LRhF6Rw-C3BojBT4SujQVIvjNy8c",
+    "recipientPublic" : "BN5iBf_53MBWR-q4WmGrBJol4IMeouaM8tLaPomOOuh2Tsne1n3yw2kCwgshf75fXb5yeId0rN0_C8--k-NUGQs"
+  },
+  "sealedByGloveVault" : {
+    "ct" : "zKA4KlqPaDE-5ufK82rgaZ3hjxPQ7Xcgya5Z6ySr25b2zCie0KCzk8ggV3Ohg5mVkD1nsieCHrXO",
+    "enc" : "BGy0-rr_c-QSUxvy7zoIQAsdTkUnq-vQkvBeirtfZbLBSnbUB9rmBpPLiTVeQiNrtNQsrL7i6zf4rm3MTbek1_8",
+    "ephemeralPrivate" : "ukss5zMFT3leULgDtHyB-m7z1m5JHx2jpW5nMpvwg9M",
+    "ephemeralPublic" : "BGy0-rr_c-QSUxvy7zoIQAsdTkUnq-vQkvBeirtfZbLBSnbUB9rmBpPLiTVeQiNrtNQsrL7i6zf4rm3MTbek1_8",
+    "info" : "vault.release.v1:rel_51KD:vlt_8Q2F:password:nHQ7dGVzdC1kaWdlc3Q",
+    "openedByCryptoKitAs" : "made-up secret, sealed by glove-vault ✓",
+    "plaintext" : "made-up secret, sealed by glove-vault ✓",
+    "recipientPrivate" : "8qLAu0ushMbe9Ng7LZySU_NhqEwQsc9h5GSdCCgcT_8",
+    "recipientPublic" : "BM1HJKUu-IAFzaDda59X9e-XXyCIodyDr37RbyPnO_bn_DCmaVDyX8d5y8_U88UonRyEQHeB5DdJcvlCABHqfxk"
+  }
+}

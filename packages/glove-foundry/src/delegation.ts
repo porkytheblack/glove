@@ -141,12 +141,33 @@ export interface FoundryTerminalDelivery {
   readonly by?: { readonly id?: string; readonly name?: string };
 }
 
+/**
+ * Something the agent was told to wait for by its vault is over: a call that a
+ * person had to allow, or a save they were asked for. What a call returned
+ * isn't in here, because deliveries are kept. The run that hears of it asks
+ * for that.
+ */
+export interface FoundryVaultDelivery {
+  readonly kind: "vault";
+  readonly deliveryId: string;
+  readonly about: "call" | "save";
+  /** The uid of the call, or the id of the item that was asked for. */
+  readonly id: string;
+  /** The tool that was called. */
+  readonly tool?: string;
+  /** What the agent is told when there is no more to find out. */
+  readonly note: string;
+}
+
+/** Something that went on without a run. The run it reaches finds out what there is to tell of it. */
+export type FoundryNewsDelivery = FoundryTerminalDelivery | FoundryVaultDelivery;
+
 export type FoundryConversationDelivery = (
   | FoundryDelegationUpdate
   | FoundryDelegationReply
   | FoundryTransmissionDelivery
   | { readonly kind: "agent-message"; readonly pendingId: string; readonly message: string }
-  | FoundryTerminalDelivery
+  | FoundryNewsDelivery
   | FoundryMeshDelivery) & FoundryCause & {
     readonly deliveryId?: string;
     readonly request?: import("./primitives.js").FoundryRequest;
@@ -168,6 +189,10 @@ export interface FoundryMeshDelivery {
 
 export function isTerminalDelivery(delivery: FoundryConversationDelivery): delivery is FoundryConversationDelivery & FoundryTerminalDelivery {
   return delivery.kind === "terminal";
+}
+
+export function isNewsDelivery(delivery: FoundryConversationDelivery): delivery is FoundryConversationDelivery & FoundryNewsDelivery {
+  return delivery.kind === "terminal" || delivery.kind === "vault";
 }
 
 export function isMeshDelivery(delivery: FoundryConversationDelivery): delivery is FoundryConversationDelivery & FoundryMeshDelivery {
@@ -293,7 +318,7 @@ function arrivalOf(delivery: FoundryConversationDelivery): string | undefined {
 export function renderDelivery(delivery: FoundryConversationDelivery): string {
   if (delivery.kind === "transmission" || delivery.kind === "agent-message") return delivery.message;
   if (delivery.kind === "mesh") return renderMeshMessage(delivery.message, delivery.side, delivery.peer);
-  if (delivery.kind === "terminal") return delivery.note;
+  if (isNewsDelivery(delivery)) return delivery.note;
   if (delivery.kind === "reply") {
     return [
       `<delegation-reply id="${escapeAttribute(delivery.delegationId)}" from="${escapeAttribute(delivery.from)}">`,
@@ -558,6 +583,9 @@ const DELIVERY_SCHEMA = z.intersection(z.object({ chain: z.array(z.string()).opt
   z.object({
     kind: z.literal("terminal"), deliveryId: z.string(), terminalId: z.string(), about: z.enum(["answered", "raised", "call"]), note: z.string(),
     by: z.object({ id: z.string().optional(), name: z.string().optional() }).optional(),
+  }),
+  z.object({
+    kind: z.literal("vault"), deliveryId: z.string(), about: z.enum(["call", "save"]), id: z.string(), tool: z.string().optional(), note: z.string(),
   }),
   z.object({
     kind: z.literal("mesh"),
@@ -933,14 +961,14 @@ export function deliveryEvent(delivery: FoundryConversationDelivery): AgentEvent
   if (delivery.durable) {
     return {
       ...delivery.durable.event,
-      // The run that takes an answer brings its note up to date: it may have made the button's call since.
-      ...(delivery.kind === "terminal" ? { content: delivery.note } : {}),
+      // The run that takes one brings its note up to date: it may have made a button's call since.
+      ...(isNewsDelivery(delivery) ? { content: delivery.note } : {}),
       metadata: { ...delivery.durable.event.metadata, [DELIVERY_KEY]: delivery },
     };
   }
   if (delivery.kind === "agent-message") return { id: `agent-message:${delivery.pendingId}`, source: "foundry:agent", kind: "agent-message", content: delivery.message, metadata: { [DELIVERY_KEY]: delivery } };
-  if (delivery.kind === "terminal") {
-    return { id: delivery.deliveryId, source: "foundry:terminal", kind: `terminal.${delivery.about}`, content: delivery.note, metadata: { [DELIVERY_KEY]: delivery } };
+  if (isNewsDelivery(delivery)) {
+    return { id: delivery.deliveryId, source: `foundry:${delivery.kind}`, kind: `${delivery.kind}.${delivery.about}`, content: delivery.note, metadata: { [DELIVERY_KEY]: delivery } };
   }
   if (delivery.kind === "mesh") {
     return {

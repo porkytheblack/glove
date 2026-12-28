@@ -8,6 +8,7 @@ import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import type { AccountDirectory, EventStore, TopologyStore } from "./services.js";
 import type { FoundryInstanceProvisioner } from "./subscription.js";
 import { assertApplicationTerminals } from "./terminals.js";
+import { assertApplicationVault } from "./vaults.js";
 
 export const FOUNDRY_APPLICATION_BRAND = Symbol.for(
   "glove-foundry-application",
@@ -115,9 +116,9 @@ export interface FoundryApplicationOptions {
   readonly mesh?: import("./mesh.js").FoundryApplicationMesh;
   /**
    * Who an agent works for, in your app's own ids. That person's answer on a
-   * terminal is their word and anybody else's is information, and what an
-   * agent of somebody else asks for comes from outside. The agent's workspace
-   * id when left out.
+   * terminal is their word and anybody else's is information, their vault is
+   * the one the agent uses, and what an agent of somebody else asks for comes
+   * from outside. The agent's workspace id when left out.
    */
   readonly owner?: (agent: AgentInstance) => string;
   /**
@@ -131,7 +132,7 @@ export interface FoundryApplicationOptions {
    * writer put there.
    */
   readonly sender?: (arrival: import("./owners.js").FoundryArrival) => string | undefined | Promise<string | undefined>;
-  /** Who people are told is asking on a terminal. The agent's name when left out. */
+  /** Who people are told is asking, on a terminal or before a secret is used. The agent's name when left out. */
   readonly shownAs?: (agent: AgentInstance) => { readonly name?: string; readonly works_for?: string };
   /**
    * Terminals: screens an agent describes and people answer from a link. An
@@ -145,6 +146,14 @@ export interface FoundryApplicationOptions {
    * definition says `caches: true`. `FileCacheStore` keeps them in files.
    */
   readonly caches?: import("glove-caches").CacheStore;
+  /**
+   * Vaults: secrets that people save, and that their agents use without ever
+   * seeing one. An agent has one when its definition says `vault: true`: the
+   * vault of the person it works for, which `owner` says. Sealed secrets are
+   * kept in `store`. Only the executor, a process that the runtime starts,
+   * ever holds a real value.
+   */
+  readonly vault?: import("./vaults.js").FoundryApplicationVault;
   readonly services?: Layer.Layer<
     AccountDirectory | TopologyStore | EventStore,
     unknown
@@ -191,6 +200,7 @@ export function defineApplication(
   assertUnique("binding", bindings);
   assertApplicationTerminals(options);
   assertApplicationCaches(options);
+  assertApplicationVault(options);
   return Object.freeze({
     ...options,
     accounts,

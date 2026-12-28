@@ -54,6 +54,8 @@ export interface KuiperBrowserOptions {
    * to block one. See `CdpBrowserOptions.guard` for what it covers.
    */
   guard?: (request: KuiperBrowserRequest) => boolean | Promise<boolean>;
+  /** A CSS selector. While something on the page matches it, the model gets nothing from that page. See `CdpBrowserOptions.hideWhile`. */
+  hideWhile?: string;
   /** Adds `browser.handOff`: the host delivers the live view to the person. */
   onHandOff?: (handOff: KuiperHandOff) => void | Promise<void>;
   /** Called when the scope makes a session, with the SDK's session: save its `id` and `profileId`. */
@@ -142,6 +144,7 @@ export function kuiperBrowser(options: KuiperBrowserOptions): BrowserAdapter {
     ...(options.sessionIds ? { sessionIds: options.sessionIds } : {}),
     ...(options.maxSessions !== undefined ? { maxSessions: options.maxSessions } : {}),
     ...(options.guard ? { guard: options.guard } : {}),
+    ...(options.hideWhile !== undefined ? { hideWhile: options.hideWhile } : {}),
     ...(options.allowEvaluate ? { allowEvaluate: true } : {}),
     ...(options.maxResultChars !== undefined ? { maxResultChars: options.maxResultChars } : {}),
     ...(options.actionTimeoutMs !== undefined ? { actionTimeoutMs: options.actionTimeoutMs } : {}),

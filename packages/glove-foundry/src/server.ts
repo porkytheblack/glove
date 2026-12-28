@@ -15,6 +15,7 @@ import { serveCaches } from "./cache-api.js";
 import { isLoopbackHost } from "./loopback.js";
 import { isFromAnotherSite, isMeantFor } from "./other-sites.js";
 import { serveTerminals } from "./terminal-api.js";
+import { serveVaults } from "./vault-api.js";
 import {
   AgentId,
   AgentBinding,
@@ -697,6 +698,8 @@ export class FoundryServer {
             approvals: { list: true, resolve: true, default: "deny" },
             terminals: this.runtime.application.terminals !== undefined,
             caches: this.runtime.application.caches !== undefined,
+            // Served to nobody unless the application says who may ask.
+            vault: this.runtime.application.vault !== undefined && this.runtime.application.requestAuthorization !== undefined,
           },
           runtime: await this.runtime.health(),
         });
@@ -1254,6 +1257,7 @@ export class FoundryServer {
       const call: ApiCall = { request, response, url, method, streams: this.eventStreams };
       if (await serveTerminals(() => this.runtime.terminals, call, this.options.messageBodyBytes)) return;
       if (await serveCaches(() => this.runtime.caches, call)) return;
+      if (await serveVaults((owner) => this.runtime.vault(owner), this.runtime.application.requestAuthorization !== undefined, call)) return;
       // Mesh threads: list and read them, and what the application does in them
       // from outside a run (a person's message, a take-over, a held message).
       if (url.pathname === "/api/threads" && method === "GET") {

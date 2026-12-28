@@ -8,6 +8,7 @@ import { defineAgentApplication } from "../../src/capabilities.js";
 import { defineConnection } from "../../src/connection.js";
 import { FileFoundryDataAdapter } from "../../src/file-data.js";
 import { defineTransmission, defineTransmissionEvent } from "../../src/integration.js";
+import type { FoundryApplicationTerminals } from "../../src/terminals.js";
 
 // A small shop: its application, and what comes in, which is payments and
 // messages. The runtime, the daemon and every run each make the application
@@ -16,13 +17,17 @@ import { defineTransmission, defineTransmissionEvent } from "../../src/integrati
 /** Whose number it is. The shop keeps nobody's but these. */
 export const numbers = { "+351 910 000 001": "acme", "+351 910 000 002": "usr_omar" } as const;
 
+export const shopTerminals = (directory: string): FoundryApplicationTerminals => ({
+  url: ({ token }) => `https://go.example.com/t/${token}`, files: new FileTerminalFiles({ directory: join(directory, "files") }),
+});
+
 export const shopApplication = (directory: string, more: Partial<FoundryApplicationOptions> = {}) => defineApplication({
   name: "Shop",
   data: new FileFoundryDataAdapter({ file: join(directory, "foundry.json") }),
   // Everybody in a workspace works for the same person, unless their context says for whom.
   owner: ({ context, workspaceId }) => typeof context.owner === "string" ? context.owner : workspaceId,
   sender: ({ event }) => numbers[(event as { readonly from?: keyof typeof numbers }).from!],
-  terminals: { url: ({ token }) => `https://go.example.com/t/${token}`, files: new FileTerminalFiles({ directory: join(directory, "files") }) },
+  terminals: shopTerminals(directory),
   caches: new FileCacheStore({ directory: join(directory, "caches") }),
   approvals: { waitMs: 300 },
   ...more,

@@ -116,7 +116,7 @@ said. A run with that mark:
 terminal for somebody. It can't take the mark back.
 
 `owner` and `sender` on the application say whom an agent works for and who
-wrote what came in by a route. Terminals and approvals use the same
+wrote what came in by a route. Terminals, vaults and approvals use the same
 answer. See [who wrote](https://glove.dterminal.net/foundry/docs/approvals#who-wrote).
 
 ## Nothing sets itself off again

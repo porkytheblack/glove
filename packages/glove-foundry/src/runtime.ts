@@ -96,6 +96,9 @@ import { TerminalHost } from "./terminal-host.js";
 import { FOUNDRY_TERMINAL_CHANGED_EVENT, type FoundryTerminalChanged } from "./terminal-run.js";
 import type { FoundryTerminals } from "./terminals.js";
 import { assertHasTerminals } from "./terminals.js";
+import type { OwnerAccess, VaultTool } from "glove-vault";
+import { VaultHost } from "./vault-host.js";
+import { assertHasVault, vaultOptions, vaultToolBehind, vaultToolsOf, type FoundryVaultCommand, type VaultAnswer } from "./vaults.js";
 import { reconstructPlaybook, type AgentPlaybook } from "./playbook.js";
 import {
   definePlaybookSubscription,
@@ -138,6 +141,7 @@ import {
   drainMailbox,
   isDelegationId,
   isOpenDelegation,
+  isNewsDelivery,
   isTerminalDelivery,
   renderDelegatedTask,
   renderDeliveries,
@@ -175,9 +179,9 @@ import {
 } from "./mesh.js";
 import {
   FOUNDRY_CORE_COMMAND_DIRECTORY_ENV,
+  answerFoundryCoreCommandRequest,
   claimFoundryCoreCommandRequest,
   getFoundryCoreCommandRequest,
-  monitorFoundryCoreCommandRequest,
   settleFoundryCoreCommandRequest,
 } from "./core-command-result.js";
 import {
@@ -330,7 +334,7 @@ class MeshRefusal extends Error {
 
 /** Commit retries for a thread's outbox, before the next start takes over. */
 const MESH_COMMIT_RETRY_MS = [1_000, 5_000, 30_000, 120_000, 600_000] as const;
-/** How many runs may fail at the same news from a terminal, one after another, before it waits for the next one that starts for another reason. */
+/** How many runs may fail at the same news, one after another, before it waits for the next one that starts for another reason. */
 const MOST_NEWS_RETRIES = 10;
 
 function clipTitle(text: string): string {
@@ -366,9 +370,11 @@ interface PlaybookEvent {
 
 /** Where a run started from held deliveries came from. */
 function deliverySource(held: ReadonlyArray<FoundryConversationDelivery>): NonNullable<FoundryRequest["source"]> {
-  // An answer on a terminal counts as its person's word, so the run does only when it is told nothing else.
-  const deliveries = held.filter((delivery) => !isTerminalDelivery(delivery));
+  const deliveries = held.filter((delivery) => !isNewsDelivery(delivery));
   if (deliveries.length === 0) {
+    const outcome = held.find((delivery) => delivery.kind === "vault");
+    if (outcome?.kind === "vault") return { kind: "vault", eventId: outcome.id };
+    // An answer on a terminal counts as its person's word, so the run does only when it is told nothing else.
     const answers = held.filter(isTerminalDelivery);
     const [person, ...others] = new Set(answers.map(({ by }) => by?.id));
     return { kind: "terminal", ...(person && !others.length ? { id: person } : {}), eventId: answers[0]!.terminalId };
@@ -566,6 +572,8 @@ export class FoundryRuntime {
   private readonly terminalHost?: TerminalHost;
   /** What happens in caches, when the application has them. */
   private readonly cacheHost?: CacheHost;
+  /** Every use of a secret, when the application has vaults. */
+  private readonly vaultHost?: VaultHost;
   /** What led to each run, for whatever it starts. */
   private readonly causes = new RunCauses(async (runId) => (await this.getRun(runId))?.input as FoundryRequest | undefined);
   private started = false;
@@ -590,11 +598,16 @@ export class FoundryRuntime {
         FoundryNativeRegistry[K][number]
       >;
     } = { layers: [], subscribers: [] };
+    const vaultTools: Array<ReadonlyArray<VaultTool> | undefined> = [this.application.vault?.tools];
     for (const discovered of this.agents) {
-      const { terminals, caches } = discovered.definition;
+      const { terminals, caches, vault } = discovered.definition;
       // A resolver answers for each run, so there the run says it.
       if (terminals && typeof terminals !== "function") assertHasTerminals(this.application, discovered.route);
       if (caches === true) assertHasCaches(this.application, discovered.route);
+      if (vault && typeof vault !== "function") {
+        assertHasVault(this.application, discovered.route);
+        vaultTools.push(vaultOptions(vault)?.tools);
+      }
       const composition = discovered.definition.components ?? EMPTY_AGENT_COMPOSITION;
       this.compositionByDefinition.set(discovered.route, composition);
       capabilities.tools.push(...composition.capabilities.tools);
@@ -644,7 +657,7 @@ export class FoundryRuntime {
       });
     this.data = this.application.data ?? new MemoryFoundryDataAdapter();
     this.recordOwners = this.application.recordOwners ?? new MemoryRecordOwnerStore();
-    const { terminals, caches } = this.application;
+    const { terminals, caches, vault } = this.application;
     if (caches) {
       this.cacheHost = new CacheHost({
         store: caches,
@@ -664,6 +677,18 @@ export class FoundryRuntime {
         data: this.data,
         ...(cacheHost ? { caches: (agentId) => cacheHost.of(agentId) } : {}),
         deliver: (conversationId, delivery) => this.deliverOnce(conversationId, delivery),
+        saveInVault: async (...secret) => this.vaults.save(...secret),
+        report: (event) => { this.observability.append({ category: "system", ...event }); },
+      });
+    }
+    if (vault) {
+      this.vaultHost = new VaultHost({
+        application: { ...this.application, vault },
+        data: this.data,
+        tools: vaultToolsOf(vaultTools),
+        causeOf: (runId) => this.causes.of(runId),
+        deliver: (conversationId, delivery) => this.deliverOnce(conversationId, delivery),
+        goesOn: (task) => this.goesOn(task),
         report: (event) => { this.observability.append({ category: "system", ...event }); },
       });
     }
@@ -762,7 +787,10 @@ export class FoundryRuntime {
         }
       },
       (settled) => {
-        this.inBackground(this.handleRunSettled(settled), (cause) => {
+        const handled = this.handleRunSettled(settled);
+        // Whether a task is over shows when what follows from its last run has been handed on.
+        this.inBackground(handled.catch(() => {}).then(() => this.vaultHost?.settled(settled.run.id)), (cause) => this.reportDeliveryFailure("vaults", cause));
+        this.inBackground(handled, (cause) => {
           this.observability.append({
             type: "delegation.failed-to-report",
             category: "system",
@@ -922,6 +950,7 @@ export class FoundryRuntime {
         for (const subscription of await this.listPlaybookSubscriptions()) {
           await this.validatePlaybookSubscription(subscription);
         }
+        await this.vaultHost?.start();
         await this.signalRunner.initialize();
         await this.reconstructActivations();
         this.runInBackground("signal", this.signalRunner.start());
@@ -930,9 +959,10 @@ export class FoundryRuntime {
         const redelivered = this.redeliverInbound().then(() => this.redeliverDelegations()).then(() => this.redeliverThreads()).then(() => this.redeliverEvents())
           .then(() => this.reconcileApprovals());
         this.inBackground(redelivered, (cause) => this.reportDeliveryFailure("startup", cause));
-        // What terminals and caches left untold comes last: some of it is in those deliveries already.
-        this.inBackground(redelivered.catch(() => {}).then(() => this.cacheHost?.resume()).then(() => this.terminalHost?.resume()),
-          (cause) => this.reportDeliveryFailure("startup", cause));
+        // What terminals, caches and vaults left untold comes last: some of it is in those deliveries already.
+        for (const host of [this.cacheHost, this.terminalHost, this.vaultHost]) {
+          this.inBackground(redelivered.catch(() => {}).then(() => host?.resume()), (cause) => this.reportDeliveryFailure("startup", cause));
+        }
       } catch (cause) {
         try {
           await this.stop();
@@ -952,6 +982,7 @@ export class FoundryRuntime {
     return promiseEffect("runtime.stop", async () => {
       if (this.disposed) return;
       if (!this.started) {
+        await this.vaultHost?.close();
         await this.services.dispose();
         await Promise.all([
           rm(this.approvalDirectory, { recursive: true, force: true }),
@@ -975,10 +1006,11 @@ export class FoundryRuntime {
       this.observability.append({ type: "runtime.stop.loops", category: "system", data: {} });
       await this.settleRunnerLoops(1_000);
       this.runnerLoops.length = 0;
-      this.terminalHost?.stop();
-      this.cacheHost?.stop();
-      this.inBackground(Promise.all([this.terminalHost?.idle(), this.cacheHost?.idle()]), (cause) => this.reportDeliveryFailure("shutdown", cause));
+      const hosts = [this.terminalHost, this.cacheHost, this.vaultHost];
+      for (const host of hosts) host?.stop();
+      this.inBackground(Promise.all(hosts.map((host) => host?.idle())), (cause) => this.reportDeliveryFailure("shutdown", cause));
       await this.settleBackgroundWork(this.stopWriteTimeoutMs);
+      await this.vaultHost?.close().catch((cause: unknown) => this.reportDeliveryFailure("shutdown", cause));
       await this.services.dispose();
       await Promise.all([
         rm(this.approvalDirectory, { recursive: true, force: true }),
@@ -1005,6 +1037,20 @@ export class FoundryRuntime {
   get caches(): FoundryCaches {
     if (!this.cacheHost) throw new Error("This application has no caches. Add caches: new FileCacheStore({ directory }) to defineApplication.");
     return this.cacheHost;
+  }
+
+  /**
+   * The vault of one person: what they saved, what their agents ask for, and
+   * their answers. `owner` is who `owner` on the application says an agent
+   * works for. Whoever gets this can act as that person.
+   */
+  vault(owner: string): OwnerAccess {
+    return this.vaults.of(owner);
+  }
+
+  private get vaults(): VaultHost {
+    if (!this.vaultHost) throw new Error("This application has no vault. Add vault: { store: new FileVaultStore(folder), executor: { folder } } to defineApplication.");
+    return this.vaultHost;
   }
 
   requestEffect(
@@ -1151,6 +1197,25 @@ export class FoundryRuntime {
     }
     const stamps = await this.recordOwners.owners(command.refs, agent.workspaceId);
     return { stamps: stamps.map((stamp) => stamp ?? null) };
+  }
+
+  /**
+   * What a run asks of the vault its agent uses. Which agent and conversation
+   * that is comes from the run itself, whatever the command says.
+   */
+  private async executeVaultCommand({ work }: FoundryVaultCommand, runId: string, signal: AbortSignal): Promise<VaultAnswer> {
+    if (!this.vaultHost) throw new Error("This application has no vault.");
+    const run = await this.signalRunner.getRun(runId);
+    const { agentId, conversationId } = run ? this.toFoundryRun(run) : {};
+    const agent = agentId ? await Effect.runPromise(this.data.getAgent(agentId)) : null;
+    if (!agent || !conversationId || this.recentlySettledRuns.has(runId)) throw new Error("Only a run that is still going can use a vault.");
+    const tool = vaultToolBehind(work);
+    const mounted = this.runBuiltins.get(runId);
+    if (tool && mounted && !mounted.tools.has(tool)) {
+      this.observability.append({ type: "foundry.builtin.refused", category: "system", agent: agent.definitionId, runId, data: { type: "vault", error: `This run has no ${tool}.` } });
+      throw new Error(`This run has no ${tool}.`);
+    }
+    return this.vaultHost.answer(work, { runId, agent, conversationId }, signal);
   }
 
   /** Feed one agent event of a run into the ledger. */
@@ -1403,6 +1468,7 @@ export class FoundryRuntime {
       await selection.cleanup({ agent, conversationIds: conversations.map((item) => item.id) });
       this.terminalHost?.forget(agent.id);
       await this.cacheHost?.forget(agent.id);
+      await this.vaultHost?.forget(agent);
       await Effect.runPromise(this.data.purgeAgentData(agent.id));
       this.observability.append({ type: "agent.subagent.purged", category: "agent", agent: agent.definitionId, data: { agentId: agent.id } });
     });
@@ -3570,20 +3636,32 @@ export class FoundryRuntime {
   }
 
   /**
-   * A run ended before its agent was through with some news from a terminal.
-   * It stays owed, and so do the calls of buttons that hadn't begun: what
-   * somebody pressed counts, however the run ends. People wait for it, so
-   * another run goes on with it at once. A cancel starts none: then it is the
-   * conversation's next one, whatever that is for.
+   * A run ended before its agent was through with some news. It stays owed,
+   * and so do the calls of buttons that hadn't begun: what somebody pressed
+   * counts, however the run ends. People wait for it, so another run goes on
+   * with it at once. A cancel starts none: then it is the conversation's next
+   * one, whatever that is for.
    */
   private async leaveNews({ id: runId, conversationId }: FoundryRun, cancelled: boolean, released: Promise<void>): Promise<void> {
-    if (!conversationId || !this.terminalHost || !this.data.listEvents) return;
+    if (!conversationId || (!this.terminalHost && !this.vaultHost) || !this.data.listEvents) return;
     // What the run was given may still be being written down.
     const events = await this.inConversation(conversationId, () => Effect.runPromise(this.data.listEvents!()));
-    const news = events.filter((record) => record.runId === runId && record.status === "pending" && isTerminalDelivery(record.delivery));
+    const news = events.filter((record) => record.runId === runId && record.status === "pending" && isNewsDelivery(record.delivery));
     await released;
-    for (const id of new Set(news.flatMap(({ delivery }) => delivery.kind === "terminal" ? [delivery.terminalId] : []))) await this.terminalHost.giveUpCalls(id);
+    for (const id of new Set(news.flatMap(({ delivery }) => delivery.kind === "terminal" ? [delivery.terminalId] : []))) await this.terminalHost?.giveUpCalls(id);
     if (!cancelled) this.scheduleEventRetries(news.flatMap(({ id }) => (this.eventRetries.get(id)?.attempts ?? 0) < MOST_NEWS_RETRIES ? [id] : []));
+  }
+
+  /** Whether any work that began with this link is still going, or waits for something before it goes on. */
+  private async goesOn(first: string): Promise<boolean> {
+    const isPart = ({ chain }: FoundryCause = {}): boolean => chain?.[0] === first;
+    for (const { id, status } of await this.listRuns()) {
+      if (!["completed", "failed", "cancelled"].includes(status) && isPart(await this.causes.of(id))) return true;
+    }
+    const events = this.data.listEvents ? await Effect.runPromise(this.data.listEvents()) : [];
+    if (events.some(({ status, delivery }) => status === "pending" && isPart(causeOfDelivery(delivery)))) return true;
+    if ((await this.listApprovals({ status: "pending" })).some(({ cause }) => isPart(cause))) return true;
+    return (await this.listDelegations()).some((delegation) => isOpenDelegation(delegation) && isPart(delegation.cause));
   }
 
   /** Start one run with everything held for a conversation, once nothing else holds it. */
@@ -3730,7 +3808,7 @@ export class FoundryRuntime {
   ): Promise<void> {
     for (const delivery of deliveries) {
       // These keep no record of their own; the event journal holds them.
-      if (delivery.kind === "mesh" || delivery.kind === "terminal") continue;
+      if (delivery.kind === "mesh" || isNewsDelivery(delivery)) continue;
       if (delivery.kind === "transmission" || delivery.kind === "agent-message") {
         // Kept until the run that took it settles, not merely until handover.
         await this.assignPendingInbound(delivery.pendingId, runId);
@@ -5179,6 +5257,13 @@ export class FoundryRuntime {
       }
       return;
     }
+    if (command.type === "vault") {
+      const request = await getFoundryCoreCommandRequest(this.coreCommandDirectory, command.id);
+      if (request?.command?.type !== "vault") throw new Error("What a run asked of a vault is missing or can't be read.");
+      const asked = request.command;
+      await answerFoundryCoreCommandRequest(this.coreCommandDirectory, request, parentRunId, (signal) => this.executeVaultCommand(asked, parentRunId, signal));
+      return;
+    }
     if (command.type === "report") {
       // A child's report goes to its parent through the shared inbox. Only a
       // child has a parent to report to.
@@ -5226,24 +5311,8 @@ export class FoundryRuntime {
         await this.deliverOutbound(command, parentRunId);
         return;
       }
-      const executable = request.command ?? command;
-      const claimed = await claimFoundryCoreCommandRequest(
-        this.coreCommandDirectory,
-        command.id,
-      );
-      if (!claimed) return;
-      const delivery = new AbortController();
-      const monitoring = new AbortController();
-      const monitor = monitorFoundryCoreCommandRequest(
-        this.coreCommandDirectory,
-        request,
-        delivery,
-        monitoring.signal,
-      );
-      try {
-        if (request.runId !== parentRunId) {
-          throw new Error("Foundry transmission call does not belong to this run.");
-        }
+      const executable = request.command?.type === "transmit" ? request.command : command;
+      await answerFoundryCoreCommandRequest(this.coreCommandDirectory, request, parentRunId, async (signal) => {
         if (
           executable.id !== command.id
           || executable.definitionId !== command.definitionId
@@ -5256,33 +5325,8 @@ export class FoundryRuntime {
         ) {
           throw new Error("Foundry transmission command metadata does not match its private request.");
         }
-        if (Date.parse(request.expiresAt) <= Date.now()) {
-          throw new Error("Foundry transmission call expired before delivery.");
-        }
-        const output = await this.deliverOutbound(
-          executable,
-          parentRunId,
-          delivery.signal,
-        );
-        await settleFoundryCoreCommandRequest(
-          this.coreCommandDirectory,
-          command.id,
-          { status: "success", output },
-        );
-      } catch (cause) {
-        await settleFoundryCoreCommandRequest(
-          this.coreCommandDirectory,
-          command.id,
-          {
-            status: "error",
-            error: cause instanceof Error ? cause.message : String(cause),
-          },
-        );
-        throw cause;
-      } finally {
-        monitoring.abort();
-        await monitor;
-      }
+        return this.deliverOutbound(executable, parentRunId, signal);
+      });
       return;
     }
     if (command.type === "playbook.sync") {

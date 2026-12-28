@@ -139,6 +139,7 @@ const adapter = cdpBrowser({
 
 - The operations are `open`, `sessions`, `navigate`, `back`, `observe`, `interact`, `screenshot` and `close`. You get `handOff` when the source can hand a page to a person, and `evaluate` with `allowEvaluate`.
 - `guard` covers what `kuiperBrowser`'s does (above), with the same limits, and is asked once per request. `navigation` marks a page load. `from` is the page being left, or, for a redirect, the URL that redirected. What the guard refuses is blocked and reported in the result.
+- `hideWhile` is a CSS selector, on `kuiperBrowser` too. While something on the page matches it, the model gets no picture, text or script result of that page, and can't act on it. A program of yours that types something the model shouldn't see marks the field first, and takes the mark away when nothing of it is left. [The vault's sign-in tool](../glove-vault/README.md#an-agent-with-a-browser) does that.
 - `settle` runs at `close()` for the sessions a scope still holds, so a source can keep, hibernate or release them. Without it, they are released.
 - A session the source reports as `ended` fails with the code `ended`, so the caller can open another. A failure the source doesn't classify with `ExecutionError` counts as an unknown outcome.
 - `descriptions` replaces the text of any operation, and `reconcile` tells the model how to check on openings whose outcome is unknown.

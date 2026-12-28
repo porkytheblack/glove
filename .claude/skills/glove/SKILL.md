@@ -1,6 +1,6 @@
 ---
 name: glove
-description: Build agent harnesses with Glove's TypeScript primitives instead of hand-rolling them — the agent loop, tools, model adapters, stores, runtime context, skills/hooks/subagents, inbox, memory, forms, goals, facts, terminals (screens people answer from a link), caches (tables an agent keeps), MCP, JS/Python/Lisp REPLs, scratchpad, VFS, working environments, browsers and sandboxes, classifiers, voice, realtime speech and realtime multimodal sessions, image/video workflows, mesh and continuum. Use whenever code imports glove-* packages, or when building a coding agent, personal assistant, support agent, voice agent, research agent or any other harness in TypeScript. For Foundry systems (instances, schedules, transmissions, approvals, APIs) also use glove-foundry; to deploy, use kuiper.
+description: Build agent harnesses with Glove's TypeScript primitives instead of hand-rolling them — the agent loop, tools, model adapters, stores, runtime context, skills/hooks/subagents, inbox, memory, forms, goals, facts, terminals (screens people answer from a link), caches (tables an agent keeps), a vault for passwords and keys, MCP, JS/Python/Lisp REPLs, scratchpad, VFS, working environments, browsers and sandboxes, classifiers, voice, realtime speech and realtime multimodal sessions, image/video workflows, mesh and continuum. Use whenever code imports glove-* packages, or when building a coding agent, personal assistant, support agent, voice agent, research agent or any other harness in TypeScript. For Foundry systems (instances, schedules, transmissions, approvals, APIs) also use glove-foundry; to deploy, use kuiper.
 ---
 
 # Glove
@@ -81,6 +81,7 @@ Loop ends when the model answers with text.
 | docker exec wrappers and container bookkeeping | Sandboxes | `mountSandbox(glove, { adapter })` → `execute_sandbox` | `glove-execution` |
 | a page with a form or buttons for somebody to answer later, or from outside your app | Terminals | `await mountTerminals(glove, { store, link })` + `createTerminalHandler({ terminals, access })` | `glove-terminals` |
 | tables, checks and queries for records the agent keeps (invoices, bookings) | Caches | `mountCaches(glove, { store, agent })` → `glove_cache_define` / `_write` / `_query` | `glove-caches` |
+| a tool that takes a person's password or key, or a key in the prompt | The vault | `mountVault(glove, { access: vault, agent })` + `startExecutor({ folder })` | `glove-vault` |
 | a side channel from tools to the UI, for a component you wrote and an answer the turn waits for | Display stack (older; terminals and caches are its successors) | `display.pushAndForget({ renderer, input })` · `await display.pushAndWait({ renderer, input })` | `glove-core` |
 | a regex over streamed text to hide a part of the reply | Reply readers | `glove.addReplyReader(reader)` · `replyText(message, put?)` | `glove-core` |
 | a wrapper around every tool that looks at its input first | Tool call guards | `glove.addToolCallGuard(({ tool, input, call }) => ({ message }) \| undefined)` | `glove-core` |
@@ -106,7 +107,7 @@ Knowing these lets you predict the API instead of inventing one.
 4. **Live state goes at the tail, not in the prompt.** The system prompt and saved history are a stable, cacheable prefix. Current state (goals, forms, pinned memory, screenshots, your own data) arrives through `addContextProvider` before every model call, including between tool steps, and is never saved to history. A provider can instead be read once per request (`delivery: "request"`, frozen before the request's message) or saved to history once per change (`delivery: "history"`, wrapped in `<context key>`, text only). Third-party happenings go through `emitEvent`: they join a running loop at the next tool-step boundary, or wake/wait for an idle agent, and are saved once.
 5. **Work in files and code, not in context.** Big data lives in the VFS, the working environment and REPL bindings; only what the model needs comes back.
 6. **The person stays in the loop through primitives.** `pushAndWait` and `requiresPermission` in an app; stored, resumable approvals in Foundry.
-7. **Credentials never enter the model.** Tokens come from adapters (`getAccessToken`, account sessions, host secret stores), never from prompts, tool inputs or VFS files.
+7. **Credentials never enter the model.** Tokens come from adapters (`getAccessToken`, account sessions, host secret stores), never from prompts, tool inputs or VFS files. A person's own passwords and keys stay in `glove-vault`: the model writes a reference, and a separate process puts the value in.
 
 ## Decision guide
 
@@ -194,7 +195,7 @@ Read the one that matches the task; each starts with when to read it.
 | [references/react-next.md](references/react-next.md) | Next.js quick start, `GloveClient`, `useGlove`, `<Render>`, `GloveHandle`, timeline entries |
 | [references/extensions.md](references/extensions.md) | Hooks, `/skill` injection, content skills, subagents and their events |
 | [references/memory-and-workflows.md](references/memory-and-workflows.md) | glove-memory (entity, episodic, resources, context), forms, goals, facts and preparation |
-| [references/terminals-and-caches.md](references/terminals-and-caches.md) | glove-terminals and glove-caches; reply readers, tool call guards and calls your own code makes |
+| [references/terminals-caches-vault.md](references/terminals-caches-vault.md) | glove-terminals, glove-caches and glove-vault; reply readers, tool call guards and calls your own code makes |
 | [references/mcp.md](references/mcp.md) | glove-mcp: `mountMcp`, catalogue, adapter, discovery, auth, OAuth |
 | [references/execution-and-workspace.md](references/execution-and-workspace.md) | Scratchpad, REPLs, VFS, working environment and `glove-env-*` adapters, browsers and sandboxes |
 | [references/classifier.md](references/classifier.md) | glove-classifier models, tools, cascades, REPL/env/browser/Foundry integrations |

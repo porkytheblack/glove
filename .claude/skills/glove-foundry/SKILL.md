@@ -74,6 +74,7 @@ Docs: https://glove.dterminal.net/foundry/docs/agents-are-data
 | waking an LLM agent to read every event | Inbound triage | `classifyInbound(…)` · `classifierPredicate(…)` from `glove-classifier/foundry` |
 | a page with a form or buttons for an agent's question, and code that finds the right conversation again | Terminals | `defineApplication({ terminals: { url } })` + `terminals: true` · serve links with `createTerminalHandler({ foundry, access })` from `glove-foundry/terminals` |
 | tables for the records an agent keeps, and screens over them | Caches | `defineApplication({ caches: new FileCacheStore({ directory }) })` + `caches: true` · playbooks with `caches: [{ cache, write }]` · `cacheTransmission` to follow changes |
+| passwords or keys in a prompt, a tool that takes a pasted key, an env var per person | The vault | `defineApplication({ vault: { store, executor: { folder } } })` + `vault: true` · `vaultTool` / `markTool` for tools of yours |
 | a check of who an inbound message is from before the agent may act on it | `owner` and `sender` | `defineApplication({ owner: (agent) => id, sender: (arrival) => id })` |
 | an approvals table and a pause/resume flow | Approvals | `requiresPermission` on a tool or outbound transmission → `client.approvals({ status: "pending" })` + `client.resolveApproval(id, "approve" \| "deny")` |
 | cancel-and-resend logic that races the old run | Steering | `handle.steer(message)` · `POST /v1/runs/:id/steer` |
@@ -120,7 +121,7 @@ Each convention file default-exports one definition. Schedules are **not** auto-
 
 ## defineAgent
 
-Every assembly field is a literal or a resolver `(agent, ctx) => value | Promise<value>`, re-resolved on every run against the instance, conversation and current message. Fields: `description`, `tags`, `components`, `store`, `model`, `systemPrompt`, `displayManager`, `serverMode`, `maxRetries`, `maxConsecutiveErrors`, `compactionLimit`, `compactionInstructions`, `maxTurns`, `enableToolResultSummary`, `filterTools`, `tools`, `hooks`, `skills`, `subagents`, `memory`, `goals`, `facts`, `forms`, `contextProviders`, `inboxes` (always a function), `subscribers`, `layers`, `calls`, `schedules`, `playbooks`, `mesh`, `terminals`, `caches`, `workingEnvironment`, `repl`, `configure(agent, ctx)`, `build(agent, ctx)`, `spawn(agent, ctx, message)`, `run(agent, ctx)`, `delegates`, `durableSubagents`, `answerWaitMs`, `eventDelivery`, `eventFormatter` (how turns read events; default Glove's `defaultEventFormatter`), `builtins`, `runTimeoutMs`, `maxConcurrentRuns`, `mcpAdapter`, `accountSessions`.
+Every assembly field is a literal or a resolver `(agent, ctx) => value | Promise<value>`, re-resolved on every run against the instance, conversation and current message. Fields: `description`, `tags`, `components`, `store`, `model`, `systemPrompt`, `displayManager`, `serverMode`, `maxRetries`, `maxConsecutiveErrors`, `compactionLimit`, `compactionInstructions`, `maxTurns`, `enableToolResultSummary`, `filterTools`, `tools`, `hooks`, `skills`, `subagents`, `memory`, `goals`, `facts`, `forms`, `contextProviders`, `inboxes` (always a function), `subscribers`, `layers`, `calls`, `schedules`, `playbooks`, `mesh`, `terminals`, `caches`, `vault`, `workingEnvironment`, `repl`, `configure(agent, ctx)`, `build(agent, ctx)`, `spawn(agent, ctx, message)`, `run(agent, ctx)`, `delegates`, `durableSubagents`, `answerWaitMs`, `eventDelivery`, `eventFormatter` (how turns read events; default Glove's `defaultEventFormatter`), `builtins`, `runTimeoutMs`, `maxConcurrentRuns`, `mcpAdapter`, `accountSessions`.
 
 **Per run vs per request.** A resolver runs once per run. To decide before every model request instead, resolve `model`, `maxTurns`, `compactionLimit` or `compactionInstructions` to a sync function: `model: () => () => (urgent() ? fast : thorough)`. Subagents without a `model` follow the parent's, function included. `filterTools(tools, ctx, run)` (one or a list) narrows every request's tools, built-ins included; `run` is the run's context (instance, conversation, message). Tools, MCP (`defineMcp`, app `mcp`), memory surfaces, `defineFacts`, goals, forms and `mesh` take `include` / `filter`. REPL-reached tools (`programmaticTools`) obey the same selection: code can call a tool only in a request that would offer it.
 
@@ -153,7 +154,7 @@ A definition never declares request input/output (Foundry owns them) and is neve
 3. **Structured memory**: glove-memory adapters, e.g. `createSqliteMemoryAdapters({ file, namespace, schema })` from `glove-memory/sqlite` (Node 22.13+), scoped by trusted instance identity.
 4. **Working-environment files**: `foundryDataEnvironmentPersistence({ scope })` or a persistent `Vfs`.
 
-Terminals are part of the runtime data, so an adapter of your own needs `claimTerminal`, `getTerminal`, `listTerminals` and `replaceTerminal` (the PostgreSQL reference has them). Caches have a store of their own: `FileCacheStore`.
+Terminals are part of the runtime data, so an adapter of your own needs `claimTerminal`, `getTerminal`, `listTerminals` and `replaceTerminal` (the PostgreSQL reference has them). Caches and vaults have stores of their own: `FileCacheStore`, `FileVaultStore`.
 
 Persisting one does not persist the others. Run **one runtime per data store** (every runtime arms the schedules it finds). The run queue, run status and event history live in the Foundry process and are lost on restart; with a data adapter that has the optional durability methods, inbound events, the event journal, delegated tasks, approvals, schedule occurrences and voice delivery receipts survive and are delivered again under the same ids, and activations resume from their stored cursors.
 
@@ -182,14 +183,15 @@ Split an assistant by how fast each part must reply, what context it keeps and h
 
 **Durable subagents.** `durableSubagents: { research: { agent: researcher, inherit } }` gives an agent workers it owns, created on first use and kept with their own memory and files. The delegate tools address them by slot name, and `glove_foundry_message` sends a message without a task. Details: `packages/glove-foundry/docs/durable-subagents.md`.
 
-## Screens people answer, and tables
+## Screens people answer, tables and secrets
 
-Two fields are off until you ask for them, and each needs a word from the application.
+Three fields are off until you ask for them, and each needs a word from the application.
 
 - **Terminals** (`terminals: true`). The agent describes a screen as plain data, in its reply (`<terminal> … </terminal>`) or with `glove_terminal_open`. Somebody answers from a link, once, whenever they like, and the conversation that opened it is woken. A button can call one of the agent's tools with the tap as its permission. In the handler's `access`, only `by: { outside: false }` makes somebody the person the agent works for. Use `scope: "conversation"` when one instance talks with several people.
 - **Caches** (`caches: true`). Tables the agent designs and keeps, checked on every write. Records stay until somebody deletes them. A playbook with `caches` writes to them from the event without starting the agent.
+- **The vault** (`vault: true`). The agent passes a reference such as `{ "$vault": "vlt_…" }`, the owner allows the use, and a separate process puts the value in. Never ask for a password in chat, and never put one in a prompt. To sign in to websites, put a tool that types the password in `vault.tools` and set `hideWhile: "[data-vault]"` on the browser (https://glove.dterminal.net/docs/vault#browser).
 
-`owner(agent)` says whom an agent works for (the workspace by default) and `sender(arrival)` who wrote what came in by a route. Unless `sender` returns the owner's id, an arrival is information from outside: standing approvals and grants are asked again in all the work it starts. Details: [references/building.md](references/building.md#screens-and-tables).
+`owner(agent)` says whom an agent works for (the workspace by default) and `sender(arrival)` who wrote what came in by a route. Unless `sender` returns the owner's id, an arrival is information from outside: standing approvals and grants are asked again in all the work it starts. Details: [references/building.md](references/building.md#screens-tables-and-secrets).
 
 ## Messaging existing agents: the hosted mesh
 
@@ -205,7 +207,7 @@ When an agent acts for its owner among other people, send out a **child**: `runt
 
 ## Which built-in tools a run gets
 
-`builtins` on `defineAgent` (a value or a per-run resolver) decides which of Foundry's built-in tools (`glove_foundry_*`, the delegation tools, `glove_mesh_*`, `glove_terminal_*`, `glove_cache_*`) a run mounts: `{ block: [...] }` (everything but these; later built-ins on), `{ allow: [...] }` or a bare array (only these; later built-ins off), or `{ filter: (tool) => boolean }` over `{ name, group, workspaceWide }` (`FOUNDRY_BUILTIN_TOOLS` lists them). Names may end in `*`. Withheld tools are never shown to the model, and the controller refuses any command only a withheld tool could have sent (`foundry.builtin.refused`). Use `{ filter: (tool) => !tool.workspaceWide }` when one instance talks with different people, so a turn in one person's conversation cannot reach the workspace or another conversation. `voiceCall` keeps `VOICE_EXCLUDED_FOUNDRY_TOOLS` off a call (trace: `foundry.voice.tools.excluded`); put them in `{ block }` to have the controller enforce it.
+`builtins` on `defineAgent` (a value or a per-run resolver) decides which of Foundry's built-in tools (`glove_foundry_*`, the delegation tools, `glove_mesh_*`, `glove_terminal_*`, `glove_cache_*`, `glove_vault_*`, `glove_http_request`) a run mounts: `{ block: [...] }` (everything but these; later built-ins on), `{ allow: [...] }` or a bare array (only these; later built-ins off), or `{ filter: (tool) => boolean }` over `{ name, group, workspaceWide }` (`FOUNDRY_BUILTIN_TOOLS` lists them). Names may end in `*`. Withheld tools are never shown to the model, and the controller refuses any command only a withheld tool could have sent (`foundry.builtin.refused`). Use `{ filter: (tool) => !tool.workspaceWide }` when one instance talks with different people, so a turn in one person's conversation cannot reach the workspace or another conversation. `voiceCall` keeps `VOICE_EXCLUDED_FOUNDRY_TOOLS` off a call (trace: `foundry.voice.tools.excluded`); put them in `{ block }` to have the controller enforce it.
 
 ## Whole products to copy from
 

@@ -97,6 +97,7 @@ jobs:
           --filter glove-sql
           --filter glove-terminals
           --filter glove-caches
+          --filter glove-vault
           --filter glove-foundry-example
           --filter glove-voice
           --filter glove-voice-s2s
@@ -153,6 +154,7 @@ jobs:
           --filter glove-sql
           --filter glove-terminals
           --filter glove-caches
+          --filter glove-vault
           --filter glove-mcp
           --filter glove-voice
           --filter glove-voice-s2s
