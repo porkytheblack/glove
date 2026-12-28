@@ -51,6 +51,7 @@ const groups: ReadonlyArray<Group> = [
       ["reconstructAgentInstance", "function", "Rehydrate a persisted instance into Foundry's frozen runtime shape (for custom data adapters)."],
       ["createConversation", "function", "Conversation record for an instance: `(agent, { id?, title?, context?, workspaceId? })`. See Conversations."],
       ["MemoryFoundryDataAdapter", "class", "In-process `FoundryDataAdapter`; the default when the application sets no `data`. Private to each process and lost on restart. Seeds: `agents`, `conversations`, `subscriptions`, `activations`, `environment`."],
+      ["fileConversations", "function", "`fileConversations({ directory })`: a `conversationStore` that keeps each conversation in a file, for one host. `deleteFileConversations({ directory, conversationIds })` deletes some."],
       ["FileFoundryDataAdapter", "class", "Durable single-host adapter: one JSON `file`, advisory lock between processes (`lockTimeoutMs` 10 000, `staleLockMs` 30 000), atomic rename. Same seeds; inserted only when absent."],
       ["fileTopologyStore", "function", "`fileTopologyStore(file)`: a `TopologyStore` layer that keeps routes and bindings in one JSON file, written by atomic rename, so runtime `putRoute`/`putBinding` survive restarts on one host. Use in `defineApplication({ services })` with your `AccountDirectory` and `memoryEventStore`."],
       ["toGloveMessage", "function", "Convert a `FoundryMessageInput` (string or content parts) into the native Glove user `Message`."],
@@ -368,7 +369,7 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
 
 const configKeys: ReadonlyArray<readonly [string, string, string]> = [
   ["agentsDir", "\"agents\"", "Where agent folders live (`\"foundry/agents\"` in the Next.js target)."],
-  ["applicationFile", "\"foundry.application.ts\"", "Infrastructure file; optional."],
+  ["applicationFile", "\"foundry.application.ts\"", "Infrastructure file; optional. Without it, the CLI keeps agents and conversations in files under `.foundry/data`."],
   ["server.host", "\"127.0.0.1\"", "Non-loopback hosts require `requestAuthorization`."],
   ["server.port", "4141", "`--port` overrides it."],
   ["server.messageBodyBytes", "1048576 (1 MB)", "JSON limit for message-bearing endpoints; 1 MB to 128 MB."],
@@ -588,6 +589,7 @@ export default [
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td><code>glove foundry init [directory]</code></td><td>Create a project (interactive in a terminal). <code>glove foundry my-app</code> is the same. Non-interactive default directory: <code>glove-foundry-app</code>.</td></tr>
+          <tr><td><code>glove foundry check [directory]</code></td><td>Read every <Link href="/foundry/docs/factories">factory</Link> and list what its agents have, or what is wrong, with the lines. Exits with 1 when something is wrong.</td></tr>
           <tr><td><code>glove foundry dev</code></td><td>Run the runtime and inspector, restarting on changes to the agents directory, <code>.env</code>, <code>.env.local</code>, <code>foundry.application.*</code>, <code>foundry.config.*</code> and root <code>tools/</code>, <code>applications/</code>, <code>mcp/</code>, <code>memory/</code>, <code>inboxes/</code>.</td></tr>
           <tr><td><code>glove foundry start</code></td><td>Run without file watching.</td></tr>
           <tr><td><code>glove foundry help</code></td><td>Print usage (also <code>--help</code>, <code>-h</code>).</td></tr>

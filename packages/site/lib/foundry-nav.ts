@@ -59,6 +59,24 @@ export const foundrySections: FoundryNavSection[] = [
         summary: "Every defineAgent field, the value-or-resolver rule, the assembly context, and configure/build/run lifecycle hooks.",
       },
       {
+        label: "Factories",
+        href: "/foundry/docs/factories",
+        badge: "new",
+        summary: "Agents written in YAML, with the fields of defineAgent: one factory.yaml for one agent or several, with their tools, apps, playbooks, schedules, workers and stages.",
+      },
+      {
+        label: "Build a factory",
+        href: "/foundry/docs/factories/tutorial",
+        badge: "new",
+        summary: "From an empty folder to two agents in YAML, one step at a time: a tool, an app, an event, a second agent, a schedule, and an onboarding stage with goals.",
+      },
+      {
+        label: "Factory format",
+        href: "/foundry/docs/factories/spec",
+        badge: "new",
+        summary: "Every field of a factory.yaml, what it holds and what it means, with examples.",
+      },
+      {
         label: "Tools, MCP & memory",
         href: "/foundry/docs/capabilities",
         badge: "new",

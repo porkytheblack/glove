@@ -13,6 +13,7 @@ const identityFields: Field[] = [
   { name: "description", type: "string (required)", lazy: "no", purpose: "What this kind of agent is, shown in the manifest and inspector. Each agent's own name and description are instance data." },
   { name: "tags", type: "readonly string[]", lazy: "no", purpose: "Labels copied into the manifest (GET /api/agents)." },
   { name: "components", type: "composeAgent(...)", lazy: "no", purpose: "Catalogue of shared tools, apps, MCP servers, memory profiles, layers and subscribers this definition may use. Nothing in it mounts by itself." },
+  { name: "installations", type: "[install(definition, config)]", lazy: "no", purpose: "What a new agent has installed when it is created without installations of its own. Whatever is in it has to be in components too." },
   { name: "store", type: "({ definitionId, agentId, conversationId, workspaceId }) => StoreAdapter | Promise", lazy: "own signature", purpose: "Conversation store for history. Falls back to the application's conversationStore; with neither, history is empty." },
   { name: "toolCallIds", type: "({ definitionId, agentId, conversationId, workspaceId }) => ToolCallIdAdapter | Promise", lazy: "own signature", purpose: "Where this agent's tool call uids come from. Falls back to the application's toolCallIds, then to a store that implements newToolCallUid, then to random ids." },
   { name: "mcpAdapter", type: "(ctx) => Effect<McpAdapter>", lazy: "per run", purpose: "Auth headers, tokens and stdio env for installed MCP servers. Required once any MCP is installed." },
@@ -198,7 +199,8 @@ type FoundryResolver<T, TInput> =
       <FieldTable rows={surfaceFields} />
       <p>
         Installable shared tools, apps and MCP servers are not fields: they live in{" "}
-        <code>components</code> and mount only when the instance installs them. See{" "}
+        <code>components</code> and mount only when the instance installs them. A new instance
+        starts with those in <code>installations</code>. See{" "}
         <Link href="/foundry/docs/capabilities">Tools, MCP &amp; memory</Link>.
         Guidance fields are covered in <Link href="/foundry/docs/guidance">Goals, facts &amp; forms</Link>,{" "}
         <code>schedules</code> and <code>playbooks</code> in{" "}
@@ -451,6 +453,12 @@ export default defineAgent({
         what executes, or return nothing to keep the assembled agent. Prefer{" "}
         <code>configure</code> for mounting; reach for <code>build</code> only when you need to
         replace the runnable itself.
+      </p>
+
+      <h2 id="yaml">The same in YAML</h2>
+      <p>
+        A <Link href="/foundry/docs/factories">factory</Link> has these fields in a{" "}
+        <code>factory.yaml</code>, for one agent or for several.
       </p>
 
       <h2 id="layout">Splitting the definition across files</h2>

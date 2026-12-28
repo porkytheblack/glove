@@ -1,0 +1,165 @@
+import Link from "next/link";
+import { CodeBlock } from "@/components/code-block";
+import { FactoryFolder, FactoryPipeline, FactoryStages } from "@/components/factory-diagrams";
+
+export const metadata = {
+  title: "Factories",
+  description:
+    "Agents written in YAML, with the fields of defineAgent: models, prompts, tools, installed apps, playbooks, schedules, workers and stages. One file can define several agents.",
+};
+
+export default function FactoriesPage() {
+  return (
+    <article className="docs-content">
+      <span className="foundry-doc-kicker">Build agents</span>
+      <h1>Factories</h1>
+      <p className="blog-lede">
+        A factory is a <code>factory.yaml</code> that defines agents. It has the fields of{" "}
+        <Link href="/foundry/docs/composition"><code>defineAgent</code></Link>, for one agent or
+        for several that belong together, and takes the place of their <code>agent.ts</code>{" "}
+        files.
+      </p>
+      <p>
+        To make one, follow <Link href="/foundry/docs/factories/tutorial">Build a factory</Link>.
+        To look up a field, open the <Link href="/foundry/docs/factories/spec">factory format</Link>.
+      </p>
+
+      <h2 id="example">What one looks like</h2>
+      <CodeBlock filename="agents/support/factory.yaml" language="yaml" code={`models:
+  balanced: { provider: anthropic, model: claude-sonnet-5-6 }
+  fast: { provider: anthropic, model: claude-haiku-5-5 }
+
+agents:
+  desk:
+    description: A support agent for one company
+    model: balanced
+    systemPrompt: You are support for {{context.company}}.
+    tools: [find-ticket]                 # every desk has these
+    components: [gmail]                  # what a desk can have as well
+    installations:                       # what a new desk starts with
+      - { app: helpdesk, config: { queue: billing } }
+    playbooks:
+      - name: new-tickets
+        transmission: tickets
+        match: { event: ticket-created }
+        directives: [{ action: answer, instruction: Draft an answer. }]
+    schedules:
+      - { name: morning, cron: 30 8 * * 1-5, message: Say which tickets matter today. }
+    durableSubagents:
+      bug-writer: { agent: bug-writer }
+
+  bug-writer:
+    description: Files one clear issue for each bug
+    model: fast
+    systemPrompt: Check that nobody has reported it yet, then file it.
+    tools: [find-ticket, file-issue]`} />
+      <p>
+        This defines two agents, <code>support/desk</code> and <code>support/bug-writer</code>:
+        the folder, then the name in the file. An agent called <code>support</code> would have
+        the route <code>support</code>.
+      </p>
+      <FactoryPipeline />
+
+      <h2 id="why">When to use one</h2>
+      <ul>
+        <li><strong>Most of an agent is description.</strong> Who it is, what it can use, when it acts. In YAML, somebody who doesn&apos;t write TypeScript can read that and change it.</li>
+        <li><strong>Agents that belong together are in one place.</strong> A desk and the worker it hands bugs to are one file, and share their models and defaults.</li>
+        <li><strong>A program can write it.</strong> An agent or a form in your product can produce a factory, and <code>glove foundry check</code> says what is wrong with it.</li>
+      </ul>
+      <p>
+        Use an <code>agent.ts</code> for an agent that is mostly logic. A project can have both,
+        and they can hand work to each other.
+      </p>
+
+      <h2 id="files">Which files go where</h2>
+      <p>
+        A factory names definitions by their file name: <code>find-ticket</code> is{" "}
+        <code>tools/find-ticket.tool.ts</code>. Tools, apps, transmissions and the rest are the
+        same files, in the same folders, as for an <code>agent.ts</code>.
+      </p>
+      <CodeBlock filename="folder" language="text" code={`my-project/
+  foundry.application.ts                    # optional: database, accounts, routes, who may call
+  agents/
+    support/
+      factory.yaml                          # support/desk and support/bug-writer
+      tools/find-ticket.tool.ts
+      tools/file-issue.tool.ts
+      apps/helpdesk.app.ts                  # its tools, its transmissions
+      apps/gmail.app.ts
+      transmissions/tickets.transmission.ts
+      events/ticket-created.event.ts
+      actions/answer.action.ts
+      promises.md                           # a text for { from: ./promises.md }
+    research/
+      agent.ts                              # an agent in code, beside them`} />
+      <FactoryFolder />
+      <p>
+        An app is written once, in its own file: its tools, what comes in and goes out, and how
+        it signs in. The factory says which agents have it. Accounts work as they do for every
+        agent: you <Link href="/foundry/docs/capabilities">install an app with an account</Link>,
+        and <code>accountSessions</code> or your application opens it. For values from code, such
+        as an <code>accountSessions</code> function, write{" "}
+        <code>{"{ from: ./sessions.ts, export: open }"}</code>.
+      </p>
+
+      <h2 id="agents">Agents are still data</h2>
+      <p>
+        <code>desk</code> is a kind of agent. Acme&apos;s desk is an agent with an id, a{" "}
+        <code>context</code> and installations of its own, which you create as for any other
+        definition:
+      </p>
+      <CodeBlock filename="app/sign-up.ts" language="typescript" code={`import { createFoundryClient } from "glove-foundry/client";
+
+const foundry = createFoundryClient({ baseUrl: "http://127.0.0.1:4141" });
+
+export const deskFor = (company: string) =>
+  foundry.agent("support/desk").create({ workspaceId: company, context: { company } });`} />
+      <p>
+        It starts with what the factory lists under <code>installations</code>. Texts can have{" "}
+        <Link href="/foundry/docs/factories/spec#places">places</Link> such as{" "}
+        <code>{"{{context.company}}"}</code>, which are filled from the agent&apos;s data for each
+        run.
+      </p>
+
+      <h2 id="stages">Stages, such as onboarding</h2>
+      <p>
+        Many agents have to get to know somebody before they can work for them. A factory can
+        divide an agent&apos;s life into stages, each with instructions, tools, goals, schedules
+        and playbooks of its own.
+      </p>
+      <CodeBlock filename="agents/support/factory.yaml" language="yaml" code={`agents:
+  desk:
+    stages:
+      welcome:
+        systemPrompt: Find out how this company does support. Ask one question at a time.
+        until: You know who their customers are and what you may promise them.
+        goals:
+          program:
+            goals:
+              - key: company
+                title: Know the company
+                objective: Learn enough to answer its customers
+                items:
+                  - { key: customers, label: Who the customers are }
+                  - { key: promises, label: What support may promise }
+      everyday:
+        schedules:
+          - { name: week, cron: 0 16 * * 5, message: Sum up what customers asked about. }`} />
+      <FactoryStages />
+
+      <h2 id="run">Check and run it</h2>
+      <CodeBlock filename="terminal" language="bash" code={`npx glove-foundry check    # what is wrong, with the lines, or what the agents have
+npx glove-foundry dev      # run the project, and again after each change
+npx glove-foundry start    # run it in production`} />
+      <p>
+        A project needs no <code>foundry.application.ts</code> to run. Without one, agents and
+        conversations are kept in files under <code>.foundry/data</code>, which suits one
+        machine. Add the file for a database, accounts, routes, and to decide who may call the
+        API: see <Link href="/foundry/docs/applications">Applications</Link>.
+      </p>
+      <p>
+        In production, a change to a factory counts after a restart, as a change to code does.
+      </p>
+    </article>
+  );
+}

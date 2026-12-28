@@ -175,6 +175,38 @@ export default defineAgent({
 
 Every lazy resolver receives the current native Glove `Message`, prior messages, request, definition id, instance id, conversation id, workspace id, instance context, and current installations.
 
+### Agents in YAML
+
+An `agents/<folder>/factory.yaml` defines agents as well. It has the fields of
+`defineAgent`, for one agent or for several, and names tools, apps and the rest by their
+file names:
+
+```yaml
+# agents/support/factory.yaml: support/desk and support/bug-writer
+models:
+  balanced: { provider: anthropic, model: claude-sonnet-5-6 }
+defaults:
+  model: balanced
+agents:
+  desk:
+    description: A support agent for one company
+    systemPrompt: You are support for {{context.company}}.
+    tools: [find-ticket]                 # tools/find-ticket.tool.ts
+    installations:
+      - { app: helpdesk, config: { queue: billing } }
+    durableSubagents:
+      bug-writer: { agent: bug-writer }
+  bug-writer:
+    description: Files one clear issue for each bug
+    systemPrompt: Check that nobody has reported it yet, then file it.
+    tools: [find-ticket, file-issue]
+```
+
+`glove foundry check` lists what is wrong with a factory, with the lines. See
+[Factories](./docs/factories.md) for every field, and
+[Build a factory](https://glove.dterminal.net/foundry/docs/factories/tutorial) to make one
+from an empty folder.
+
 ## Filenames own code identity; data owns runtime identity
 
 Every static primitive default-exports one definition. Foundry derives its id

@@ -25,6 +25,7 @@ export function buildFoundryLlmsTxt(): string {
     "- A product with its own record of conversations sets defineApplication({ mesh: { peers, authorize, bindThread, commit, refusal } }): peers(sender) lists who a sender can reach in any workspace; authorize(send) returns deliver, hold, draft (a Foundry approval decides it) or refuse with your wording, and deliver/hold/draft look the same to the sender; bindThread names the thread after your record; commit writes each message to your record (idempotent on message.id) before Foundry delivers it, retried after a crash. runtime.meshHumanMessage(threadId, { authorId, text }) puts a person's message in a thread; runtime.meshTakeOver(threadId, { by, agentId? }) takes agents out of it; runtime.releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\") decides a held message.",
     "- builtins on defineAgent decides which built-in tools (glove_foundry_*, delegation, glove_mesh_*, glove_terminal_*, glove_cache_*, glove_vault_*, glove_http_request) a run gets: { block: [...] }, { allow: [...] } (or a bare array), or { filter: (tool) => boolean } over { name, group, workspaceWide }, optionally from a resolver per run; names may end in *. Withheld tools are never shown, and the controller refuses commands only a withheld tool could send.",
     "- Voice: run: voiceCall({ room, greeting }) from glove-foundry/voice, with model: s2sDrivenModel(...). Delegation results and mesh messages are spoken at the next pause; approval-gated and bookkeeping tools are kept off the call.",
+    "- Factories: agents/<folder>/factory.yaml defines one or more agents in YAML with the fields of defineAgent, in place of agent.ts. Agent desk in agents/support/factory.yaml has the route support/desk. Tools, apps, transmissions and the other definitions are named by file name (find-ticket is tools/find-ticket.tool.ts); { from: ./file.ts, export: name } takes any other value from code. glove foundry check lists mistakes with their lines. See /foundry/docs/factories and /foundry/docs/factories/spec.",
     "- Terminals and caches: defineApplication({ terminals: { url }, caches: new FileCacheStore({ directory }) }) and terminals: true, caches: true on defineAgent. An agent opens a screen with inputs and buttons; people answer by link or in your app, once, whenever they like, and the answer wakes the conversation that opened it. A cache is a table the agent designs and keeps. A playbook with caches: [...] and no directives writes records without starting an agent. See /foundry/docs/terminals.",
     "- Vault: defineApplication({ vault: { store, executor: { folder } }, requestAuthorization }) and vault: true on defineAgent let an agent use the owner's saved secrets by reference, never by value; the owner answers each use, or gives a standing yes that covers only work they started. For websites, a tool in vault.tools types the password into the page, and hideWhile: '[data-vault]' on the browser hides the page meanwhile. See /foundry/docs/vault.",
     "- defineApplication({ owner(agent), sender(arrival), shownAs(agent) }) says whom an agent works for (the workspace id by default), who wrote an event that arrived, and the name people are shown. A message on a channel counts as the owner's own words only through sender. See /foundry/docs/approvals#who-wrote.",
@@ -77,7 +78,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
   convention) and minimal (one agent, one tool; needs OPENROUTER_API_KEY in .env.local).
 - --target standalone|nextjs (Next.js apps are detected), --package-manager
   pnpm|npm|yarn|bun, --yes/--no-interactive, --interactive, --install/--no-install, --help.
-- Inside a project: glove foundry dev | start | help; run options --root, --port,
+- Inside a project: glove foundry dev | start | check | help; run options --root, --port,
   --host, --no-watch. dev watches agents/config and regenerates .foundry/routes.d.ts.
 - The wizard never asks for API keys. Starter storage is in-memory and resets.
 
@@ -85,6 +86,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
 
 \`\`\`text
 agents/<route>/agent.ts              defineAgent — the route id is the folder path
+agents/<folder>/factory.yaml         one or more agents in YAML, in place of agent.ts
 agents/<route>/composition.ts        composeAgent(...) catalogue (ordinary module)
 agents/<route>/tools/*.tool.ts       defineSharedTool
 agents/<route>/apps/*.app.ts         defineApp
@@ -786,6 +788,58 @@ The owner's side is foundry.vault(owner), or createVaultHandler + createVaultCli
 from glove-vault/http in a browser. A typed "yes" to the agent releases nothing.
 Websites: a tool in vault.tools types the password into the page (/docs/vault#browser), and hideWhile: "[data-vault]" on the browser hides the page from the agent meanwhile.
 Details: ${SITE_URL}/foundry/docs/vault and ${SITE_URL}/docs/vault.
+
+## Factories: agents in YAML
+
+\`\`\`yaml
+# agents/support/factory.yaml -> definitions support/desk and support/bug-writer
+models:                                  # names for createAdapter options, or { from }
+  balanced: { provider: anthropic, model: claude-sonnet-5-6 }
+defaults: { model: balanced }            # for agents that don't have the field themselves
+agents:
+  desk:
+    description: A support agent for one company
+    systemPrompt: You are support for {{context.company}}.
+    tools: [find-ticket]                 # always-on, tools/find-ticket.tool.ts
+    components: [gmail]                  # can be installed, apps/gmail.app.ts
+    installations:                       # what a new agent starts with
+      - { app: helpdesk, config: { queue: billing } }
+    playbooks:
+      - name: new-tickets
+        transmission: tickets            # belongs to the app helpdesk
+        match: { event: ticket-created }
+        directives: [{ action: answer, instruction: Draft an answer. }]
+    schedules:
+      - { name: morning, cron: 30 8 * * 1-5, message: Say which tickets matter today. }
+    durableSubagents: { bug-writer: { agent: bug-writer } }
+    stages:                              # in order; context.stage is the current one
+      welcome:
+        systemPrompt: Find out how this company does support.
+        until: You know who their customers are.   # gives the agent the tool next_stage
+        goals: { program: { goals: [{ key: company, title: Know the company, objective: Learn enough to answer its customers, items: [{ key: customers, label: Who the customers are }] }] } }
+      everyday: {}
+  bug-writer:
+    description: Files one clear issue for each bug
+    systemPrompt: Check that nobody has reported it yet, then file it.
+    tools: [find-ticket, file-issue]
+\`\`\`
+
+- Names are ids in the factory's folder; a path (./ or ../) names a file elsewhere.
+- { from: ./prompt.md } is a text; { from: ./hours.ts, export: turns } is an export.
+  A function is the field's resolver, (agent, context) => value.
+- Places in texts: {{context.x}}, {{agent.name}}, {{conversation.context.x}},
+  {{installations.<id>.config.x}}, {{workspaceId}}, with {{context.x ?? fallback}}.
+  A missing one without a fallback fails the run.
+- A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
+  to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
+  refused until the stage's goals are settled. configureAgent can set context.stage.
+- defineAgent has installations: [install(app, config)] too. createAgent without
+  installations gives a new agent those; installations: [] gives it none.
+- Without foundry.application.ts, glove foundry dev keeps agents and conversations in
+  .foundry/data. fileConversations({ directory }) is that conversation store.
+- loadFactory(path) and FactoryError are exported from glove-foundry/factories.
+
+Details: ${SITE_URL}/foundry/docs/factories and ${SITE_URL}/foundry/docs/factories/spec.
 
 ## 20. Who wrote
 

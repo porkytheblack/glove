@@ -5,6 +5,7 @@ The published, task-oriented handbook lives at
 These package-local documents provide the implementation-level companion reference.
 
 - [Building with Foundry](./building-with-foundry.md): project layout and complete authoring flow.
+- [Factories](./factories.md): agents written in YAML, with every field, the places in texts, stages and `glove foundry check`.
 - [Architecture](./architecture.md): definitions, instances, subscriptions, connections, and adapter boundaries.
 - [HTTP files and host secrets](../../glove-working-environment/HTTP-AND-SECRETS.md): secure downloads/uploads, HTTP calls, keystore references, and per-instance storage.
 - [Multiplayer instances](./multiplayer.md): child instances with fixed grants that report to their parent, the actor on every tool call, redaction, mesh link policy and the tool call ledger.

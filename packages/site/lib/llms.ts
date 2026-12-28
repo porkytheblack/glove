@@ -87,6 +87,7 @@ export function buildLlmsTxt(): string {
   out.push(`- [Realtime agents](${SITE_URL}/docs/realtime): start new realtime voice or multimodal agents with glove-realtime (OpenAI Realtime, Gemini Live, GPT-Live, ElevenLabs Realtime); includes goal-driven sales discovery, spontaneous events and GPT-Live host integration.`);
   out.push(`- [Foundry tutorial](${SITE_URL}/foundry/docs/tutorial): a complete multi-tenant support agent, step by step.`);
   out.push(`- [Deploy on Kuiper](${SITE_URL}/foundry/docs/kuiper): state on /data, an authorizer, the model gateway, email, browsers and sandboxes.`);
+  out.push(`- [Build a factory](${SITE_URL}/foundry/docs/factories/tutorial): agents written in YAML, from an empty folder to two that work together. [Factory format](${SITE_URL}/foundry/docs/factories/spec): every field.`);
   out.push(`- [Glove full reference](${SITE_URL}/llms-full.txt), [Foundry index](${SITE_URL}/foundry/llms.txt) and [Foundry full reference](${SITE_URL}/foundry/llms-full.txt)`);
   out.push("- [Kuiper for models](https://kuiper.sh/llms.txt): deploying and operating what you build.");
   out.push("- Agent skills for coding agents (glove, glove-foundry, kuiper): `npx skills add porkytheblack/glove`, or https://github.com/porkytheblack/glove/tree/main/.claude/skills");

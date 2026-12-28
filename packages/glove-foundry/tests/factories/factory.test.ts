@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
+import { Schema } from "effect";
 import { applicationInFiles } from "../../src/default-application.js";
 import { discoverAgents } from "../../src/discovery.js";
+import { Route } from "../../src/domain.js";
 import { loadFactory } from "../../src/factories/index.js";
 import { FoundryRuntime } from "../../src/runtime.js";
 
@@ -36,7 +38,7 @@ let runtime: FoundryRuntime;
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), "glove-factories-"));
-    runtime = await FoundryRuntime.discover({
+  runtime = await FoundryRuntime.discover({
     rootDir: directory,
     agentsDir,
     application: applicationInFiles(directory),
@@ -51,10 +53,13 @@ after(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-interface Said { readonly system: string; readonly tools: string[]; readonly result?: { readonly status: string; readonly message?: string; readonly data: unknown } }
+interface Said { readonly system: string; readonly tools: string[]; readonly event?: string; readonly result?: { readonly status: string; readonly message?: string; readonly data: unknown } }
 
 async function ask(agentId: string, conversationId: string, message: string): Promise<Said> {
-  const { id } = await runtime.send(agentId, conversationId, message);
+  return said((await runtime.send(agentId, conversationId, message)).id);
+}
+
+async function said(id: string): Promise<Said> {
   const run = await runtime.waitForRun(id, { timeoutMs: 60_000 });
   assert.equal(run?.status, "completed", JSON.stringify(run?.error ?? run));
   const output = run.output as { value?: unknown };
@@ -91,6 +96,15 @@ test("a new agent starts with its installations, and runs with its own data in i
   assert.match(JSON.stringify(playbooks), /Draft an answer for Acme\./);
   const morning = (await runtime.listActivations()).find(({ agentId }) => agentId === agent.id);
   assert.match(JSON.stringify(morning), /Africa\/Nairobi/);
+});
+
+test("an event wakes the agent, with what its playbook says", async () => {
+  await runtime.putRoute(Schema.decodeUnknownSync(Route)({ id: "tickets-in", direction: "inbound", transmissionId: "tickets", visibility: "workspace", enabled: true, config: {} }));
+  const [run, ...others] = await runtime.dispatchInbound({ routeId: "tickets-in", eventId: "1", threadKey: "T-3", raw: { id: "T-3", text: "Where is it?" } });
+  assert.deepEqual(others, []);
+  const { event } = await said(run!.id);
+  assert.match(event!, /T-3/);
+  assert.match(event!, /Draft an answer for Acme\./);
 });
 
 test("an agent created with installations has those, also when there are none", async () => {

@@ -98,6 +98,7 @@ Docs: https://glove.dterminal.net/foundry/docs/agents-are-data
 
 ```text
 agents/<route>/agent.ts                 defineAgent (route id = folder path; nested folders nest ids)
+agents/<folder>/factory.yaml            one or more agents in YAML, in place of agent.ts (id = folder/name)
 agents/<route>/composition.ts           composeAgent(...) catalogue
 agents/<route>/tools/*.tool.ts          defineSharedTool
 agents/<route>/apps/*.app.ts            defineApp
@@ -117,11 +118,13 @@ foundry.config.ts                       defineConfig (from glove-foundry/config)
 
 **Keep `agent.ts` for assembly.** It holds imports and one `defineAgent` call whose fields are values, imported definitions or one-line resolvers. Write the parts beside it: `prompt.ts` (a function that returns the prompt), `tools.ts` (always-on tools), `call.ts` (payload schema + `voiceCall`), `workspace.ts`, `*.memory.ts`; shared choices (the model per layer, the store, workspace persistence) in `lib/`. Sibling delegates are routes (`delegates`) and mesh peers are instance ids, so neither imports another `agent.ts`. A durable subagent's definition is imported, because the parent owns it.
 
+**Agents in YAML.** `agents/support/factory.yaml` defines agents with the fields of `defineAgent`: `agents: { desk: { description, model, systemPrompt, tools: [find-ticket], installations: [{ app: helpdesk, config }], playbooks, schedules, durableSubagents, stages } }` gives `support/desk`. Definitions are named by file name, `{ from: ./file.ts, export: name }` takes any other value from code, and `{{context.company}}` in a text is filled per run. `stages` divides an agent's life (onboarding with goals, then everyday work). Use one when the person wants agents as configuration, or several agents in one file; use `agent.ts` for an agent that is mostly logic. Always run `npx glove-foundry check` after writing one. Every field: https://glove.dterminal.net/foundry/docs/factories/spec
+
 Each convention file default-exports one definition. Schedules are **not** auto-discovered: keep `defineSchedule` values in ordinary modules and return them from the agent's `schedules` field. Memory profiles, layers and subscribers are definition surfaces: list them in `components` **and** select them in `memory` / `layers` / `subscribers`.
 
 ## defineAgent
 
-Every assembly field is a literal or a resolver `(agent, ctx) => value | Promise<value>`, re-resolved on every run against the instance, conversation and current message. Fields: `description`, `tags`, `components`, `store`, `model`, `systemPrompt`, `displayManager`, `serverMode`, `maxRetries`, `maxConsecutiveErrors`, `compactionLimit`, `compactionInstructions`, `maxTurns`, `enableToolResultSummary`, `filterTools`, `tools`, `hooks`, `skills`, `subagents`, `memory`, `goals`, `facts`, `forms`, `contextProviders`, `inboxes` (always a function), `subscribers`, `layers`, `calls`, `schedules`, `playbooks`, `mesh`, `terminals`, `caches`, `vault`, `workingEnvironment`, `repl`, `configure(agent, ctx)`, `build(agent, ctx)`, `spawn(agent, ctx, message)`, `run(agent, ctx)`, `delegates`, `durableSubagents`, `answerWaitMs`, `eventDelivery`, `eventFormatter` (how turns read events; default Glove's `defaultEventFormatter`), `builtins`, `runTimeoutMs`, `maxConcurrentRuns`, `mcpAdapter`, `accountSessions`.
+Every assembly field is a literal or a resolver `(agent, ctx) => value | Promise<value>`, re-resolved on every run against the instance, conversation and current message. Fields: `description`, `tags`, `components`, `installations` (what a new instance starts with), `store`, `model`, `systemPrompt`, `displayManager`, `serverMode`, `maxRetries`, `maxConsecutiveErrors`, `compactionLimit`, `compactionInstructions`, `maxTurns`, `enableToolResultSummary`, `filterTools`, `tools`, `hooks`, `skills`, `subagents`, `memory`, `goals`, `facts`, `forms`, `contextProviders`, `inboxes` (always a function), `subscribers`, `layers`, `calls`, `schedules`, `playbooks`, `mesh`, `terminals`, `caches`, `vault`, `workingEnvironment`, `repl`, `configure(agent, ctx)`, `build(agent, ctx)`, `spawn(agent, ctx, message)`, `run(agent, ctx)`, `delegates`, `durableSubagents`, `answerWaitMs`, `eventDelivery`, `eventFormatter` (how turns read events; default Glove's `defaultEventFormatter`), `builtins`, `runTimeoutMs`, `maxConcurrentRuns`, `mcpAdapter`, `accountSessions`.
 
 **Per run vs per request.** A resolver runs once per run. To decide before every model request instead, resolve `model`, `maxTurns`, `compactionLimit` or `compactionInstructions` to a sync function: `model: () => () => (urgent() ? fast : thorough)`. Subagents without a `model` follow the parent's, function included. `filterTools(tools, ctx, run)` (one or a list) narrows every request's tools, built-ins included; `run` is the run's context (instance, conversation, message). Tools, MCP (`defineMcp`, app `mcp`), memory surfaces, `defineFacts`, goals, forms and `mesh` take `include` / `filter`. REPL-reached tools (`programmaticTools`) obey the same selection: code can call a tool only in a request that would offer it.
 
@@ -150,7 +153,7 @@ A definition never declares request input/output (Foundry owns them) and is neve
 ## Persistence: four separate boundaries
 
 1. **Runtime data** (instances, conversations, activations, workspace, VFS snapshots): a database adapter in production. Start from the tested PostgreSQL reference in `examples/foundry-postgres` (documents in `json` columns, constraints for the atomic claims); Redis, MongoDB or DynamoDB must meet the requirements in the Durability docs (durable acknowledged writes, insert-if-absent, compare-and-set, primary reads). `FileFoundryDataAdapter({ file })` is a simple default for development and one small host: do not present it as the persistence answer, and say so when you leave it in place. Build the client in `foundry.application.ts` from configuration: every run's process builds its own. Key external side effects on Foundry's stable ids (`source.occurrenceId`, `handled.id`, `source.eventId`, delegation id, `effectId`): delivery is at least once.
-2. **Transcripts**: the agent `store` / application `conversationStore`. A plain `MemoryStore` starts empty on every run.
+2. **Transcripts**: the agent `store` / application `conversationStore`. `fileConversations({ directory })` keeps them in files on one host. A plain `MemoryStore` starts empty on every run.
 3. **Structured memory**: glove-memory adapters, e.g. `createSqliteMemoryAdapters({ file, namespace, schema })` from `glove-memory/sqlite` (Node 22.13+), scoped by trusted instance identity.
 4. **Working-environment files**: `foundryDataEnvironmentPersistence({ scope })` or a persistent `Vfs`.
 
@@ -229,6 +232,7 @@ All four connect apps the same way; copy `lib/accounts.ts`, `lib/connect.ts`, `l
 ```bash
 npx glove-foundry init my-agents          # wizard; --template travel-concierge|minimal, --target standalone|nextjs
 cd my-agents && pnpm dev                    # runtime + inspector on http://127.0.0.1:4141
+npx glove-foundry check                     # factories: what is wrong, with the lines
 pnpm typecheck && pnpm lint                 # generated scripts: tsc --noEmit, eslint with the glove-foundry preset
 ```
 

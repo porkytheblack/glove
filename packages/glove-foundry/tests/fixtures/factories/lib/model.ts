@@ -8,11 +8,11 @@ class Mirror implements ModelAdapter {
   setSystemPrompt(prompt: string): void { this.system = prompt; }
 
   async prompt({ messages, tools }: PromptRequest): Promise<ModelPromptResult> {
-    const last = [...messages].reverse().find((message) => !message.framework_context)!;
+    const last = [...messages].reverse().find((message) => !message.framework_context) ?? messages.at(-1)!;
     const call = last.tool_results ? undefined : /^call (\w+) (.*)$/s.exec(last.text);
     const message: Message = call
       ? { sender: "agent", text: "", tool_calls: [{ tool_name: call[1]!, input_args: JSON.parse(call[2]!) as unknown, id: `call-${Date.now()}` }] }
-      : { sender: "agent", text: JSON.stringify({ system: this.system, tools: tools?.map(({ name }) => name), result: last.tool_results?.[0]?.result }) };
+      : { sender: "agent", text: JSON.stringify({ system: this.system, tools: tools?.map(({ name }) => name), result: last.tool_results?.[0]?.result, ...(last.framework_context ? { event: last.text } : {}) }) };
     return { messages: [message], tokens_in: 1, tokens_out: 1 };
   }
 }
