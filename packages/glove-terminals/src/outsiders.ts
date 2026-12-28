@@ -44,8 +44,8 @@ export class Outsiders {
     if (!this.involved || this.fromButton(call.uid)) return undefined;
     const { requiresPermission } = tool;
     if (!(typeof requiresPermission === "function" ? await requiresPermission(input, call) : requiresPermission)) return undefined;
-    // Without a standing permission they are asked anyway.
-    if (await this.glove.store.getPermission?.(tool.name, input) !== "granted") return undefined;
+    // Without a standing permission they are asked anyway, and one that counts for a single call was given for this one.
+    if (tool.rememberPermission === false || await this.glove.store.getPermission?.(tool.name, input) !== "granted") return undefined;
     const allowed = await this.glove.displayManager.pushAndWait({
       renderer: "permission_request",
       input: { renderer: "permission_request", toolName: tool.name, toolInput: input, ...(call.id ? { toolCallId: call.id } : {}), toolCallUid: call.uid },

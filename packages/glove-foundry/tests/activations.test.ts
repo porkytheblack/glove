@@ -12,7 +12,7 @@ import {
   type FoundryActivationRecord,
 } from "../src/primitives.js";
 import { FoundryRuntime } from "../src/runtime.js";
-import { defineSchedule, agentScheduleActivationId, agentScheduleRevision } from "../src/schedule.js";
+import { defineSchedule, agentScheduleActivationId, agentScheduleRevision, type FoundryScheduleTiming } from "../src/schedule.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(here, "fixtures");
@@ -516,5 +516,46 @@ test("one agent's busy run does not make another agent of the same definition sk
     await runtime.stop();
     delete process.env.FOUNDRY_TEST_OVERLAP_LOG;
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("an occurrence that couldn't be handed over is tried again, and the next one still waits for its time", async () => {
+  const runtime = await FoundryRuntime.discover({
+    rootDir,
+    agentsDir,
+    config: { execution: { pollIntervalMs: 10, idlePollIntervalMs: 10 } },
+  });
+  await runtime.start();
+  try {
+    const agent = await runtime.createAgent("assistant", { id: "handover-agent", workspaceId: "activation-test" });
+    const conversation = await runtime.createConversation(agent.id, { id: "handover-conversation" });
+    const internals = runtime as unknown as {
+      enqueueCoreRequest(...args: ReadonlyArray<unknown>): Promise<string>;
+      executeCoreCommand(command: FoundryCoreCommand, parentRunId: string): Promise<void>;
+    };
+    const enqueue = internals.enqueueCoreRequest.bind(runtime);
+    const refused = new Set<string>();
+    internals.enqueueCoreRequest = async (...args) => {
+      const { source } = args.at(-1) as { readonly source: { readonly id: string } };
+      if (refused.has(source.id)) return enqueue(...args);
+      refused.add(source.id);
+      throw new Error("The queue is full.");
+    };
+    const schedule = (id: string, timing: FoundryScheduleTiming) => internals.executeCoreCommand({
+      id, type: "schedule", definitionId: "assistant", agentId: agent.id, conversationId: conversation.id, workspaceId: agent.workspaceId, message: id, timing,
+    }, "parent-handover");
+    await schedule("handover-once", { kind: "at", at: new Date(Date.now() + 200).toISOString() });
+    await schedule("handover-often", { kind: "every", intervalMs: 3_000 });
+    const until = Date.now() + 15_000;
+    const settled = async () => (await runtime.listScheduleOccurrences({ agentId: agent.id })).filter(({ status }) => status === "completed");
+    while (Date.now() < until && ((await settled()).length < 3)) await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    const occurrences = await settled();
+    const often = occurrences.filter(({ activationId }) => activationId === "handover-often");
+    assert.equal(occurrences.filter(({ activationId }) => activationId === "handover-once").length, 1);
+    assert.equal(often.length, 2);
+    assert.equal(Date.parse(often[1]!.scheduledFor) - Date.parse(often[0]!.scheduledFor), 3_000);
+    for (const { runId, scheduledFor } of often) assert.ok((await runtime.getRun(runId!))!.createdAt >= scheduledFor);
+  } finally {
+    await runtime.stop();
   }
 });

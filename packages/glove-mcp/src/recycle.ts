@@ -163,7 +163,7 @@ export function recyclableMcpConnection(
       return () => toolChangeHandlers.delete(handler);
     },
     listTools: () => run((connection) => connection.listTools()),
-    callTool: (name, args) => run((connection) => connection.callTool(name, args)),
+    callTool: (name, args, options) => run((connection) => connection.callTool(name, args, options)),
     listResources: (cursor) => run((connection) => connection.listResources(cursor)),
     readResource: (uri) => run((connection) => connection.readResource(uri)),
     listPrompts: (cursor) => run((connection) => connection.listPrompts(cursor)),

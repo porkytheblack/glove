@@ -537,7 +537,7 @@ function asFoldArgs(tool: Tool<unknown>): GloveFoldArgs<unknown> {
   const { include, group, generateSummary } = tool;
   return {
     name: tool.name, description: tool.description, inputSchema: tool.input_schema, jsonSchema: tool.jsonSchema,
-    requiresPermission: tool.requiresPermission, access: tool.access, redact: tool.redact, unAbortable: tool.unAbortable, deferred: tool.deferred,
+    requiresPermission: tool.requiresPermission, rememberPermission: tool.rememberPermission, access: tool.access, redact: tool.redact, unAbortable: tool.unAbortable, deferred: tool.deferred,
     ...(include ? { include: (_tool, context) => include(context) } : {}),
     ...(group ? { group: group as ToolGroup } : {}),
     ...(generateSummary ? { generateToolSummary: generateSummary } : {}),

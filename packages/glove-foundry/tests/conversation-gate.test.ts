@@ -188,6 +188,29 @@ test("a run cancelled while it waits does not hold up the conversation", async (
   });
 });
 
+test("a waiting run that can't be started is cancelled, and the conversation goes on", async () => {
+  await withRuntime({}, async (runtime) => {
+    const agent = await runtime.createAgent("threader", { id: "ada" });
+    const chat = await runtime.createConversation(agent.id, { id: "chat" });
+    const { signalRunner } = runtime as unknown as { readonly signalRunner: { releaseRun(id: string, input: unknown): Promise<boolean> } };
+    const release = signalRunner.releaseRun.bind(signalRunner);
+    const refused: string[] = [];
+    signalRunner.releaseRun = async (id, input) => {
+      if (refused.length) return release(id, input);
+      refused.push(id);
+      throw new Error("There is no room.");
+    };
+    const runs: string[] = [];
+    for (const text of ["one", "two", "three"]) runs.push((await runtime.send(agent.id, chat.id, text)).id);
+    const ended = await eventually(async () => {
+      const all = await Promise.all(runs.map((id) => runtime.getRun(id)));
+      return all.every(done) ? all.map((run) => run!.status) : undefined;
+    }, "all three to end");
+    assert.deepEqual(ended, ["completed", "cancelled", "completed"]);
+    assert.deepEqual(refused, [runs[1]]);
+  });
+});
+
 test("a run Foundry did not start (a schedule firing) waits in its process for the conversation", async () => {
   await withRuntime({}, async (runtime, logFile) => {
     const agent = await runtime.createAgent("threader", { id: "cy" });

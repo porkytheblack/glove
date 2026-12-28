@@ -134,6 +134,7 @@ test("framework core tools emit identity-scoped orchestration commands", async (
     messages: [{ sender: "user", text: "test" }],
     installations: [],
     store: glove.store,
+    onCleanup: () => undefined,
     subscriber: { record: async () => undefined },
     controls: { signal: new AbortController().signal, commands, emit: () => undefined },
   }, [], { applications });

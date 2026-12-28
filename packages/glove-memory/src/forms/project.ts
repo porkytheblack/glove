@@ -9,6 +9,7 @@ import {
   undoTarget,
 } from "./history";
 import type {
+  DispatchState,
   FormFailure,
   FormFieldView,
   FormInstance,
@@ -282,14 +283,16 @@ export function renderTier0<V extends Record<string, unknown>>(
 }
 
 /**
- * Blocking-checkpoint rejections. Recorded rather than thrown, because a
- * `fail` unblocks the instance and hands the agent something to act on.
+ * What failed and hasn't gone well since. Recorded rather than thrown, because
+ * a `fail` unblocks the instance and hands the agent something to act on.
  */
 export function openFailures(instance: FormInstance): FormFailure[] {
-  const out: FormFailure[] = [];
+  const latest = new Map<string, DispatchState>();
   for (const state of Object.values(instance.dispatches ?? {})) {
-    if (state.status !== "failed" || !state.error) continue;
-    out.push({ hookId: state.hookId, message: state.error, at: state.at });
+    const known = latest.get(state.hookId);
+    if (!known || known.at <= state.at) latest.set(state.hookId, state);
   }
-  return out.sort((a, b) => a.at.localeCompare(b.at));
+  return [...latest.values()]
+    .flatMap(({ hookId, status, error, at }) => status === "failed" && error ? [{ hookId, message: error, at }] : [])
+    .sort((a, b) => a.at.localeCompare(b.at));
 }

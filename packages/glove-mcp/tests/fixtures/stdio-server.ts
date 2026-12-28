@@ -19,6 +19,14 @@ server.registerTool("wait", {
   return { content: [{ type: "text", text: "finished" }] };
 });
 
+server.registerTool("grumble", {
+  description: "Write to stderr before replying, as a program with a long log does.",
+  inputSchema: z.object({ kilobytes: z.number().int().min(0) }),
+}, ({ kilobytes }) => {
+  for (let written = 0; written < kilobytes; written += 1) process.stderr.write("x".repeat(1024));
+  return { content: [{ type: "text", text: "done" }] };
+});
+
 let lateToolInstalled = false;
 server.registerTool("install_late_tool", {
   description: "Install a tool after initialization to emit tools/list_changed.",

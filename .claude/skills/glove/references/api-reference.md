@@ -128,6 +128,7 @@ The runnable returned by `build()` exposes `model`, `displayManager`, and `serve
   inputSchema?: z.ZodType<I>,             // Optional. Provide either inputSchema (Zod, validated locally) or jsonSchema (raw, passthrough).
   jsonSchema?: Record<string, unknown>,   // Raw JSON Schema. When set, executor skips local Zod validation. Used by bridgeMcpTool.
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>),  // boolean gates every call; function form gates per-input (return true to require check, false to skip)
+  rememberPermission?: boolean,           // Default true: an answer also holds for the same call made again. false: ask about every call (payments, messages)
   unAbortable?: boolean,                  // When true, tool runs to completion even if abort signal fires (e.g. voice barge-in)
   deferred?: boolean,                     // When true, `do` runs when the turn ends, not when the model calls it (e.g. end a call). See "Deferred tools"
   access?: "read" | "write",              // What a call does, for the actor's access dials. See "Who a call runs for" in tools-and-display.md
@@ -275,7 +276,7 @@ const childStore = await store.createSubAgentStore("researcher", false);
 
 Used as the default `StoreAdapter` when `Glove` is constructed without a `store`. Implements messages, tokens (`tokens_in` + `tokens_out`), turns, tasks, permissions, inbox, and `createSubAgentStore`. Process-local — data is lost on restart.
 
-Permission decisions are keyed on `(toolName, input)` via the exported `permissionKey(name, input)` helper — distinct inputs prompt independently and identical inputs hit the cached decision.
+Permission decisions are keyed on `(toolName, input)` via the exported `permissionKey(name, input)` helper — distinct inputs prompt independently and identical inputs hit the cached decision, unless the tool sets `rememberPermission: false`. A runtime that runs an agent's tools itself uses `takePermission(store, tool, input)` before asking and `keepPermission(store, tool, input, allowed)` after.
 
 ```typescript
 import { permissionKey } from "glove-core";
@@ -895,6 +896,7 @@ interface ToolConfig<I = any> {
   renderResult?: (props: ToolResultRenderProps) => ReactNode;
   displayStrategy?: SlotDisplayStrategy;
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);  // function form gates per-input
+  rememberPermission?: boolean;            // false: ask about every call, not only once per input
   unAbortable?: boolean;
 }
 ```
@@ -916,6 +918,7 @@ const tool = defineTool<I, D, R>({
   resolveSchema?: R,                       // z.ZodType — resolve value schema (default: z.ZodVoid)
   displayStrategy?: SlotDisplayStrategy,
   requiresPermission?: boolean | ((input: z.infer<I>) => boolean | Promise<boolean>),  // function form gates per-input
+  rememberPermission?: boolean,            // false: ask about every call, not only once per input
   unAbortable?: boolean,                   // Tool runs to completion even if abort signal fires
   do(input: z.infer<I>, display: TypedDisplay<z.infer<D>, z.infer<R>>): Promise<ToolResultData>,
   render?({ props, resolve, reject }): ReactNode,
@@ -1979,8 +1982,9 @@ function connectMcp(config: ConnectMcpConfig): Promise<McpServerConnection>;
 
 interface ConnectMcpConfig {
   namespace: string;
-  url: string;
-  auth?: ConnectMcpAuth;          // typically bearer(token)
+  url: string;                    // or transport: { kind: "stdio", command, args?, cwd?, environment?, stderr?(text) }
+  auth?: ConnectMcpAuth;          // typically bearer(token); read once, when the connection is opened
+  fetch?: McpFetch;               // (url, init) => Promise<Response>; makes every request to a server at a url
   clientInfo?: { name: string; version: string };
 }
 
@@ -1990,9 +1994,9 @@ interface ConnectMcpAuth {
 
 interface McpServerConnection {
   readonly namespace: string;
-  listTools(): Promise<McpToolDef[]>;
-  callTool(name: string, args: unknown): Promise<McpCallToolResult>;
-  close(): Promise<void>;
+  listTools(): Promise<McpToolDef[]>;       // every page
+  callTool(name: string, args: unknown, options?: { signal?: AbortSignal }): Promise<McpCallToolResult>;   // a stopped call is stopped at the server too
+  close(): Promise<void>;                   // also ends the session at the server
   raw: Client;                    // SDK client for resources/prompts
 }
 
@@ -2022,6 +2026,8 @@ function bridgeMcpTool(
 
 const MCP_NAMESPACE_SEP = "__";   // tool name separator
 
+function mcpToolResult(name: string, result: McpCallToolResult): ToolResultData;   // what the bridge makes of an answer
+
 function jsonSchemaToShape(schema: unknown, depth?: number): string | undefined;
 ```
 
@@ -2029,7 +2035,7 @@ function jsonSchemaToShape(schema: unknown, depth?: number): string | undefined;
 - `jsonSchema: tool.inputSchema` (raw forwarded; executor skips Zod validation).
 - Description: when `tool.outputSchema` is present (MCP 2025-06-18+), a compact `Returns: <shape>` line (via `jsonSchemaToShape`) is appended — the only model-facing channel for the return shape on the plain bridged path, since tool-call wire formats are input-only.
 - `requiresPermission`: `serverMode === true` → always false; else true unless `tool.annotations.readOnlyHint === true`.
-- `do`: maps `result.isError` → `{ status: "error", message: textOrFallback, data: result.content }`. 401 → `{ status: "error", message: "auth_expired", data: null }`. Otherwise success with `data` = `result.structuredContent` (JSON-stringified) when present, else joined text content; `renderData` = full `content[]`.
+- `do`: maps `result.isError` → `{ status: "error", message: textOrFallback, data: null, renderData: result.content }`. 401 → `{ status: "error", message: "auth_expired", data: null }`. Otherwise success with `data` = `result.structuredContent` (JSON-stringified) when present, else every part of the content: texts and embedded text files as they are, and a note of kind and size for a picture, a sound or another file; `renderData` = full `content[]`. The turn's signal is passed on to the server.
 
 `jsonSchemaToShape(schema)` renders a JSON Schema into the compact TS-like result-shape string (`{ id: string, count: number, status: "open"|"closed" }[]`) — the declared counterpart to glove-scratchpad's value-sampling `deriveShape`, so both sources render one shape vocabulary. Returns `undefined` for a shapeless node.
 
@@ -2164,6 +2170,7 @@ interface Tool<I> {
    * on, the Executor consults the store via getPermission(name, input).
    */
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);
+  rememberPermission?: boolean;  // false: an answer counts for one call only
   unAbortable?: boolean;
   run(
     input: I,
@@ -2179,6 +2186,7 @@ interface GloveFoldArgs<I> {
   inputSchema?: z.ZodType<I>;
   jsonSchema?: Record<string, unknown>;
   requiresPermission?: boolean | ((input: I) => boolean | Promise<boolean>);  // see Tool<I> for semantics
+  rememberPermission?: boolean;
   unAbortable?: boolean;
   do: (
     input: I,
@@ -3009,7 +3017,7 @@ interface FormExecutorContext<V> {
 }
 ```
 
-Order within one commit: `field.onFill` → `step.onComplete` → `checkpoint.run` → `form.onComplete`. Rising edges only.
+Order within one commit: `field.onFill` → `field.onSkip` → `step.onComplete` → `checkpoint.run` → `form.onComplete`. Rising edges only; with `onComplete(run, { rerunOnChange: true })` the last one also runs when an answer changes while the form stays complete.
 
 `{ jump }` at a step that already completed is a **revisit** — the step reopens, its answers stay `filled` but come back `ask: true`, `FormView.revisiting` is set, and tier 0 renders `back at step N/M "Title" — go through it again`. The override is stored as `FormInstance.openStepOverride` and released by the next write into that step. A jump naming an unknown step is ignored.
 
@@ -3056,6 +3064,7 @@ class FormRunner {
   inspect(scope: FormViewScope, opts?): Promise<FormView>;
   abandon(reason, opts?): Promise<FormInstance>;
   resolveCheckpoint(checkpointId, outcome, opts?): Promise<FormFillResult>;
+  recover(opts?): Promise<Array<FormFailure & { form: string }>>; // finish interrupted hooks; useFormRunner does it before each turn
 }
 ```
 
@@ -3853,11 +3862,12 @@ interface GrepSpec {
 ### Backends
 
 ```ts
-import { inMemoryFs, fromSnapshot, hostDirectory, cachedRemote } from "glove-vfs";
+import { inMemoryFs, fromSnapshot, hostDirectory, liveDirectory, cachedRemote } from "glove-vfs";
 
 function inMemoryFs(): InMemoryFs;                     // SnapshotableVfs — serializes itself
 function fromSnapshot(snap: VfsSnapshot): InMemoryFs;
 function hostDirectory(dir: string, opts?: HostDirectoryOptions): HostDirectoryFs;
+function liveDirectory(dir: string): LiveDirectoryFs;  // written to directly
 function cachedRemote(store: ObjectStore, opts?: CachedRemoteOptions): Promise<CachedRemoteFs>;
 
 interface HostDirectoryOptions { mode?: "cow" | "readonly" }   // "cow" is the default
@@ -3871,7 +3881,7 @@ interface ObjectStore {
 }
 ```
 
-`hostDirectory` in `"cow"` mode: reads fall through to disk, writes land in an in-memory overlay, nothing on the host changes until `commit()`. `cachedRemote` keeps the structural index (paths, sizes, dirs) in memory — `totalSize()` runs on every write and `files()` backs glob/grep/`rm -r` — so only content crosses the network. A truncated `list` silently becomes a truncated filesystem. No distributed locking: one prefix per session.
+`hostDirectory` in `"cow"` mode: reads fall through to disk, writes land in an in-memory overlay, nothing on the host changes until `commit()`. `liveDirectory` has no overlay: each change is on disk when the call returns, each file replaced whole, and several processes can share the directory. `cachedRemote` keeps the structural index (paths, sizes, dirs) in memory — `totalSize()` runs on every write and `files()` backs glob/grep/`rm -r` — so only content crosses the network. A truncated `list` silently becomes a truncated filesystem. No distributed locking: one prefix per session.
 
 ### mountFs
 

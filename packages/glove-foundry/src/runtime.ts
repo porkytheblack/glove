@@ -539,14 +539,7 @@ export class FoundryRuntime {
       this.inBackground(this.inConversation(conversationId, () => this.flushHeldDeliveries(conversationId)),
         (cause) => this.reportDeliveryFailure(conversationId, cause));
     },
-    failed: (conversationId, runId, cause) => {
-      this.observability.append({
-        type: "conversation.run.start-failed",
-        category: "system",
-        runId,
-        data: { conversationId, error: cause instanceof Error ? cause.message : String(cause) },
-      });
-    },
+    failed: (conversationId, runId, cause) => this.runNotStarted(runId, cause, conversationId),
   });
   /** Pending inbound records each run is handling, so they are cleared when it settles. */
   private readonly eventTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -3924,7 +3917,7 @@ export class FoundryRuntime {
           await this.admitInbound({
             id: `task:${delegation.id}`, definitionId: worker.definitionId, createdAt: delegation.createdAt,
             request: carrying({ agentId: worker.id, conversationId: delegation.id, workspaceId: worker.workspaceId,
-              message: renderDelegatedTask({ delegationId: delegation.id, from: delegation.from.definitionId, task: delegation.task }),
+              message: renderDelegatedTask({ delegationId: delegation.id, from: delegation.from.definitionId, task: delegation.task, outside: delegation.cause?.outside }),
               payload: { delegation }, source: { kind: "delegation", id: delegation.id } }, delegation.cause ?? {}),
           });
         }
@@ -4159,7 +4152,7 @@ export class FoundryRuntime {
       agentId: workerId,
       conversationId: delegation.id,
       workspaceId: command.workspaceId,
-      message: renderDelegatedTask({ delegationId: delegation.id, from: command.definitionId, task: command.task }),
+      message: renderDelegatedTask({ delegationId: delegation.id, from: command.definitionId, task: command.task, outside: cause.outside }),
       payload: { delegation },
       source: { kind: "delegation", id: delegation.id },
     }, cause);
@@ -5080,6 +5073,17 @@ export class FoundryRuntime {
     }
   }
 
+  /** A waiting run that can't be started is cancelled, so that nobody waits for it for ever. */
+  private runNotStarted(runId: string, cause: unknown, conversationId: string): void {
+    this.observability.append({
+      type: "conversation.run.start-failed",
+      category: "system",
+      runId,
+      data: { conversationId, error: cause instanceof Error ? cause.message : String(cause) },
+    });
+    this.inBackground(this.cancel(runId), (failure) => this.reportDeliveryFailure(conversationId, failure));
+  }
+
   private async handleRunSettled(event: {
     readonly route: string;
     readonly run: Run;
@@ -5893,11 +5897,12 @@ export class FoundryRuntime {
       // A timer may already be waiting for the lock when an update or pause disarms it.
       if (this.activationDispatches.get(id) !== generation || this.stopping || this.disposed) return undefined;
       const current = await Effect.runPromise(this.data.getActivation(id));
-      if (!current || current.status !== "active" || current.scheduleRevision !== revision || !current.nextOccurrenceAt) {
-        return undefined;
-      }
-      const scheduledFor = new Date(current.nextOccurrenceAt);
+      if (!current || current.status !== "active" || current.scheduleRevision !== revision) return undefined;
+      // One that was stored and then couldn't be handed over comes first. The cursor is past it already.
+      for (const occurrence of await this.listScheduleOccurrences({ activationId: id, status: "pending" })) await this.deliverOccurrence(occurrence, current);
       const now = new Date();
+      if (!current.nextOccurrenceAt || Date.parse(current.nextOccurrenceAt) > now.getTime()) return current.nextOccurrenceAt;
+      const scheduledFor = new Date(current.nextOccurrenceAt);
       const plan = planScheduleOccurrence(current.timing, scheduledFor, now);
       const occurrence = this.newOccurrence(current, scheduledFor, plan, now);
       const fresh = await this.claimOccurrence(occurrence);

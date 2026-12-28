@@ -127,20 +127,24 @@ export function useFormRunner<G extends FormEnableTarget>(
     glove.fold(tool);
   }
 
-  const synchronize = async () => {
-    assertPreparationAgent();
-    if (config.preparation) {
-      const instance = await runner.activeInstance();
-      if (instance) await runner.prepare({ instanceId: instance.id });
-      return runner.tier0();
-    }
-    try { return await runner.tier0(); } catch { return ""; }
-  };
+  /** What an interruption had held up and failed when it was finished, for the turn that finished it. */
+  let late: string[] = [];
   if (config.injectStatus !== false) attachRuntimeContext(glove, async () => {
-    if (config.preparation) return runner.tier0();
-    try { return await runner.tier0(); } catch { return ""; }
+    const status = config.preparation ? await runner.tier0() : await runner.tier0().catch(() => "");
+    return [status, ...late].filter(Boolean).join("\n");
   }, { delivery: config.delivery ?? "iteration", key: "glove.forms" });
-  if (config.preparation) beforeEveryTurn(glove, async () => { await synchronize(); });
+  beforeEveryTurn(glove, async () => {
+    assertPreparationAgent();
+    late = [];
+    const failed = await runner.recover().catch((error: unknown) => {
+      if (config.preparation) throw error;
+      // The forms can't be read now. What is owed stays written down for the next turn.
+      return [];
+    });
+    late = failed.map(({ form, hookId, message }) => `[form: ${form}] interrupted earlier and finished now, and it failed: ${hookId} — ${message}`);
+    const instance = config.preparation ? await runner.activeInstance() : null;
+    if (instance) await runner.prepare({ instanceId: instance.id });
+  });
 
   return { glove, runner };
 }

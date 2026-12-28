@@ -479,6 +479,13 @@ async function executeDefinition(
   }
   let disposeSurfaces: (() => Promise<void>) | undefined;
   const cleanups: Array<() => void | Promise<void>> = [];
+  let isOver = false;
+  // Resolvers run side by side, so one can still be opening something when
+  // another one has failed. That is closed right away.
+  const onCleanup = (cleanup: () => void | Promise<void>): void => {
+    if (isOver) void Promise.resolve().then(cleanup).catch(() => undefined);
+    else cleanups.push(cleanup);
+  };
   const application = await loadRuntimeApplication();
   if (envelope.agent.durableSubagent && application.data) {
     const refreshed = await refreshDurableAuthority(definition, envelope.agent, application.data);
@@ -590,6 +597,7 @@ async function executeDefinition(
       messages,
       installations,
       store: runtimeStore,
+      onCleanup,
       subscriber,
       controls,
     };
@@ -1219,7 +1227,7 @@ async function executeDefinition(
       conversation: assemblyContext.conversation,
       data: assemblyContext.data,
       installations: effectiveInstallations,
-      onCleanup: (cleanup) => { cleanups.push(cleanup); },
+      onCleanup,
       invoke,
       onDelegationUpdate: (handler: (updates: ReadonlyArray<FoundryDelegationUpdate>) => void | Promise<void>) => {
         const stop = mailbox().onUpdates(handler);
@@ -1358,7 +1366,7 @@ async function executeDefinition(
         ...(definition.mcpAdapter ? { mcpAdapter: definition.mcpAdapter } : {}),
         ...(definition.accountSessions ? { accountSessions: definition.accountSessions } : {}),
         onApp: (app) => { installedApps.push(app); },
-        onCleanup: (cleanup) => { cleanups.push(cleanup); },
+        onCleanup,
       }),
     );
     assembly.mark("mcp", "MCP servers");
@@ -1617,6 +1625,7 @@ async function executeDefinition(
     };
   } finally {
     const failures: unknown[] = [];
+    isOver = true;
     for (const cleanup of cleanups.reverse()) {
       try { await cleanup(); } catch (cause) { failures.push(cause); }
     }

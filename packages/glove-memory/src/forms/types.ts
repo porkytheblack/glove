@@ -187,6 +187,8 @@ export interface FormDef<V = any, S extends string = string> {
   steps: StepDef<V>[];
   checkpoints: CheckpointDef<V>[];
   onComplete?: FormExecutor<V>;
+  /** Run `onComplete` again when an answer changes and the form stays complete, so that what it keeps follows the answers. */
+  rerunOnChange?: boolean;
   /** Carry values forward from an older instance instead of going stale. */
   migrate?: (old: unknown, fromVersion: number) => Partial<V>;
   /** Phantom — carries the step-id union so `FormSteps<D>` can read it. */

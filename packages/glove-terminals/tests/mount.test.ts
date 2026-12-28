@@ -290,6 +290,21 @@ describe("a turn that somebody outside has a part in", () => {
     assert.equal(paid.length, 2);
   });
 
+  it("asks the owner once about each call to a tool that asks every time", async () => {
+    const { tools, paid } = till();
+    const everyTime = tools.map((tool) => ({ ...tool, rememberPermission: false }));
+    const run = await mounted([{ calls: [PAY] }, { text: "Paid." }, { calls: [PAY] }, { text: "Done." }], {}, { tools: everyTime, allows: () => true });
+    await press(run.terminals, await run.open(BUSES), tap("early", "pick"), stranger);
+    await run.terminals.idle();
+    assert.deepEqual([run.asked.length, paid.length], [1, 1]);
+
+    // The owner's answer came late. It was about this call.
+    await run.store.setPermission("pay_invoice", "granted", PAY.input_args);
+    await press(run.terminals, await run.open(BUSES), tap("early", "pick"), stranger);
+    await run.terminals.idle();
+    assert.deepEqual([run.asked.length, paid.length], [1, 2]);
+  });
+
   it("starts where their answer joins it", async () => {
     const { tools, paid } = till();
     let looked!: () => void;

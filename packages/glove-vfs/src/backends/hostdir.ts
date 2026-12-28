@@ -15,18 +15,8 @@
  *    an agent safe to point at real data, and it is why `commit()` is
  *    explicit rather than a default.
  *
- * ## Containment is the whole risk surface
- *
- * The VFS path space must stay inside the root. `..` is already normalised
- * away by `normalizePath` before a path reaches here, but symlinks are not:
- * a link inside the root pointing at `/etc`, or a symlinked parent
- * directory, would read and eventually write outside it.
- *
- * So containment is verified **after** symlink resolution, on the real path,
- * for every access — and a link that escapes is refused rather than
- * followed. Refusing is the right default: an agent pointed at a directory
- * has been given that directory, and silently following a link out of it is
- * not something the person who granted it would expect.
+ * What is on disk is read and written through `LiveDirectoryFs`, which keeps
+ * every access inside the root and refuses links that lead out of it.
  *
  * ## One environment per directory
  *
@@ -42,10 +32,9 @@
  * root) and commit them separately. `cachedRemote` documents the same rule
  * for key prefixes and it holds for the same reason.
  */
-import { readdir, readFile, realpath, stat as hostStat, mkdir as hostMkdir, writeFile, rm as hostRm } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
 import type { Vfs, VfsEntry, VfsStat } from "../types";
 import { PathError, ancestors, normalizePath } from "../paths";
+import { LiveDirectoryFs } from "./livedir";
 
 interface OverlayFile {
   data: Uint8Array;
@@ -64,18 +53,25 @@ export interface HostDirectoryOptions {
 export class HostDirectoryFs implements Vfs {
   /** VFS path → new content. */
   private overlay = new Map<string, OverlayFile>();
-  /** VFS paths deleted in the overlay; reads must not fall through to them. */
+  /**
+   * VFS paths deleted in the overlay; reads must not fall through to them.
+   * One stays when something new is put there, because the new thing isn't
+   * what the base has: a directory that was removed and made again is empty.
+   */
   private tombstones = new Set<string>();
   /** Directories created in the overlay (the base's own are found on disk). */
   private overlayDirs = new Set<string>(["/"]);
   /** Invalidated by every mutation — see `totalSize`. */
   private sizeCache: number | null = null;
-  private realRoot: string | null = null;
+  /** The directory as it is on disk. */
+  private readonly base: LiveDirectoryFs;
 
   constructor(
-    private readonly root: string,
+    root: string,
     private readonly options: HostDirectoryOptions = {},
-  ) {}
+  ) {
+    this.base = new LiveDirectoryFs(root);
+  }
 
   private get readOnly(): boolean {
     return this.options.mode === "readonly";
@@ -84,56 +80,6 @@ export class HostDirectoryFs implements Vfs {
   private refuseIfReadOnly(op: string, path: string): void {
     if (this.readOnly) {
       throw new PathError(`cannot ${op} ${path}: this environment is backed by a read-only host directory`);
-    }
-  }
-
-  /** The root, with its own symlinks resolved, so comparisons are like-for-like. */
-  private async rootPath(): Promise<string> {
-    if (this.realRoot === null) {
-      try {
-        this.realRoot = await realpath(this.root);
-      } catch (e) {
-        throw new PathError(`host directory ${this.root} is not readable: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    return this.realRoot;
-  }
-
-  /**
-   * The host path for a VFS path, verified to be inside the root.
-   *
-   * Resolution walks as far as the path exists — a file being *created* has
-   * no real path yet, so its nearest existing ancestor is what gets checked.
-   * That is the ancestor a symlink would have to subvert.
-   */
-  private async hostPathFor(vfsPath: string): Promise<string> {
-    const root = await this.rootPath();
-    const relative = vfsPath === "/" ? "" : vfsPath.slice(1);
-    const naive = relative === "" ? root : join(root, relative);
-
-    let probe = naive;
-    const unresolved: string[] = [];
-    for (;;) {
-      try {
-        const real = await realpath(probe);
-        const full = unresolved.length ? join(real, ...unresolved) : real;
-        if (real !== root && !real.startsWith(root + sep)) {
-          throw new PathError(
-            `refusing ${vfsPath}: it resolves outside the host directory (${real}). ` +
-              `Symlinks that leave the root are not followed.`,
-          );
-        }
-        return full;
-      } catch (e) {
-        if (e instanceof PathError) throw e;
-        const parent = resolve(probe, "..");
-        if (parent === probe) {
-          // Walked past the filesystem root without finding anything real.
-          throw new PathError(`refusing ${vfsPath}: ${this.root} does not exist`);
-        }
-        unresolved.unshift(probe.slice(parent.length + 1));
-        probe = parent;
-      }
     }
   }
 
@@ -151,15 +97,7 @@ export class HostDirectoryFs implements Vfs {
     const staged = this.overlay.get(p);
     if (staged) return staged.data;
     if (this.deleted(p)) throw new PathError(`no such file: ${p}`);
-    const host = await this.hostPathFor(p);
-    try {
-      const s = await hostStat(host);
-      if (s.isDirectory()) throw new PathError(`no such file: ${p} (it is a directory)`);
-      return new Uint8Array(await readFile(host));
-    } catch (e) {
-      if (e instanceof PathError) throw e;
-      throw new PathError(`no such file: ${p}`);
-    }
+    return this.base.read(p);
   }
 
   async write(path: string, data: Uint8Array): Promise<void> {
@@ -172,8 +110,6 @@ export class HostDirectoryFs implements Vfs {
     }
     // Read BEFORE the overlay is updated, so this is what the path held.
     const previous = (await this.stat(p))?.size ?? 0;
-    // Writing revives a path an earlier delete tombstoned.
-    this.tombstones.delete(p);
     this.overlay.set(p, { data, mtime: Date.now() });
     this.adjustSize(data.byteLength - previous);
   }
@@ -207,7 +143,6 @@ export class HostDirectoryFs implements Vfs {
       if ((await this.stat(a))?.kind === "file") throw new PathError(`cannot mkdir ${p}: ${a} is a file`);
       this.overlayDirs.add(a);
     }
-    this.tombstones.delete(p);
     this.overlayDirs.add(p);
   }
 
@@ -220,16 +155,7 @@ export class HostDirectoryFs implements Vfs {
     const staged = this.overlay.get(p);
     if (staged) return { kind: "file", size: staged.data.byteLength, mtime: staged.mtime };
     if (this.overlayDirs.has(p)) return { kind: "dir", size: 0, mtime: 0 };
-    if (this.deleted(p)) return null;
-    try {
-      const host = await this.hostPathFor(p);
-      const s = await hostStat(host);
-      if (s.isDirectory()) return { kind: "dir", size: 0, mtime: 0 };
-      if (!s.isFile()) return null; // sockets, devices — not representable here
-      return { kind: "file", size: s.size, mtime: s.mtimeMs };
-    } catch {
-      return null;
-    }
+    return this.deleted(p) ? null : this.base.stat(p);
   }
 
   async list(path: string): Promise<VfsEntry[]> {
@@ -241,27 +167,12 @@ export class HostDirectoryFs implements Vfs {
     const prefix = p === "/" ? "/" : `${p}/`;
     const seen = new Map<string, VfsEntry>();
 
-    // The base, unless shadowed.
-    try {
-      const host = await this.hostPathFor(p);
-      for (const entry of await readdir(host, { withFileTypes: true })) {
-        const child = `${prefix}${entry.name}`;
-        if (this.deleted(child) || this.overlay.has(child)) continue;
-        if (entry.isDirectory()) {
-          seen.set(entry.name, { name: entry.name, kind: "dir", size: 0 });
-        } else if (entry.isFile()) {
-          const s = await hostStat(join(host, entry.name)).catch(() => null);
-          seen.set(entry.name, { name: entry.name, kind: "file", size: s?.size ?? 0 });
-        } else if (entry.isSymbolicLink()) {
-          // Include it only if it stays inside the root — hostPathFor is the
-          // authority, and it refuses the ones that do not.
-          const target = await this.stat(child).catch(() => null);
-          if (target) seen.set(entry.name, { name: entry.name, kind: target.kind, size: target.size });
-        }
+    // The base, unless shadowed. A directory that exists only in the overlay
+    // has nothing on disk.
+    if (!this.deleted(p) && (await this.base.stat(p))?.kind === "dir") {
+      for (const entry of await this.base.list(p)) {
+        if (!this.deleted(`${prefix}${entry.name}`)) seen.set(entry.name, entry);
       }
-    } catch (e) {
-      if (e instanceof PathError && /resolves outside/.test(e.message)) throw e;
-      // A directory that exists only in the overlay has nothing on disk.
     }
 
     // The overlay wins.
@@ -283,16 +194,8 @@ export class HostDirectoryFs implements Vfs {
   }
 
   async files(): Promise<string[]> {
-    const out = new Set<string>();
-    const walk = async (dir: string): Promise<void> => {
-      for (const entry of await this.list(dir)) {
-        const child = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
-        if (entry.kind === "dir") await walk(child);
-        else out.add(child);
-      }
-    };
-    await walk("/");
-    return [...out].sort();
+    const base = (await this.base.exists("/")) ? (await this.base.files()).filter((f) => !this.deleted(f)) : [];
+    return [...new Set([...base, ...this.overlay.keys()])].sort();
   }
 
   /**
@@ -329,7 +232,8 @@ export class HostDirectoryFs implements Vfs {
 
   /** What the overlay currently holds, without writing any of it. */
   pending(): { written: string[]; removed: string[] } {
-    return { written: [...this.overlay.keys()].sort(), removed: [...this.tombstones].sort() };
+    const removed = [...this.tombstones].filter((t) => !this.overlay.has(t));
+    return { written: [...this.overlay.keys()].sort(), removed: removed.sort() };
   }
 
   /**
@@ -359,17 +263,21 @@ export class HostDirectoryFs implements Vfs {
     const removed: string[] = [];
     const appliedTombstones: string[] = [];
     for (const t of [...this.tombstones].sort()) {
-      if (this.overlay.has(t)) continue; // rewritten since; the write covers it
-      await hostRm(await this.hostPathFor(t), { recursive: true, force: true });
+      const rewritten = this.overlay.has(t);
+      const base = await this.base.stat(t);
+      // A file that was written again is replaced by the write below. A
+      // directory has to make room for it.
+      if (base && !(rewritten && base.kind === "file")) {
+        await this.base.rm(t);
+        if (base.kind === "dir" && this.overlayDirs.has(t)) await this.base.mkdir(t);
+      }
       appliedTombstones.push(t);
-      removed.push(t);
+      if (!rewritten) removed.push(t);
     }
     const written: string[] = [];
     const applied: Array<[string, OverlayFile]> = [];
     for (const [p, node] of [...this.overlay.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-      const host = await this.hostPathFor(p);
-      await hostMkdir(resolve(host, ".."), { recursive: true });
-      await writeFile(host, node.data);
+      await this.base.write(p, node.data);
       applied.push([p, node]);
       written.push(p);
     }

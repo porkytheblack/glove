@@ -51,6 +51,8 @@ import {
   Executor,
   defaultToolCallIds,
   issueToolCallUid,
+  keepPermission,
+  takePermission,
   toolCallContext,
   type IGloveRunnable,
   type Message,
@@ -1054,11 +1056,8 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
 
   private async permit(tool: Tool<unknown>, input: unknown, signal: AbortSignal, call: ToolCallContext): Promise<boolean> {
     const store = this.agent.store;
-    if (store.getPermission) {
-      const status = await store.getPermission(tool.name, input);
-      if (status === "granted") return true;
-      if (status === "denied") return false;
-    }
+    const status = await takePermission(store, tool, input);
+    if (status !== "unset") return status === "granted";
     const policy = this.cfg.permissions ?? (this.agent.serverMode ? "deny" : "display");
     if (policy === "allow") return true;
     if (policy === "deny") return false;
@@ -1094,7 +1093,7 @@ export class RealtimeSession extends EventEmitter<RealtimeSessionEvents> {
       withdraw();
       throw error;
     }
-    await store.setPermission?.(tool.name, allowed ? "granted" : "denied", input);
+    await keepPermission(store, tool, input, allowed);
     return allowed;
   }
 

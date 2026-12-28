@@ -225,10 +225,10 @@ glove_form_revise({
       </p>
 
       <p>
-        Skip-triggered hook batches persist before execution. Call{" "}
-        <code>runner.resumeHooks()</code> after an interruption to finish them.
-        A recorded hook failure is surfaced without rolling back the skip or
-        automatically retrying the failed hook.
+        An interrupted <code>onSkip</code> is finished like{" "}
+        <a href="#executors">any other hook</a>. A recorded hook failure is
+        surfaced without rolling back the skip or automatically retrying the
+        failed hook.
       </p>
 
       <p>
@@ -394,6 +394,24 @@ await runner.history("mileage");         // every answer ever given`}
         <code>{"${instanceId}:${hookId}:${occurrence}"}</code>) — a retry reuses
         the key, a genuine second crossing gets a fresh one, and whether a repeat
         is real work is the executor&apos;s call.
+      </p>
+
+      <p>
+        The hooks a commit sets off are written down with its answers and struck
+        off when they are done. What a process that died still owed is done
+        before the next turn, under the same keys, when the form is mounted with{" "}
+        <code>useFormRunner</code>. Otherwise call <code>runner.recover()</code>,
+        which returns what failed. A form that waits at a blocking checkpoint
+        keeps waiting for <code>resolveCheckpoint</code>.
+      </p>
+
+      <p>
+        <code>{"onComplete(run, { rerunOnChange: true })"}</code> also runs the
+        hook when an answer changes while the form stays complete, so that a
+        record it wrote follows the answers. That matters with optional fields
+        as well: they don&apos;t hold up completion, so their answers often come
+        after it. Make such a field <code>skippable</code> instead to have it
+        asked first.
       </p>
 
       <p>

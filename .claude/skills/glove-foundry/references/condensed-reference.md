@@ -139,7 +139,8 @@ FoundryRequest/FoundryResult.
 AgentAssemblyContext: definitionId, agentId (instance id), conversationId,
 workspaceId, runId, request, agentInstance, conversation, activations, data,
 message (native Glove Message), messageInput, messageText, history, messages,
-installations, store, subscriber, controls { signal, emit, commands }.
+installations, store, onCleanup(fn) (closes what a resolver opened when the run ends),
+subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
 identity ids, request, message, history, glove, emit, signal, installations,
 agentInstance, conversation, data, events, delegations, onEvent(handler, match?),
@@ -513,7 +514,9 @@ A Glove tool with requiresPermission: true (or a function of its input), or an
 outbound transmission with requiresPermission, pauses the run on an approval
 record: status pending | approved | denied | expired | cancelled; identity = instance
 + conversation + run + tool + serialized input; fails closed (deny) on expiry,
-cancellation or channel loss. With a data adapter that stores approvals and
+cancellation or channel loss. A decision is saved for that tool and input; with
+rememberPermission: false on the tool it counts for one call, and the same call
+made again asks again. With a data adapter that stores approvals and
 events (FileFoundryDataAdapter and MemoryFoundryDataAdapter do), approvals are
 durable: the run waits defineApplication({ approvals: { waitMs } }) (default 60 s)
 and then suspends, the approval stays open expiresAfterMs (default 7 days), and a

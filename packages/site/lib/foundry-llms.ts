@@ -200,7 +200,8 @@ FoundryRequest/FoundryResult.
 AgentAssemblyContext: definitionId, agentId (instance id), conversationId,
 workspaceId, runId, request, agentInstance, conversation, activations, data,
 message (native Glove Message), messageInput, messageText, history, messages,
-installations, store, subscriber, controls { signal, emit, commands }.
+installations, store, onCleanup(fn) (closes what a resolver opened when the run ends),
+subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
 identity ids, request, message, history, glove, emit, signal, agentInstance,
 conversation, data, installations, events, delegations, onCleanup,
@@ -594,7 +595,9 @@ conversation + run + tool + serialized input (+ toolCallId, toolCallUid — the
 same value the tool gets as call.uid when it runs; issued by toolCallIds on the
 definition, else on the application, else a store with newToolCallUid, else
 random); fails closed (deny)
-on expiry, cancellation or channel loss. Approvals are durable when the data
+on expiry, cancellation or channel loss. A decision is saved for that tool and
+input; with rememberPermission: false on the tool it counts for one call, and the
+same call made again asks again. Approvals are durable when the data
 adapter stores approvals and the event journal (FileFoundryDataAdapter and
 MemoryFoundryDataAdapter do): the run waits approvals.waitMs (60 s), then
 suspends (output.status "suspended", suspension.kind "approval") with no result

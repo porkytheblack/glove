@@ -139,6 +139,13 @@ export interface AgentAssemblyContext<TInput = unknown> {
   readonly messages: ReadonlyArray<Message>;
   readonly installations: ReadonlyArray<AgentInstallation>;
   readonly store: StoreAdapter | null;
+  /**
+   * Closes what a resolver opened, such as a connection that its tools use.
+   * This happens when the run ends, however it ends, and also when it never
+   * comes to run because another resolver fails. The last one opened is closed
+   * first. Say it right after opening.
+   */
+  readonly onCleanup: (cleanup: () => void | Promise<void>) => void;
   readonly subscriber: SubscriberAdapter;
   readonly controls: AgentRuntimeControls;
 }

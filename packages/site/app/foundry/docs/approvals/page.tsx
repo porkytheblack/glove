@@ -37,9 +37,11 @@ export default function ApprovalsPage() {
         <code>requiresPermission</code> is a standard Glove tool field (<code>GloveFoldArgs</code>),
         so it works on <code>defineAgent</code> <code>tools</code>, on the <code>tool</code> of a{" "}
         <code>defineSharedTool</code>, and on tools an application contributes. Use{" "}
-        <code>true</code> to gate every call, or a function of the validated input: return{" "}
-        <code>true</code> to require approval for this call, <code>false</code> to run it
-        immediately.
+        <code>true</code> to gate every call, or a function of the input as the model wrote it:
+        return <code>true</code> to require approval for this call, <code>false</code> to run it
+        immediately. A decision is saved for that input and also answers the same call when it is
+        made again. Set <code>rememberPermission: false</code> on a tool that has to ask every
+        time, such as one that pays or sends something.
       </p>
       <CodeBlock filename="agents/support/agent.ts" language="typescript" code={`import { createAdapter } from "glove-core/models/providers";
 import { defineAgent } from "glove-foundry";
@@ -167,6 +169,7 @@ export default defineTransmission({
       <ul>
         <li>Stores that implement <code>getPermission</code>/<code>setPermission</code> (glove-core <code>MemoryStore</code>, glove-sqlite <code>SqliteStore</code>) answer later identical calls from the saved decision — a denial included — without a new approval record. <code>SqliteStore</code> persists it per store identifier (typically one per conversation), so it holds across runs.</li>
         <li>Stores without those methods are wrapped by Foundry with <code>withFoundryPermissions</code>: an in-memory, exact-input map that lasts for the current run only.</li>
+        <li>With <code>rememberPermission: false</code> on the tool nothing is reused, whatever the store. A decision that arrives late is used up by the call it lets through.</li>
       </ul>
       <p>
         <code>withFoundryPermissions(store)</code> and <code>FoundryApprovalDisplayManager</code>{" "}

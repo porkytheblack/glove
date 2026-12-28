@@ -141,6 +141,40 @@ test("bridged do() falls back to joined text without structuredContent", async (
   assert.equal(res.data, "hello");
 });
 
+const bytes = (kilobytes: number) => Buffer.alloc(kilobytes * 1024, 7).toString("base64");
+
+test("a picture, a sound and a file are told of, and their bytes stay out of the model's context", async () => {
+  const content = [
+    { type: "text", text: "Here it is." },
+    { type: "image", data: bytes(118), mimeType: "image/png" },
+    { type: "audio", data: bytes(2_100), mimeType: "audio/wav" },
+    { type: "resource", resource: { uri: "https://acme.example/report.pdf", mimeType: "application/pdf", blob: bytes(0.5) } },
+  ];
+  const { data, renderData } = await bridgeMcpTool(fakeConn({ content }), { name: "t", inputSchema: { type: "object" } }, true).do({}, undefined as never, undefined as never);
+  assert.equal(data, [
+    "Here it is.",
+    "[image, image/png, 118 KB: this can't be read as text]",
+    "[audio, audio/wav, 2.1 MB: this can't be read as text]",
+    "[https://acme.example/report.pdf, application/pdf, 512 bytes: this can't be read as text]",
+  ].join("\n"));
+  assert.deepEqual(renderData, content);
+});
+
+test("the text of an embedded file and a link are read along with the text beside them", async () => {
+  const link = { type: "resource_link", uri: "repo://acme/shop/README.md", name: "README.md" };
+  const { data } = await bridgeMcpTool(fakeConn({ content: [
+    { type: "text", text: "successfully downloaded text file" },
+    { type: "resource", resource: { uri: "repo://acme/shop/a.ts", mimeType: "text/plain", text: "export const a = 1;\n" } },
+    link,
+  ] }), { name: "t", inputSchema: { type: "object" } }, true).do({}, undefined as never, undefined as never);
+  assert.equal(data, `successfully downloaded text file\nrepo://acme/shop/a.ts:\nexport const a = 1;\n\n${JSON.stringify(link)}`);
+});
+
+test("a result with nothing in it still says so", async () => {
+  const { data } = await bridgeMcpTool(fakeConn({}), { name: "t", inputSchema: { type: "object" } }, true).do({}, undefined as never, undefined as never);
+  assert.equal(data, "[]");
+});
+
 test("bridged do() surfaces sanitized vendor metadata to the model", async () => {
   const tool: McpToolDef = { name: "t", inputSchema: { type: "object" } };
   const bridged = bridgeMcpTool(
@@ -165,4 +199,7 @@ test("bridged do() surfaces an error result unchanged", async () => {
   const res = await bridged.do({}, undefined as never, undefined as never);
   assert.equal(res.status, "error");
   assert.equal(res.message, "boom");
+  // The model reads both the message and the data, so it isn't said twice.
+  assert.equal(res.data, null);
+  assert.deepEqual(res.renderData, [{ type: "text", text: "boom" }]);
 });

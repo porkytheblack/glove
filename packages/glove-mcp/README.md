@@ -103,6 +103,10 @@ limit). The next operation reopens it transparently and asks
 `getStdioEnvironment` for fresh values. Recycling never closes a connection with
 an operation in flight; concurrent operations hold independent leases.
 
+A program keeps its log on stderr, and says there why it can't start. With
+`connectMcp` you can listen to it: `transport: { kind: "stdio", command, stderr:
+(text) => log(text) }`. It can hold anything, so keep it away from the model.
+
 ## Live tool registries
 
 If an MCP server advertises `tools.listChanged`, every tool set mounted through
@@ -164,7 +168,13 @@ const conn = await connectMcp({
 // mcpResources(conn) / fnsFromMcp(conn) see only the selected tools.
 ```
 
+`listTools()` reads every page that the server has. `conn.close()` also ends the session at the server, so that it doesn't keep one that nobody comes back to.
+
 Only the listing is filtered — `conn.raw` and a direct `conn.callTool(name, …)` can still address an unlisted server tool as advanced escape hatches. The typed `callTool` path continues to sanitize arguments and results; `conn.raw` does not.
+
+The model reads a tool's `structuredContent` when there is one, and every part of its content otherwise: texts and embedded text files as they are, and of a picture, a sound or another file only its kind and size, because the bytes say nothing as text. The whole content is in the result's `renderData`. For a call that you make yourself, `mcpToolResult(name, result)` gives the same.
+
+When the agent's turn is stopped, a bridged tool tells the server that nobody waits any more. `conn.callTool(name, args, { signal })` does that for calls of your own.
 
 All normal bridged results cross one defensive boundary before reaching the model:
 invisible Unicode TAG characters are removed from names, descriptions, schemas,
@@ -224,6 +234,20 @@ const conn = await connectMcp({
   namespace: "composio",
   url: "https://mcp.composio.dev/...",
   auth: headers({ "x-api-key": process.env.COMPOSIO_API_KEY! }),
+});
+```
+
+`auth` is read once, when the connection is opened. To sign every request on its own, with a token that may have been renewed meanwhile, give the connection a `fetch`. Every request to the server goes through it, so it can also go over a proxy, or refuse an address:
+
+```ts
+const conn = await connectMcp({
+  namespace: "tracker",
+  url: "https://mcp.tracker.example/mcp",
+  fetch: async (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("authorization", `Bearer ${await tokens.current("tracker")}`);
+    return fetch(url, { ...init, headers });
+  },
 });
 ```
 

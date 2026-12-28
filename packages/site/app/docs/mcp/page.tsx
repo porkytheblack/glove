@@ -386,6 +386,15 @@ const conn = await connectMcp({
       />
 
       <p>
+        <code>auth</code> is read once, when the connection is opened. To sign
+        every request on its own, with a token that may have been renewed
+        meanwhile, give <code>connectMcp</code> a{" "}
+        <code>fetch: (url, init) =&gt; Promise&lt;Response&gt;</code>. Every
+        request to the server goes through it, so it can also go over a proxy,
+        or refuse an address.
+      </p>
+
+      <p>
         When a token expires mid-call, the bridged tool returns:
       </p>
 
@@ -559,11 +568,21 @@ class MyAdapter implements McpAdapter {
         <li>
           <strong>Result data</strong> — the model sees the server&apos;s{" "}
           <code>structuredContent</code> when present (MCP 2025-06-18+,
-          JSON-stringified into <code>data</code>), else the joined text.
+          JSON-stringified into <code>data</code>), else every part of the
+          content: texts and embedded text files as they are, and of a picture,
+          a sound or another file its kind and size, because the bytes would
+          only fill the context.
           The full MCP <code>content[]</code> array (text, images, resources)
           is always passed through as <code>renderData</code> on the tool
           result — server-side agents ignore it; React renderers can use it
-          for rich display.
+          for rich display. For a call that you make yourself,{" "}
+          <code>mcpToolResult(name, result)</code> gives the same result.
+        </li>
+        <li>
+          <strong>Stopping</strong> — when the agent&apos;s turn is stopped, the
+          server is told that nobody waits for the answer any more. A call of
+          your own does the same with{" "}
+          <code>{"callTool(name, args, { signal })"}</code>.
         </li>
         <li>
           <strong>Read or write</strong> — a tool whose annotation has{" "}

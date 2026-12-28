@@ -120,7 +120,8 @@ export interface FormAdapter {
    *   absent from the commit is untouched.
    * - `occurrences`, `dispatches` — merge key-by-key over what's stored.
    * - `pendingHooks` — merge by batch id; null removes only that batch.
-   *   Persist these batches atomically with entries for prepared-commit recovery.
+   *   Persist these batches atomically with entries: they are what an
+   *   interruption leaves to be done.
    * - `preparation` — replace when present, retaining exact evidence claims.
    * - `revisionSeq` — replaces. The engine has already allocated the `seq`
    *   values on the appended revisions; this is the high-water mark.

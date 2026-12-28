@@ -92,6 +92,14 @@ export interface GloveFoldArgs<I> {
    */
   requiresPermission?: boolean | ((input: I, call?: ToolCallContext) => boolean | Promise<boolean>),
   /**
+   * Whether an answer also holds for the same call made again. True without
+   * it: a yes lets every later call with this input through, for as long as
+   * the store keeps it, and a no refuses them. With `false` each call is
+   * asked about, however often it is made. For what must not happen twice on
+   * one yes, such as a payment or a message.
+   */
+  rememberPermission?: boolean,
+  /**
    * Whether a call reads records or changes them, for the actor's access
    * dials (see `ToolCallActor.access`). Glove refuses a `write` call while
    * the call's write dial is `none`, and every call while its read dial is.
@@ -1192,6 +1200,7 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
       input_schema: args.inputSchema,
       jsonSchema: args.jsonSchema,
       requiresPermission: args.requiresPermission,
+      rememberPermission: args.rememberPermission,
       access: args.access,
       redact: args.redact as ToolRedact<I> | undefined,
       unAbortable: args.unAbortable,
