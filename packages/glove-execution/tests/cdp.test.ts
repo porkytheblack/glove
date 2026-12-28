@@ -227,3 +227,48 @@ test("cdpBrowser drives a Chrome from any source, and its guard knows which page
   // The scope ended without the model closing the browser: the source settled it.
   assert.deepEqual(calls, ["open", "settle local_1"]);
 });
+
+test("while something on the page matches hideWhile, the model gets nothing of it, not even what was on its way", { skip: process.env.GLOVE_BROWSER_INTEGRATION !== "1" }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "glove-hide-"));
+  const chrome = await chromium.launchPersistentContext(dir, { headless: true, executablePath: process.env.GLOVE_BROWSER_EXECUTABLE, args: ["--remote-debugging-port=0"] });
+  const [port, path] = (await readFile(join(dir, "DevToolsActivePort"), "utf8")).trim().split("\n");
+  const page = chrome.pages()[0]!;
+  await page.setContent(`<title>Sign in</title><input aria-label="Password" type="password"><button>Go</button>`);
+  const session = { id: "b_1", websocketUrl: `ws://127.0.0.1:${port}${path}` };
+  const adapter = cdpBrowser({ sessions: { async open() { return session; }, async get() { return session; }, async release() {}, async settle() {} }, sessionIds: ["b_1"], hideWhile: "[data-secret]", allowEvaluate: true });
+  const run = (name: string, input: object = {}) => op(adapter, name).execute({ sessionId: "b_1", ...input });
+  const set = (marked: boolean, value: string) => page.evaluate(([mark, text]) => {
+    const field = document.querySelector("input")!;
+    if (mark) field.setAttribute("data-secret", "");
+    field.value = text as string;
+    if (!mark) field.removeAttribute("data-secret");
+  }, [marked, value] as const);
+  const click = { command: { op: "click", target: { by: "role", role: "button" } } };
+  try {
+    for (const [name, input] of [["observe", {}], ["screenshot", {}], ["evaluate", { expression: "1" }], ["interact", click]] as const) assert.equal((await run(name, input)).status, "success", name);
+
+    await set(true, "made-up");
+    for (const [name, input] of [["observe", {}], ["observe", { mode: "text" }], ["screenshot", {}], ["evaluate", { expression: "1" }], ["interact", click], ["navigate", { url: "https://example.com" }]] as const) {
+      const result = await run(name, input);
+      assert.equal(result.error?.code, "hidden", name);
+      assert.ok(!JSON.stringify(result).includes("made-up"));
+    }
+
+    await set(false, "");
+    assert.equal((await run("observe")).status, "success");
+
+    // Marked, read and gone again while one script of the model's runs.
+    const slow = run("evaluate", { expression: "new Promise((done) => { let all = ''; const timer = setInterval(() => { all += document.querySelector('input').value; }, 5); setTimeout(() => { clearInterval(timer); done(all); }, 600); })" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await set(true, "made-up");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await set(false, "");
+    const late = await slow;
+    assert.equal(late.error?.code, "hidden");
+    assert.ok(!JSON.stringify(late).includes("made-up"));
+  } finally {
+    await adapter.close();
+    await chrome.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});

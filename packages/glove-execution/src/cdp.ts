@@ -94,6 +94,14 @@ export interface CdpBrowserOptions {
    * host that must stay out of reach needs a limit on the browser's network too.
    */
   guard?: (request: BrowserRequest) => boolean | Promise<boolean>;
+  /**
+   * A CSS selector. While something on the page matches it, the model gets
+   * nothing from that page: no picture, no text, no script's result, and it
+   * can't act there. For a program of the host's that types something into the
+   * page which the model shouldn't see: it marks the field first, and takes the
+   * mark away when nothing of it is left. `close` still works.
+   */
+  hideWhile?: string;
   /** Adds `evaluate`: JavaScript inside the page. */
   allowEvaluate?: boolean;
   /** Bound on observations and results, in characters. Default 32768. */
@@ -193,6 +201,18 @@ function locate(page: Page, command: z.infer<typeof browserSchemas.interact>["co
 }
 
 const READS = new Set(["hover", "wait"]);
+
+/** What `hideWhile` holds back. Of these, the ones that give something of the page itself. */
+const ON_THE_PAGE = new Set<CdpBrowserOperation>(["navigate", "back", "observe", "interact", "screenshot", "handOff", "evaluate"]);
+const SHOWS_THE_PAGE = new Set<CdpBrowserOperation>(["observe", "screenshot", "evaluate"]);
+
+/** Runs in the page. Says later whether anything matched since, even if it is gone again by then. */
+function watchFor(selector: string) {
+  // No function in here has a name: a bundler that keeps names adds a call that the page doesn't have.
+  const seen = { document, now: document.querySelector(selector) !== null, observer: new MutationObserver(() => { seen.now ||= document.querySelector(selector) !== null; }) };
+  seen.observer.observe(document, { attributes: true, childList: true, subtree: true });
+  return seen;
+}
 
 /** A service worker's request has no frame. */
 function mainFrame(request: Request): boolean {
@@ -397,6 +417,34 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
     };
   }
 
+  /** Runs an operation unless the page is hidden, and drops its result if the page was hidden in the meantime. */
+  async function unlessHidden(op: CdpBrowserOperation, input: any): Promise<ExecutionResult> {
+    const selector = options.hideWhile;
+    if (selector === undefined || !ON_THE_PAGE.has(op)) return run[op](input);
+    const hidden = (outcome?: "unknown") => new ExecutionError("hidden", "The page is hidden for a moment, or it changed while you looked. Look again soon.", outcome);
+    const page = await pageOf(input.sessionId, false);
+    const matches = (at: Page) => within(at.evaluate((wanted) => document.querySelector(wanted) !== null, selector), timeout);
+    if (!SHOWS_THE_PAGE.has(op)) {
+      if (await matches(page)) throw hidden();
+      const result = await run[op](input);
+      // It acted. What it did can't be told apart from what the page does meanwhile.
+      if (await matches(await pageOf(input.sessionId, false)).catch(() => false)) throw hidden("unknown");
+      return result;
+    }
+    const watching = await within(page.evaluateHandle(watchFor, selector), timeout);
+    try {
+      if (await watching.evaluate((seen) => seen.now)) throw hidden();
+      const result = await run[op](input);
+      // A page that was left takes its watcher along, and then nobody can tell.
+      const fine = await watching.evaluate((seen, wanted) => seen.document === document && !seen.now && document.querySelector(wanted) === null, selector).catch(() => false);
+      if (!fine) throw hidden(op === "evaluate" ? "unknown" : undefined);
+      return result;
+    } finally {
+      await watching.evaluate((seen) => seen.observer.disconnect()).catch(() => undefined);
+      await watching.dispose().catch(() => undefined);
+    }
+  }
+
   const run: Record<CdpBrowserOperation, (input: any) => Promise<ExecutionResult>> = {
     async open() {
       if (uncertain) throw new ExecutionError("uncertain", "An earlier browser opening has an unknown outcome; the host must reconcile it first.");
@@ -535,7 +583,7 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
           control?.signal?.throwIfAborted();
           const parsed = browserSchemas[op].safeParse(input);
           if (!parsed.success) throw new ExecutionError("invalid_input", `Invalid ${op} input: ${parsed.error.issues[0]?.message ?? "see describe()"}.`);
-          return await run[op](parsed.data);
+          return await unlessHidden(op, parsed.data);
         } catch (error) {
           if (error instanceof ExecutionError) return { status: "error", error: { code: error.code, message: error.message, ...(error.outcome ? { outcome: error.outcome } : {}) } };
           return { status: "error", error: { code: "browser_failed", message: (error instanceof Error ? error.message : "Browser operation failed.").split("\n")[0]!.slice(0, 300), outcome: "unknown" } };
