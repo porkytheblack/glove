@@ -71,6 +71,7 @@ function fakeContext(data = new MemoryFoundryDataAdapter(), options: { runId?: s
     onDelegationUpdate: (handler: typeof deliverUpdates) => { deliverUpdates = handler; return async () => { deliverUpdates = undefined; }; },
     onMeshMessage: () => async () => {},
     onTerminal: () => async () => {},
+    onVault: () => async () => {},
     onEvent: (handler: typeof onEvent) => {
       onEvent = handler;
       for (const event of options.events ?? []) deliver(event, true);

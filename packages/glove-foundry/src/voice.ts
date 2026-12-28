@@ -7,6 +7,7 @@ import { FOUNDRY_SPOKEN_RUN, type AgentHandlerContext } from "./definition.js";
 import { renderDeliveries, type FoundryDelegationUpdate } from "./delegation.js";
 import { renderMeshMessages, type FoundryMeshMessage } from "./mesh.js";
 import type { FoundryTerminalTold } from "./terminal-run.js";
+import type { FoundryVaultTold } from "./vault-run.js";
 import { VoiceEventDelivery, type VoiceCallEvents } from "./voice-events.js";
 
 export { defaultEventTranscript, type VoiceCallEvents, type VoiceEventContext } from "./voice-events.js";
@@ -95,11 +96,13 @@ export interface VoiceCallOptions {
   readonly announceMesh?: (message: FoundryMeshMessage) => string | null;
   /** How what people did on a terminal is put to the model. Return null to keep it silent. */
   readonly announceTerminal?: (told: FoundryTerminalTold) => string | null;
+  /** How the end of a call that waited for the person's yes, or a secret they saved, is put to the model. Return null to keep it silent. */
+  readonly announceVault?: (told: FoundryVaultTold) => string | null;
   /**
    * A run that is not a call: a delegation result, a peer's reply on the
-   * mesh, or an answer on a terminal, that arrived after the caller hung up.
-   * By default it is saved to the conversation, so the next call starts
-   * knowing it.
+   * mesh, an answer on a terminal, or news from the vault, that arrived after
+   * the caller hung up. By default it is saved to the conversation, so the
+   * next call starts knowing it.
    */
   readonly offCall?: (agent: IGloveRunnable, context: AgentHandlerContext) => unknown;
   /**
@@ -118,7 +121,7 @@ export interface VoiceCallResult {
   readonly durationMs: number;
   /** How many times the agent spoke. */
   readonly turns: number;
-  /** Delegation updates, mesh messages and answers on terminals put to the caller during the call. */
+  /** Delegation updates, mesh messages, answers on terminals and news from the vault put to the caller during the call. */
   readonly updatesSpoken: number;
   /** Addressed events told on the call (accepted by the provider, which is not proof they were heard). */
   readonly eventsTold?: number;
@@ -174,8 +177,13 @@ export function announceTerminal(told: FoundryTerminalTold): string {
   return `${told.note}\nSay what matters about it, briefly and in plain speech.`;
 }
 
+/** The default way news from the vault is put to the model mid-call. */
+export function announceVault(told: FoundryVaultTold): string {
+  return `${told.note}\nSay what matters about it, briefly and in plain speech.`;
+}
+
 /** Runs that no call is there for: what they bring is kept for the next one. */
-const NOT_A_CALL: ReadonlySet<string | undefined> = new Set(["delegation", "mesh", "terminal"]);
+const NOT_A_CALL: ReadonlySet<string | undefined> = new Set(["delegation", "mesh", "terminal", "vault"]);
 
 function gatedTools(agent: IGloveRunnable): string[] {
   return agent.tools
@@ -265,12 +273,13 @@ export function voiceCall(options: VoiceCallOptions) {
     realtime.on("tool_started", (name) => context.emit({ type: "foundry.voice.tool", data: { name, phase: "start" } }));
     realtime.on("tool_finished", (name) => context.emit({ type: "foundry.voice.tool", data: { name, phase: "done" } }));
 
-    // Delegation updates, mesh messages and answers on terminals wait for a
-    // pause: never over the caller or the agent.
+    // Delegation updates, mesh messages, answers on terminals and news from the
+    // vault wait for a pause: never over the caller or the agent.
     const announce = options.announce ?? announceDelegationUpdate;
     const announceMesh = options.announceMesh ?? announceMeshMessage;
     const announceTold = options.announceTerminal ?? announceTerminal;
-    type Heard = { readonly update: FoundryDelegationUpdate } | { readonly mesh: FoundryMeshMessage } | { readonly told: FoundryTerminalTold };
+    const announceNews = options.announceVault ?? announceVault;
+    type Heard = { readonly update: FoundryDelegationUpdate } | { readonly mesh: FoundryMeshMessage } | { readonly told: FoundryTerminalTold } | { readonly vault: FoundryVaultTold };
     const queue: Heard[] = [];
     const meshSide = (message: FoundryMeshMessage) => (message.threadId === context.conversationId ? "recipient" as const : "starter" as const);
     /** What a batch adds to the transcript, so later turns can use the details. */
@@ -280,7 +289,7 @@ export function voiceCall(options: VoiceCallOptions) {
       return [
         updates.length ? renderDeliveries(updates) : "",
         messages.length ? renderMeshMessages(messages, meshSide) : "",
-        ...batch.flatMap((item) => ("told" in item ? [item.told.note] : [])),
+        ...batch.flatMap((item) => ("told" in item ? [item.told.note] : "vault" in item ? [item.vault.note] : [])),
       ].filter(Boolean).join("\n\n");
     };
     let heldSince = 0;
@@ -301,7 +310,7 @@ export function voiceCall(options: VoiceCallOptions) {
       // The full update joins the transcript, so later turns can use the details.
       save([fromAgent(rendered(batch))]);
       const text = batch
-        .map((item) => ("update" in item ? announce(item.update) : "mesh" in item ? announceMesh(item.mesh) : announceTold(item.told)))
+        .map((item) => ("update" in item ? announce(item.update) : "mesh" in item ? announceMesh(item.mesh) : "told" in item ? announceTold(item.told) : announceNews(item.vault)))
         .filter((line): line is string => Boolean(line))
         .join("\n\n");
       if (text) realtime.inject(text, { respond: true });
@@ -312,6 +321,7 @@ export function voiceCall(options: VoiceCallOptions) {
           delegationIds: batch.flatMap((item) => ("update" in item ? [item.update.delegationId] : [])),
           threadIds: batch.flatMap((item) => ("mesh" in item ? [item.mesh.threadId] : [])),
           terminalIds: batch.flatMap((item) => ("told" in item ? [item.told.terminalId] : [])),
+          vaultIds: batch.flatMap((item) => ("vault" in item ? [item.vault.id] : [])),
         },
       });
     };
@@ -328,9 +338,10 @@ export function voiceCall(options: VoiceCallOptions) {
     const stopUpdates = context.onDelegationUpdate((updates) => hear(updates.map((update) => ({ update }))));
     const stopMesh = context.onMeshMessage((messages) => hear(messages.map((mesh) => ({ mesh }))));
     const stopTerminals = context.onTerminal((all) => hear(all.map((told) => ({ told }))));
+    const stopVault = context.onVault((all) => hear(all.map((vault) => ({ vault }))));
     const stopEvents = eventDelivery ? context.onEvent((handled) => eventDelivery.handle(handled), events!.accept) : undefined;
     const stopListening = async (): Promise<void> => {
-      await Promise.all([stopUpdates(), stopMesh(), stopTerminals(), stopEvents?.()]);
+      await Promise.all([stopUpdates(), stopMesh(), stopTerminals(), stopVault(), stopEvents?.()]);
     };
 
     const room = typeof options.room === "function" ? await options.room(context) : options.room;

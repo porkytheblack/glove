@@ -17,7 +17,7 @@ import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import type { FoundryTerminalChanged } from "./terminal-run.js";
 import {
   foundryTerminal, placeOf, terminalStoreOf, terminalsConfig,
-  type FoundryTerminal, type FoundryTerminalFilter, type FoundryTerminals, type TerminalsApplication,
+  type FoundryTerminal, type FoundryTerminalFilter, type FoundryTerminals, type FoundryVaultedSecret, type TerminalsApplication,
 } from "./terminals.js";
 
 export interface TerminalHostOptions {
@@ -31,6 +31,8 @@ export interface TerminalHostOptions {
    * is gone.
    */
   readonly deliver: (conversationId: string, delivery: FoundryTerminalDelivery & FoundryCause) => Promise<boolean>;
+  /** Put a secret into the vault of whoever the agent works for, once for each `key`, and give back a reference to it. */
+  readonly saveInVault: (agent: AgentInstance, value: string, key: string, item: FoundryVaultedSecret) => Promise<string>;
   /** Something to see in the event log. `agent` is the definition. */
   readonly report: (event: { readonly type: string; readonly agent?: string; readonly data: Readonly<Record<string, unknown>> }) => void;
 }
@@ -217,7 +219,7 @@ export class TerminalHost implements FoundryTerminals {
   private serve(agentId: string): Served {
     const before = this.served.get(agentId);
     if (before) return before;
-    const { application, caches, report } = this.options;
+    const { application, caches, report, saveInVault } = this.options;
     const { keepSecret } = application.terminals;
     const about = (terminal: StoredTerminal) => {
       const { definitionId: agent, conversationId } = placeOf(terminal) ?? {};
@@ -232,7 +234,10 @@ export class TerminalHost implements FoundryTerminals {
       refresh,
       terminals: createTerminals({
         ...terminalsConfig(application.terminals),
-        ...(keepSecret ? { keepSecret: (value, { terminal, ...typed }) => keepSecret(value, { ...typed, terminal: this.view(served, terminal)! }) } : {}),
+        // Whoever acts has had the agent read before.
+        ...(keepSecret ? { keepSecret: (value, { terminal, key, ...typed }) => keepSecret(value, {
+          ...typed, key, terminal: this.view(served, terminal)!, saveInVault: (item) => saveInVault(served.agent!, value, key, item),
+        }) } : {}),
         store: this.store,
         agent: agentId,
         get shownAs() { return served.agent ? shownAs(application, served.agent) : {}; },

@@ -53,6 +53,8 @@ import type {
 import type { FoundryScheduleDefinition } from "./schedule.js";
 import type { FoundryTerminalTold } from "./terminal-run.js";
 import type { FoundryTerminalsOptions } from "./terminals.js";
+import type { FoundryVaultTold } from "./vault-run.js";
+import type { FoundryVaultOptions } from "./vaults.js";
 import type { ComposedAgentPlaybook } from "./playbook.js";
 import type {
   FoundryMountedRepl,
@@ -234,6 +236,17 @@ export interface FoundryExecutionContext<TInput = unknown>
     handler: (told: ReadonlyArray<FoundryTerminalTold>) => void | Promise<void>,
   ) => () => Promise<void>;
   /**
+   * Hear inside this run what became of something the agent was told to wait
+   * for by its vault, while the run stays live, such as a voice call: a call
+   * that the person allowed a little later, or a secret they saved. Without a
+   * handler, it joins the run's turn at its next tool step. Returns a function
+   * that stops listening; anything that arrives after it goes to that turn, or
+   * to a new run.
+   */
+  readonly onVault: (
+    handler: (told: ReadonlyArray<FoundryVaultTold>) => void | Promise<void>,
+  ) => () => Promise<void>;
+  /**
    * Take addressed events (agent messages and transmissions, not delegation,
    * mesh or approval deliveries) inside this run, one at a time, with explicit
    * acknowledgement. The handler gets the events that started the run and any
@@ -376,7 +389,7 @@ export interface AgentAssemblyOptions<TInput = unknown> {
    * Omitted, every built-in is on. A withheld built-in is never shown to the
    * model, and the controller refuses commands only it could have sent.
    */
-  readonly builtins?: FoundryResolver<import("./builtins.js").FoundryBuiltinsPolicy, TInput>;
+  readonly builtins?: FoundryResolver<import("./builtins.js").FoundryBuiltinsPolicy | undefined, TInput>;
   readonly eventDelivery?: import("./event-delivery.js").FoundryEventPolicy;
   /**
    * How this agent's turns read events: the message the model sees for the
@@ -460,6 +473,14 @@ export interface AgentAssemblyOptions<TInput = unknown> {
    * where they are kept, with `caches` of its own.
    */
   readonly caches?: FoundryResolver<boolean | undefined, TInput>;
+  /**
+   * The vault of the person this agent works for. The agent finds what they
+   * saved, asks them to save what is missing, and uses a secret without seeing
+   * it once they allow that. `true`, or `{ tools }` with tools of yours that
+   * take one. The application says where secrets are kept, with `vault` of its
+   * own.
+   */
+  readonly vault?: FoundryResolver<boolean | FoundryVaultOptions | undefined, TInput>;
   /** Sandboxed persistent files + named script execution, assembled per context. */
   readonly workingEnvironment?: FoundryResolver<
     FoundryWorkingEnvironmentDefinition | undefined,
@@ -613,6 +634,7 @@ export interface FoundryAgentConventionModule {
   readonly mesh?: AgentAssemblyOptions["mesh"];
   readonly terminals?: AgentAssemblyOptions["terminals"];
   readonly caches?: AgentAssemblyOptions["caches"];
+  readonly vault?: AgentAssemblyOptions["vault"];
   readonly workingEnvironment?: AgentAssemblyOptions["workingEnvironment"];
   readonly repl?: AgentAssemblyOptions["repl"];
   readonly configure?: AgentAssemblyOptions["configure"];
@@ -718,6 +740,17 @@ function validateDefinition(options: DefineAgentOptions, route?: string): void {
   if (options.caches !== undefined && typeof options.caches !== "boolean" && typeof options.caches !== "function") {
     throw new Error(`Foundry agent "${id ?? "<file route>"}" caches must be true or a resolver. The application's "caches" says where they are kept.`);
   }
+  if (typeof options.vault === "object" && options.vault !== null) {
+    const { tools, waitMs } = options.vault as FoundryVaultOptions;
+    if (tools !== undefined && !(Array.isArray(tools) && tools.every((tool) => tool?.marks && tool.handler))) {
+      throw new Error(`Foundry agent "${id ?? "<file route>"}" vault.tools must be a list of tools from vaultTool and markTool.`);
+    }
+    if (waitMs !== undefined && (!Number.isFinite(waitMs) || waitMs < 0)) {
+      throw new Error(`Foundry agent "${id ?? "<file route>"}" vault.waitMs must be a non-negative number.`);
+    }
+  } else if (options.vault !== undefined && typeof options.vault !== "boolean" && typeof options.vault !== "function") {
+    throw new Error(`Foundry agent "${id ?? "<file route>"}" vault must be true, vault options, or a resolver. The application's "vault" says where secrets are kept.`);
+  }
   const filters = options.filterTools === undefined
     ? []
     : typeof options.filterTools === "function" ? [options.filterTools] : options.filterTools;
@@ -754,7 +787,7 @@ const CONVENTION_EXPORTS = [
   "displayManager", "serverMode", "runTimeoutMs", "maxConcurrentRuns", "maxRetries", "maxConsecutiveErrors",
   "compactionLimit", "compactionInstructions", "maxTurns",
   "enableToolResultSummary", "filterTools", "tools", "hooks", "skills", "subagents",
-  "delegates", "durableSubagents", "eventDelivery", "eventFormatter", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh", "terminals", "caches",
+  "delegates", "durableSubagents", "eventDelivery", "eventFormatter", "prepareEvent", "builtins", "answerWaitMs", "memory", "goals", "facts", "forms", "contextProviders", "inboxes", "subscribers", "layers", "calls", "schedules", "playbooks", "mesh", "terminals", "caches", "vault",
   "workingEnvironment", "repl", "configure", "build",
   "spawn", "run", "handler",
 ] as const;

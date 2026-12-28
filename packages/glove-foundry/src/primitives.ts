@@ -314,7 +314,7 @@ export interface FoundryRequest {
    */
   readonly chain?: ReadonlyArray<string>;
   readonly source?: {
-    readonly kind: "direct" | "transmission" | "activation" | "spawn" | "background" | "delegation" | "agent-message" | "mesh" | "terminal";
+    readonly kind: "direct" | "transmission" | "activation" | "spawn" | "background" | "delegation" | "agent-message" | "mesh" | "terminal" | "vault";
     readonly id?: string;
     readonly provider?: string;
     readonly eventId?: string;

@@ -24,7 +24,8 @@ export type FoundryBuiltinGroup =
   | "messaging"
   | "mesh"
   | "terminals"
-  | "caches";
+  | "caches"
+  | "vault";
 
 export interface FoundryBuiltinTool {
   readonly name: string;
@@ -53,7 +54,7 @@ export const FOUNDRY_BUILTIN_TOOLS: ReadonlyArray<FoundryBuiltinTool> = Object.f
   { name: "glove_mesh_send_message", group: "mesh", workspaceWide: false },
   { name: "glove_mesh_broadcast", group: "mesh", workspaceWide: false },
   { name: "glove_mesh_acknowledge", group: "mesh", workspaceWide: false },
-  // Terminals and caches belong to the instance, so these reach every conversation it has.
+  // Terminals and caches belong to the instance, so these reach every conversation it has. A vault is its owner's.
   { name: "glove_terminal_open", group: "terminals", workspaceWide: false },
   { name: "glove_terminal_update", group: "terminals", workspaceWide: true },
   { name: "glove_terminal_check", group: "terminals", workspaceWide: true },
@@ -63,6 +64,10 @@ export const FOUNDRY_BUILTIN_TOOLS: ReadonlyArray<FoundryBuiltinTool> = Object.f
   { name: "glove_cache_define", group: "caches", workspaceWide: true },
   { name: "glove_cache_write", group: "caches", workspaceWide: true },
   { name: "glove_cache_query", group: "caches", workspaceWide: true },
+  { name: "glove_vault_list", group: "vault", workspaceWide: true },
+  { name: "glove_vault_save", group: "vault", workspaceWide: true },
+  { name: "glove_vault_sign", group: "vault", workspaceWide: true },
+  { name: "glove_http_request", group: "vault", workspaceWide: true },
 ].map((tool) => Object.freeze(tool as FoundryBuiltinTool)));
 
 const BY_NAME = new Map(FOUNDRY_BUILTIN_TOOLS.map((tool) => [tool.name, tool]));

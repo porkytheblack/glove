@@ -11,6 +11,7 @@ import type { AgentInstance, CreateAgentInstanceOptions, FoundryRequest } from "
 import { FoundryRuntime, type FoundryRun } from "../src/runtime.js";
 import type { FoundryTerminal } from "../src/terminals.js";
 import { messagesRoute, paymentsApp, paymentsRoute, shopApplication } from "./fixtures/shop.js";
+import { vaultShopApplication, type VaultShop } from "./fixtures/vault-shop.js";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
@@ -40,7 +41,8 @@ export interface Shop {
   readonly failOnce: () => Promise<void>;
 }
 
-export async function withShop(work: (shop: Shop) => Promise<void>): Promise<void> {
+/** A shop with a vault has one process more, so only the tests that use it have one. */
+export async function withShop(work: (shop: Shop) => Promise<void>, { vault }: { readonly vault?: VaultShop } = {}): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "glove-foundry-shop-"));
   process.env.FOUNDRY_TEST_SHOP_DIR = directory;
   const agents = await discoverAgents({ agentsDir: resolve(rootDir, "shop-agents") });
@@ -50,7 +52,9 @@ export async function withShop(work: (shop: Shop) => Promise<void>): Promise<voi
       directory,
       start: async () => {
         const runtime = new FoundryRuntime({
-          rootDir, agents, application: shopApplication(directory), applicationFilePath: resolve(rootDir, "shop.application.ts"),
+          rootDir, agents,
+          application: vault ? vaultShopApplication(directory, vault) : shopApplication(directory),
+          applicationFilePath: resolve(rootDir, vault ? "vault-shop.application.ts" : "shop.application.ts"),
           config: { execution: { pollIntervalMs: 10, idlePollIntervalMs: 10, maxConcurrent: 4 } },
         });
         await runtime.putRoute(paymentsRoute);

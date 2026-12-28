@@ -99,8 +99,9 @@ test("the console says what became of a terminal, and why a call was refused", (
   assert.equal(row("terminal_dropped", { draft: "d1", reason: "refused", message: "tabs[0].label: Add a label." }), "warn: Terminal not opened: tabs[0].label: Add a label.");
   assert.equal(row("terminal_dropped", { draft: "d1", reason: "cut_off" }), "warn: Terminal not opened: the reply ended before the terminal did");
   assert.equal(row("terminal_dropped", { draft: "d1", reason: "retried" }), "verbose: Terminal taken back: the request is sent again");
-  assert.equal(row("tool_use_refused", { name: "book", reason: "guard", message: "Not while they sleep." }), "warn: book refused (guard): Not while they sleep.");
-  assert.equal(row("foundry.builtin.refused", { type: "terminal", error: "This run has no glove_terminal_open." }), "warn: Refused: This run has no glove_terminal_open.");
+  assert.equal(row("tool_use_refused", { name: "book", reason: "guard", message: "Code can't use a saved secret." }), "warn: book refused (guard): Code can't use a saved secret.");
+  assert.equal(row("foundry.vault.tools.missing", { tools: ["send_text"] }), "warn: The vault knows tools this run doesn't have: send_text");
+  assert.equal(row("foundry.builtin.refused", { type: "vault", error: "This run has no glove_vault_list." }), "warn: Refused: This run has no glove_vault_list.");
 });
 
 test("runs recorded before request events still list their responses", () => {

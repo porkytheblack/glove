@@ -86,6 +86,7 @@
     "glove-mesh": "workspace:*",
     "glove-python": "workspace:*",
     "glove-terminals": "workspace:*",
+    "glove-vault": "workspace:*",
     "glove-voice-s2s": "workspace:*",
     "glove-working-environment": "workspace:*",
     "station-env": "^3.0.0",

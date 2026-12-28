@@ -66,9 +66,15 @@ function essence(chain: FoundryChain, more: (index: number) => boolean = () => f
   return chain.filter((link, index) => index === 0 || index === outside || ofPlaybook(link) || more(index));
 }
 
-/** As much of a chain as goes with something that waits for a person: enough to go on from when they have answered. */
-export function chainToKeep(chain: FoundryChain = []): FoundryChain {
-  return essence(chain);
+/**
+ * As much of a chain as goes with something that waits for a person: enough to
+ * go on from when they have answered. Where there is room for only so many
+ * characters of JSON, the playbooks that ran first are left out.
+ */
+export function chainToKeep(chain: FoundryChain = [], longest = Infinity): FoundryChain {
+  const kept = [...essence(chain)];
+  for (let first; JSON.stringify(kept).length > longest && (first = kept.findIndex(ofPlaybook)) >= 0;) kept.splice(first, 1);
+  return kept;
 }
 
 /**

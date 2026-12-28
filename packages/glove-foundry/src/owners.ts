@@ -1,7 +1,7 @@
 /**
  * Who an agent works for, who wrote to it, and who people are told is asking.
- * There is one answer for all of it: the links of terminals, and messages that
- * cross from one person's agents to another's.
+ * There is one answer for all of it: the links of terminals, the secrets of a
+ * vault, and messages that cross from one person's agents to another's.
  */
 import type { FoundryApplicationOptions } from "./application.js";
 import type { IngressContext } from "./integration.js";

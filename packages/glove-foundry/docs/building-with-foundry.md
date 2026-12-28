@@ -841,11 +841,12 @@ The inspector shows pending decisions on its overview and on the blocked run, wi
 the exact payload and direct approve/deny controls.
 
 A button on a terminal is a permission of its own: the person pressed what it
-says.
+says. Uses of a secret aren't Foundry approvals. The person allows those in their
+[vault](./vault.md), with something that holds a key.
 
-## Screens and tables
+## Screens, tables and secrets
 
-Two fields are off until you ask for them, and each needs a word from the
+Three fields are off until you ask for them, and each needs a word from the
 application:
 
 ```ts
@@ -855,6 +856,7 @@ export default defineApplication({
   data: new FileFoundryDataAdapter({ file: "./.data/foundry.json" }),
   terminals: { url: ({ token }) => `https://app.example.com/t/${token}` },
   caches: new FileCacheStore({ directory: "./.data/caches" }),
+  vault: { store: new FileVaultStore("./.data/vaults"), executor: { folder: "./.data/executor", keyService: true } },
   owner: (agent) => String(agent.context.customer),
   sender: ({ event }) => (event as { from?: string }).from,
 });
@@ -864,6 +866,7 @@ export default defineAgent({
   description: "Finds and books buses",
   terminals: { templates: [busChoice], scope: "conversation" },
   caches: true,
+  vault: { tools: [bookBus] },
   // model, prompt, tools …
 });
 ```
@@ -873,13 +876,15 @@ export default defineAgent({
   in. Choose `scope: "conversation"` when one instance talks with several people.
 - **`caches`** gives the agent tables of its own, which terminals can show and
   playbooks can write to and follow.
+- **`vault`** lets it use secrets without seeing them. Tools of yours that take
+  one are declared with `vaultTool` or `markTool`.
 - **`owner`** and **`sender`** use the same ids. `owner` says whom an agent works
   for, the workspace unless you say otherwise. `sender` says who wrote what came
   in by a route. When it is the owner, it is their word. Otherwise it is
   information, and what they allowed for good is asked again.
 
-The defaults for both keep data in files, which suits one machine. See
-[terminals and caches](./terminals.md).
+The defaults for all of them keep data in files, which suits one machine. See
+[terminals and caches](./terminals.md) and [the vault](./vault.md).
 
 ## Agents that act among other people
 
@@ -989,6 +994,7 @@ run cleanup. See the [document adapter](../../glove-env-documents/README.md).
 - Agents that already exist as peers in one workspace can message each other on the hosted mesh. Replies come back to the conversation that sent the message.
 - A terminal belongs to the conversation that opened it, and that conversation hears of the answer. Your web server says who is answering.
 - A cache belongs to one instance. Code reaches it through `runtime.caches`, other agents don't.
+- A vault belongs to a person, whichever of their agents uses it. A run holds references and never a value.
 
 ## Durable subagents
 

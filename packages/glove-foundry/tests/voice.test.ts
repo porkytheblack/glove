@@ -9,6 +9,7 @@ import type { AgentHandlerContext } from "../src/definition.js";
 import type { FoundryDelegationUpdate } from "../src/delegation.js";
 import type { FoundryMeshMessage } from "../src/mesh.js";
 import type { FoundryTerminalTold } from "../src/terminal-run.js";
+import type { FoundryVaultTold } from "../src/vault-run.js";
 import {
   VOICE_EXCLUDED_FOUNDRY_TOOLS,
   voiceCall,
@@ -75,6 +76,7 @@ function fakeContext(options: { kind?: string; messageText?: string } = {}) {
   let deliver: ((updates: ReadonlyArray<FoundryDelegationUpdate>) => void | Promise<void>) | undefined;
   let deliverMesh: ((messages: ReadonlyArray<FoundryMeshMessage>) => void | Promise<void>) | undefined;
   let tell: ((told: ReadonlyArray<FoundryTerminalTold>) => void | Promise<void>) | undefined;
+  let tellVault: ((told: ReadonlyArray<FoundryVaultTold>) => void | Promise<void>) | undefined;
   let listening = false;
   let listeningMesh = false;
   const context = {
@@ -98,6 +100,10 @@ function fakeContext(options: { kind?: string; messageText?: string } = {}) {
       tell = handler;
       return async () => { tell = undefined; };
     },
+    onVault: (handler: typeof tellVault) => {
+      tellVault = handler;
+      return async () => { tellVault = undefined; };
+    },
   } as unknown as AgentHandlerContext;
   return {
     context,
@@ -107,6 +113,8 @@ function fakeContext(options: { kind?: string; messageText?: string } = {}) {
     deliverMesh: (messages: FoundryMeshMessage[]) => deliverMesh!(messages),
     tell: (told: FoundryTerminalTold) => tell!([told]),
     get hearsTerminals() { return tell !== undefined; },
+    tellVault: (told: FoundryVaultTold) => tellVault!([told]),
+    get hearsVault() { return tellVault !== undefined; },
     get listening() { return listening; },
     get listeningMesh() { return listeningMesh; },
   };
@@ -297,11 +305,32 @@ test("an answer on a terminal waits for a pause, then is spoken and saved", asyn
   assert.deepEqual(adapter.injected, [{ text: `${note}\nSay what matters about it, briefly and in plain speech.`, respond: true }]);
   await tick();
   assert.deepEqual(saved.at(-1), { sender: "user", framework_context: "event", text: note });
-  assert.deepEqual(fake.events.find((event) => event.type === "foundry.voice.updates.spoken")!.data, { delegationIds: [], threadIds: [], terminalIds: ["trm_1"] });
+  assert.deepEqual(fake.events.find((event) => event.type === "foundry.voice.updates.spoken")!.data, { delegationIds: [], threadIds: [], terminalIds: ["trm_1"], vaultIds: [] });
 
   hand.call.end("done");
   assert.equal((await running as VoiceCallResult).updatesSpoken, 1);
   assert.equal(fake.hearsTerminals, false);
+});
+
+test("what became of a call that waited for the person's yes is spoken too, unless the application keeps it silent", async () => {
+  const note = "The call of glove_http_request you were waiting for (call_1) went through. What it returned:\n{\"stock\":14}";
+  for (const announceVault of [undefined, () => null]) {
+    const adapter = new FakeAdapter();
+    const saved: Message[] = [];
+    const hand = handRoom();
+    const fake = fakeContext();
+    const running = voiceCall({ room: hand.room, realtime: { adapter }, ...(announceVault ? { announceVault } : {}) })(fakeAgent(saved), fake.context);
+    await hand.opened;
+    hand.call.joined();
+    await fake.tellVault({ about: "call", id: "call_1", note, outside: false });
+    await tick();
+    assert.deepEqual(adapter.injected, announceVault ? [] : [{ text: `${note}\nSay what matters about it, briefly and in plain speech.`, respond: true }]);
+    assert.deepEqual(saved.at(-1), { sender: "user", framework_context: "event", text: note }, "it is in the conversation either way");
+    assert.deepEqual((fake.events.find((event) => event.type === "foundry.voice.updates.spoken")!.data as { readonly vaultIds: unknown }).vaultIds, ["call_1"]);
+    hand.call.end("done");
+    await running;
+    assert.equal(fake.hearsVault, false);
+  }
 });
 
 test("a call ends when nobody joins, when the run is cancelled, or when it runs too long", async () => {
@@ -354,6 +383,15 @@ test("a mesh run on a voice agent saves the message instead of opening a room", 
   assert.equal(opened, false);
   assert.equal((result as VoiceCallResult).endedBecause, "not a call");
   assert.deepEqual(saved, [{ sender: "user", framework_context: "event", text: "<mesh-message id=\"m\">…</mesh-message>" }]);
+});
+
+test("news from the vault with nobody calling is saved for the next call", async () => {
+  const saved: Message[] = [];
+  const result = await voiceCall({ room: { open: () => assert.fail("no room for this"), close: () => undefined }, realtime: { adapter: new FakeAdapter() } })(
+    fakeAgent(saved), fakeContext({ kind: "vault", messageText: "The person saved \"Supplier\"." }).context,
+  );
+  assert.equal((result as VoiceCallResult).endedBecause, "not a call");
+  assert.deepEqual(saved, [{ sender: "user", framework_context: "event", text: "The person saved \"Supplier\"." }]);
 });
 
 test("a terminal answered with nobody calling is saved for the next call", async () => {
