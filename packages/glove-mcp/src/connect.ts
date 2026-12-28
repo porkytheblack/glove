@@ -71,8 +71,12 @@ export interface McpServerConnection {
   readonly namespace: string;
   /** List the tools exposed by the server, all pages of them. */
   listTools(): Promise<McpToolDef[]>;
-  /** Call a tool by its un-namespaced name (the name as the server knows it). */
-  callTool(name: string, args: unknown): Promise<McpCallToolResult>;
+  /**
+   * Call a tool by its un-namespaced name (the name as the server knows it).
+   * When `signal` stops the call, the server is told that nobody waits for it
+   * any more, and the reason is thrown.
+   */
+  callTool(name: string, args: unknown, options?: { readonly signal?: AbortSignal }): Promise<McpCallToolResult>;
   /** Capabilities negotiated during initialize; utility tools use this gate. */
   readonly capabilities?: {
     readonly resources: boolean;
@@ -256,6 +260,25 @@ async function everyTool(client: Client, options: RequestOptions): Promise<Tool[
   return tools;
 }
 
+/**
+ * The SDK listens to the signal of a request for as long as that exists. A
+ * turn's signal outlives many calls, so each has one of its own.
+ */
+async function stoppable<T>(signal: AbortSignal | undefined, work: (options: Pick<RequestOptions, "signal">) => Promise<T>): Promise<T> {
+  if (!signal) return work({});
+  signal.throwIfAborted();
+  const own = new AbortController();
+  const stop = () => own.abort(signal.reason);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await work({ signal: own.signal });
+  } catch (error) {
+    throw signal.aborted ? signal.reason : error;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 export async function connectMcp(
   config: ConnectMcpConfig,
 ): Promise<ConnectedMcpServerConnection> {
@@ -375,15 +398,15 @@ export async function connectMcp(
       }));
     },
 
-    async callTool(name: string, args: unknown): Promise<McpCallToolResult> {
-      const result = await client.callTool(
+    async callTool(name, args, { signal } = {}): Promise<McpCallToolResult> {
+      const result = await stoppable(signal, (stopping) => client.callTool(
         {
           name: exposedToServerName.get(name) ?? name,
           arguments: sanitizeMcpValue((args ?? {}) as Record<string, unknown>),
         },
         undefined,
-        requestOptions,
-      );
+        { ...requestOptions, ...stopping },
+      ));
       const structuredContent = (result as { structuredContent?: unknown })
         .structuredContent;
       const metadata = sanitizeMcpMetadata((result as { _meta?: unknown })._meta);

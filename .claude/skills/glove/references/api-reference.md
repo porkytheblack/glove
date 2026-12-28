@@ -1992,7 +1992,7 @@ interface ConnectMcpAuth {
 interface McpServerConnection {
   readonly namespace: string;
   listTools(): Promise<McpToolDef[]>;       // every page
-  callTool(name: string, args: unknown): Promise<McpCallToolResult>;
+  callTool(name: string, args: unknown, options?: { signal?: AbortSignal }): Promise<McpCallToolResult>;   // a stopped call is stopped at the server too
   close(): Promise<void>;                   // also ends the session at the server
   raw: Client;                    // SDK client for resources/prompts
 }
@@ -2023,6 +2023,8 @@ function bridgeMcpTool(
 
 const MCP_NAMESPACE_SEP = "__";   // tool name separator
 
+function mcpToolResult(name: string, result: McpCallToolResult): ToolResultData;   // what the bridge makes of an answer
+
 function jsonSchemaToShape(schema: unknown, depth?: number): string | undefined;
 ```
 
@@ -2030,7 +2032,7 @@ function jsonSchemaToShape(schema: unknown, depth?: number): string | undefined;
 - `jsonSchema: tool.inputSchema` (raw forwarded; executor skips Zod validation).
 - Description: when `tool.outputSchema` is present (MCP 2025-06-18+), a compact `Returns: <shape>` line (via `jsonSchemaToShape`) is appended — the only model-facing channel for the return shape on the plain bridged path, since tool-call wire formats are input-only.
 - `requiresPermission`: `serverMode === true` → always false; else true unless `tool.annotations.readOnlyHint === true`.
-- `do`: maps `result.isError` → `{ status: "error", message: textOrFallback, data: result.content }`. 401 → `{ status: "error", message: "auth_expired", data: null }`. Otherwise success with `data` = `result.structuredContent` (JSON-stringified) when present, else joined text content; `renderData` = full `content[]`.
+- `do`: maps `result.isError` → `{ status: "error", message: textOrFallback, data: null, renderData: result.content }`. 401 → `{ status: "error", message: "auth_expired", data: null }`. Otherwise success with `data` = `result.structuredContent` (JSON-stringified) when present, else every part of the content: texts and embedded text files as they are, and a note of kind and size for a picture, a sound or another file; `renderData` = full `content[]`. The turn's signal is passed on to the server.
 
 `jsonSchemaToShape(schema)` renders a JSON Schema into the compact TS-like result-shape string (`{ id: string, count: number, status: "open"|"closed" }[]`) — the declared counterpart to glove-scratchpad's value-sampling `deriveShape`, so both sources render one shape vocabulary. Returns `undefined` for a shapeless node.
 

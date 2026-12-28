@@ -29,6 +29,7 @@ export { connectMcpEntry } from "./connect-entry";
 export type { ConnectMcpEntryOptions } from "./connect-entry";
 export { bridgeMcpTool, MCP_NAMESPACE_SEP } from "./bridge";
 export type { McpToolCaller, McpToolWrapper } from "./bridge";
+export { mcpToolResult } from "./result";
 export { jsonSchemaToShape } from "./shape";
 export { bearer, headers, adapterAuth } from "./auth";
 export type { BearerToken, CustomHeaders } from "./auth";

@@ -78,7 +78,8 @@ What it does, in order:
 - **Input schema**: raw JSON Schema from the MCP server, passed via `jsonSchema` (no Zod). The MCP server is the source of truth.
 - **Result shape**: when the server declares an `outputSchema` (MCP 2025-06-18+), a compact `Returns: …` shape (via `jsonSchemaToShape`, exported) is appended to the tool description — model tool-call wire formats are input-only, so the description is the only channel to surface the return shape on the plain bridged path. Servers below that revision, or without a declared schema, omit it.
 - **`requiresPermission`**: in `serverMode` always `false`; otherwise `true` unless the MCP tool annotates `readOnlyHint: true`.
-- **Result**: the model sees the server's `structuredContent` when present (MCP 2025-06-18+, JSON-stringified into `data`), else the joined `content[]` text; the full `content[]` is always passed through as `renderData` so React renderers can use it.
+- **Result**: the model sees the server's `structuredContent` when present (MCP 2025-06-18+, JSON-stringified into `data`), else every part of `content[]`: texts and embedded text files as they are, a picture, a sound or another file as a note of its kind and size (never its base64). The full `content[]` is always passed through as `renderData` so React renderers can use it. `mcpToolResult(name, result)` gives the same for a call you make yourself.
+- **Stopping**: a bridged tool passes the turn's signal on, and the server is told that nobody waits any more (`callTool(name, args, { signal })`).
 - **Auth-expired contract**: any 401-shaped error during `callTool` is mapped to `{ status: "error", message: "auth_expired", data: null }`. Detect this from the conversation log, refresh your token, and the next call picks up the new value via `getAccessToken`.
 
 ### Discovery (`discovermcp`) and ambiguity policies

@@ -172,6 +172,10 @@ const conn = await connectMcp({
 
 Only the listing is filtered — `conn.raw` and a direct `conn.callTool(name, …)` can still address an unlisted server tool as advanced escape hatches. The typed `callTool` path continues to sanitize arguments and results; `conn.raw` does not.
 
+The model reads a tool's `structuredContent` when there is one, and every part of its content otherwise: texts and embedded text files as they are, and of a picture, a sound or another file only its kind and size, because the bytes say nothing as text. The whole content is in the result's `renderData`. For a call that you make yourself, `mcpToolResult(name, result)` gives the same.
+
+When the agent's turn is stopped, a bridged tool tells the server that nobody waits any more. `conn.callTool(name, args, { signal })` does that for calls of your own.
+
 All normal bridged results cross one defensive boundary before reaching the model:
 invisible Unicode TAG characters are removed from names, descriptions, schemas,
 arguments, and results while complete emoji tag flags remain intact. Safe vendor

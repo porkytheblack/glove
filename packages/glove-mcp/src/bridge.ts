@@ -1,8 +1,9 @@
 import type { GloveFoldArgs } from "glove-core/glove";
 import type { ToolResultData } from "glove-core/core";
 import type { McpCatalogueEntry } from "./adapter";
-import type { McpCallToolResult, McpServerConnection, McpToolDef } from "./connect";
+import type { McpServerConnection, McpToolDef } from "./connect";
 import { UnauthorizedError } from "./connect";
+import { mcpToolResult } from "./result";
 import { jsonSchemaToShape } from "./shape";
 
 /** Tool namespace separator. Regex-safe across all model providers. */
@@ -19,19 +20,6 @@ export type McpToolWrapper = (
   tool: GloveFoldArgs<unknown>,
   entry: McpCatalogueEntry,
 ) => GloveFoldArgs<unknown>;
-
-function joinTextContent(content: McpCallToolResult["content"]): string {
-  return content
-    .filter((p) => p && p.type === "text" && typeof p.text === "string")
-    .map((p) => p.text as string)
-    .join("\n");
-}
-
-function appendMetadata(data: string, metadata?: Record<string, unknown>): string {
-  return metadata
-    ? `${data}\n\nMCP vendor metadata: ${JSON.stringify(metadata)}`
-    : data;
-}
 
 function isAuthError(err: unknown): boolean {
   if (err instanceof UnauthorizedError) return true;
@@ -74,10 +62,14 @@ export type McpToolCaller = Pick<McpServerConnection, "namespace" | "callTool">;
  *   `{ status: "error", message: "auth_expired" }` result so consumers can
  *   detect token expiry from the conversation log.
  * - The model sees the server's `structuredContent` when present (MCP
- *   2025-06-18+), else the joined text, in `data`. Full MCP `content[]` is
- *   always passed through as `renderData` for React renderers to use. Safe
- *   vendor metadata is appended to model-visible data; MCP-reserved keys are
- *   removed at the connection boundary.
+ *   2025-06-18+), else every part of the content, in `data`: texts and
+ *   embedded text files as they are, and of a picture, a sound or another
+ *   file its kind and size, because their bytes say nothing as text. Full MCP
+ *   `content[]` is always passed through as `renderData` for React renderers
+ *   to use. Safe vendor metadata is appended to model-visible data;
+ *   MCP-reserved keys are removed at the connection boundary.
+ * - When the turn is stopped during a call, the server is told that nobody
+ *   waits for the answer any more.
  */
 export function bridgeMcpTool(
   connection: McpToolCaller,
@@ -101,37 +93,11 @@ export function bridgeMcpTool(
     jsonSchema: tool.inputSchema,
     requiresPermission,
     access: tool.annotations?.readOnlyHint === true ? "read" : "write",
-    async do(input): Promise<ToolResultData> {
+    async do(input, _display, _glove, signal): Promise<ToolResultData> {
       try {
-        const result = await connection.callTool(tool.name, input);
-        const text = joinTextContent(result.content);
-
-        if (result.isError) {
-          return {
-            status: "error",
-            message: text || `MCP tool ${tool.name} returned an error`,
-            data: result.content,
-          };
-        }
-
-        // Prefer the server's structured result when present: the model sees
-        // typed data matching the tool's outputSchema instead of re-parsing
-        // joined text. Fall back to text (then raw content) otherwise.
-        const data = appendMetadata(
-          result.structuredContent !== undefined
-            ? JSON.stringify(result.structuredContent)
-            : text || JSON.stringify(result.content),
-          result.metadata,
-        );
-
-        const records = recordsOf(result.structuredContent);
-        return {
-          status: "success",
-          data,
-          renderData: result.content,
-          ...(records ? { records } : {}),
-        };
+        return mcpToolResult(tool.name, await connection.callTool(tool.name, input, signal ? { signal } : undefined));
       } catch (err) {
+        if (signal?.aborted) throw err;
         if (isAuthError(err)) {
           return { status: "error", message: "auth_expired", data: null };
         }
@@ -141,35 +107,6 @@ export function bridgeMcpTool(
       }
     },
   };
-}
-
-type Records = NonNullable<ToolResultData["records"]>;
-const ACTIONS = new Set(["created", "read", "updated", "deleted"]);
-
-/**
- * The records a server says a call touched, from `structuredContent.records`:
- * `[{ app?, id, action? }]`. A record reported as created is claimed for the
- * acting instance when the host keeps record owners. Malformed entries are
- * dropped, never guessed at.
- */
-function recordsOf(structured: unknown): Records | undefined {
-  if (!structured || typeof structured !== "object") return undefined;
-  const list = (structured as { records?: unknown }).records;
-  if (!Array.isArray(list)) return undefined;
-  const records: Records[number][] = [];
-  for (const entry of list) {
-    if (!entry || typeof entry !== "object") continue;
-    const { app, id, action } = entry as Record<string, unknown>;
-    if (typeof id !== "string" || id === "") continue;
-    if (app !== undefined && typeof app !== "string") continue;
-    if (action !== undefined && !(typeof action === "string" && ACTIONS.has(action))) continue;
-    records.push({
-      id,
-      ...(typeof app === "string" ? { app } : {}),
-      ...(action !== undefined ? { action: action as "created" | "read" | "updated" | "deleted" } : {}),
-    });
-  }
-  return records.length ? records : undefined;
 }
 
 export { NAMESPACE_SEP as MCP_NAMESPACE_SEP };
