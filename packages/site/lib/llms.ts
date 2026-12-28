@@ -531,15 +531,18 @@ Rules that decide whether generated code is correct:
   plus \`ctx.reason\`, supports all effects, and fires on entry into an applicable
   skipped state. Repeating a skip or changing its reason does not fire it again;
   undo/redo or applicability changes can create a new occurrence. Use
-  \`ctx.idempotencyKey\` for external effects; pending skip hook batches persist
-  before execution and \`runner.resumeHooks()\` recovers interruptions. Failures
+  \`ctx.idempotencyKey\` for external effects; interrupted hooks
+  are finished before the next turn. Failures
   are recorded without rolling back the skip or automatically retrying.
 - **Executors** — \`field.onFill\`, \`field.onSkip\`, \`step.onComplete\`, \`checkpoint.run\`,
   \`form.onComplete\` — fire on RISING EDGES only, in that order, commit-then-run,
   at-least-once with a per-occurrence \`idempotencyKey\`. They return
   \`{ patch } | { fail } | { jump } | { complete } | { terminate }\`, or an array.
   A throwing executor does NOT roll back the write; a recorded failure is not
-  retried.
+  retried. Hooks are written down with the answers; useFormRunner finishes
+  interrupted ones before the next turn (else \`runner.recover()\`).
+  \`onComplete(run, { rerunOnChange: true })\` also runs when an answer changes
+  while the form stays complete.
 - **Tiers.** Tier 0 is one transient model-input-tail line per iteration (open step + pending
   labels + later-step previews). Tier 1 = \`glove_form_status\` (open step in
   full). Tier 2 = \`glove_form_inspect\` (any step / field / outline).
@@ -706,7 +709,7 @@ earlier saves on later failure. Do not re-enter the fact store from inference or
 commit validation. Proposed claims precede the consumer CAS; accepted claims are
 recovered from receipts in goal/form history. FormAdapter must preserve preparation,
 claimId, fulfilledHooks, effectId, pendingHooks batches and dispatch effects.
-Prepared hooks resume via resumeHooks()/prepare(). External effects are at least
+Interrupted hooks are finished before the next turn. External effects are at least
 once: deduplicate their stable idempotencyKey. InMemoryFactAdapter is process-local.
 
 ### glove-scratchpad (+ glove-sql)

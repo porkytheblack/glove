@@ -737,7 +737,7 @@ await runner.skip("website", "User has no website");
 
 An applicable skipped field has `status: "skipped"`, `ask: false`, and `skipReason` (`skip_reason` in tool output). It counts as resolved for step/form completion, but contributes nothing to `values` or `held` and never fires `onFill`. The builder types skippable values as possibly `undefined`, even in completion hooks. Outline summaries count `filled` and `skipped` separately. While collecting, runtime context carries skip reasons so the agent does not ask again; a finished form remains available through inspect/history.
 
-`onSkip` receives the normal executor context plus `reason`. It fires when the field enters an applicable skipped state. A repeated skip or reason change does not fire it again; undo followed by redo, or leaving and re-entering an applicable branch, can create a new occurrence. It supports the same effects as other hooks: `patch`, `fail`, `jump`, `complete`, `terminate`, or an array. Dispatch order is `onFill` → `onSkip` → step completion → checkpoints → form completion. External side effects must deduplicate `ctx.idempotencyKey`. Skip-triggered hook batches persist before execution; call `runner.resumeHooks()` after an interruption. A recorded hook failure is surfaced without rolling back the skip or automatically retrying the failed hook.
+`onSkip` receives the normal executor context plus `reason`. It fires when the field enters an applicable skipped state. A repeated skip or reason change does not fire it again; undo followed by redo, or leaving and re-entering an applicable branch, can create a new occurrence. It supports the same effects as other hooks: `patch`, `fail`, `jump`, `complete`, `terminate`, or an array. Dispatch order is `onFill` → `onSkip` → step completion → checkpoints → form completion. External side effects must deduplicate `ctx.idempotencyKey`. An interrupted `onSkip` is finished like [any other hook](#executors). A recorded hook failure is surfaced without rolling back the skip or automatically retrying the failed hook.
 
 Skips are append-only revisions (`FormEntry.skipped: { reason }`), so undo/redo preserve both prior answers and reasons. `fill` or `revise` replaces a skip with an answer; `retract` reopens it. Automatic fact preparation never overwrites an active skip, even if new evidence arrives. If the field is inapplicable, the skip remains held with its reason and takes effect, including `onSkip`, when it becomes applicable. A revisit does not ask skipped fields again. Custom adapters must preserve skip metadata and pending hook batches. Do not record silence as a skip or use `"N/A"` as a placeholder value.
 
@@ -784,6 +784,10 @@ Five hook locations; `onSkip` also receives a reason:
 | `form.onComplete` | every applicable required field is valid or permissibly skipped |
 
 Dispatch is commit-then-run: values and the rising-edge log commit in one atomic write, then executors run. At-least-once with a per-occurrence `idempotencyKey` (`${instanceId}:${hookId}:${occurrence}`) — a retry reuses the key, a genuine second crossing gets a fresh one, and whether a repeat is real work is the executor's call. An executor can hand back `{ patch }` (derived values, committed like any other write), `{ fail }` (a blocking checkpoint rejecting — recorded and surfaced to the agent), `{ jump }`, or `{ complete: true }`.
+
+The hooks a commit sets off are written down with its answers and struck off when they are done. What a process that died still owed is done before the next turn, under the same keys, when the form is mounted with `useFormRunner`; otherwise call `runner.recover()`, which returns what failed. A form that waits at a blocking checkpoint keeps waiting for `resolveCheckpoint`.
+
+`onComplete(run, { rerunOnChange: true })` also runs the hook when an answer changes while the form stays complete, so that a record it wrote follows the answers. That matters with optional fields as well: they don't hold up completion, so their answers often come after it. Make such a field `skippable` instead to have it asked first.
 
 `ctx.memory` bridges to the other four subsystems (`upsertNode`, `connect`, `recordEpisode`, `writeResource`, `setContext`) with provenance supplied by the engine.
 
@@ -1254,10 +1258,10 @@ answers until an ordinary runner operation resolves them. Disabled preparation
 preserves capture, links, answers and progress. Both mounted runners reconcile
 before turns; hosts can call `runner.prepare()` directly.
 
-Prepared form commits also persist pending hooks and returned effects. Update BYO
-FormAdapters to preserve `preparation`, `pendingHooks`, entry `claimId`, `effectId`
-and `fulfilledHooks`, and dispatch `effects`. `resumeHooks()` recovers interrupted
-work under stable idempotency keys; external effects must deduplicate those keys.
+Form commits also persist pending hooks and returned effects, whether or not they were
+prepared. Update BYO FormAdapters to preserve `preparation`, `pendingHooks`, entry `claimId`,
+`effectId` and `fulfilledHooks`, and dispatch `effects`. Interrupted work is finished under
+stable idempotency keys; external effects must deduplicate those keys.
 See the [package guide](../glove-facts/README.md) for examples and the full persistence
 contract, including optional host acknowledgement of already-achieved form effects.
 

@@ -32,6 +32,7 @@ import type {
   FormFailure,
   FormFieldHistoryView,
   FormFieldIssue,
+  FormHookBatch,
   FormInstance,
   FormEntryCommit,
   FormInstanceCommit,
@@ -51,6 +52,12 @@ const MAX_DISPATCH_ROUNDS = 8;
 
 /** Optimistic-concurrency retries before a commit gives up. */
 const MAX_COMMIT_RETRIES = 3;
+
+/** How many of a subject's forms are looked at, the ones that changed last. */
+const RECENT = 25;
+
+/** The batches whose effects this process is running, so that no turn takes one for interrupted. */
+const running = new Set<string>();
 
 export interface FormRunnerOptions {
   preparation?: FormPreparationConfig;
@@ -156,7 +163,7 @@ export class FormRunner {
   async activeInstance(subject?: string): Promise<FormInstance | null> {
     const found = await this.adapter.findInstances({
       subject: this.subject(subject),
-      limit: 25,
+      limit: RECENT,
     });
     const open = found.filter((i) => i.status !== "abandoned");
     open.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -172,27 +179,45 @@ export class FormRunner {
     return projectView(compiled, settled.instance);
   }
 
+  /**
+   * Finish what an interruption left undone, on every form of the subject.
+   * `useFormRunner` calls it before each turn. A form that waits at a blocking
+   * checkpoint is left alone: its answer comes from `resolveCheckpoint`.
+   * Returns the effects that failed, each with the id of its form.
+   */
+  async recover(opts: Omit<FormCallOpts, "instanceId"> = {}): Promise<Array<FormFailure & { form: string }>> {
+    const failures: Array<FormFailure & { form: string }> = [];
+    const recent = await this.adapter.findInstances({ subject: this.subject(opts.subject), limit: RECENT });
+    for (const { id, defId, status, pendingHooks } of recent) {
+      if (status === "awaiting" || !Object.keys(pendingHooks ?? {}).length) continue;
+      try {
+        const failed = await this.resumeHooks({ ...opts, instanceId: id });
+        failures.push(...failed.map((failure) => ({ ...failure, form: defId })));
+      } catch (error) {
+        // Its answers have no meaning under the definition there is now, and the agent is told that.
+        if (!(error instanceof FormStaleError)) throw error;
+      }
+    }
+    return failures;
+  }
+
   /** Finish persisted hook batches whose effects were interrupted. Effects use the
-   * original idempotency key; external services must deduplicate that key. */
-  async resumeHooks(opts: FormCallOpts = {}): Promise<void> {
-    const { compiled } = await this.resolve(opts);
+   * original idempotency key; external services must deduplicate that key.
+   * Returns the effects that failed. */
+  async resumeHooks(opts: FormCallOpts = {}): Promise<FormFailure[]> {
+    const failures: FormFailure[] = [];
     for (;;) {
-      const { instance } = await this.resolve(opts);
-      const batch = Object.values(instance.pendingHooks ?? {})[0];
-      if (!batch) return;
-      if (batch.defVersion !== compiled.version) throw new FormStaleError(batch.defVersion, compiled.version);
-      const hooks: Hook[] = batch.hooks.map(hook => {
-        const run = hook.kind === "field" ? compiled.fieldById.get(hook.id)?.onFill
-          : hook.kind === "skip" ? skipExecutor(compiled, hook.id, hook.skipReason!)
-          : hook.kind === "step" ? compiled.stepById.get(hook.id)?.onComplete
-          : hook.kind === "checkpoint" ? compiled.checkpointById.get(hook.id)?.run : compiled.onComplete;
-        if (!run) throw new FormDefinitionError(`Cannot resume missing effect ${hook.hookId}`);
-        return { ...hook, run };
-      });
-      const evaluation = { ...evaluateForm(compiled, instance), values: batch.values,
+      const { compiled, instance } = await this.resolve(opts);
+      const batch = Object.values(instance.pendingHooks ?? {}).find(({ id }) => !running.has(id));
+      if (!batch) return failures;
+      const hooks: Hook[] = batch.hooks.map(hook => ({ ...hook, run: executorOf(compiled, hook) ?? (() => {
+        throw new FormDefinitionError(`The form has no effect ${hook.hookId} any more.`);
+      }) }));
+      const evaluation = { ...evaluateForm(compiled, instance), values: valuesOf(compiled, batch),
         live: new Set(batch.live), stepComplete: batch.stepComplete, complete: batch.complete };
-      await this.settlePreparedCommit(compiled, instance, hooks, evaluation, batch.priorOccurrences,
+      const settled = await this.settlePreparedCommit(compiled, instance, hooks, evaluation, batch.priorOccurrences,
         batch.provenance, batch.newFields, opts.signal, 0, batch.id);
+      failures.push(...settled.failures);
     }
   }
 
@@ -644,10 +669,7 @@ export class FormRunner {
           const edges = risingEdges(compiled, before, after, current.occurrences);
           hooks = edges.hooks;
 
-          const skipTransition = compiled.fields.some(field =>
-            after!.fields.get(field.id)?.status === "skipped" && before.fields.get(field.id)?.status !== "skipped");
-          batchId = hooks.length && (this.options.preparation || skipTransition)
-            ? crypto.randomUUID() : undefined;
+          batchId = hooks.length ? crypto.randomUUID() : undefined;
           const blocking = hooks.find((h) => h.kind === "checkpoint" && h.blocking);
           const commit: FormInstanceCommit = {
             ...(batchId ? { pendingHooks: { [batchId]: { id: batchId, defVersion: compiled.version,
@@ -700,6 +722,18 @@ export class FormRunner {
   private async settlePreparedCommit(compiled: CompiledForm<any>, committed: FormInstance, hooks: Hook[],
     after: FormEvaluation<any>, beforeOccurrences: Record<string, number>, provenance: Provenance,
     newFields: string[], signal: AbortSignal | undefined, round: number, batchId?: string,
+  ): Promise<{ instance: FormInstance; failures: FormFailure[] }> {
+    if (batchId) running.add(batchId);
+    try {
+      return await this.settle(compiled, committed, hooks, after, beforeOccurrences, provenance, newFields, signal, round, batchId);
+    } finally {
+      if (batchId) running.delete(batchId);
+    }
+  }
+
+  private async settle(compiled: CompiledForm<any>, committed: FormInstance, hooks: Hook[],
+    after: FormEvaluation<any>, beforeOccurrences: Record<string, number>, provenance: Provenance,
+    newFields: string[], signal: AbortSignal | undefined, round: number, batchId: string | undefined,
   ): Promise<{ instance: FormInstance; failures: FormFailure[] }> {
     const finish = async (instance: FormInstance) => batchId
       ? this.commitTolerant(instance, { pendingHooks: { [batchId]: null } }, provenance) : instance;
@@ -1159,7 +1193,8 @@ function risingEdges(
     });
   }
 
-  if (after.complete && !before.complete) {
+  const changed = () => canonical(before.values) !== canonical(after.values);
+  if (after.complete && (!before.complete || (compiled.def.rerunOnChange && changed()))) {
     const occurrence = bump("form");
     if (compiled.onComplete) {
       hooks.push({
@@ -1191,6 +1226,26 @@ function emptyEvaluation(): FormEvaluation<any> {
     passes: 0,
     defects: [],
   };
+}
+
+/** What a stored hook runs, in the definition there is now. */
+function executorOf(compiled: CompiledForm<any>, { kind, id, skipReason }: FormHookBatch["hooks"][number]): FormExecutor<any> | undefined {
+  switch (kind) {
+    case "field": return compiled.fieldById.get(id)?.onFill;
+    case "skip": return skipExecutor(compiled, id, skipReason!);
+    case "step": return compiled.stepById.get(id)?.onComplete;
+    case "checkpoint": return compiled.checkpointById.get(id)?.run;
+    case "form": return compiled.onComplete;
+  }
+}
+
+/** The answers a stored batch was for, carried over to the definition there is now. */
+function valuesOf(compiled: CompiledForm<any>, batch: FormHookBatch): Record<string, unknown> {
+  if (batch.defVersion === compiled.version || !compiled.migrate) return batch.values;
+  return Object.fromEntries(Object.entries(compiled.migrate(batch.values, batch.defVersion) ?? {}).flatMap(([id, value]) => {
+    const read = compiled.fieldById.get(id)?.schema.safeParse(value);
+    return read?.success ? [[id, read.data]] : [];
+  }));
 }
 
 /** Capture the reason that caused this occurrence, including after a restart. */

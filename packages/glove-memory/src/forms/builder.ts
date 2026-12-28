@@ -80,6 +80,7 @@ export class FormBuilder<
   private readonly steps: StepDef<any>[] = [];
   private readonly checkpoints: CheckpointDef<any>[] = [];
   private formOnComplete?: FormExecutor<any>;
+  private rerunOnChange = false;
 
   /** Phantom — carries `V` for `FormValues`. Never assigned. */
   declare readonly __values?: V;
@@ -127,9 +128,13 @@ export class FormBuilder<
     return this;
   }
 
-  /** Runs when every applicable required field is valid or permissibly skipped. */
-  onComplete(run: FormExecutor<V>): FormBuilder<V, S> {
+  /**
+   * Runs when every applicable required field is valid or permissibly skipped.
+   * With `rerunOnChange` it also runs when an answer changes after that.
+   */
+  onComplete(run: FormExecutor<V>, { rerunOnChange = false }: { rerunOnChange?: boolean } = {}): FormBuilder<V, S> {
     this.formOnComplete = run as FormExecutor<any>;
+    this.rerunOnChange = rerunOnChange;
     return this;
   }
 
@@ -143,6 +148,7 @@ export class FormBuilder<
       steps: this.steps as StepDef<V>[],
       checkpoints: this.checkpoints as CheckpointDef<V>[],
       onComplete: this.formOnComplete as FormExecutor<V> | undefined,
+      ...(this.rerunOnChange ? { rerunOnChange: true } : {}),
       migrate: this.config.migrate as FormDef<V, S>["migrate"],
     };
   }

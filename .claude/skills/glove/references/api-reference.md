@@ -3009,7 +3009,7 @@ interface FormExecutorContext<V> {
 }
 ```
 
-Order within one commit: `field.onFill` → `step.onComplete` → `checkpoint.run` → `form.onComplete`. Rising edges only.
+Order within one commit: `field.onFill` → `field.onSkip` → `step.onComplete` → `checkpoint.run` → `form.onComplete`. Rising edges only; with `onComplete(run, { rerunOnChange: true })` the last one also runs when an answer changes while the form stays complete.
 
 `{ jump }` at a step that already completed is a **revisit** — the step reopens, its answers stay `filled` but come back `ask: true`, `FormView.revisiting` is set, and tier 0 renders `back at step N/M "Title" — go through it again`. The override is stored as `FormInstance.openStepOverride` and released by the next write into that step. A jump naming an unknown step is ignored.
 
@@ -3056,6 +3056,7 @@ class FormRunner {
   inspect(scope: FormViewScope, opts?): Promise<FormView>;
   abandon(reason, opts?): Promise<FormInstance>;
   resolveCheckpoint(checkpointId, outcome, opts?): Promise<FormFillResult>;
+  recover(opts?): Promise<Array<FormFailure & { form: string }>>; // finish interrupted hooks; useFormRunner does it before each turn
 }
 ```
 
