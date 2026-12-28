@@ -95,7 +95,7 @@ Loop ends when the model answers with text.
 | a message bus between agents | Mesh | `await mountMesh(glove, { adapter, identity })` | `glove-mesh` |
 | process supervision for long-lived agents | Continuum | `agent("name").input(schema).triggered()` · `new ContinuumRunner({ agentsDir })` | `glove-continuum-signal` |
 
-Needs beyond one harness — many users each with their own agent, threads per user, schedules, sleep, webhooks/Slack/email arriving, approvals, an HTTP or OpenAI-compatible API, an inspector — are **Foundry primitives**: read the `glove-foundry` skill before writing any of them. Somewhere to run it, a persistent disk, a model gateway, browsers, sandboxes, email for agents and a dashboard over runs are **Kuiper**: read the `kuiper` skill.
+Needs beyond one harness — many users each with their own agent, threads per user, agents written as YAML files, schedules, sleep, webhooks/Slack/email arriving, approvals, an HTTP or OpenAI-compatible API, an inspector — are **Foundry primitives**: read the `glove-foundry` skill before writing any of them. Somewhere to run it, a persistent disk, a model gateway, browsers, sandboxes, email for agents and a dashboard over runs are **Kuiper**: read the `kuiper` skill.
 
 ## The rules the primitives follow
 

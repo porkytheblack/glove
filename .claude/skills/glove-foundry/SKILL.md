@@ -1,6 +1,6 @@
 ---
 name: glove-foundry
-description: Build agent systems with Glove Foundry instead of hand-rolling the infrastructure around agents — persisted agent instances per user or tenant, conversations, installable tools/apps/MCP, schedules, sleep and spawn, inbound channels (Slack, email, tickets, webhooks) with transmissions and playbooks, approvals and steering, a typed client, REST and OpenAI-compatible APIs, working environments, multi-agent composition and the inspector. Use when a project has foundry.config.ts, foundry.application.ts or agents/**/agent.ts, imports glove-foundry, or needs many agents, background work, inbound events or an agent API. Pair with the glove skill for harness primitives and the kuiper skill to deploy.
+description: Build agent systems with Glove Foundry instead of hand-rolling the infrastructure around agents — persisted agent instances per user or tenant, conversations, installable tools/apps/MCP, schedules, sleep and spawn, inbound channels (Slack, email, tickets, webhooks) with transmissions and playbooks, approvals and steering, a typed client, REST and OpenAI-compatible APIs, working environments, multi-agent composition, factories (agents written in YAML), terminals, caches and the inspector. Use when a project has foundry.config.ts, foundry.application.ts, agents/**/agent.ts or agents/**/factory.yaml, imports glove-foundry, or needs many agents, background work, inbound events or an agent API. Pair with the glove skill for harness primitives and the kuiper skill to deploy.
 ---
 
 # Glove Foundry
@@ -55,6 +55,8 @@ Docs: https://glove.dterminal.net/foundry/docs/agents-are-data
 | If you're about to write… | Use | API |
 | --- | --- | --- |
 | a factory that rebuilds the agent per request from a switch over tenants | Definitions with resolvers | `export default defineAgent({ model: () => …, systemPrompt: (_agent, ctx) => …, tools: (_agent, ctx) => … })` |
+| a config format and a loader that turns it into agents | Factories | `agents/<folder>/factory.yaml` with the fields of `defineAgent`, then `npx glove-foundry check` |
+| onboarding flags that switch prompts and tools | Stages of a factory | `stages: { welcome: { systemPrompt, goals, until }, everyday: {} }` → the agent moves on with `next_stage` |
 | a definition per agent, or an agent's name in its prompt | Instances as data | `createAgent(route, { workspaceId, name, description, context, installations })` · `configureAgent(id, { name })` |
 | an agents-per-customer table and lookup | Instances | `client.agent(route).create({ workspaceId, context })` · `defineAgentInstance(definition, { … })` |
 | thread tables and message routing | Conversations | `client.createConversation(agentId)` · `client.send(agentId, conversationId, text)` · `client.conversationTranscript(…)` |
@@ -247,5 +249,5 @@ Kuiper deploys a Foundry folder with no Dockerfile (`glove foundry start --host 
 | File | Read when |
 | --- | --- |
 | [references/condensed-reference.md](references/condensed-reference.md) | Exact fields, endpoints, CLI flags, built-in tool inputs, the durable `FileStore`, application/config keys |
-| [references/building.md](references/building.md) | Authoring rules for definitions, applications, transmissions, credentials, playbooks, schedules, managed execution, working environments, guidance, layered agents and voice calls, multi-agent systems |
+| [references/building.md](references/building.md) | Authoring rules for definitions, factories, applications, transmissions, credentials, playbooks, schedules, managed execution, working environments, guidance, layered agents and voice calls, multi-agent systems |
 | [references/contributing.md](references/contributing.md) | Only when changing the glove-foundry package, its inspector or its examples |

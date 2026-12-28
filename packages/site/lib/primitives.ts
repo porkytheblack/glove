@@ -699,6 +699,15 @@ export const primitives: Primitive[] = [
     href: "/foundry/docs/composition",
   },
   {
+    name: "Factories",
+    part: "identity",
+    api: "agents/<folder>/factory.yaml → agents: { desk: { model, systemPrompt, tools, installations, stages } } · glove foundry check",
+    pkg: "glove-foundry",
+    gives: "One or more definitions in a YAML file with the fields of defineAgent, and stages such as onboarding before everyday work.",
+    insteadOf: "a config format and a loader that turns it into agents",
+    href: "/foundry/docs/factories",
+  },
+  {
     name: "Instances",
     part: "identity",
     api: "client.agent(route).create({ context }) · defineAgentInstance(definition, { … })",
