@@ -231,10 +231,3 @@ tool, and `onTerminalOpened` of the room puts it on the screen next to the call.
 `webSocketRoom` sends `{ t: "terminal", id, url }`. Answers wait for the next
 pause (`announceTerminal`). One that comes after the call goes to the transcript
 or to `offCall`.
-
-## What no test covers
-
-- A terminal that a worker opens in work it was handed. That the worker keeps
-  its terminals, and that the chain goes along with the work and comes back with
-  the result, is tested.
-- Any real model. The tests use scripted ones.
