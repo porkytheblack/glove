@@ -94,6 +94,9 @@ jobs:
           pnpm
           --filter glove-core
           --filter glove-foundry
+          --filter glove-sql
+          --filter glove-terminals
+          --filter glove-caches
           --filter glove-foundry-example
           --filter glove-voice
           --filter glove-voice-s2s
@@ -147,6 +150,9 @@ jobs:
           --filter glove-next
           --filter glove-react
           --filter glove-foundry
+          --filter glove-sql
+          --filter glove-terminals
+          --filter glove-caches
           --filter glove-mcp
           --filter glove-voice
           --filter glove-voice-s2s
