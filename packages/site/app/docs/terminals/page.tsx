@@ -22,11 +22,9 @@ export default function TerminalsPage() {
         later and your server was restarted in between.
       </p>
       <p>
-        They have nothing to do with a command line. Use the{" "}
-        <a href="/docs/display-stack">display stack</a> for components you
-        wrote and an answer the turn waits for. Use a terminal when the agent
-        decides what the screen looks like, or when nobody knows when the
-        answer comes.
+        They have nothing to do with a command line. Together with{" "}
+        <a href="/docs/caches">caches</a> they are the successors to the
+        display manager: see <a href="#display-stack">what becomes what</a>.
       </p>
 
       <h2 id="mount">Give an agent terminals</h2>
@@ -458,6 +456,46 @@ await mountTerminals(glove, {
         the revision it was made from. The{" "}
         <a href={`${SOURCE}/README.md#where-terminals-are-kept`} target="_blank" rel="noopener noreferrer">README</a>{" "}
         has one for Postgres.
+      </p>
+
+      <h2 id="display-stack">Coming from the display stack</h2>
+      <p>
+        With the <a href="/docs/display-stack">display stack</a>, a tool pushes
+        a component you wrote, and the display manager holds it while the turn
+        runs. Terminals and caches do that work with nothing held in memory:
+      </p>
+      <table>
+        <thead>
+          <tr><th>With the display manager</th><th>With terminals and caches</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Every tool with a screen has its own <code>render</code></td>
+            <td>The agent describes the screen, and <a href="#app"><code>createTerminalView</code></a> draws all of them with one set of your components</td>
+          </tr>
+          <tr>
+            <td><code>pushAndWait</code> holds the tool and the process until somebody answers</td>
+            <td>The turn ends, and the answer starts one of its own</td>
+          </tr>
+          <tr>
+            <td><code>pushAndForget</code> shows what a tool found</td>
+            <td>A terminal without questions. One that <a href="#records">shows records</a> of a cache follows them as they change</td>
+          </tr>
+          <tr>
+            <td>What is open is in the memory of one process</td>
+            <td>Terminals are in their store, and records in a cache</td>
+          </tr>
+          <tr>
+            <td>The person has your app open</td>
+            <td>The person has the link</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Both work in the same agent, so you can move one tool at a time. Keep
+        the display stack for a component only you can write, such as a payment
+        form, whose answer the turn waits for. When a tool needs permission in
+        the middle of a turn, Glove still asks through the display manager.
       </p>
 
       <h2 id="related">Related</h2>
