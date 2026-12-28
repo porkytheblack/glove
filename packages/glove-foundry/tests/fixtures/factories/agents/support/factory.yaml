@@ -18,6 +18,10 @@ agents:
     components: [gmail]
     installations:
       - { app: helpdesk, config: { queue: billing } }
+    memory: [notes]
+    layers: [{ layer: identity, config: { tool: who_am_i } }]
+    subscribers: [audit]
+    mesh: { waitMs: 1000 }
     skills:
       - name: refunds
         description: How to refund somebody

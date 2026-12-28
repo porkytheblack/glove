@@ -85,6 +85,10 @@ test("a new agent starts with its installations, and runs with its own data in i
   const { result } = await ask(agent.id, chat, 'call find_ticket {"id":"7"}');
   assert.deepEqual(result?.data, { id: "7", state: "open" });
 
+  assert.deepEqual((await ask(agent.id, chat, "call who_am_i {}")).result?.data, "acme-desk", "its layer");
+  for (const tool of ["glove_context_get", "glove_mesh_send_message"]) assert.ok(said.tools.includes(tool), tool);
+  assert.ok(runtime.observability.list().some(({ type }) => type === "agent.factory.audit"), "its subscriber");
+
   const librarian = await runtime.subagent(agent.id, "librarian");
   const inside = await ask(librarian.id, (await runtime.createConversation(librarian.id)).id, "hello");
   assert.match(inside.system, /Check that nobody has reported it yet/);
