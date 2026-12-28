@@ -97,6 +97,10 @@ glove foundry start --host 0.0.0.0 --port 4141`} />
         <code>localhost</code>, <code>127.x.x.x</code> and <code>::1</code>.
       </p>
       <p>
+        A page of another site can&apos;t use the API through the browser of whoever looks at it.
+        Foundry refuses what such a page sends, with or without the adapter.
+      </p>
+      <p>
         Once configured, the adapter runs before <em>every</em> request: inspector pages,{" "}
         <code>/api/*</code>, <code>/v1/*</code>, event streams, <code>/health</code> and{" "}
         <code>/health/detailed</code>. It receives:

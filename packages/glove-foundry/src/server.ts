@@ -10,6 +10,8 @@ import type { AddressInfo } from "node:net";
 import { Effect, Schema } from "effect";
 import { renderDashboard } from "./dashboard.js";
 import type { FoundryBrandingConfig } from "./config.js";
+import { isLoopbackHost } from "./loopback.js";
+import { isFromAnotherSite, isMeantFor } from "./other-sites.js";
 import {
   AgentId,
   AgentBinding,
@@ -37,14 +39,6 @@ import type {
 } from "./primitives.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
-
-function isLoopbackHost(host: string): boolean {
-  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
-  return normalized === "localhost" ||
-    normalized === "localhost." ||
-    normalized === "::1" ||
-    /^127(?:\.\d{1,3}){3}$/.test(normalized);
-}
 
 function isFoundryMessageInput(value: unknown): value is FoundryMessageInput {
   if (typeof value === "string") return true;
@@ -528,6 +522,8 @@ function approvalFilter(url: URL): {
 export interface FoundryServerOptions {
   host?: string;
   port?: number;
+  /** The names it is reached by, such as `agents.example.com`, besides those of this computer. It answers to any name when left out. */
+  hosts?: ReadonlyArray<string>;
   branding?: FoundryBrandingConfig;
   /** Bounded JSON body allowance for message-bearing multimodal endpoints. */
   messageBodyBytes?: number;
@@ -653,6 +649,8 @@ export class FoundryServer {
     try {
       const url = new URL(request.url ?? "/", "http://foundry.local");
       const method = request.method ?? "GET";
+      if (this.options.hosts && !isMeantFor(this.options.hosts, request)) throw new RequestError(421, "This server isn't called that.");
+      if (isFromAnotherSite(request)) throw new RequestError(403, "A page of another site sent this.");
       if (!(await this.authorizeRequest(request, response, url, method))) return;
       if (
         method === "GET" &&

@@ -562,7 +562,9 @@ console.log(done?.status, done?.output);
 await server.close();
 await runtime.stop();`} />
       <p>
-        <code>FoundryServerOptions</code> is <code>{"{ host?, port?, branding?, messageBodyBytes? }"}</code>.{" "}
+        <code>FoundryServerOptions</code> is <code>{"{ host?, port?, hosts?, branding?, messageBodyBytes? }"}</code>.{" "}
+        <code>hosts</code> are the names the server is reached by, such as <code>agents.example.com</code>: with
+        them it refuses requests addressed to any other name except this computer&apos;s own.{" "}
         <code>listen()</code> resolves <code>{"{ host, port, url }"}</code> and throws on a
         non-loopback host without <code>requestAuthorization</code>. Await <code>runtime.stop()</code>{" "}
         before the process exits: it resolves once what finished runs left to record is stored. Agent
