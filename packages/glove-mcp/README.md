@@ -239,7 +239,7 @@ That's the contract. Watch for it in your subscriber / UI, refresh the token in 
 
 Consumers with static tokens (personal API keys, service accounts) skip this entirely. For the MCP authorization spec OAuth flow against hosted servers (Notion, Linear, Gmail, ...), the MCP SDK's own `auth()` speaks the protocol: Dynamic Client Registration, PKCE, and the exchange of the code for tokens. `glove-mcp/oauth` has what it needs beside that: `McpOAuthProvider`, which keeps the state of a sign-in in an `OAuthStore`, and two reference stores.
 
-Somebody signs in in two steps. In a web app each is a route handler:
+Add the SDK to your own dependencies, because your code imports it: `pnpm add @modelcontextprotocol/sdk`. Then somebody signs in in two steps. In a web app each is a route handler:
 
 ```ts
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -253,9 +253,9 @@ const providerFor = (key: string, onAuthorizeUrl: (url: URL) => void) =>
   new McpOAuthProvider({ store, key, redirectUrl, clientMetadata: buildClientMetadata({ redirectUrl }), onAuthorizeUrl });
 
 /** Where to sign in. Send the person's browser there, and keep the address's `state` in their session. */
-export async function startSignIn(key: string): Promise<URL> {
+export async function startSignIn(key: string, scope?: string): Promise<URL> {
   let page: URL | undefined;
-  await auth(providerFor(key, (url) => { page = url; }), { serverUrl });
+  await auth(providerFor(key, (url) => { page = url; }), { serverUrl, scope });
   if (!page) throw new Error("They are signed in already.");
   return page;
 }
@@ -263,7 +263,7 @@ export async function startSignIn(key: string): Promise<URL> {
 /** They are back at `redirectUrl`. `state` is the one in their session. */
 export async function finishSignIn(key: string, callback: URL, state: string): Promise<void> {
   const { searchParams } = callback;
-  if (searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
+  if (!state || searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
   const code = searchParams.get("code");
   if (!code) throw new Error(`The sign-in was refused: ${searchParams.get("error")}`);
   await auth(providerFor(key, () => { throw new Error("Sign in again."); }), { serverUrl, authorizationCode: code });
@@ -272,7 +272,9 @@ export async function finishSignIn(key: string, callback: URL, state: string): P
 
 - **The address comes from the server.** Redirect a browser to it, or print it for somebody to open. Never put it into a shell command such as `open "…"`: the shell would run whatever commands the server has put in it.
 - **Compare `state`.** Any page can send a browser to your callback with a code of its own.
-- **Servers without Dynamic Client Registration** (e.g. Google's hosted MCP) need the client that you registered with the service. Save it before the first step: `await provider.saveClientInformation({ ...buildClientMetadata({ redirectUrl, scope, tokenEndpointAuthMethod: "client_secret_basic" }), client_id, client_secret })`.
+- **Servers without Dynamic Client Registration** (e.g. Google's hosted MCP) need the client that you registered with the service. Save it before the first step: `await provider.saveClientInformation({ ...buildClientMetadata({ redirectUrl, tokenEndpointAuthMethod: "client_secret_basic" }), client_id, client_secret })`.
+- **Scopes** go to the first step, as `scope`. Without it the SDK asks for what the server lists.
+- **A key has one sign-in at a time.** When somebody starts a second one, the answer to the first is refused, and they start again.
 
 A command-line tool does the same with a listener on localhost, as [`examples/mcp-cli/lib/sign-in.ts`](../../examples/mcp-cli/lib/sign-in.ts) shows.
 

@@ -121,7 +121,7 @@ async function main() {
 
   // The listener is up before anybody is sent anywhere, because their browser
   // comes back as soon as they grant access.
-  const signIn = await listenForSignIn(PORT);
+  const signIn = await listenForSignIn(PORT, REDIRECT_URL);
   const provider = new GmailOAuthProvider({
     store: new FsOAuthStore(STORE_PATH),
     key: "gmail",

@@ -44,7 +44,7 @@ async function main() {
     ].join("\n"),
   );
 
-  const signIn = await listenForSignIn(PORT);
+  const signIn = await listenForSignIn(PORT, REDIRECT_URL);
   const provider = new McpOAuthProvider({
     store: new FsOAuthStore(STORE_PATH),
     key: "notion",

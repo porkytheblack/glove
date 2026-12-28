@@ -28,7 +28,7 @@ import { listenForSignIn } from "./lib/sign-in";
 const serverUrl = "https://mcp.notion.com/mcp";
 const redirectUrl = "http://localhost:53683/callback";
 
-const signIn = await listenForSignIn(53683);
+const signIn = await listenForSignIn(53683, redirectUrl);
 const provider = new McpOAuthProvider({
   store: new FsOAuthStore(".mcp-oauth.json"),
   key: "notion",
@@ -36,8 +36,14 @@ const provider = new McpOAuthProvider({
   clientMetadata: buildClientMetadata({ redirectUrl }),
   onAuthorizeUrl: (address) => signIn.show(address),
 });
-await auth(provider, { serverUrl });
-await auth(provider, { serverUrl, authorizationCode: await signIn.code });
+try {
+  // Nobody has to sign in when the tokens in the store could be renewed.
+  if ((await auth(provider, { serverUrl })) === "REDIRECT") {
+    await auth(provider, { serverUrl, authorizationCode: await signIn.code });
+  }
+} finally {
+  signIn.close();
+}
 ```
 
 [`lib/sign-in.ts`](lib/sign-in.ts) shows the address and waits on localhost for the answer to it. It doesn't open the browser itself, because the address comes from the server: a shell that is given it would run whatever commands are in it.

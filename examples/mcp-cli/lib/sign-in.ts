@@ -18,8 +18,12 @@ export interface SignIn {
   close(): void;
 }
 
-/** Begins to listen first, so that nobody can be back before that. */
-export async function listenForSignIn(port: number, timeoutMs = 5 * 60_000): Promise<SignIn> {
+/**
+ * Begins to listen first, so that nobody can be back before that. The service
+ * sends people back to `redirectUrl`, which has to lead to this port.
+ */
+export async function listenForSignIn(port: number, redirectUrl: string, timeoutMs = 5 * 60_000): Promise<SignIn> {
+  const path = new URL(redirectUrl).pathname;
   let expected: string | null = null;
   let settle!: { code: (code: string) => void; failed: (error: Error) => void };
   const code = new Promise<string>((resolve, reject) => { settle = { code: resolve, failed: reject }; });
@@ -28,11 +32,11 @@ export async function listenForSignIn(port: number, timeoutMs = 5 * 60_000): Pro
 
   const server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
-    if (pathname !== "/callback") return answer(response, 404, "There is nothing here.");
+    if (pathname !== path) return answer(response, 404, "There is nothing here.");
     // Any page can send a browser to this address. Only the one that was shown knows its `state`.
     if (expected === null || searchParams.get("state") !== expected) return answer(response, 400, "This is not the answer to the sign-in that is going on.");
     const given = searchParams.get("code");
-    if (given === null) {
+    if (!given) {
       answer(response, 400, "The sign-in didn't work. You can close this tab. The terminal says why.");
       settle.failed(new Error(`The sign-in was refused: ${searchParams.get("error") ?? "no code came back"}`));
     } else {

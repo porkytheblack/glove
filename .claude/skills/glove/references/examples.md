@@ -2036,7 +2036,7 @@ Discovery doesn't pre-activate anything. The agent boots with only `glove_invoke
 
 Run the MCP authorization spec OAuth flow with the MCP SDK's `auth()`, persist tokens in an `OAuthStore`, then have the agent's `getAccessToken` read from the same store. The acquired `access_token` is the bearer string.
 
-Two steps, each a route handler in a web app:
+Two steps, each a route handler in a web app (`pnpm add glove-mcp @modelcontextprotocol/sdk`):
 
 ```ts
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -2050,9 +2050,9 @@ const providerFor = (key: string, onAuthorizeUrl: (url: URL) => void) =>
   new McpOAuthProvider({ store, key, redirectUrl, clientMetadata: buildClientMetadata({ redirectUrl }), onAuthorizeUrl });
 
 /** Where to sign in. Send the person's browser there, and keep the address's `state` in their session. */
-export async function startSignIn(key: string): Promise<URL> {
+export async function startSignIn(key: string, scope?: string): Promise<URL> {
   let page: URL | undefined;
-  await auth(providerFor(key, (url) => { page = url; }), { serverUrl });
+  await auth(providerFor(key, (url) => { page = url; }), { serverUrl, scope });
   if (!page) throw new Error("They are signed in already.");
   return page;
 }
@@ -2060,7 +2060,7 @@ export async function startSignIn(key: string): Promise<URL> {
 /** They are back at `redirectUrl`. `state` is the one in their session. */
 export async function finishSignIn(key: string, callback: URL, state: string): Promise<void> {
   const { searchParams } = callback;
-  if (searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
+  if (!state || searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
   const code = searchParams.get("code");
   if (!code) throw new Error(`The sign-in was refused: ${searchParams.get("error")}`);
   await auth(providerFor(key, () => { throw new Error("Sign in again."); }), { serverUrl, authorizationCode: code });
@@ -2069,7 +2069,9 @@ export async function finishSignIn(key: string, callback: URL, state: string): P
 
 - **The address comes from the server.** Redirect a browser to it, or print it for somebody to open. Never put it into a shell command such as `open "…"`: the shell would run whatever commands the server has put in it.
 - **Compare `state`.** Any page can send a browser to your callback with a code of its own.
-- **Servers without Dynamic Client Registration** (e.g. Google's hosted MCP) need the client that you registered with the service. Save it before the first step: `await provider.saveClientInformation({ ...buildClientMetadata({ redirectUrl, scope, tokenEndpointAuthMethod: "client_secret_basic" }), client_id, client_secret })`.
+- **Servers without Dynamic Client Registration** (e.g. Google's hosted MCP) need the client that you registered with the service. Save it before the first step: `await provider.saveClientInformation({ ...buildClientMetadata({ redirectUrl, tokenEndpointAuthMethod: "client_secret_basic" }), client_id, client_secret })`.
+- **Scopes** go to the first step, as `scope`. Without it the SDK asks for what the server lists.
+- **A key has one sign-in at a time.** When somebody starts a second one, the answer to the first is refused, and they start again.
 - Some servers (Gmail) answer an unauthenticated `initialize` and `tools/list` with a 200. Only a real tool call shows that the sign-in works.
 
 From a terminal: `examples/mcp-cli/lib/sign-in.ts` shows the address and waits on localhost.

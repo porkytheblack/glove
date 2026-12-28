@@ -160,7 +160,7 @@ async function main() {
   );
 
   // Listen BEFORE the address is shown, so a fast user can't beat us.
-  const signIn = await listenForSignIn(config.port);
+  const signIn = await listenForSignIn(config.port, config.redirectUri);
   signIn.show(buildAuthorizeUrl(config, randomBytes(24).toString("hex")));
 
   let code: string;

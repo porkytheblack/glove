@@ -98,7 +98,9 @@ glove foundry start --host 0.0.0.0 --port 4141`} />
       </p>
       <p>
         A page of another site can&apos;t use the API through the browser of whoever looks at it.
-        Foundry refuses what such a page sends, with or without the adapter.
+        Foundry refuses what such a page sends, with or without the adapter. A proxy in front has
+        to pass on the <code>Host</code> header as the browser sent it, because Foundry tells the
+        inspector from another site by it when a browser is too old to say.
       </p>
       <p>
         Once configured, the adapter runs before <em>every</em> request: inspector pages,{" "}

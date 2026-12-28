@@ -420,8 +420,11 @@ const conn = await connectMcp({
       />
 
       <p>
-        Somebody signs in in two steps. In a web app each is a route handler:
+        Add the SDK to your own dependencies, because your code imports it. Then
+        somebody signs in in two steps. In a web app each is a route handler:
       </p>
+
+      <CodeBlock code={`pnpm add @modelcontextprotocol/sdk`} language="sh" />
 
       <CodeBlock
         code={`import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -435,9 +438,9 @@ const providerFor = (key: string, onAuthorizeUrl: (url: URL) => void) =>
   new McpOAuthProvider({ store, key, redirectUrl, clientMetadata: buildClientMetadata({ redirectUrl }), onAuthorizeUrl });
 
 /** Where to sign in. Send the person's browser there, and keep the address's \`state\` in their session. */
-export async function startSignIn(key: string): Promise<URL> {
+export async function startSignIn(key: string, scope?: string): Promise<URL> {
   let page: URL | undefined;
-  await auth(providerFor(key, (url) => { page = url; }), { serverUrl });
+  await auth(providerFor(key, (url) => { page = url; }), { serverUrl, scope });
   if (!page) throw new Error("They are signed in already.");
   return page;
 }
@@ -445,7 +448,7 @@ export async function startSignIn(key: string): Promise<URL> {
 /** They are back at \`redirectUrl\`. \`state\` is the one in their session. */
 export async function finishSignIn(key: string, callback: URL, state: string): Promise<void> {
   const { searchParams } = callback;
-  if (searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
+  if (!state || searchParams.get("state") !== state) throw new Error("This is not the answer to that sign-in.");
   const code = searchParams.get("code");
   if (!code) throw new Error(\`The sign-in was refused: \${searchParams.get("error")}\`);
   await auth(providerFor(key, () => { throw new Error("Sign in again."); }), { serverUrl, authorizationCode: code });
@@ -469,6 +472,15 @@ export async function finishSignIn(key: string, callback: URL, state: string): P
           Google&apos;s, need the client that you registered with the service.
           Save it with <code>provider.saveClientInformation(…)</code> before the
           first step.
+        </li>
+        <li>
+          <strong>Scopes</strong> go to the first step, as <code>scope</code>.
+          Without it the SDK asks for what the server lists.
+        </li>
+        <li>
+          <strong>A key has one sign-in at a time.</strong> When somebody starts
+          a second one, the answer to the first is refused, and they start
+          again.
         </li>
       </ul>
 
