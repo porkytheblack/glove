@@ -211,13 +211,13 @@ export const docsSections: DocsNavSection[] = [
         label: "Core Concepts",
         href: "/docs/concepts",
         summary:
-          "The agent loop, tools, the display stack, stores, adapters, runtime context, events and context compaction.",
+          "The agent loop, tools, screens, stores, adapters, runtime context, events and context compaction.",
       },
       {
         label: "Core API Reference",
         href: "/docs/core",
         summary:
-          "Glove, Agent, PromptMachine, Executor, Observer, DisplayManager and every adapter contract.",
+          "Glove, Agent, PromptMachine, Executor, Observer and every adapter contract.",
         packages: ["glove-core"],
       },
       {
@@ -417,13 +417,6 @@ export const docsSections: DocsNavSection[] = [
       "Reference: how people reach the agent \u2014 rendered UI, speech and a live face.",
     items: [
       {
-        label: "The Display Stack",
-        href: "/docs/display-stack",
-        summary:
-          "Tools push UI mid-conversation — pushAndWait, pushAndForget, display strategies.",
-        packages: ["glove-core", "glove-react"],
-      },
-      {
         label: "Terminals",
         href: "/docs/terminals",
         badge: "new",
@@ -443,6 +436,13 @@ export const docsSections: DocsNavSection[] = [
         href: "/docs/next",
         summary: "createChatHandler — SSE streaming route handlers for the App Router.",
         packages: ["glove-next"],
+      },
+      {
+        label: "The Display Stack",
+        href: "/docs/display-stack",
+        summary:
+          "Components you wrote, pushed by a tool while its turn waits. Terminals and caches are its successors.",
+        packages: ["glove-core", "glove-react"],
       },
       {
         label: "Voice Agent Architectures",

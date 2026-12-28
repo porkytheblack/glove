@@ -195,8 +195,7 @@ pnpm dev`} />
 
       <Pkg name="glove-core" tag="the runtime">
         <p>
-          The agent loop, tool execution, model adapters, the display manager,
-          stores, subscribers, hooks, skills and subagents. Everything else in
+          The agent loop, tool execution, model adapters, stores, subscribers, hooks, skills and subagents. Everything else in
           this list plugs into it. Works in Node and in the browser.
         </p>
         <CodeBlock
@@ -207,13 +206,12 @@ pnpm dev`} />
         <CodeBlock
           filename="agent.ts"
           language="typescript"
-          code={`import { Glove, MemoryStore, DisplayManager, createAdapter } from "glove-core";
+          code={`import { Glove, MemoryStore, createAdapter } from "glove-core";
 import { z } from "zod";
 
 export const agent = new Glove({
   store: new MemoryStore("session-1"),
   model: createAdapter({ provider: "anthropic", model: "claude-sonnet-5-6" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation so far." },
 })
@@ -261,7 +259,7 @@ export function Chat() {
         />
         <p>
           → <a href="/docs/react">React reference</a> ·{" "}
-          <a href="/docs/display-stack">Display stack</a>
+          <a href="/docs/terminals">Terminals</a>
         </p>
       </Pkg>
 

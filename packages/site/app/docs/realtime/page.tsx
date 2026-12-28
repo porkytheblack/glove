@@ -41,13 +41,12 @@ export default function RealtimePage() {
       <CodeBlock
         filename="agent.ts"
         language="typescript"
-        code={`import { DisplayManager, Glove, MemoryStore } from "glove-core";
+        code={`import { Glove, MemoryStore } from "glove-core";
 import { RealtimeSession, realtimeModel } from "glove-realtime";
 
 const agent = new Glove({
   model: realtimeModel({ provider: "gemini", voice: "Puck" }),   // or "openai", "openai-live", "elevenlabs"
   store: new MemoryStore("call-42"),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are Nova, a support agent. Speak briefly.",
   compaction_config: { compaction_instructions: "Summarize the call." },
 })

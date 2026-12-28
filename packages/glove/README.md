@@ -1,6 +1,6 @@
 # glove-core
 
-Core runtime engine for the [Glove](https://github.com/porkytheblack/glove) agent framework — the agent loop, tool execution, display manager, model adapters, and stores.
+Core runtime engine for the [Glove](https://github.com/porkytheblack/glove) agent framework — the agent loop, tool execution, model adapters, and stores.
 
 ## Install
 
@@ -14,7 +14,6 @@ npm install glove-core
 
 ```typescript
 import { Glove } from "glove-core/glove";
-import { DisplayManager } from "glove-core/display-manager";
 import { SqliteStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
@@ -28,7 +27,6 @@ const model = createAdapter({
 const app = new Glove({
   store: new SqliteStore({ dbPath: "./glove.db", sessionId: "my-session" }),
   model,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation so far.",
@@ -75,7 +73,6 @@ class MemoryStore implements StoreAdapter {
 const agent = new Glove({
   store: new MemoryStore("my-session"),
   model,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: { compaction_instructions: "Summarize the conversation." },
 }).build();

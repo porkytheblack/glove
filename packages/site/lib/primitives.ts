@@ -121,7 +121,7 @@ export const parts: Part[] = [
     name: "Surface",
     question: "How do people reach it?",
     answer:
-      "Tools push UI onto a display stack and can wait for the user's answer, and terminals are screens with a link that people can answer days later. React, Next.js, voice pipelines, realtime speech and avatars all read the same stack and the same agent.",
+      "Terminals are screens the agent describes, with a link people can answer days later, and caches keep the records those screens show. React, Next.js, voice pipelines, realtime speech and avatars all read the same agent.",
   },
   {
     id: "team",
@@ -227,7 +227,7 @@ export const primitives: Primitive[] = [
   {
     name: "Agent loop",
     part: "loop",
-    api: "new Glove({ model, store, displayManager, systemPrompt, compaction_config }).build().processRequest(text)",
+    api: "new Glove({ model, store, systemPrompt, compaction_config }).build().processRequest(text)",
     pkg: "glove-core",
     gives: "Model → tool calls → results → model, until it answers. Matched tool call/result pairs, retries, a per-request turn limit.",
     insteadOf: "a while-loop that calls the model, parses tool calls, runs them and appends results",
@@ -560,15 +560,6 @@ export const primitives: Primitive[] = [
 
   // ── Surface ──────────────────────────────────────────────────────────────
   {
-    name: "Display stack",
-    part: "surface",
-    api: "display.pushAndForget({ renderer, input }) · await display.pushAndWait({ renderer, input })",
-    pkg: "glove-core",
-    gives: "Tools render components you wrote mid-conversation; pushAndWait suspends the tool until the person answers. Terminals and caches are its successors.",
-    insteadOf: "a side channel from tools to the UI and a pause/resume protocol",
-    href: "/docs/display-stack",
-  },
-  {
     name: "Terminals",
     part: "surface",
     api: "mountTerminals(glove, { store, link }) · createTerminalHandler({ terminals, access })",
@@ -576,6 +567,15 @@ export const primitives: Primitive[] = [
     gives: "Screens the agent describes as data, with a link that works in your app, a chat app or a browser. One answer counts once and starts a turn of its own, however much later it comes.",
     insteadOf: "a form page, a token and a callback for everything an agent asks",
     href: "/docs/terminals",
+  },
+  {
+    name: "Display stack",
+    part: "surface",
+    api: "display.pushAndForget({ renderer, input }) · await display.pushAndWait({ renderer, input })",
+    pkg: "glove-core",
+    gives: "Tools render components you wrote mid-conversation; pushAndWait suspends the tool until the person answers. Terminals and caches are its successors.",
+    insteadOf: "a side channel from tools to the UI and a pause/resume protocol",
+    href: "/docs/display-stack",
   },
   {
     name: "React bindings",

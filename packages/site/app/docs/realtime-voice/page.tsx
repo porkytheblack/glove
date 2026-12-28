@@ -406,14 +406,13 @@ rt.inject("the lookup finished: covered until 2031", { respond: true });`}
       <CodeBlock
         filename="live-context.ts"
         language="typescript"
-        code={`import { Glove, DisplayManager, MemoryStore } from "glove-core";
+        code={`import { Glove, MemoryStore } from "glove-core";
 import { RealtimeAgent, s2sDrivenModel } from "glove-voice-s2s";
 import { z } from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("voice"),
   model: s2sDrivenModel({ label: "s2s-front", provider: "openai", voice: "marin" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a delivery desk assistant.",
   serverMode: true,
   compaction_config: { compaction_instructions: "Summarize briefly." },
