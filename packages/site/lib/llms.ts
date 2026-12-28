@@ -792,8 +792,8 @@ capabilities detected with \`hasMeta(fs)\` / \`hasSearch(fs)\`, never required b
 base type. Ask the tree what it can do; never ask which tree it is.
 
 Backends: \`inMemoryFs()\` (default), \`hostDirectory(dir, { mode })\` (copy-on-write;
-nothing on the host changes until \`commit()\`), \`cachedRemote(store, { prefix })\`
-(object storage, BYO \`get\`/\`put\`/\`delete\`/\`list\`, structural index kept in memory).
+nothing on the host changes until \`commit()\`), \`liveDirectory(dir)\` (written to
+directly, each file replaced whole), \`cachedRemote(store, { prefix })\` (object storage, BYO \`get\`/\`put\`/\`delete\`/\`list\`, structural index kept in memory).
 
 Layers each return a \`Vfs\` and compose outside-in — \`withAccess\` wraps \`withMeta\`
 wraps \`mountFs\`, so a policy governs the metadata surface rather than being

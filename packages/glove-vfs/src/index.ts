@@ -70,6 +70,7 @@ export {
 
 export { InMemoryFs, base64ToBytes, bytesToBase64, fromSnapshot, inMemoryFs } from "./backends/memory";
 export { HostDirectoryFs, hostDirectory, type HostDirectoryOptions } from "./backends/hostdir";
+export { LiveDirectoryFs, liveDirectory } from "./backends/livedir";
 export {
   CachedRemoteFs,
   cachedRemote,

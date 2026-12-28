@@ -3854,11 +3854,12 @@ interface GrepSpec {
 ### Backends
 
 ```ts
-import { inMemoryFs, fromSnapshot, hostDirectory, cachedRemote } from "glove-vfs";
+import { inMemoryFs, fromSnapshot, hostDirectory, liveDirectory, cachedRemote } from "glove-vfs";
 
 function inMemoryFs(): InMemoryFs;                     // SnapshotableVfs — serializes itself
 function fromSnapshot(snap: VfsSnapshot): InMemoryFs;
 function hostDirectory(dir: string, opts?: HostDirectoryOptions): HostDirectoryFs;
+function liveDirectory(dir: string): LiveDirectoryFs;  // written to directly
 function cachedRemote(store: ObjectStore, opts?: CachedRemoteOptions): Promise<CachedRemoteFs>;
 
 interface HostDirectoryOptions { mode?: "cow" | "readonly" }   // "cow" is the default
@@ -3872,7 +3873,7 @@ interface ObjectStore {
 }
 ```
 
-`hostDirectory` in `"cow"` mode: reads fall through to disk, writes land in an in-memory overlay, nothing on the host changes until `commit()`. `cachedRemote` keeps the structural index (paths, sizes, dirs) in memory — `totalSize()` runs on every write and `files()` backs glob/grep/`rm -r` — so only content crosses the network. A truncated `list` silently becomes a truncated filesystem. No distributed locking: one prefix per session.
+`hostDirectory` in `"cow"` mode: reads fall through to disk, writes land in an in-memory overlay, nothing on the host changes until `commit()`. `liveDirectory` has no overlay: each change is on disk when the call returns, each file replaced whole, and several processes can share the directory. `cachedRemote` keeps the structural index (paths, sizes, dirs) in memory — `totalSize()` runs on every write and `files()` backs glob/grep/`rm -r` — so only content crosses the network. A truncated `list` silently becomes a truncated filesystem. No distributed locking: one prefix per session.
 
 ### mountFs
 

@@ -167,6 +167,7 @@ session.registerFns(fsFns(fs));                                           // exe
         rows={[
           ["inMemoryFs()", "The default. The whole tree is a data structure, so snapshot and restore are near-free."],
           ["hostDirectory(dir, { mode })", "A real directory, copy-on-write. Reads fall through to disk, writes land in an overlay, and nothing on the host changes until commit(). mode: \"readonly\" refuses writes outright."],
+          ["liveDirectory(dir)", "A real directory, written to directly. Each change is on disk when the call returns, and each file is replaced whole, so several processes can work in one directory. There is nothing to commit and nothing to take back."],
           ["cachedRemote(store, { prefix })", "Object storage. You supply get/put/delete/list, so the package depends on no SDK. The structural index stays in memory; only content crosses the network."],
         ]}
       />
