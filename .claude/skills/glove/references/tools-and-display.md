@@ -242,7 +242,6 @@ Token-efficiency optimization for tools whose payloads bloat context (file reads
 const agent = new Glove({
   store,
   model: createAdapter({ provider: "anthropic" }),
-  displayManager: new DisplayManager(),
   systemPrompt: "...",
   compaction_config: { compaction_instructions: "Summarize so far." },
   enableToolResultSummary: true,            // turn on the pruner

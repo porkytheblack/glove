@@ -75,7 +75,6 @@ The developer-facing API is a builder:
 const app = new Glove({
   store: myStore,
   model: myModel,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a shopping assistant...",
   compaction_config: {
     compaction_instructions: "Summarise the conversation so far...",

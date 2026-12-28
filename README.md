@@ -108,7 +108,6 @@ npm install glove-core
 
 ```typescript
 import { Glove } from "glove-core/glove";
-import { DisplayManager } from "glove-core/display-manager";
 import { SqliteStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { z } from "zod";
@@ -125,7 +124,6 @@ const app = new Glove({
   store: new SqliteStore({ dbPath: "./glove.db", sessionId: "my-session" }),
   // Or use a simple in-memory store — see glove-core docs
   model,
-  displayManager: new DisplayManager(),
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation so far.",
@@ -498,7 +496,6 @@ Glove is built on five adapter interfaces. Swap any layer without changing appli
 │  PromptMachine — model wrapper          │
 │  Executor     — tool runner (Zod+Effect)│
 │  Observer     — session tracking        │
-│  DisplayManager — UI state machine      │
 │  GloveVoice   — voice pipeline          │
 └─────────────────────────────────────────┘
        ▼              ▼            ▼
@@ -524,7 +521,7 @@ Start here:
 Reference:
 
 - [Core API](https://glove.dterminal.net/docs/core) · [React](https://glove.dterminal.net/docs/react) · [Next.js](https://glove.dterminal.net/docs/next)
-- [Display Stack](https://glove.dterminal.net/docs/display-stack) · [Server-Side Agents](https://glove.dterminal.net/docs/server-side) · [Memory](https://glove.dterminal.net/docs/memory)
+- [Terminals](https://glove.dterminal.net/docs/terminals) · [Caches](https://glove.dterminal.net/docs/caches) · [Display Stack](https://glove.dterminal.net/docs/display-stack) · [Server-Side Agents](https://glove.dterminal.net/docs/server-side) · [Memory](https://glove.dterminal.net/docs/memory)
 - [Working Environment](https://glove.dterminal.net/docs/working-environment) · [Code Execution](https://glove.dterminal.net/docs/code-execution) · [Egress Control](https://glove.dterminal.net/docs/egress)
 - [Voice](https://glove.dterminal.net/docs/voice) · [Realtime Voice & Avatars](https://glove.dterminal.net/docs/realtime-voice) · [MCP](https://glove.dterminal.net/docs/mcp)
 

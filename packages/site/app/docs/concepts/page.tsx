@@ -93,9 +93,8 @@ export default function ConceptsPage() {
 
       <p>
         Tools can be pure functions (compute something, fetch data, call an
-        API) or interactive — they can push UI to the{" "}
-        <a href="#the-display-stack">display stack</a> to show the user results
-        or ask for input.
+        API) or interactive: they can <a href="#screens">show the user a
+        screen</a> and ask for input.
       </p>
 
       <p>
@@ -121,16 +120,25 @@ export default function ConceptsPage() {
         each request. See <a href="/docs/per-request">Per-request tools</a>.
       </p>
 
+      <h2 id="screens">Terminals and Caches</h2>
+
+      <p>
+        An agent can show more than text. A{" "}
+        <a href="/docs/terminals">terminal</a> is a screen the agent describes
+        as data: a form, a choice, a table, buttons. Glove draws it in your app
+        or behind a link, and the answer starts a turn of its own, whenever it
+        comes. A <a href="/docs/caches">cache</a> keeps the records those
+        screens show, such as invoices or bookings, so that people can page
+        through and change them without the model in between.
+      </p>
+
       <h2 id="the-display-stack">The Display Stack</h2>
 
       <p>
-        The display stack is what makes Glove an app framework, not just a
-        chatbot. When a tool runs, it can push a React component onto a stack
-        that your app renders. This is how tools show UI to the user —
-        product grids, forms, confirmation dialogs, data cards, anything.
-        Its successors are <a href="/docs/terminals">terminals</a>, screens the
-        agent describes and people can answer after the turn, and{" "}
-        <a href="/docs/caches">caches</a>, the records behind them.
+        Terminals and caches are the successors to the{" "}
+        <a href="/docs/display-stack">display stack</a>. Use it for a React
+        component you wrote, when the turn has to wait for the answer: a tool
+        pushes the component onto a stack that your app renders.
       </p>
 
       <p>
@@ -156,12 +164,6 @@ export default function ConceptsPage() {
           preference pickers. The tool resumes when the user submits.
         </li>
       </ul>
-
-      <p>
-        Think of it like this: <code>pushAndForget</code> is like printing a
-        receipt — here is your result. <code>pushAndWait</code> is like handing
-        someone a clipboard — fill this out and give it back.
-      </p>
 
       <p>
         Tools can also control when their display slots are visible using{" "}
@@ -242,8 +244,8 @@ export default function ConceptsPage() {
               DisplayManagerAdapter
             </a>
           </strong>{" "}
-          — the UI state layer. Manages the display stack.
-          Framework-agnostic — works with React, Vue, Svelte, or a terminal UI.
+          — the UI state layer behind the display stack, for React, Vue,
+          Svelte or a command line.
         </li>
         <li>
           <strong>

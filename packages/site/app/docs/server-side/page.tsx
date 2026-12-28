@@ -107,12 +107,12 @@ export default function ServerSidePage() {
       <h2 id="minimal-example">Minimal Example</h2>
 
       <p>
-        The simplest possible agent needs four things: a store, a model, a
-        display manager, and a system prompt.
+        The simplest possible agent needs three things: a store, a model and a
+        system prompt.
       </p>
 
       <CodeBlock
-        code={`import { Glove, DisplayManager, MemoryStore } from "glove-core";
+        code={`import { Glove, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import z from "zod";
 
@@ -128,16 +128,11 @@ const model = createAdapter({
   stream: true,
 });
 
-// 3. Display manager — required, but can be empty if your
-//    tools don't need interactive UI
-const dm = new DisplayManager();
-
-// 4. Build the agent. Pass \`store\` explicitly, or omit it from GloveConfig
+// 3. Build the agent. Pass \`store\` explicitly, or omit it from GloveConfig
 //    and let Glove construct a fresh MemoryStore for you.
 const agent = new Glove({
   store,
   model,
-  displayManager: dm,
   systemPrompt: "You are a helpful assistant.",
   compaction_config: {
     compaction_instructions: "Summarize the conversation.",
@@ -238,9 +233,8 @@ class MyStore implements StoreAdapter {
       <h2 id="tools-without-display">Tools Without Display</h2>
 
       <p>
-        Most server-side tools don&apos;t need a display manager. The{" "}
-        <code>do</code> function receives the display manager as its second
-        argument, but you can simply ignore it.
+        Most server-side tools only return a result. <code>do</code> gets the
+        display manager as its second argument; leave it out.
       </p>
 
       <CodeBlock
@@ -254,7 +248,6 @@ agent.fold({
     limit: z.number().optional().default(10),
   }),
   async do(input) {
-    // No display manager needed — just return the result
     const results = await db.products.search(input.query, input.limit);
     return {
       status: "success",
@@ -443,8 +436,10 @@ wss.on("connection", (ws) => {
         <code>displayManager</code> is optional in <code>GloveConfig</code>.
         Leave it out and the agent gets an empty{" "}
         <code>new DisplayManager()</code>, which purely autonomous agents never
-        use. It only matters when tools need to interact with a user
-        mid-execution.
+        use. To ask somebody something from a server, open a{" "}
+        <a href="/docs/terminals">terminal</a>: it has a link, and the answer
+        starts a turn whenever it comes. A display manager is for a tool that
+        shows a component of yours and waits for the answer in the same turn.
       </p>
 
       <PropTable
@@ -655,14 +650,13 @@ await agent.processRequest("Continue our conversation.");`}
 
       <CodeBlock
         code={`#!/usr/bin/env npx tsx
-import { Glove, DisplayManager, MemoryStore } from "glove-core";
+import { Glove, MemoryStore } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import z from "zod";
 
 const agent = new Glove({
   store: new MemoryStore("cli"),
   model: createAdapter({ provider: "anthropic", stream: true }),
-  displayManager: new DisplayManager(),
   systemPrompt: "You analyze code and report issues.",
   compaction_config: { compaction_instructions: "Summarize findings." },
 })
@@ -685,7 +679,7 @@ console.log(result.messages.at(-1)?.text);`}
       <h3>Background worker</h3>
 
       <CodeBlock
-        code={`import { Glove, DisplayManager } from "glove-core";
+        code={`import { Glove } from "glove-core";
 import { createAdapter } from "glove-core/models/providers";
 import { storeForJob } from "./store";
 
@@ -696,7 +690,6 @@ async function processJob(job: { id: string; prompt: string }) {
   const agent = new Glove({
     store,
     model: createAdapter({ provider: "openai", stream: false }),
-    displayManager: new DisplayManager(),
     systemPrompt: "You process data analysis jobs.",
     compaction_config: { compaction_instructions: "Summarize analysis." },
   })
