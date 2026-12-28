@@ -1,0 +1,79 @@
+description: Support for one company at a time
+
+models:
+  balanced: { from: ../../lib/model.ts }
+
+defaults:
+  model: balanced
+
+agents:
+  desk:
+    description: A support agent for one company
+    systemPrompt: |
+      You are {{agent.name ?? the desk}}, support for {{context.company}}.
+      Tickets come from the {{installations.helpdesk.config.queue ?? general}} queue.
+    tools:
+      - find-ticket
+      - { from: ./more-tools.ts, export: moreTools }
+    components: [gmail]
+    installations:
+      - { app: helpdesk, config: { queue: billing } }
+    skills:
+      - name: refunds
+        description: How to refund somebody
+        exposeToAgent: true
+        instructions: { from: ./refunds.md }
+    subagents:
+      - name: reader
+        description: Reads one ticket closely
+        systemPrompt: Read it for {{context.company}}.
+        tools: [find-ticket]
+    delegates:
+      - { agent: bug-writer, description: Files bugs }
+      - agent: plain
+    durableSubagents:
+      librarian: { agent: bug-writer, inherit: { apps: [{ app: helpdesk, tools: [read_queue] }] } }
+    playbooks:
+      - name: new-tickets
+        transmission: tickets
+        match: { event: ticket-created }
+        directives:
+          - { action: respond, instruction: "Draft an answer for {{context.company}}." }
+        applications: [helpdesk]
+      - name: new-mail
+        transmission: tickets
+        directives: [{ action: respond, instruction: Answer the mail. }]
+        applications: [gmail]
+    schedules:
+      - name: morning
+        cron: 30 8 * * 1-5
+        timezone: "{{context.timezone ?? UTC}}"
+        message: Say which tickets matter today.
+
+  bug-writer:
+    description: Files one clear issue for each bug
+    systemPrompt: Check that nobody has reported it yet, then file it.
+    tools: [find-ticket]
+    builtins: []
+
+  newcomer:
+    description: Gets to know somebody, then helps them
+    systemPrompt: You help {{context.person ?? somebody}}.
+    tools: [find-ticket]
+    stages:
+      welcome:
+        systemPrompt: Find out what they need.
+        until: You know what they need.
+        builtins: []
+        goals:
+          program:
+            goals:
+              - key: needs
+                title: Know what they need
+                objective: Learn what they want help with
+                items: [{ key: need, label: What they want help with }]
+      everyday:
+        systemPrompt: Help them with it every day.
+        tools: [{ from: ./more-tools.ts, export: moreTools }]
+        schedules:
+          - { name: check-in, every: 1d, message: Ask how it goes. }

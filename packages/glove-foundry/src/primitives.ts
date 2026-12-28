@@ -805,7 +805,7 @@ export function defineAgentInstance(
     ...(options.name !== undefined ? { name: options.name } : {}),
     ...(options.description !== undefined ? { description: options.description } : {}),
     context: options.context ?? {},
-    installations: options.installations ?? [],
+    installations: options.installations ?? definition.installations ?? [],
     playbooks: options.playbooks ?? [],
     createdAt: now,
     updatedAt: now,

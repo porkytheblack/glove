@@ -72,9 +72,11 @@ test("an inbound playbook lazily provisions one or many subscribed agents", asyn
   });
   const playbook = materializeComposedPlaybook(composed, "triage", composedPlaybookRevision(composed));
   const [base] = await discoverAgents({ agentsDir });
+  const notes = defineAgentApplication({ id: "notes", description: "What every agent of this kind starts with" });
   const definition = Object.freeze({
     ...base!.definition,
-    components: composeAgent(support),
+    components: composeAgent(support, notes),
+    installations: [install(notes)],
   });
   const discovered = { ...base!, definition };
   const subscription = definePlaybookSubscription({
@@ -126,6 +128,7 @@ test("an inbound playbook lazily provisions one or many subscribed agents", asyn
       ["lead", "reviewer"],
     );
     assert.ok(agents.every((agent) => agent.provisioningKey?.includes("thread-1")));
+    assert.ok(agents.every((agent) => agent.installations.map(({ id }) => id).join() === "notes,support-app"));
     assert.ok(agents.every((agent) => agent.playbooks[0]?.id === playbook.id));
 
     const repeated = await runtime.dispatchInbound({

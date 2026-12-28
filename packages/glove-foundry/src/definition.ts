@@ -549,6 +549,12 @@ export interface DefineAgentOptions extends AgentAssemblyOptions<FoundryRequest>
   readonly tags?: readonly string[];
   /** Colocated catalogue of parts this definition allows its instances to use. */
   readonly components?: FoundryAgentComposition;
+  /**
+   * What a new instance has installed when it is created without
+   * `installations` of its own: `[install(helpdesk, { queue: "billing" })]`.
+   * Each one is in `components`. From then on they are the instance's data.
+   */
+  readonly installations?: ReadonlyArray<AgentInstallation>;
   /** Agent-local MCP state/auth seam. Foundry never acquires or refreshes credentials. */
   readonly mcpAdapter?: McpAdapterFactory;
   /** Agent-local account-session seam for application contribution factories. */
@@ -590,6 +596,7 @@ export interface FoundryAgentConventionModule {
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly components?: FoundryAgentComposition;
+  readonly installations?: DefineAgentOptions["installations"];
   readonly mcpAdapter?: McpAdapterFactory;
   readonly accountSessions?: FoundryAccountSessionAdapter;
   readonly store?: DefineAgentOptions["store"];
@@ -782,7 +789,7 @@ export function defineAgent(options: DefineAgentOptions): FoundryAgentDefinition
 }
 
 const CONVENTION_EXPORTS = [
-  "id", "description", "tags", "components", "mcpAdapter",
+  "id", "description", "tags", "components", "installations", "mcpAdapter",
   "accountSessions", "store", "toolCallIds", "model", "systemPrompt",
   "displayManager", "serverMode", "runTimeoutMs", "maxConcurrentRuns", "maxRetries", "maxConsecutiveErrors",
   "compactionLimit", "compactionInstructions", "maxTurns",
