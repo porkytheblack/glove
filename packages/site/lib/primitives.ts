@@ -573,7 +573,7 @@ export const primitives: Primitive[] = [
     part: "surface",
     api: "display.pushAndForget({ renderer, input }) · await display.pushAndWait({ renderer, input })",
     pkg: "glove-core",
-    gives: "Tools render UI mid-conversation; pushAndWait suspends the tool until the person answers.",
+    gives: "Tools render components you wrote mid-conversation; pushAndWait suspends the tool until the person answers. Terminals and caches are its successors.",
     insteadOf: "a side channel from tools to the UI and a pause/resume protocol",
     href: "/docs/display-stack",
   },

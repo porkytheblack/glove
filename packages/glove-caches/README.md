@@ -6,7 +6,8 @@ are. From then on every record is checked against them, a write happens whole or
 at all, and saved queries read the records when no agent is running.
 
 Records stay until somebody deletes them, and they may exist nowhere else. Keep them
-where you keep things you can't lose.
+where you keep things you can't lose. Terminals of
+[`glove-terminals`](../glove-terminals/README.md) show them to people.
 
 ```sh
 pnpm add glove-caches

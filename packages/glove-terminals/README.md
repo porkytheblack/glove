@@ -5,7 +5,10 @@ things to compare, a list, a map. The agent describes one as plain data. People 
 something to tap, in your app, in a chat app or in a browser. The agent gets their answer
 once, even if it comes two days later and your server was restarted in between.
 
-They have nothing to do with a command line.
+They have nothing to do with a command line. Together with
+[`glove-caches`](../glove-caches/README.md) they are the successors to the display manager
+of `glove-core`:
+[what becomes what](https://glove.dterminal.net/docs/terminals#display-stack).
 
 ```sh
 pnpm add glove-terminals

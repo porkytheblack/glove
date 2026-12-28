@@ -6,6 +6,8 @@
 
 In Foundry don't mount any of these by hand: `terminals`, `caches` and `vault` are fields of `defineAgent` (see the `glove-foundry` skill).
 
+Terminals and caches are the successors to the display manager: a tool's `render` becomes a screen the agent describes, `pushAndWait` becomes an answer that starts a turn of its own, and what was in memory is in stores. The display stack still works next to them.
+
 ## Which one
 
 | The need | Use | Not |

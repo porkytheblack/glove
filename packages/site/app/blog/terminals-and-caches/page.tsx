@@ -20,7 +20,7 @@ export default async function Post() {
         both are in the chat. It stops working when there are six options to compare, or when the question is asked
         on Monday and answered on Wednesday. Glove now has <Link href="/docs/terminals">terminals</Link>, small
         screens an agent makes and people answer with a tap, and <Link href="/docs/caches">caches</Link>, tables it
-        designs for records that last.
+        designs for records that last. Together they are the successors to the display manager.
       </p>
 
       <h2 id="asking">Asking is easy, being answered is not</h2>
@@ -32,8 +32,9 @@ export default async function Post() {
       </p>
 
       <p>
-        Glove had a better way already. With the <Link href="/docs/display-stack">display stack</Link>, a tool shows
-        a component and waits for the answer. Two things limit it:
+        Glove&apos;s first answer to this was the display manager and
+        its <Link href="/docs/display-stack">display stack</Link>: a tool shows a component and waits for what the
+        person enters. Three things limit it:
       </p>
 
       <ul>
@@ -45,12 +46,20 @@ export default async function Post() {
           <strong>The turn waits.</strong> Its process has to live until the person answers. In Foundry each run is
           a process of its own, and nobody keeps one open until Wednesday.
         </li>
+        <li>
+          <strong>What is on the stack is in memory.</strong> The open questions are gone when the process is, and
+          the records behind a screen need a place of their own.
+        </li>
       </ul>
 
       <p>
         What people build instead is a link: a page, a token, a table of open questions, a webhook that starts the
         agent again, and a rule for the person who presses twice. That is a small product for every question an
         agent might ask.
+      </p>
+
+      <p>
+        Terminals take over the screen and the question. Caches take over what stands behind them.
       </p>
 
       <h2 id="written">The agent writes the screen</h2>
@@ -335,7 +344,9 @@ tabs:
       <ul>
         <li>
           For a component you wrote and an answer the turn waits for, <code>pushAndWait</code> stays the simpler
-          choice.
+          choice. The display stack works as before, also next to terminals, and Glove still asks for permissions
+          through it. <Link href="/docs/terminals#display-stack">Coming from the display stack</Link> says what
+          becomes what.
         </li>
         <li>
           A speech-to-speech model says everything it writes. On such a call the agent opens terminals with a tool

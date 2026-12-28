@@ -134,7 +134,7 @@ sent to fallback providers.
 ## Key exports
 
 - **`Glove`** — Builder class. Chain `.fold()` to register tools, `.addSubscriber()` for events, `.build()` to get a runnable agent.
-- **`DisplayManager`** — Slot-based UI state manager. `pushAndWait` blocks tool execution; `pushAndForget` doesn't.
+- **`DisplayManager`** — Slot-based UI state manager. `pushAndWait` blocks tool execution; `pushAndForget` doesn't. Its successors are `glove-terminals` and `glove-caches`; permission questions still go through it.
 - **`SqliteStore`** — SQLite-backed conversation store.
 - **`createAdapter`** — Unified provider factory for all supported LLMs.
 - **`AnthropicAdapter`** / **`OpenAICompatAdapter`** — Direct model adapter classes.

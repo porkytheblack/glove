@@ -28,7 +28,7 @@ Docs: https://glove.dterminal.net/docs · First principles: https://glove.dtermi
 | **Context** | What does it see? | A stable system prompt, saved history, and live state appended at the tail of every model call. Skills load guidance on demand; compaction keeps long sessions in the window. |
 | **State** | What does it remember? | A `StoreAdapter` holds messages, tasks, permissions and an inbox. `glove-memory`, `glove-facts`, forms and goals hold what it learns and what it must finish. |
 | **Workspace** | Where does it work? | A virtual filesystem with scripts, checkpoints and format adapters, sandboxed interpreters, and mounted browsers and sandboxes. Work happens in files and code, not in the context window. |
-| **Surface** | How do people reach it? | Tools push UI onto a display stack and can wait for the answer. React, Next.js, voice pipelines, realtime speech and avatars read the same agent. |
+| **Surface** | How do people reach it? | Terminals are screens the agent describes and people answer whenever, from a link; caches keep the records they show. The older display stack shows components you wrote while a turn waits. React, Next.js, voice pipelines, realtime speech and avatars read the same agent. |
 | **Team** | Who does it work with? | A subagent is a harness used as a tool. Mesh lets agents message each other through their inboxes; Continuum supervises them as processes. |
 
 How one request moves through them:
@@ -79,7 +79,7 @@ Loop ends when the model answers with text.
 | pdf/docx/xlsx/pptx/media libraries wired into tools | Format adapters | `stdlib: [documents(), spreadsheets(), slides(), images(), media(), render(), fetchFiles(), secret()]` | `glove-env-*` |
 | Playwright wrapped in click/type tools | Browsers | `mountBrowser(glove, { adapter })` → `execute_browser` | `glove-execution` |
 | docker exec wrappers and container bookkeeping | Sandboxes | `mountSandbox(glove, { adapter })` → `execute_sandbox` | `glove-execution` |
-| a side channel from tools to the UI and a pause/resume protocol | Display stack | `display.pushAndForget({ renderer, input })` · `await display.pushAndWait({ renderer, input })` | `glove-core` |
+| a side channel from tools to the UI, for a component you wrote and an answer the turn waits for | Display stack (its successors are the next two) | `display.pushAndForget({ renderer, input })` · `await display.pushAndWait({ renderer, input })` | `glove-core` |
 | a page with a form or buttons for somebody to answer later, or from outside your app | Terminals | `await mountTerminals(glove, { store, link })` + `createTerminalHandler({ terminals, access })` | `glove-terminals` |
 | tables, checks and queries for records the agent keeps (invoices, bookings) | Caches | `mountCaches(glove, { store, agent })` → `glove_cache_define` / `_write` / `_query` | `glove-caches` |
 | a tool that takes a person's password or key, or a key in the prompt | The vault | `mountVault(glove, { access: vault, agent })` + `startExecutor({ folder })` | `glove-vault` |
