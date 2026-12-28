@@ -71,9 +71,11 @@ export default function PersistencePage() {
       </table>
 
       <p>
-        One optional part brings a store of its own. The records of{" "}
+        Two optional parts bring a store of their own. The records of{" "}
         <Link href="/foundry/docs/terminals#storage">caches</Link> are in the application&apos;s{" "}
-        <code>CacheStore</code>.
+        <code>CacheStore</code>, and what people save for their agents to use is in the{" "}
+        <code>store</code> of its <Link href="/foundry/docs/vault">vault</Link>, next to the
+        executor&apos;s folder.
       </p>
 
       <h2 id="process-model">Why in-memory state disappears between runs</h2>
@@ -663,7 +665,7 @@ export function claimTicket(ctx: AgentAssemblyContext): GloveFoldArgs<z.infer<ty
           <tr><td>Event history (<code>/api/events</code>)</td><td>Lost by default: the built-in buffer keeps the last <code>observability.maxEvents</code> (10,000) in memory.</td></tr>
           <tr><td>Pending approvals</td><td>Kept with a data adapter that stores approvals and the event journal (<code>FileFoundryDataAdapter</code> does). A run that was waiting on one is not resumed then; the decision, whenever it comes, resumes the conversation at the waiting call. See <Link href="/foundry/docs/approvals#durable">Durable approvals</Link>. Lost otherwise.</td></tr>
           <tr><td>Terminals, and answers no conversation has heard of</td><td>Kept with a data adapter that stores terminals (<code>FileFoundryDataAdapter</code> does). Links go on working once your application is back, and answers are told at startup. A button&apos;s tool call that was interrupted isn&apos;t made twice: the agent is told that nobody knows how it ended.</td></tr>
-          <tr><td>Records in caches</td><td>Kept by their own store.</td></tr>
+          <tr><td>Records in caches, secrets in a vault</td><td>Kept by their own stores. A question that a vault was waiting on may expire; the agent hears of it.</td></tr>
           <tr><td>Accounts, routes, bindings</td><td>Re-created from <code>foundry.application.ts</code>. Routes and bindings added at runtime through the API live in an in-memory store unless you supply a durable <code>services</code> layer.</td></tr>
         </tbody>
       </table>

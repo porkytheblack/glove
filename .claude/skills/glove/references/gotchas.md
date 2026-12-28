@@ -104,3 +104,4 @@
 92. **Text with `reasoning: true` is not the reply**: an adapter set to include the model's thinking streams it as `text_delta` too. A UI or a voice that adds up every `text_delta` shows or speaks it. Skip those. The saved message of such an adapter still begins with the thought, in a `<think>` block.
 93. **A tool call guard that throws refuses the call**: that is on purpose, because a check that couldn't be made hasn't been passed. Catch your own errors when the call should go on.
 94. **`runToolCall` runs a tool that throws again** (`maxRetries`, 3 by default). Give `retries: 0` to a payment, a booking or a message.
+95. **A vault doesn't cover an agent with a browser or a shell on the same user**: a screenshot can show a filled-in password, and a shell can read the executor's folder. Give the executor another user (`identity`) or that agent no shell, and don't say such an agent never sees passwords.

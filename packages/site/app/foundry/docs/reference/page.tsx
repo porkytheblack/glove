@@ -135,7 +135,7 @@ const groups: ReadonlyArray<Group> = [
       ["scheduleOccurrenceId", "function", "`scheduleOccurrenceId(activationId, revision, scheduledFor)`: the stable id of one occurrence, the same after a crash or restart."],
       ["scheduleRevisionMatches", "function", "`scheduleRevisionMatches(activation, revision)`: whether a stored revision belongs to this configuration (the canonical one, or one 0.10.0 stored), so existing occurrence ids are kept."],
       ["createFoundryCoreTools", "function", "Build the built-in `glove_foundry_*` tools for an assembly context. The runtime mounts them on every run the definition's `builtins` policy allows."],
-      ["FOUNDRY_BUILTIN_TOOLS", "const", "Every built-in tool as `{ name, group, workspaceWide }`. `group` is `scheduling`, `spawning`, `transmission`, `conversations`, `workspace`, `environment`, `delegation`, `messaging`, `mesh`, `terminals` or `caches`; `workspaceWide` marks tools that reach the whole workspace or every conversation of the instance."],
+      ["FOUNDRY_BUILTIN_TOOLS", "const", "Every built-in tool as `{ name, group, workspaceWide }`. `group` is `scheduling`, `spawning`, `transmission`, `conversations`, `workspace`, `environment`, `delegation`, `messaging`, `mesh`, `terminals`, `caches` or `vault`; `workspaceWide` marks tools that reach the whole workspace or every conversation of the instance."],
       ["builtinAllowed", "function", "`builtinAllowed(policy)` → `(name) => boolean`: whether a tool is on under a `builtins` policy. Names that are not built-ins are always on."],
       ["isFoundryBuiltin", "function", "Whether a tool name is one of Foundry's built-ins."],
       ["FOUNDRY_CORE_COMMAND_EVENT", "const", "`\"foundry.core.command\"` — the event type that carries tool-issued commands to the runtime."],
@@ -143,19 +143,22 @@ const groups: ReadonlyArray<Group> = [
     types: ["DefineFoundryScheduleOptions", "FoundryScheduleDefinition", "FoundryScheduleTiming", "FoundryScheduleTimingInput", "FoundryScheduleMisfirePolicy", "FoundryScheduleOccurrence", "FoundryScheduleOccurrenceFilter", "FoundryScheduleOccurrenceStatus", "FoundryCoreCommand", "FoundryBuiltinsPolicy", "FoundryBuiltinTool", "FoundryBuiltinGroup"],
   },
   {
-    id: "terminals-caches",
-    title: "Terminals & caches",
+    id: "terminals-caches-vault",
+    title: "Terminals, caches & vault",
     guide: { href: "/foundry/docs/terminals", label: "Terminals & caches" },
     values: [
       ["FileCacheStore", "class", "`new FileCacheStore({ directory })`: the records of agents' caches in files, for `caches` of `defineApplication`. From `glove-caches/file`."],
       ["FileTemplateStore", "class", "`new FileTemplateStore(file)`: designs that agents keep, for `terminals.savedTemplates`. From `glove-terminals/file`."],
       ["FileTerminalFiles", "class", "`new FileTerminalFiles({ directory })`: files people give on a terminal, for `terminals.files`. From `glove-terminals/file`."],
       ["terminalHasWork", "function", "For a data adapter of your own: whether a stored terminal waits for something, such as telling its agent. `listTerminals({ work: true })` gives those."],
+      ["FileVaultStore", "class", "`new FileVaultStore(folder)`: sealed secrets, for `vault.store`. From `glove-vault/file`."],
+      ["vaultTool", "function", "A tool of your own that takes a secret by reference: `{ name, description, inputSchema, accepts, handler }`. The vault's executor runs `handler`. See Vault."],
+      ["markTool", "function", "Say which arguments of a tool the agent has already may take a secret: `{ name, server, accepts, handler }`."],
       ["cacheTransmission", "const", "Foundry's own transmission `cache`: what changes in an agent's caches. A playbook on it needs no app and no route."],
       ["cacheChangedEvent", "const", "Its only event, `changed`: the cache, its revision, and which records and fields changed."],
       ["cacheChangePredicate", "const", "Its predicate. `parameters`: `cache`, `table`, `op`, `field`, each optional; together they have to fit one record that changed."],
     ],
-    types: ["FoundryApplicationTerminals", "FoundryTerminalsOptions", "FoundryTerminals", "FoundryTerminal", "FoundryTerminalFilter", "FoundryTerminalTold", "FoundryTypedSecret", "FoundryCaches", "CacheChangeFilter", "FoundryArrival", "FoundryCause", "FoundryChain"],
+    types: ["FoundryApplicationTerminals", "FoundryTerminalsOptions", "FoundryTerminals", "FoundryTerminal", "FoundryTerminalFilter", "FoundryTerminalTold", "FoundryTypedSecret", "FoundryVaultedSecret", "FoundryCaches", "CacheChangeFilter", "FoundryApplicationVault", "FoundryVaultOptions", "FoundryVaultContext", "FoundryVaultTold", "FoundryArrival", "FoundryCause", "FoundryChain"],
   },
   {
     id: "mesh",
@@ -224,7 +227,7 @@ const groups: ReadonlyArray<Group> = [
     title: "Runtime, server & client",
     guide: { href: "/foundry/docs/runtime", label: "Client & HTTP API" },
     values: [
-      ["defineApplication", "function", "Default export of `foundry.application.ts`: `name` plus optional `data`, `conversationStore`, `toolCallIds` (where tool call uids come from for agents that name none), `accounts`, `routes`, `bindings`, `requestAuthorization`, `provisioner`, `approvals`, `mesh` (peers, gate, record binding and commit for the hosted mesh), `ledger` (one row per tool call), `recordOwners` (who created each external record), `owner`, `sender` and `shownAs` (whom an agent works for, who wrote to it, and who people are told is asking), `terminals`, `caches`, `services`, `daemon`."],
+      ["defineApplication", "function", "Default export of `foundry.application.ts`: `name` plus optional `data`, `conversationStore`, `toolCallIds` (where tool call uids come from for agents that name none), `accounts`, `routes`, `bindings`, `requestAuthorization`, `provisioner`, `approvals`, `mesh` (peers, gate, record binding and commit for the hosted mesh), `ledger` (one row per tool call), `recordOwners` (who created each external record), `owner`, `sender` and `shownAs` (whom an agent works for, who wrote to it, and who people are told is asking), `terminals`, `caches`, `vault`, `services`, `daemon`."],
       ["isFoundryApplication", "function", "Brand guard."],
       ["EMPTY_FOUNDRY_APPLICATION", "const", "`defineApplication({ name: \"Glove Foundry\" })`, used when there is no application file."],
       ["FoundryRuntime", "class", "The control process: `FoundryRuntime.discover({ rootDir, agentsDir, application?, applicationFilePath?, config? })`, then `start()` / `stop()`. Owns data, activations, approvals, delegations, durable workers, mesh threads and the execution daemon; every HTTP endpoint calls one of its methods. `listDelegations({ agentId?, conversationId?, status? })` lists delegations, newest first; `listSubagents(parentId)` lists durable workers; `listThreads({ agentId?, conversationId?, to?, status? })` lists mesh threads by who started them, the conversation that started them, the recipient or status; `meshHumanMessage(threadId, { authorId, name?, text, id? })` puts a person's message in a thread; `meshTakeOver(threadId, { by, agentId? })` takes agents out of one; `releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\")` decides a message the application's gate held. `spawnChild(parentId, { access, … })` sends out a child instance, `setChildAccess(childId, update)` changes its grants, `listReports(agentId, status?)` lists reports sent to it and `listLedger({ instanceId?, uid?, limit? })` reads the tool call ledger."],
@@ -329,6 +332,10 @@ const coreTools: ReadonlyArray<Row> = [
   ["glove_cache_define", "{ cache, version, about?, tables, queries?, steps? }", "With `caches`. Make a cache, or change its design by the next version."],
   ["glove_cache_write", "{ cache, key?, write: [{ op, table, id?, row?, set?, if? }] }", "With `caches`. Insert, update, upsert or delete records. All of it happens, or none."],
   ["glove_cache_query", "{ cache?, query?, sql?, args? }", "With `caches`. Run a saved query or one `SELECT`; without a query, list the caches."],
+  ["glove_vault_list", "{}", "With `vault`. What the person saved: titles, sites and fields, never a value."],
+  ["glove_vault_save", "{ kind, title, origins?, tools?, username? }", "With `vault`. Ask the person to save a secret. It never takes the secret itself."],
+  ["glove_vault_sign", "{ key, data, purpose? }", "Only with `vault: { sign: true }`. Sign with a key that never leaves the keyholder."],
+  ["glove_http_request", "{ url, method?, headers?, body?, purpose? }", "With `vault`, unless `http: false`. Send a request, with references to secrets in the headers or the body."],
   ["glove_app_<app>__<transmission>_send", "{ routeId, payload }", "Generated per outbound transmission of each installed application."],
 ];
 
@@ -350,6 +357,7 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
   ["meshHumanMessage(threadId, input) · meshTakeOver(threadId, options) · releaseMeshMessage(threadId, messageId, decision)", "POST /api/threads/:id/messages · POST …/take-over · POST …/held/:messageId"],
   ["terminals.list(filter?) · .get(id) · .find(token) · .read(id, reader) · .act(id, request, reader) · .watch(terminal, listener) · .close(id) · .withdraw(id) · .keepFile · .readFile", "/api/terminals, /api/terminals/find, /api/terminals/:id[/read|/acts|/stream|/files|/close|/withdraw]"],
   ["caches.list(agentId) · .definition(agentId, cache) · .define(agentId, definition) · .query(agentId, query) · .write(agentId, write) · .remove(agentId, cache)", "/api/caches/:agentId[/:cache[/query|/write]]"],
+  ["vault(owner)", "/api/vaults/:owner/{method,events}"],
   ["workspaceEntries · putWorkspaceEntry · sharedInbox · postSharedInbox · updateSharedInbox · tasks · createTask · updateTask · dataEnvironment", "/api/workspaces/:ws/{entries,inbox,tasks,environment}"],
   ["dispatchInbound(input) · dispatchOutbound(input)", "POST /api/transmissions/:routeId/{fire,deliver}"],
   ["playbookSubscriptions · putPlaybookSubscription · deletePlaybookSubscription · activations · scheduleOccurrences(filter?)", "/api/playbook-subscriptions · /api/activations · /api/schedule-occurrences"],
@@ -379,7 +387,7 @@ const envVars: ReadonlyArray<readonly [string, string]> = [
   [".env, .env.local", "Loaded from the project root by `glove foundry dev` / `start` (`.env` first). A variable that is already set is never overwritten."],
   ["GLOVE_FOUNDRY_APPLICATION_FILE", "Set by the runtime for the execution daemon and job processes: absolute path of `foundry.application.ts`, which each process imports. Unset when there is no application file."],
   ["GLOVE_FOUNDRY_APPROVAL_DIRECTORY", "Set by the runtime: private directory for approval records."],
-  ["GLOVE_FOUNDRY_CORE_COMMAND_DIRECTORY", "Set by the runtime: private directory for tool → runtime command requests (transmit calls)."],
+  ["GLOVE_FOUNDRY_CORE_COMMAND_DIRECTORY", "Set by the runtime: private directory for tool → runtime command requests (transmit calls, and what a run asks of a vault)."],
   ["GLOVE_FOUNDRY_AGENT_ROUTE, GLOVE_FOUNDRY_AGENT_FILE", "Read only by the legacy `execution-agent` entrypoint; the daemon passes agent identity explicitly."],
   ["STATION_SIGNAL_RUN_ID", "Set by Station in each job process; becomes `ctx.runId` (\"unknown\" if absent)."],
   ["npm_config_user_agent", "Read by `init` to detect the package manager when there is no lockfile."],
@@ -413,7 +421,7 @@ export default function ReferencePage() {
           <tr><td><code>glove-foundry/config</code></td><td><code>defineConfig</code>, <code>DEFAULT_FOUNDRY_CONFIG</code>; types <code>FoundryConfig</code>, <code>FoundryExecutionConfig</code>, <code>FoundryBrandingConfig</code></td><td><code>DEFAULT_FOUNDRY_CONFIG</code> is only exported here.</td></tr>
           <tr><td><code>glove-foundry/station</code></td><td><code>stationDaemon</code>; types <code>FoundryStationDaemonOptions</code>, <code>FoundryStationDaemonAdapter</code>, <code>FoundryStationConnection</code>, <code>FoundryStationResources</code></td><td>Only exported here.</td></tr>
           <tr><td><code>glove-foundry/terminals</code></td><td><code>createTerminalHandler</code>; types <code>FoundryTerminalHandlerOptions</code>, <code>TerminalAccessDecision</code>, <code>FoundryTerminal</code>, <code>FoundryTerminalFilter</code>, <code>FoundryTerminals</code></td><td>Only exported here. For the routes that serve terminals&apos; links. See <Link href="/foundry/docs/terminals#links">Terminals &amp; caches</Link>.</td></tr>
-          <tr><td><code>glove-foundry/voice</code></td><td><code>voiceCall</code>, <code>webSocketRoom</code>, <code>announceDelegationUpdate</code>, <code>announceMeshMessage</code>, <code>announceTerminal</code>, <code>defaultEventTranscript</code>, <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code>; types <code>VoiceCallOptions</code>, <code>VoiceCallEvents</code>, <code>VoiceEventContext</code>, <code>VoiceCallResult</code>, <code>FoundryVoiceRoom</code>, <code>FoundryVoiceCall</code>, <code>WebSocketRoomOptions</code>, <code>VoiceRoomClientMessage</code>, <code>VoiceRoomServerMessage</code></td><td>Only exported here. See <Link href="/foundry/docs/voice">Voice agents</Link>.</td></tr>
+          <tr><td><code>glove-foundry/voice</code></td><td><code>voiceCall</code>, <code>webSocketRoom</code>, <code>announceDelegationUpdate</code>, <code>announceMeshMessage</code>, <code>announceTerminal</code>, <code>announceVault</code>, <code>defaultEventTranscript</code>, <code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code>; types <code>VoiceCallOptions</code>, <code>VoiceCallEvents</code>, <code>VoiceEventContext</code>, <code>VoiceCallResult</code>, <code>FoundryVoiceRoom</code>, <code>FoundryVoiceCall</code>, <code>WebSocketRoomOptions</code>, <code>VoiceRoomClientMessage</code>, <code>VoiceRoomServerMessage</code></td><td>Only exported here. See <Link href="/foundry/docs/voice">Voice agents</Link>.</td></tr>
           <tr><td><code>glove-foundry/eslint</code></td><td><code>foundryEslintConfig</code> (also the default export), <code>foundryEslintPlugin</code></td><td>Requires <code>eslint</code> 9+ (optional peer dependency).</td></tr>
           <tr><td>bin <code>glove</code>, <code>glove-foundry</code></td><td>The CLI</td><td>See <a href="#cli">CLI</a>.</td></tr>
         </tbody>
@@ -476,11 +484,11 @@ export default function ReferencePage() {
       <table>
         <thead><tr><th>Export</th><th>Kind</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td><code>voiceCall</code></td><td>function</td><td>Returns a <code>run</code> that hosts a live call over the assembled agent: <code>{"{ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?, transcript?, realtime?, announce?, announceMesh?, announceTerminal?, offCall?, events? }"}</code>. <code>events</code> (<code>{"{ accept, prepare?, transcript?, afterCall?, resolveUncertain?, respond? }"}</code>) tells addressed events at a pause in speech, with durable delivery receipts. The agent&apos;s model must be <code>s2sDrivenModel(...)</code>, or pass <code>realtime.adapter</code>.</td></tr>
+          <tr><td><code>voiceCall</code></td><td>function</td><td>Returns a <code>run</code> that hosts a live call over the assembled agent: <code>{"{ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?, transcript?, realtime?, announce?, announceMesh?, announceTerminal?, announceVault?, offCall?, events? }"}</code>. <code>events</code> (<code>{"{ accept, prepare?, transcript?, afterCall?, resolveUncertain?, respond? }"}</code>) tells addressed events at a pause in speech, with durable delivery receipts. The agent&apos;s model must be <code>s2sDrivenModel(...)</code>, or pass <code>realtime.adapter</code>.</td></tr>
           <tr><td><code>webSocketRoom</code></td><td>function</td><td>A room served by the run on its own port: <code>{"{ port, token, host?, path?, sampleRate?, agentName?, model? }"}</code>. PCM16 both ways plus JSON captions and state.</td></tr>
           <tr><td><code>announceDelegationUpdate</code></td><td>function</td><td>The default wording for a delegation update put to the model mid-call.</td></tr>
           <tr><td><code>announceMeshMessage</code></td><td>function</td><td>The default wording for a mesh message (a reply, a failure or a question from another agent) put to the model mid-call.</td></tr>
-          <tr><td><code>announceTerminal</code></td><td>function</td><td>The default wording for what people did on a terminal.</td></tr>
+          <tr><td><code>announceTerminal</code>, <code>announceVault</code></td><td>functions</td><td>The default wording for what people did on a terminal, and for news from the vault.</td></tr>
           <tr><td><code>defaultEventTranscript</code></td><td>function</td><td>The default transcript line for an event told on a call: <code>[event from &lt;source&gt;] &lt;what was said&gt;</code>. Replace it with <code>events.transcript</code>.</td></tr>
           <tr><td><code>VOICE_EXCLUDED_FOUNDRY_TOOLS</code></td><td>const</td><td>Foundry tools kept off every call. Tools with <code>requiresPermission</code> are kept off too.</td></tr>
         </tbody>
@@ -518,8 +526,8 @@ export default [
         <Link href="/foundry/docs/automation">Automation</Link>,{" "}
         <Link href="/foundry/docs/conversations#agent-tools">Conversations</Link>,{" "}
         <Link href="/foundry/docs/multi-agent#spawn">Multi-agent</Link>,{" "}
-        <Link href="/foundry/docs/terminals">Terminals &amp; caches</Link>. Those that say{" "}
-        <em>with</em> or{" "}
+        <Link href="/foundry/docs/terminals">Terminals &amp; caches</Link>,{" "}
+        <Link href="/foundry/docs/vault">Vault</Link>. Those that say <em>with</em> or{" "}
         <em>only with</em> need that field on the definition. Definitions with{" "}
         <code>subagents</code> also get Glove&apos;s <code>glove_invoke_subagent</code>, a{" "}
         <code>mount</code> on <code>mesh</code> can leave its tools out of a run, and calls

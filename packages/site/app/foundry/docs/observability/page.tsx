@@ -380,7 +380,7 @@ assert.equal((started?.data as { to: string }).to, "coder");`} />
           <tr><td><code>memory</code></td><td><code>agent.foundry.guidance.state</code>, Glove memory events</td></tr>
           <tr><td><code>extension</code></td><td>Layer and subscriber mounts, hooks, skills, subagents, and the terminals a run opens or changes (<code>agent.terminal_opened</code>, <code>…dropped</code>, <code>…changed</code>)</td></tr>
           <tr><td><code>mcp</code>, <code>inbox</code></td><td>MCP connection and discovery events; inbox activity (MCP tool calls are <code>tool</code> events)</td></tr>
-          <tr><td><code>system</code></td><td>Assembly (<code>agent.foundry.assembly.*</code>), steering, approvals, answers on terminals (<code>terminal.answered</code>, <code>terminal.changed</code>, <code>terminal.undeliverable</code>, <code>terminal.failed</code>), and any custom event you emit</td></tr>
+          <tr><td><code>system</code></td><td>Assembly (<code>agent.foundry.assembly.*</code>), steering, approvals, answers on terminals (<code>terminal.answered</code>, <code>terminal.changed</code>, <code>terminal.undeliverable</code>, <code>terminal.failed</code>), what goes wrong with vaults (<code>vault.undeliverable</code>, <code>vault.failed</code>), and any custom event you emit</td></tr>
           <tr><td><code>log</code></td><td><code>log.stdout</code>, <code>log.stderr</code>: plain output lines from a job process</td></tr>
         </tbody>
       </table>

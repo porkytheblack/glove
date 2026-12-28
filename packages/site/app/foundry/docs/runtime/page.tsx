@@ -191,9 +191,10 @@ await summary.wait();`} />
           <tr><td><code>meshHumanMessage(threadId, {"{ authorId, name?, text, id? }"})</code></td><td><code>FoundryMeshMessage</code></td><td><code>POST /api/threads/:id/messages</code></td></tr>
           <tr><td><code>meshTakeOver(threadId, {"{ by, agentId? }"})</code></td><td><code>FoundryMeshThread</code></td><td><code>POST /api/threads/:id/take-over</code></td></tr>
           <tr><td><code>releaseMeshMessage(threadId, messageId, &quot;deliver&quot; | &quot;discard&quot;)</code></td><td><code>FoundryMeshThread</code></td><td><code>POST /api/threads/:id/held/:messageId</code></td></tr>
-          <tr><td colSpan={3}><strong>Terminals &amp; caches</strong></td></tr>
+          <tr><td colSpan={3}><strong>Terminals, caches &amp; vaults</strong></td></tr>
           <tr><td><code>terminals.list(filter?)</code>, <code>.get(id)</code>, <code>.find(token)</code>, <code>.close(id)</code>, <code>.withdraw(id)</code>, <code>.read</code>, <code>.act</code>, <code>.watch</code></td><td><code>FoundryTerminal</code>, with <code>url</code> and <code>ownerId</code></td><td><code>/api/terminals</code>. See <Link href="/foundry/docs/terminals#api">Terminals &amp; caches</Link>.</td></tr>
           <tr><td><code>caches.list(agentId)</code>, <code>.definition</code>, <code>.define</code>, <code>.query</code>, <code>.write</code>, <code>.remove</code></td><td>Designs, records, and what was changed or refused</td><td><code>/api/caches/:agentId</code></td></tr>
+          <tr><td><code>vault(owner)</code></td><td>One person&apos;s vault: items, questions, grants and log</td><td><code>/api/vaults/:owner</code>. See <Link href="/foundry/docs/vault#api">Vault</Link>.</td></tr>
           <tr><td colSpan={3}><strong>Workspace data</strong></td></tr>
           <tr><td><code>workspaceEntries(workspaceId)</code> / <code>putWorkspaceEntry(workspaceId, key, value)</code></td><td><code>WorkspaceEntry[]</code> / <code>WorkspaceEntry</code></td><td><code>GET</code> / <code>PUT /api/workspaces/:id/entries</code></td></tr>
           <tr><td><code>sharedInbox(workspaceId)</code> / <code>postSharedInbox(workspaceId, {"{ topic, payload?, agentId?, conversationId? }"})</code></td><td><code>SharedInboxItem[]</code> / <code>SharedInboxItem</code></td><td><code>GET</code> / <code>POST /api/workspaces/:id/inbox</code></td></tr>
@@ -294,8 +295,9 @@ await summary.wait();`} />
           <tr><td><code>POST /api/threads/:id/messages</code></td><td><code>authorId</code>, <code>text</code>, <code>name?</code>, <code>id?</code></td><td><code>201</code> with the person&apos;s <code>FoundryMeshMessage</code></td></tr>
           <tr><td><code>POST /api/threads/:id/take-over</code></td><td><code>by</code>, <code>agentId?</code></td><td><code>FoundryMeshThread</code>; <code>400</code> for an agent not in the thread</td></tr>
           <tr><td><code>POST /api/threads/:id/held/:messageId</code></td><td><code>decision</code>: <code>&quot;deliver&quot;</code> | <code>&quot;discard&quot;</code></td><td><code>FoundryMeshThread</code>; <code>404</code> when nothing is held under that id, <code>409</code> for a draft (decide its approval)</td></tr>
-          <tr><td colSpan={3}><strong>Terminals &amp; caches</strong></td></tr>
+          <tr><td colSpan={3}><strong>Terminals, caches &amp; vaults</strong></td></tr>
           <tr><td><code>/api/terminals…</code>, <code>/api/caches/:agentId…</code></td><td colSpan={2}>Listed in <Link href="/foundry/docs/terminals#api">Terminals &amp; caches</Link>. <code>400</code> with what to add when the application has none.</td></tr>
+          <tr><td><code>POST /api/vaults/:owner/:method</code>, <code>GET /api/vaults/:owner/events</code></td><td colSpan={2}>Described in <Link href="/foundry/docs/vault#api">Vault</Link>. <code>403</code> without <code>requestAuthorization</code>.</td></tr>
           <tr><td colSpan={3}><strong>Workspaces</strong></td></tr>
           <tr><td><code>GET</code> / <code>PUT /api/workspaces/:id/entries</code></td><td>PUT: <code>key</code>, <code>value</code></td><td>entries / <code>WorkspaceEntry</code></td></tr>
           <tr><td><code>GET</code> / <code>POST /api/workspaces/:id/inbox</code></td><td>POST: <code>topic</code>, <code>payload?</code>, <code>agentId?</code>, <code>conversationId?</code></td><td>items / <code>201</code> item (<code>pending</code>)</td></tr>
@@ -419,7 +421,7 @@ curl -s -X POST http://127.0.0.1:4141/v1/runs/RUN_ID/stop`} />
       "steeringMode": "interrupt-and-restart"
     },
     "approvals": { "list": true, "resolve": true, "default": "deny" },
-    "terminals": true, "caches": true
+    "terminals": true, "caches": true, "vault": false
   },
   "runtime": { "ok": true, "execution": true, "environment": true, "activations": true, "agents": 1, "capabilities": 3, "surfaces": 0 }
 }`} />
@@ -432,7 +434,7 @@ curl -s -X POST http://127.0.0.1:4141/v1/runs/RUN_ID/stop`} />
           <tr><td><code>message</code></td><td><code>FoundryMessageInput</code>: a string or Glove <code>ContentPart[]</code>.</td></tr>
           <tr><td><code>payload?</code></td><td>Arbitrary JSON for your resolvers and <code>run</code> handler (<code>ctx.request.payload</code>).</td></tr>
           <tr><td><code>context?</code></td><td>Per-run key/values (<code>ctx.request.context</code>). The <code>/v1</code> endpoints add <code>protocol</code>; steered runs carry <code>steeredFromRunId</code> and <code>steeringMode</code>.</td></tr>
-          <tr><td><code>source?</code></td><td><code>{"{ kind, … }"}</code>: <code>direct</code> (what <code>send</code> sets), <code>transmission</code>, <code>activation</code>, <code>spawn</code>, <code>background</code>, <code>delegation</code>, <code>agent-message</code>, <code>mesh</code> or <code>terminal</code>. <code>sender</code> is who wrote it, and <code>outside: true</code> says that it wasn&apos;t the person the agent works for.</td></tr>
+          <tr><td><code>source?</code></td><td><code>{"{ kind, … }"}</code>: <code>direct</code> (what <code>send</code> sets), <code>transmission</code>, <code>activation</code>, <code>spawn</code>, <code>background</code>, <code>delegation</code>, <code>agent-message</code>, <code>mesh</code>, <code>terminal</code> or <code>vault</code>. <code>sender</code> is who wrote it, and <code>outside: true</code> says that it wasn&apos;t the person the agent works for.</td></tr>
           <tr><td><code>chain?</code></td><td>What led to this run, oldest first. Set by Foundry. See <Link href="/foundry/docs/terminals#chains">Nothing sets itself off again</Link>.</td></tr>
         </tbody>
       </table>

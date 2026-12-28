@@ -157,6 +157,12 @@ export const foundrySections: FoundryNavSection[] = [
         badge: "new",
         summary: "Screens an agent opens and people answer when they like, by link or in your app, and tables it designs for records that last. Playbooks that write records without a model, answers that wake the right conversation, and chains that keep what came from outside apart.",
       },
+      {
+        label: "Vault",
+        href: "/foundry/docs/vault",
+        badge: "new",
+        summary: "Let an agent use a person's saved logins and keys without seeing them: set-up, the owner's screen, what a standing yes covers, prompts answered after the run has ended, tools of your own, and the log.",
+      },
     ],
   },
   {

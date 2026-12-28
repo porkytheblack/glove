@@ -72,7 +72,7 @@ glove foundry start --host 0.0.0.0 --port 4141`} />
           <tr><td>Durable transcripts</td><td><code>conversationStore</code> / <code>store</code> returning a durable <code>StoreAdapter</code></td><td><code>MemoryStore</code> gives every run an empty history.</td></tr>
           <tr><td>Durable memory</td><td><code>createSqliteMemoryAdapters</code> in <code>defineMemory</code></td><td>In-memory adapters reset.</td></tr>
           <tr><td>Persistent files</td><td><code>foundryDataEnvironmentPersistence</code> or a persistent <code>Vfs</code></td><td>The VFS is discarded after every run.</td></tr>
-          <tr><td>Records</td><td><code>caches</code> of <code>defineApplication</code>, on a disk that lasts</td><td>Only when agents use <Link href="/foundry/docs/terminals">caches</Link>.</td></tr>
+          <tr><td>Records and secrets</td><td><code>caches</code> and <code>vault</code> of <code>defineApplication</code>, on a disk that lasts</td><td>Only when agents use <Link href="/foundry/docs/terminals">caches</Link> or a <Link href="/foundry/docs/vault">vault</Link>. Give the vault&apos;s executor a folder that nothing else can read.</td></tr>
           <tr><td>Authorization</td><td><code>defineApplication({"{ requestAuthorization }"})</code></td><td>Required to bind a non-loopback address; gates every route.</td></tr>
           <tr><td>Client credentials</td><td><code>createFoundryClient({"{ authorization: { identifier, headers } }"})</code></td><td>Headers are resolved per request, outside Foundry data.</td></tr>
           <tr><td>TLS</td><td>A reverse proxy in front of Foundry</td><td>Foundry serves plain HTTP.</td></tr>
@@ -106,7 +106,8 @@ glove foundry start --host 0.0.0.0 --port 4141`} />
       <p>
         <strong>Set it on loopback too when agents can run commands.</strong> Without it every
         program on the machine can use the whole API, an agent&apos;s own shell included: it
-        could approve its own calls, or answer a terminal in somebody&apos;s name.
+        could approve its own calls, or answer a terminal in somebody&apos;s name.{" "}
+        <Link href="/foundry/docs/vault">Vaults</Link> are served only with it.
       </p>
       <p>
         Once configured, the adapter runs before <em>every</em> request: inspector pages,{" "}

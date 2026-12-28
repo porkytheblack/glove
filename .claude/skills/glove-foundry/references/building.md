@@ -254,9 +254,9 @@ For agents that already exist as peers, each its own instance in one workspace
   `mesh.thread.started|replied|failed|cancelled`, `mesh.message.sent`,
   `mesh.delivered`, `mesh.refused`.
 
-## Screens and tables
+## Screens, tables and secrets
 
-Build neither of these yourself: a form page, a table of open questions.
+Build none of these yourself: a form page, a table of open questions, a key store.
 
 **Terminals.** `defineApplication({ terminals: { url: ({ token }) => … } })` and `terminals: true`.
 
@@ -275,9 +275,17 @@ Build neither of these yourself: a form page, a table of open questions.
 - Put a write that needs no judgement on the playbook: `caches: [{ cache, write: [...] }]`, filled from `{{$event.…}}`. With no `directives` the agent isn't started unless the write was refused.
 - `cacheTransmission` with `cacheChangePredicate` makes a playbook follow changes. A playbook runs once in a chain, so two can't set each other off for ever.
 
+**The vault.** `defineApplication({ vault: { store: new FileVaultStore(folder), executor: { folder } }, owner })` and `vault: true`.
+
+- Give the executor a folder that no agent's shell, sandbox or file tool can read. `keyService: true` lets it work with nobody around, for uses the owner allowed for good.
+- Tools of yours that take a secret are declared with `vaultTool`, or marked with `markTool` when they come from an app. The handler is the path of a JavaScript module and runs in the executor. List tools that a resolver picks in `vault.tools` too.
+- The owner's side is `runtime.vault(owner)`, `client.vault(owner)`, or `createVaultHandler` from `glove-vault/http` behind your sign-in. Over HTTP Foundry serves it only with `requestAuthorization`.
+- A use waits `waitMs` (20 s), then the agent goes on. When the owner decides later, the conversation is told, in a run whose `request.source.kind` is `"vault"`.
+- For an agent that signs in to websites, take the `sign_in` tool from the README of `glove-vault` (it types the password over CDP and marks the field with `data-vault`), put it in `vault.tools`, and set `hideWhile: "[data-vault]"` on `cdpBrowser` or `kuiperBrowser`. Cover the field in your own recordings and live views.
+
 **Who wrote.** `owner(agent)` and `sender(arrival)` return ids of your own. An arrival is from outside unless `sender` returns the owner's id. For a direct message of somebody else, pass `{ sender }` to `send`. The mark goes along through runs, delegations, messages between agents and schedules, and wherever it is set, what the owner allowed for good is asked again.
 
-More: `packages/glove-foundry/docs/terminals.md` and https://glove.dterminal.net/foundry/docs/terminals.
+More: `packages/glove-foundry/docs/terminals.md`, `packages/glove-foundry/docs/vault.md`, and https://glove.dterminal.net/foundry/docs/terminals · https://glove.dterminal.net/foundry/docs/vault.
 
 ## Acting among other people
 
@@ -306,7 +314,7 @@ Foundry already provides these surfaces; do not rebuild them in application code
 - OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions` and `POST /v1/responses`. `model` is an instance id, or a definition route with exactly one instance; instances are never created implicitly. Reuse `user`, `conversation_id`, or the returned `x-foundry-conversation-id` header to continue a durable conversation.
 - Approvals: a tool with `requiresPermission` (or an outbound transmission with `requiresPermission`) waits on a stored approval record (fail-closed). The run waits `approvals.waitMs` (60 s), then suspends; the approval stays open `approvals.expiresAfterMs` (7 days) through restarts, and deciding it resumes the conversation at the waiting call. Give each approval a link with `defineApplication({ approvals: { url } })`; read one with `client.approval(id)`; decide with `client.resolveApproval(id, "approve" | "deny")` or the inspector (`/approvals/:id`). The approval carries `toolCallUid`, the uid of the waiting call (issued by `toolCallIds` on `defineAgent`, else on `defineApplication`, else a conversation store with `newToolCallUid`, else random); the tool gets the same value as `call.uid` (sixth argument of `do`), so anything your app stores with a decision can be checked against the call it was made for.
 - Steering is interrupt-and-restart: `handle.steer(message)` cancels the active run, waits (at most 10 s) for its process to finish `unAbortable` tools and cleanup, then starts a replacement run in the same conversation, so the replacement never reads history the old process is still writing.
-- Built-in agent tools on every Foundry agent: `glove_foundry_spawn`, `glove_foundry_schedule`, `glove_foundry_schedules`, `glove_foundry_sleep`, `glove_foundry_background`, `glove_foundry_transmit`, `glove_foundry_conversations`, `glove_foundry_workspace`, `glove_foundry_shared_inbox`, `glove_foundry_tasks`, `glove_foundry_environment`. With `terminals` and `caches` come `glove_terminal_*` and `glove_cache_*`.
+- Built-in agent tools on every Foundry agent: `glove_foundry_spawn`, `glove_foundry_schedule`, `glove_foundry_schedules`, `glove_foundry_sleep`, `glove_foundry_background`, `glove_foundry_transmit`, `glove_foundry_conversations`, `glove_foundry_workspace`, `glove_foundry_shared_inbox`, `glove_foundry_tasks`, `glove_foundry_environment`. With `terminals`, `caches` and `vault` come `glove_terminal_*`, `glove_cache_*`, `glove_vault_*` and `glove_http_request`.
 - Every run executes in a fresh child process. `new MemoryStore(...)`, in-memory memory adapters and `MemoryFoundryDataAdapter` writes made inside a run do not survive to the next message, so an agent whose `store` returns a plain `MemoryStore` forgets earlier turns. The starter templates keep everything under `.data/` (`FileFoundryDataAdapter`, `lib/file-store.ts`; the concierge also `lib/file-context.ts` and VFS persistence). Persistence has four independent boundaries: `FoundryDataAdapter` (`FileFoundryDataAdapter` for one host), a durable conversation `store`/`conversationStore`, native memory adapters, and working-environment VFS persistence.
 - Install capabilities with `install(...)` on the instance, `client.install`, or `PUT /api/installations` (`{ agentId, kind, id, accountId?, config? }`; `accountId` selects a persisted account and must not go inside `config`); the inspector displays installations but cannot change them. Outbound delivery needs an enabled `defineBinding` for the instance.
 - Health: `GET /health` (and `/health/detailed`) answer 200 when `ok` is true and 503 with the same body when a subsystem is down; `client.health()` returns the body either way.

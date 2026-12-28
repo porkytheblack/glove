@@ -259,7 +259,8 @@ export const call = voiceCall({ room: (context) => liveKitRoom(roomNameFor(conte
           <tr><td><code>announce</code></td><td>How a delegation update is put to the model. Return <code>null</code> to keep it silent.</td></tr>
           <tr><td><code>announceMesh</code></td><td>How a message from a mesh peer is put to the model, for an agent on the <Link href="/foundry/docs/multi-agent#mesh">hosted mesh</Link>. Default: <code>announceMeshMessage</code>.</td></tr>
           <tr><td><code>announceTerminal</code></td><td>How what people did on a <Link href="/foundry/docs/terminals#voice">terminal</Link> is put to the model.</td></tr>
-          <tr><td><code>offCall</code></td><td>Handles a delegation update, a mesh message or an answer on a terminal that arrives when no call is live. Default: save it to the conversation.</td></tr>
+          <tr><td><code>announceVault</code></td><td>How the end of a call that waited for the person&apos;s yes, or a secret they saved in the <Link href="/foundry/docs/vault">vault</Link>, is put to the model.</td></tr>
+          <tr><td><code>offCall</code></td><td>Handles a delegation update, a mesh message, an answer on a terminal or news from the vault that arrives when no call is live. Default: save it to the conversation.</td></tr>
           <tr><td><code>events</code></td><td>None. Tell addressed events on the call: <code>accept</code> (required), <code>prepare</code>, <code>afterCall</code>, <code>resolveUncertain</code>, <code>transcript</code>, <code>respond</code> (default <code>true</code>). See <Link href="#events">Product events</Link>.</td></tr>
         </tbody>
       </table>

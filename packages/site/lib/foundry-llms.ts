@@ -23,9 +23,10 @@ export function buildFoundryLlmsTxt(): string {
     "- Multiplayer instances: runtime.spawnChild(parentId, { access: { tool_or_app: \"mine\" | { read, write } }, memory?, instructions? }) sends out the same agent with fixed grants (read/write dials none|mine|all, write never wider than read). Ungranted tools are hidden; a child asks no one, so a permission-gated call with no saved decision is denied; anything under a child is held to the narrowest grants along its chain, read at each run; the child reports with glove_foundry_report and refused calls are reported too, into the parent's shared inbox (runtime.listReports). A parent run with pending reports gets no standing grants. Tools see call.actor { instanceId, parents, authority, thread, access }; mark tools access: \"read\" | \"write\", filter results with redact deciding each record with await recordOwnershipOf(call, refs) (records returned with action \"created\" are claimed for the acting instance in defineApplication({ recordOwners }), first claim wins), throw ToolCallRefused. mesh.link(self, peer) limits peers; defineApplication({ ledger }) records every call. Client: spawnChild, setChildAccess, reports, ledger (POST /api/agent-instances/:id/children, PUT …/child-access, GET …/reports?status=, GET /api/ledger; also /v1). See /foundry/docs/multiplayer.",
     "- Agents that already exist as instances in one workspace (a person's bots) can message each other on the mesh Foundry hosts: mesh: true (or { peers, waitMs, mount }) on defineAgent mounts glove_mesh_list_agents, glove_mesh_send_message, glove_mesh_broadcast and glove_mesh_acknowledge. Agents are addressed by instance id; peers are the other instances in the same workspace. A new message starts a thread (a conversation on the recipient); its final reply comes back to the sender's conversation on its own. For workers an agent owns, use delegates or durableSubagents.",
     "- A product with its own record of conversations sets defineApplication({ mesh: { peers, authorize, bindThread, commit, refusal } }): peers(sender) lists who a sender can reach in any workspace; authorize(send) returns deliver, hold, draft (a Foundry approval decides it) or refuse with your wording, and deliver/hold/draft look the same to the sender; bindThread names the thread after your record; commit writes each message to your record (idempotent on message.id) before Foundry delivers it, retried after a crash. runtime.meshHumanMessage(threadId, { authorId, text }) puts a person's message in a thread; runtime.meshTakeOver(threadId, { by, agentId? }) takes agents out of it; runtime.releaseMeshMessage(threadId, messageId, \"deliver\" | \"discard\") decides a held message.",
-    "- builtins on defineAgent decides which built-in tools (glove_foundry_*, delegation, glove_mesh_*, glove_terminal_*, glove_cache_*) a run gets: { block: [...] }, { allow: [...] } (or a bare array), or { filter: (tool) => boolean } over { name, group, workspaceWide }, optionally from a resolver per run; names may end in *. Withheld tools are never shown, and the controller refuses commands only a withheld tool could send.",
+    "- builtins on defineAgent decides which built-in tools (glove_foundry_*, delegation, glove_mesh_*, glove_terminal_*, glove_cache_*, glove_vault_*, glove_http_request) a run gets: { block: [...] }, { allow: [...] } (or a bare array), or { filter: (tool) => boolean } over { name, group, workspaceWide }, optionally from a resolver per run; names may end in *. Withheld tools are never shown, and the controller refuses commands only a withheld tool could send.",
     "- Voice: run: voiceCall({ room, greeting }) from glove-foundry/voice, with model: s2sDrivenModel(...). Delegation results and mesh messages are spoken at the next pause; approval-gated and bookkeeping tools are kept off the call.",
     "- Terminals and caches: defineApplication({ terminals: { url }, caches: new FileCacheStore({ directory }) }) and terminals: true, caches: true on defineAgent. An agent opens a screen with inputs and buttons; people answer by link or in your app, once, whenever they like, and the answer wakes the conversation that opened it. A cache is a table the agent designs and keeps. A playbook with caches: [...] and no directives writes records without starting an agent. See /foundry/docs/terminals.",
+    "- Vault: defineApplication({ vault: { store, executor: { folder } }, requestAuthorization }) and vault: true on defineAgent let an agent use the owner's saved secrets by reference, never by value; the owner answers each use, or gives a standing yes that covers only work they started. For websites, a tool in vault.tools types the password into the page, and hideWhile: '[data-vault]' on the browser hides the page meanwhile. See /foundry/docs/vault.",
     "- defineApplication({ owner(agent), sender(arrival), shownAs(agent) }) says whom an agent works for (the workspace id by default), who wrote an event that arrived, and the name people are shown. A message on a channel counts as the owner's own words only through sender. See /foundry/docs/approvals#who-wrote.",
     "- Keep agent.ts for assembly: prompts, tools, memory, workspaces and model choices live in modules beside it; sibling delegates refer by route; durableSubagents reuse imported or inline agent definitions; mesh peers are addressed by instance id.",
     "",
@@ -170,7 +171,7 @@ enableToolResultSummary, filterTools, tools, hooks, skills, subagents, delegates
 durableSubagents, eventDelivery, eventFormatter, prepareEvent, builtins,
 answerWaitMs, memory, goals, facts, forms, contextProviders, inboxes (always a
 function), subscribers,
-layers, calls, schedules, playbooks, mesh, terminals, caches,
+layers, calls, schedules, playbooks, mesh, terminals, caches, vault,
 workingEnvironment, repl, configure(agent, ctx), build(agent, ctx), spawn(agent, ctx, message),
 run(agent, ctx), mcpAdapter, accountSessions. (id and handler are deprecated.)
 Per request: model can resolve to a function (model: () => () => (urgent() ? fast
@@ -327,8 +328,9 @@ With terminals: glove_terminal_open, glove_terminal_update ({ terminal, change }
 glove_terminal_check ({ terminal?, close? }), glove_terminal_answer ({ terminal,
 tab?, button, inputs? }), one glove_terminal_<template> per template, and
 glove_terminal_save / glove_terminal_icons when the application has savedTemplates /
-icons. With caches: glove_cache_define, glove_cache_write, glove_cache_query. See
-section 18.
+icons. With caches: glove_cache_define, glove_cache_write, glove_cache_query. With
+vault: glove_vault_list, glove_vault_save, glove_http_request (unless http: false)
+and glove_vault_sign (with sign: true). See sections 18 and 19.
 
 builtins on defineAgent decides which of these (and the delegation, messaging and
 glove_mesh_* tools) a run gets: { block }, { allow } (or a bare list) or
@@ -551,11 +553,12 @@ GET /api/agent-instances/:id/subagents, POST /api/agent-instances/:id/subagents/
 archive|resume|purge), GET /api/threads, GET /api/threads/:id,
 POST /api/threads/:id/messages|take-over|held/:messageId (client.threads,
 thread, meshHumanMessage, meshTakeOver, releaseMeshMessage).
-Terminals and caches: GET /api/terminals (?agentId, ?conversationId, ?status),
+Terminals, caches and vaults: GET /api/terminals (?agentId, ?conversationId, ?status),
 POST /api/terminals/find ({ token }), GET /api/terminals/:id, POST …/:id/{read,acts,
 files,close,withdraw}, GET …/:id/{stream,files/:file}; GET|POST /api/caches/:agentId,
-GET|DELETE …/:cache, POST …/:cache/{query,write}. Client: foundry.terminals,
-foundry.caches. send(…, { sender }) says who wrote a direct message.
+GET|DELETE …/:cache, POST …/:cache/{query,write}; POST /api/vaults/:owner/:method and
+GET …/events (403 without requestAuthorization). Client: foundry.terminals, foundry.caches,
+foundry.vault(owner). send(…, { sender }) says who wrote a direct message.
 Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
@@ -701,7 +704,7 @@ process builds its own. Run one controller per data store.
 
 defineApplication({ name, data, conversationStore, toolCallIds, accounts, routes,
 bindings, requestAuthorization, provisioner, approvals, mesh, owner, sender,
-shownAs, terminals, caches, services, daemon }).
+shownAs, terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents, modelRequests }, branding, strictFileRoutes }) — unknown keys are
@@ -757,7 +760,34 @@ predicate: { definition: cacheChangePredicate, parameters: { cache, table, op, f
 two can't set each other off for ever.
 Details: ${SITE_URL}/foundry/docs/terminals and ${SITE_URL}/docs/terminals.
 
-## 19. Who wrote
+## 19. Vault
+
+\`\`\`ts
+export default defineApplication({
+  data,                                                             // one that every process shares
+  requestAuthorization,                                             // without it no vault is served over HTTP
+  vault: {
+    store: new FileVaultStore(".data/vault"),                       // glove-vault/file
+    executor: { folder: ".data/executor", keyService: true },       // a process of its own
+    tools: [payInvoice],                                            // vaultTool / markTool
+  },
+});
+export default defineAgent({ /* … */ vault: true });                // or { http, sign, waitMs, tools }
+\`\`\`
+
+The agent sees titles, never values. It passes { "$vault": "vlt_…", "field": "…" }
+in a tool call; the executor puts the value in, checks the destination and takes it
+out of the result. Each use is asked of the owner: once, for this task, or always.
+A standing yes covers only work the owner started, scheduled work included unless
+something from outside had a part in setting the schedule up; work begun by an event,
+an outsider's answer or another person's message asks again. A prompt answered after
+the run has ended is told to the conversation as an event.
+The owner's side is foundry.vault(owner), or createVaultHandler + createVaultClient
+from glove-vault/http in a browser. A typed "yes" to the agent releases nothing.
+Websites: a tool in vault.tools types the password into the page (/docs/vault#browser), and hideWhile: "[data-vault]" on the browser hides the page from the agent meanwhile.
+Details: ${SITE_URL}/foundry/docs/vault and ${SITE_URL}/docs/vault.
+
+## 20. Who wrote
 
 owner(agent) is whom an agent works for (default: the workspace id). An event that
 arrives counts as from outside, unless sender({ route, account, agent, eventId,

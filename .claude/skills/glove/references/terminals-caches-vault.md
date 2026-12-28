@@ -1,10 +1,10 @@
-# Terminals and caches
+# Terminals, caches and the vault
 
-> Read when an agent should give people a screen to answer on, or keep records of its own. Also when something has to happen between the model and the tools: reply readers, tool call guards, calls that your own code makes.
+> Read when an agent should give people a screen to answer on, keep records of its own, or use somebody's password or key. Also when something has to happen between the model and the tools: reply readers, tool call guards, calls that your own code makes.
 >
 > Part of the `glove` skill. Start from [SKILL.md](../SKILL.md) for the mental model and the primitives map.
 
-In Foundry don't mount any of these by hand: `terminals` and `caches` are fields of `defineAgent` (see the `glove-foundry` skill).
+In Foundry don't mount any of these by hand: `terminals`, `caches` and `vault` are fields of `defineAgent` (see the `glove-foundry` skill).
 
 ## Which one
 
@@ -15,6 +15,8 @@ In Foundry don't mount any of these by hand: `terminals` and `caches` are fields
 | Invoices, bookings, tasks: many things of one kind that change | A cache | A note in memory, a JSON file |
 | What the agent learned about a person | `glove-memory` | A cache |
 | Data your product already stores | Your database, behind a tool | A cache |
+| A password or key of a person, who should say yes to its use | `glove-vault` | A prompt, a tool argument, an env var |
+| Your application's own API key | The tool's own code, or `credentials` in `glove-env-fetch` | `glove-vault` |
 
 ## Terminals: `glove-terminals`
 
@@ -89,6 +91,34 @@ const unpaid = await caches.query({ cache: "shop", query: "unpaid" });   // a sa
 - `caches.watch(listener)` hears every change this process makes. Hand the same `caches` to `mountTerminals` and open screens follow; pass `checkDesign: (design) => terminals.checkDesign(design)` so that a new design can't break one.
 - The file store suits one machine and thousands of records. The README has a Postgres store to copy.
 
+## The vault: `glove-vault`
+
+The agent writes a reference, `{ "$vault": "vlt_…", "field": "password" }`, the owner allows the use, and a separate process puts the value in, only for the site or tool the item was saved for. The result comes back with the value taken out.
+
+```ts
+import { createVault, mountVault } from "glove-vault";
+import { startExecutor } from "glove-vault/executor";
+import { FileVaultStore } from "glove-vault/file";
+
+const executor = await startExecutor({ folder: "./private/executor", keyService: true }); // a process of its own
+const vault = createVault({ owner: "me", store: new FileVaultStore("./private/vault"), executor });
+
+mountVault(glove, { access: vault, agent: { id: "helper", name: "Helper" }, ownerStarted: true });
+
+vault.watch((event) => {
+  if (event.type === "release.ask") void askTheOwner(event.release); // then vault.decide(id, { allow: "once" }, { id: "me", via: "app" })
+});
+```
+
+- Tools: `glove_vault_list`, `glove_vault_save`, `glove_http_request` (unless `http: false`), and `glove_vault_sign` with `sign: true`.
+- The answer to a question goes to `vault.decide`, from your own interface. A typed or spoken "yes" to the agent releases nothing.
+- `once`, `task` (until `vault.endTask(task)`) or `always`. The last two count only for work the owner started, so leave `ownerStarted` out, or make it a function, when others can talk to the agent.
+- A call waits `waitMs` (20 s). A later answer reaches the agent as an event.
+- Saving happens on the owner's side: `sealSave` from `glove-vault/keyholder`, never through the agent.
+- A tool of yours that takes a secret: `vaultTool({ …, accepts: { token: { kinds: ["secret"], destination: "tool" } }, handler: new URL("./send.js", import.meta.url) })`, given to `startExecutor` and `mountVault` alike. The handler is a JavaScript module that Node loads itself. `markTool({ name, server, accepts, handler })` marks a tool of somebody else's.
+- **Websites.** Take the `sign_in` tool and its handler from the README of `glove-vault` ("An agent with a browser"): it types the password over CDP and marks the field with `data-vault` first. Set `hideWhile: "[data-vault]"` on `cdpBrowser` / `kuiperBrowser`, so the agent gets no picture or text of the page meanwhile. Cover the field in your own screenshots (Playwright `mask`), and turn off recordings and network logs.
+- **Shell.** An agent with a shell under the same user can read the executor's folder. Pass `identity`, or give it no shell.
+
 ## Between the model and the tools
 
 Three calls of `glove-core` that the packages above are built on. Use them before you wrap a subscriber, a tool or the executor.
@@ -116,4 +146,4 @@ const result = await agent.runToolCall?.(
 - `approved: true` stands in for a permission nobody has given yet, never for a denied one. Give `retries: 0` to anything that must happen at most once: a tool that throws is run again otherwise.
 - A guard sees the arguments as the model wrote them, before the schema has checked them.
 
-Docs: https://glove.dterminal.net/docs/terminals · https://glove.dterminal.net/docs/caches · https://glove.dterminal.net/docs/core#reply-readers
+Docs: https://glove.dterminal.net/docs/terminals · https://glove.dterminal.net/docs/caches · https://glove.dterminal.net/docs/vault · https://glove.dterminal.net/docs/core#reply-readers

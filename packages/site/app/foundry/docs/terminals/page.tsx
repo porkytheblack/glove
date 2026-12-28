@@ -252,16 +252,24 @@ defineAgent({
       <h2 id="secrets">Secrets people type</h2>
       <p>
         A terminal with a <code>secret</code> input is refused until the application says where
-        its value goes. <code>keepSecret</code> stores the value and returns a reference to it:
+        its value goes. With a <Link href="/foundry/docs/vault">vault</Link>, that is one line:
       </p>
       <CodeBlock filename="foundry.application.ts" language="typescript" code={`terminals: {
   url,
-  // A store of yours. \`key\` is the same when the same answer is sent again.
-  keepSecret: (value, { key, terminal }) => secrets.put(key, { owner: terminal.ownerId, value }),
+  keepSecret: (_value, { saveInVault }) =>
+    saveInVault({ title: "Airline", origins: ["https://api.airline.example"] }),
 },`} />
       <p>
-        The agent hears that it was given, with the reference. The value is in no answer, no event
-        and no conversation. Let a tool of yours look it up at the moment it needs it.
+        The value goes into the vault of the person the agent works for, usable at the sites and
+        tools you name. The agent hears that it was given, with a reference it can use in a call.
+        The value is in no answer, no event and no conversation. This needs a vault with a key
+        service, which that person has set up.
+      </p>
+      <p>
+        Without a vault, keep the value in a store of yours and return a reference to it:{" "}
+        <code>{"keepSecret: (value, { key, terminal }) => secrets.put(key, { owner: terminal.ownerId, value })"}</code>.{" "}
+        <code>key</code> is the same when the same answer is sent again. A tool of yours looks the
+        value up at the moment it needs it.
       </p>
 
       <h2 id="voice">During a call</h2>
@@ -354,6 +362,7 @@ const unpaid = await client.caches.query("ann-shop", { cache: "shop", query: "un
       <h2 id="related">Related</h2>
       <ul>
         <li><Link href="/docs/terminals">Terminals</Link> and <Link href="/docs/caches">Caches</Link> on their own</li>
+        <li><Link href="/foundry/docs/vault">The vault</Link>: secrets agents use without seeing them</li>
         <li><Link href="/foundry/docs/approvals#who-wrote">Who wrote to the agent</Link>: when a message on a channel is the owner&apos;s word</li>
         <li><Link href="/foundry/docs/automation#playbooks">Playbooks, schedules &amp; sleep</Link></li>
       </ul>

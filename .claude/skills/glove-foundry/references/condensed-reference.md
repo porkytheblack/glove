@@ -123,7 +123,7 @@ serverMode, maxRetries, maxConsecutiveErrors, compactionLimit,
 compactionInstructions, maxTurns, enableToolResultSummary, filterTools, tools, hooks, skills,
 subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
 function), subscribers, layers, calls, schedules, playbooks, mesh, terminals,
-caches, workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
+caches, vault, workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
 spawn(agent, ctx, message), run(agent, ctx), delegates, durableSubagents,
 answerWaitMs, eventDelivery, eventFormatter, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
 accountSessions.
@@ -280,8 +280,9 @@ With terminals: glove_terminal_open, glove_terminal_update ({ terminal, change }
 glove_terminal_check ({ terminal?, close? }), glove_terminal_answer ({ terminal,
 tab?, button, inputs? }), one glove_terminal_<template> per template, and
 glove_terminal_save / glove_terminal_icons when the application has savedTemplates /
-icons. With caches: glove_cache_define, glove_cache_write, glove_cache_query. See
-section 18.
+icons. With caches: glove_cache_define, glove_cache_write, glove_cache_query. With
+vault: glove_vault_list, glove_vault_save, glove_http_request (unless http: false)
+and glove_vault_sign (with sign: true). See sections 18 and 19.
 
 Durations: "30s", "20m", "2h", or Effect forms like "20 minutes".
 defineSchedule({ name, description?, timing, message, payload?, enabled? }) values
@@ -475,11 +476,12 @@ POST /api/approvals/:id, /api/workspaces/:id/entries|inbox|tasks|environment,
 /api/playbook-subscriptions, /api/activations, /api/transmissions,
 POST /api/transmissions/:routeId/fire, /api/accounts, /api/routes, /api/bindings,
 /api/application-connections, /api/capabilities, /api/surfaces.
-Terminals and caches: GET /api/terminals (?agentId, ?conversationId, ?status),
+Terminals, caches and vaults: GET /api/terminals (?agentId, ?conversationId, ?status),
 POST /api/terminals/find ({ token }), GET /api/terminals/:id, POST …/:id/{read,acts,
 files,close,withdraw}, GET …/:id/{stream,files/:file}; GET|POST /api/caches/:agentId,
-GET|DELETE …/:cache, POST …/:cache/{query,write}. Client: foundry.terminals,
-foundry.caches. send(…, { sender }) says who wrote a direct message.
+GET|DELETE …/:cache, POST …/:cache/{query,write}; POST /api/vaults/:owner/:method and
+GET …/events (403 without requestAuthorization). Client: foundry.terminals,
+foundry.caches, foundry.vault(owner). send(…, { sender }) says who wrote a direct message.
 Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
@@ -590,7 +592,7 @@ activations are reconstructed on startup but interrupted live runs are not resum
 
 defineApplication({ name, data, conversationStore, accounts, routes, bindings,
 requestAuthorization, provisioner, approvals, mesh, owner, sender, shownAs,
-terminals, caches, services, daemon }).
+terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
@@ -646,7 +648,34 @@ predicate: { definition: cacheChangePredicate, parameters: { cache, table, op, f
 two can't set each other off for ever.
 Details: https://glove.dterminal.net/foundry/docs/terminals and https://glove.dterminal.net/docs/terminals.
 
-## 19. Who wrote
+## 19. Vault
+
+```ts
+export default defineApplication({
+  data,                                                             // one that every process shares
+  requestAuthorization,                                             // without it no vault is served over HTTP
+  vault: {
+    store: new FileVaultStore(".data/vault"),                       // glove-vault/file
+    executor: { folder: ".data/executor", keyService: true },       // a process of its own
+    tools: [payInvoice],                                            // vaultTool / markTool
+  },
+});
+export default defineAgent({ /* … */ vault: true });                // or { http, sign, waitMs, tools }
+```
+
+The agent sees titles, never values. It passes { "$vault": "vlt_…", "field": "…" }
+in a tool call; the executor puts the value in, checks the destination and takes it
+out of the result. Each use is asked of the owner: once, for this task, or always.
+A standing yes covers only work the owner started, scheduled work included unless
+something from outside had a part in setting the schedule up; work begun by an event,
+an outsider's answer or another person's message asks again. A prompt answered after
+the run has ended is told to the conversation as an event.
+The owner's side is foundry.vault(owner), or createVaultHandler + createVaultClient
+from glove-vault/http in a browser. A typed "yes" to the agent releases nothing.
+Websites: a tool in vault.tools types the password into the page (/docs/vault#browser), and hideWhile: "[data-vault]" on the browser hides the page from the agent meanwhile.
+Details: https://glove.dterminal.net/foundry/docs/vault and https://glove.dterminal.net/docs/vault.
+
+## 20. Who wrote
 
 owner(agent) is whom an agent works for (default: the workspace id). An event that
 arrives counts as from outside, unless sender({ route, account, agent, eventId,
