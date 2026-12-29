@@ -1,5 +1,12 @@
 # glove-env-ocr
 
+## 3.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-working-environment@0.8.1
+
 ## 3.0.0
 
 ### Patch Changes

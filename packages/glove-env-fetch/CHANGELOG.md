@@ -1,5 +1,13 @@
 # glove-env-fetch
 
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-working-environment@0.8.1
+  - glove-env-secret@2.0.1
+
 ## 2.0.0
 
 ### Patch Changes

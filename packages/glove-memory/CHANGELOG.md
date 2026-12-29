@@ -1,5 +1,19 @@
 # glove-memory
 
+## 2.5.0
+
+### Minor Changes
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`2d932e1`](https://github.com/porkytheblack/glove/commit/2d932e188244c61ef27682ae1c83d17fddcf9ba4) Thanks [@porkytheblack](https://github.com/porkytheblack)! - What a form does with its answers survives a crash. The hooks that a commit sets off (`onFill`, `onSkip`, a step's or the form's `onComplete`, a checkpoint's `run`) are written down together with the answers, and `useFormRunner` finishes interrupted ones before the next turn, under the same `idempotencyKey`. Until now that was so only for skipped fields and for forms with `preparation`, so a process that died between keeping the last answer and running `onComplete` lost it. Without `useFormRunner`, call `runner.recover()`. When a hook that was finished late fails, the agent is told in that turn. A form that waits at a blocking checkpoint still waits for `resolveCheckpoint`. A form adapter of your own has to keep `pendingHooks`, as `FormAdapter` describes.
+
+  `onComplete(run, { rerunOnChange: true })` also runs the hook when an answer changes while the form stays complete, so that a record it wrote follows the answers. A failure isn't shown as open any more once the same hook has gone well.
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+  - glove-facts@0.2.4
+
 ## 2.4.3
 
 ### Patch Changes

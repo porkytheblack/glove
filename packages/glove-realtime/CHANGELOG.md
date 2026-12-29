@@ -1,5 +1,18 @@
 # glove-realtime
 
+## 0.4.0
+
+### Minor Changes
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A tool can ask for permission on every call. So far a person's answer was kept for a tool and its input, and it also answered the same call when the agent made it again. With `rememberPermission: false` an answer counts for the one call it was given for: a payment that was allowed once is asked about the next time, and a no doesn't refuse it for good. It holds in the agent's loop and on a `RealtimeSession`, and for a decision that arrives late: the call that takes it uses it up. For runtimes that run an agent's tools themselves, `glove-core` exports `takePermission` and `keepPermission`.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`c1949b2`](https://github.com/porkytheblack/glove/commit/c1949b25695c1aa957feb94748e4f62ca6991937) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Tool call guards (`glove.addToolCallGuard`) hold on a live call as well. A `RealtimeSession` and a `RealtimeAgent` ask them about every call before it runs, and the model gets the message of the one that refuses. On a `RealtimeSession` it comes before anybody is asked for permission, and `tool_use_refused` reports it with reason `guard`.
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+
 ## 0.3.1
 
 ### Patch Changes

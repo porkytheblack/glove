@@ -1,5 +1,12 @@
 # glove-voice-native
 
+## 0.3.16
+
+### Patch Changes
+
+- Updated dependencies [[`5c3755d`](https://github.com/porkytheblack/glove/commit/5c3755dd789228dfd6acffd5701a6d265483ba92)]:
+  - glove-voice@3.7.3
+
 ## 0.3.15
 
 ### Patch Changes

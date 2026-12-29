@@ -1,5 +1,12 @@
 # glove-working-environment
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [[`bfd14bd`](https://github.com/porkytheblack/glove/commit/bfd14bde123f64bbb18c5366e6ff6b9e710d3f61)]:
+  - glove-vfs@0.2.0
+
 ## 0.8.0
 
 ### Minor Changes

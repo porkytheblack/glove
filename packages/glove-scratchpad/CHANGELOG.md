@@ -1,5 +1,14 @@
 # glove-scratchpad
 
+## 5.0.0
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`55845a5`](https://github.com/porkytheblack/glove/commit/55845a5f1c1eaea68baa1a876a7fa5fd3871bf71), [`18d1c8b`](https://github.com/porkytheblack/glove/commit/18d1c8ba42bea32f1ac1f69a99530610d777c7a4), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`9bd25a3`](https://github.com/porkytheblack/glove/commit/9bd25a3ccf8e04c8b7dfa6c7fac7bb6566359e5d), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+  - glove-mcp@2.0.0
+  - glove-sql@0.4.0
+
 ## 4.0.3
 
 ### Patch Changes

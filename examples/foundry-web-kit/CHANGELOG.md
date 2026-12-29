@@ -1,5 +1,12 @@
 # glove-foundry-web-kit
 
+## 1.0.12
+
+### Patch Changes
+
+- Updated dependencies [[`59b7726`](https://github.com/porkytheblack/glove/commit/59b772611d4880b04addbf17825830c305dca176), [`657cb93`](https://github.com/porkytheblack/glove/commit/657cb93b77fa96c1c814d0379d18112560e53207), [`e5148d9`](https://github.com/porkytheblack/glove/commit/e5148d9756fb2ca54abf00d0d193599f6165bb65), [`86c7ba7`](https://github.com/porkytheblack/glove/commit/86c7ba7751ad10289ab9e485776b15ad1dea9d7a), [`9f14233`](https://github.com/porkytheblack/glove/commit/9f142335818d16ea5e43a70e71cf8a0e7bb0e583), [`838cb49`](https://github.com/porkytheblack/glove/commit/838cb49a5326db14d44c1dbd444bf475962045bb), [`e5148d9`](https://github.com/porkytheblack/glove/commit/e5148d9756fb2ca54abf00d0d193599f6165bb65), [`2b2ee6b`](https://github.com/porkytheblack/glove/commit/2b2ee6b97c13371a3dcc3a7730fb34748602d884), [`c3144b1`](https://github.com/porkytheblack/glove/commit/c3144b171bc5f10bcac4e91306b1565446d8e9d1), [`2837304`](https://github.com/porkytheblack/glove/commit/28373044929000507d92117211d73e1ff1213c2d), [`e856aaa`](https://github.com/porkytheblack/glove/commit/e856aaa9b99884d56682a94f12d7790232b4219c), [`59ca47f`](https://github.com/porkytheblack/glove/commit/59ca47f0676ec70e230b7b92727d7f7cc9415bd6), [`c3144b1`](https://github.com/porkytheblack/glove/commit/c3144b171bc5f10bcac4e91306b1565446d8e9d1), [`7976e14`](https://github.com/porkytheblack/glove/commit/7976e1421718a25580d71e39a9d6c200daaf018c)]:
+  - glove-foundry@0.17.0
+
 ## 1.0.11
 
 ### Patch Changes

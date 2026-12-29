@@ -1,5 +1,12 @@
 # glovebox-client
 
+## 0.5.17
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glovebox-core@0.6.16
+
 ## 0.5.16
 
 ### Patch Changes

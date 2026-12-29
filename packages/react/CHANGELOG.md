@@ -1,5 +1,51 @@
 # glove-react
 
+## 4.5.0
+
+### Minor Changes
+
+- [#259](https://github.com/porkytheblack/glove/pull/259) [`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A tool can ask for permission on every call. So far a person's answer was kept for a tool and its input, and it also answered the same call when the agent made it again. With `rememberPermission: false` an answer counts for the one call it was given for: a payment that was allowed once is asked about the next time, and a no doesn't refuse it for good. It holds in the agent's loop and on a `RealtimeSession`, and for a decision that arrives late: the call that takes it uses it up. For runtimes that run an agent's tools themselves, `glove-core` exports `takePermission` and `keepPermission`.
+
+- [#256](https://github.com/porkytheblack/glove/pull/256) [`5c3755d`](https://github.com/porkytheblack/glove/commit/5c3755dd789228dfd6acffd5701a6d265483ba92) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A chat shows the terminals of `glove-terminals` where the agent wrote them. The timeline has a new kind of entry, `terminal`, with a `draft` while the agent still writes it, and its `id` and `url` once it is open. It is there again after a reload, and what the agent wrote to describe it is never shown. `<Render>` shows its link, or whatever `renderTerminal` gives.
+
+  `glove-react/terminals` draws terminals with your own components. Say once what each part looks like, and plain elements stand in for the parts you leave out:
+
+  ```tsx
+  import { createTerminalView } from "glove-react/terminals";
+
+  const Terminal = createTerminalView({
+    Card: ({ terminal, children }) => (
+      <section className="card">
+        <h3>{terminal.title}</h3>
+        {children}
+      </section>
+    ),
+    Button: ({ button }) => (
+      <button className="btn" onClick={button.press} disabled={button.disabled}>
+        {button.label}
+      </button>
+    ),
+  });
+
+  <Render
+    glove={glove}
+    renderTerminal={({ entry }) => (
+      <Terminal url={entry.url} draft={entry.draft} />
+    )}
+  />;
+  ```
+
+  It reads the terminal's data from its link, keeps it up to date, holds what people put in and sends their answer. `useTerminal({ url, draft })` gives all of that without the parts. It needs `glove-terminals`, an optional peer dependency.
+
+  `TimelineEntry` has one member more, so code that takes every entry but `tool` for text no longer compiles. Ask for the `kind` you mean, or leave out `terminal`.
+
+  `createEndpointModel` and `createRemoteModel` pass on that a `text_delta` holds reasoning (`reasoning: true`), so a reply reader in the browser doesn't take it for something the agent said.
+
+### Patch Changes
+
+- Updated dependencies [[`3c9db58`](https://github.com/porkytheblack/glove/commit/3c9db58396c77235fba6ad3f781f83bd8484c174), [`43066e9`](https://github.com/porkytheblack/glove/commit/43066e915af92f2f96b8ed8eb8a51abf21403926), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9), [`4404e3b`](https://github.com/porkytheblack/glove/commit/4404e3bb68e1cb1423d1f112a1fcffdf95d477b9)]:
+  - glove-core@4.13.0
+
 ## 4.4.0
 
 ### Minor Changes
