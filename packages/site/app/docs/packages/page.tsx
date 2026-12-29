@@ -1405,7 +1405,8 @@ await mountMcp(runnable, {
         <p>
           Run an agent on the Claude Agent SDK. Claude Code runs the agent loop
           and calls your tools; Glove&apos;s executor, permissions, events and
-          store work as usual. Unofficial, and subject to Anthropic&apos;s
+          store work as usual. Context and events differ a little: see the
+          package README. Unofficial, and subject to Anthropic&apos;s
           terms: use an API key for anything other people will use.
         </p>
         <CodeBlock
@@ -1416,11 +1417,20 @@ await mountMcp(runnable, {
         <CodeBlock
           filename="claude-agent.ts"
           language="typescript"
-          code={`import { ClaudeAgentAdapter } from "glove-claude-agent";
+          code={`import { Glove, MemoryStore } from "glove-core";
+import { ClaudeAgentAdapter } from "glove-claude-agent";
 
 const model = new ClaudeAgentAdapter({ model: "sonnet" });
-const agent = new Glove({ model, /* store, systemPrompt, ... */ }).fold(myTool).build();
-model.attach(agent);`}
+const agent = new Glove({
+  model,
+  store: new MemoryStore("chat-1"),
+  systemPrompt: "You help with the weather.",
+  serverMode: true,
+  compaction_config: { compaction_instructions: "Summarise the conversation." },
+})
+  .fold(getWeather)
+  .build();
+model.attach(agent); // before the first request`}
         />
       </Pkg>
 

@@ -2,16 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { deferredToolAcknowledgement, deferredToolResultsMessage, getToolJsonSchema, isTurnSuspended } from "glove-core/core";
-import type { Message, NotifySubscribersFunction, StoreAdapter, Tool, ToolCall, ToolResult, ToolResultData } from "glove-core/core";
+import { getToolJsonSchema, issueToolCallUid, isTurnSuspended } from "glove-core/core";
+import type { Message, NotifySubscribersFunction, StoreAdapter, Tool, ToolCall, ToolCallIdAdapter, ToolResult, ToolResultData } from "glove-core/core";
 import type { IGloveRunnable } from "glove-core/glove";
-import { messageBlocks, resultText } from "./history";
+import { messageBlocks, resultText, type Block } from "./history";
 
 export const SERVER_NAME = "glove";
 
 /** What the adapter uses of a built Glove agent. */
 export interface GloveHost {
   readonly store: StoreAdapter;
+  readonly toolCallIds: ToolCallIdAdapter;
   runToolCall: NonNullable<IGloveRunnable["runToolCall"]>;
   getRuntimeContext: IGloveRunnable["getRuntimeContext"];
 }
@@ -29,10 +30,9 @@ export class ToolBridge {
   /** Ends the Claude Code turn. */
   stop: () => void = () => undefined;
   private text: string[] = [];
-  private readonly queued: ToolCall[] = [];
   private closed = false;
   private line: Promise<unknown> = Promise.resolve();
-  private context?: Promise<string>;
+  private context?: Promise<Block[]>;
 
   constructor(
     private readonly host: GloveHost,
@@ -80,22 +80,15 @@ export class ToolBridge {
   private async call(name: string, input: unknown): Promise<CallToolResult> {
     const over = () => ({ content: [{ type: "text" as const, text: "The turn is over: this call did not run." }], isError: true });
     if (this.closed || this.suspended || this.signal?.aborted) return over();
-    const uid = randomUUID();
-    const call: ToolCall = { id: uid, uid, tool_name: name, input_args: input };
-    await this.notify("tool_use", { id: uid, uid, name, input });
-
-    if (this.tools.find((tool) => tool.name === name)?.deferred) {
-      this.queued.push(call);
-      await this.notify("tool_use_deferred", { id: uid, uid, name, input });
-      const text = deferredToolAcknowledgement(name);
-      await this.save(call, { tool_name: name, call_id: uid, call_uid: uid, result: { status: "success", data: text }, deferred: true });
-      return { content: [{ type: "text", text }] };
-    }
+    const id = randomUUID();
+    const call: ToolCall = { id, tool_name: name, input_args: input };
+    const uid = call.uid = await issueToolCallUid(this.host.toolCallIds, call);
+    await this.notify("tool_use", { id, uid, name, input });
 
     const started = Date.now();
     let result: ToolResultData;
     try {
-      result = await this.host.runToolCall({ name, input, uid }, { signal: this.signal });
+      result = await this.host.runToolCall({ name, input, uid }, { signal: this.signal, inTurn: true });
     } catch (error) {
       if (isTurnSuspended(error)) {
         // Saved without a result: that is what Glove's resumeToolCalls picks up.
@@ -106,44 +99,22 @@ export class ToolBridge {
       }
       result = { status: this.signal?.aborted ? "aborted" : "error", data: null, message: error instanceof Error ? error.message : String(error) };
     }
-    await this.save(call, { tool_name: name, call_id: uid, call_uid: uid, result, duration_ms: Date.now() - started });
+    // Only acknowledged so far: Glove runs it when the turn ends.
+    const deferred = result.status === "success" && this.tools.some((tool) => tool.name === name && tool.deferred);
+    await this.append(
+      { sender: "agent", text: this.takeText(), tool_calls: [call] },
+      { sender: "user", text: "tool results", tool_results: [{ tool_name: name, call_id: id, call_uid: uid, result, duration_ms: Date.now() - started, ...(deferred && { deferred }) } satisfies ToolResult] },
+    );
     return {
       content: [{ type: "text", text: resultText(result) }, ...await this.changedContext()],
       isError: result.status !== "success",
     };
   }
 
-  /**
-   * The turn is over. Deferred calls run now if it finished, and are dropped
-   * if it failed. Returns whether there were any.
-   */
-  async close(how: "finished" | "failed"): Promise<boolean> {
+  /** The turn is over: no further call runs, and the one that is running is waited for. */
+  async close(): Promise<void> {
     this.closed = true;
     await this.line;
-    const calls = this.queued.splice(0);
-    if (!calls.length) return false;
-    const results: ToolResult[] = [];
-    for (const { tool_name, input_args, uid } of calls) {
-      const answered = { tool_name, call_id: uid, call_uid: uid };
-      if (how === "failed" || this.signal?.aborted) {
-        const result: ToolResultData = { status: "aborted", data: null, message: "Did not run: the turn it was queued in did not finish." };
-        await this.notify("tool_use_result", { ...answered, id: uid, uid, name: tool_name, result });
-        results.push({ ...answered, result });
-        continue;
-      }
-      const result = await this.host.runToolCall({ name: tool_name, input: input_args, uid }, { signal: this.signal })
-        .catch((error: unknown): ToolResultData => ({ status: "error", data: null, message: error instanceof Error ? error.message : String(error) }));
-      results.push({ ...answered, result });
-    }
-    await this.append(deferredToolResultsMessage(results));
-    return true;
-  }
-
-  private save(call: ToolCall, result: ToolResult): Promise<void> {
-    return this.append(
-      { sender: "agent", text: this.takeText(), tool_calls: [call] },
-      { sender: "user", text: "tool results", tool_results: [result] },
-    );
   }
 
   private async append(...messages: Message[]): Promise<void> {
@@ -156,11 +127,18 @@ export class ToolBridge {
     const before = await this.context?.catch(() => undefined);
     this.context = this.readContext();
     const now = await this.context;
-    return now && now !== before ? [{ type: "text", text: now }] : [];
+    return JSON.stringify(now) === JSON.stringify(before) ? [] : now.map(resultBlock);
   }
 
-  private async readContext(): Promise<string> {
-    const messages = await this.host.getRuntimeContext(this.signal, "iteration");
-    return messageBlocks(messages).map((block) => (block.type === "text" ? block.text : `[${block.type} changed]`)).join("\n\n");
+  private async readContext(): Promise<Block[]> {
+    return messageBlocks(await this.host.getRuntimeContext(this.signal, "iteration"));
   }
+}
+
+/** Context as part of a tool result, which takes text and inline images. */
+function resultBlock(block: Block): CallToolResult["content"][number] {
+  if (block.type === "text") return { type: "text", text: block.text };
+  if (block.type === "image" && block.source.type === "base64") return { type: "image", data: block.source.data, mimeType: block.source.media_type };
+  const url = "source" in block && typeof block.source === "object" && "url" in block.source ? `: ${block.source.url}` : "";
+  return { type: "text", text: `[${block.type} changed${url}]` };
 }

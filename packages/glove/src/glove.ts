@@ -232,6 +232,13 @@ export interface HostToolCall {
 export interface HostToolCallOptions {
   readonly signal?: AbortSignal;
   /**
+   * The call is part of the running turn, made by a model that runs its own
+   * loop within one request. A `deferred` tool is then checked and
+   * acknowledged now, and runs when Glove ends the turn. Without it, a
+   * deferred tool runs at once.
+   */
+  readonly inTurn?: boolean;
+  /**
    * The person has just agreed to this exact call: they pressed a button that
    * said what it does. An unset permission counts as given, for this call
    * only. A denied one still refuses it.
@@ -801,7 +808,8 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     queued.uid = call.uid ?? await issueToolCallUid(executor.toolCallIds, queued)
     if (options.approved) executor.approved = new Set([queued.uid])
     executor.addToolCallToStack(queued)
-    const [answered] = await executor.executeToolStack(this.handOver, options.signal)
+    const [answered] = await executor.executeToolStack(this.handOver, options.signal, undefined, undefined,
+      options.inTurn ? { queue: (call) => this.agent.queueDeferredCall(call) } : undefined)
     return answered!.result
   }
 

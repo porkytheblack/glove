@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { query, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { markRetriedByTransport, wholePrompt } from "glove-core/core";
+import { defaultToolCallIds, markRetriedByTransport, wholePrompt } from "glove-core/core";
 import type { Message, ModelAdapter, ModelPromptResult, NotifySubscribersFunction, PromptRequest } from "glove-core/core";
 import type { IGloveRunnable } from "glove-core/glove";
 import { fingerprint, messageBlocks, savedMessages, transcriptBlocks, type Block } from "./history";
@@ -65,10 +65,11 @@ export class ClaudeAgentAdapter implements ModelAdapter {
   }
 
   /** Connect the built agent, whose tools and store the turn uses. */
-  attach(agent: Pick<IGloveRunnable, "store" | "model" | "runToolCall" | "getRuntimeContext" | "addTurnPreparer" | "compactIfFull">): this {
+  attach(agent: Pick<IGloveRunnable, "store" | "model" | "toolCallIds" | "runToolCall" | "getRuntimeContext" | "addTurnPreparer" | "compactIfFull">): this {
     if (!agent.runToolCall || !agent.compactIfFull) throw new Error("ClaudeAgentAdapter needs an agent with runToolCall and compactIfFull: update glove-core");
     this.host = {
       store: agent.store,
+      toolCallIds: agent.toolCallIds ?? defaultToolCallIds,
       runToolCall: agent.runToolCall.bind(agent),
       getRuntimeContext: agent.getRuntimeContext.bind(agent),
     };
@@ -117,16 +118,15 @@ export class ClaudeAgentAdapter implements ModelAdapter {
       reply = await this.run({ fresh: transcriptBlocks(messages), resumed: session && unseen(messages, session.messages), session, bridge, notify, signal });
       if (bridge.suspended) throw bridge.suspended;
     } catch (error) {
-      await bridge.close("failed");
+      await bridge.close();
       throw bridge.suspended ?? error;
     }
     const text = bridge.takeText() || reply.text;
     await notify("model_response_complete", { text, stop_reason: "end_turn", ...reply.usage });
-    const ranDeferred = await bridge.close("finished");
+    await bridge.close();
 
     const history = [...saved, ...bridge.saved, ...(text.trim() ? [{ sender: "agent" as const, text }] : [])];
-    // Claude has not seen what the deferred calls did, so the next turn tells it with the whole history.
-    if (!ranDeferred) await this.session.set({ id: reply.session, messages: history.length, fingerprint: fingerprint(history) });
+    await this.session.set({ id: reply.session, messages: history.length, fingerprint: fingerprint(history) });
     return { messages: [{ sender: "agent", text }], stop_reason: "end_turn", prompt_tokens: reply.context, ...reply.usage };
   }
 
@@ -159,9 +159,13 @@ export class ClaudeAgentAdapter implements ModelAdapter {
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
+    // It may have aborted while the session was being looked up.
+    if (signal?.aborted) abort();
     if (bridge) bridge.stop = abort;
     const { model, cwd, env, maxTurns = 50, sdk } = this.options;
-    let context = 0;
+    // The latest model call's prompt and output.
+    let prompted = 0;
+    let written = 0;
     try {
       for await (const message of query({
         prompt: once(content),
@@ -188,10 +192,11 @@ export class ClaudeAgentAdapter implements ModelAdapter {
       })) {
         if (message.type === "stream_event") {
           const { event } = message;
+          if (event.type === "message_delta") written = event.usage.output_tokens;
           if (bridge && event.type === "content_block_delta" && event.delta.type === "text_delta") await notify("text_delta", { text: event.delta.text });
         } else if (message.type === "assistant") {
           const { usage, content: blocks } = message.message;
-          context = wholePrompt(usage.input_tokens, usage.cache_read_input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0);
+          prompted = wholePrompt(usage.input_tokens, usage.cache_read_input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0);
           for (const block of blocks) if (block.type === "text") bridge?.addText(block.text);
         } else if (message.type === "result") {
           if (message.subtype !== "success") throw new Error(message.errors.join("\n") || `Claude Code stopped: ${message.subtype}`);
@@ -200,8 +205,8 @@ export class ClaudeAgentAdapter implements ModelAdapter {
           return {
             text: message.result,
             session: message.session_id,
-            // Glove adds `tokens_out` to this. Here that is the whole turn's output, most of it already in the last prompt.
-            context: Math.max(0, context - usage.output_tokens),
+            // Glove adds `tokens_out` to this. Here that is the whole turn's output, and all but the last call's is in the last prompt already.
+            context: Math.max(0, prompted - (usage.output_tokens - written)),
             usage: {
               tokens_in: usage.input_tokens,
               tokens_out: usage.output_tokens,
@@ -233,7 +238,7 @@ interface Run {
 interface Reply {
   readonly text: string;
   readonly session: string;
-  /** The prompt of the turn's last model call, less the turn's output. */
+  /** The prompt of the turn's last model call, less the output of the calls before it. */
   readonly context: number;
   readonly usage: { tokens_in: number; tokens_out: number; cache_read_input_tokens: number; cache_creation_input_tokens: number };
 }

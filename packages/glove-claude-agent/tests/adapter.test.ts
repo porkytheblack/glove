@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { ToolPermissionDeferred, isTurnSuspended, type Message, type ModelAdapter } from "glove-core/core";
+import { ToolPermissionDeferred, isTurnSuspended, type Message, type ModelAdapter, type ToolCallIdAdapter } from "glove-core/core";
 import { Displaymanager } from "glove-core/display-manager";
 import { Glove, type IGloveRunnable } from "glove-core/glove";
 import { MemoryStore } from "glove-core";
@@ -14,7 +14,7 @@ let claude: Awaited<ReturnType<typeof fakeClaude>>;
 before(async () => { claude = await fakeClaude(); });
 after(() => claude.close());
 
-function agent(setup: { store?: MemoryStore; options?: ClaudeAgentAdapterOptions; model?: ModelAdapter; limit?: number; build?: (glove: Glove) => void } = {}) {
+function agent(setup: { store?: MemoryStore; options?: ClaudeAgentAdapterOptions; model?: ModelAdapter; ids?: ToolCallIdAdapter; limit?: number; build?: (glove: Glove) => void } = {}) {
   const store = setup.store ?? new MemoryStore(`t-${Math.random()}`);
   const adapter = new ClaudeAgentAdapter({ env: claude.env, cwd: claude.home, ...setup.options });
   const display = new Displaymanager();
@@ -24,6 +24,7 @@ function agent(setup: { store?: MemoryStore; options?: ClaudeAgentAdapterOptions
     displayManager: display,
     systemPrompt: "PROMPT-ONE",
     serverMode: true,
+    ...(setup.ids && { toolCallIds: setup.ids }),
     compaction_config: { compaction_instructions: "SUMMARISE-NOW", ...(setup.limit && { compaction_context_limit: setup.limit }) },
   });
   setup.build?.(glove);
@@ -147,6 +148,21 @@ describe("history", () => {
     assert.doesNotMatch(claude.seen(), /SECRET-REPLY/);
   });
 
+  it("notices an edited tool result, and not a reordered one", async () => {
+    const { ask, store } = agent({ build: weather({ async do() { return { status: "success", data: { a: 1, b: new Date(0) } }; } }) });
+    claude.play({ call: ["get_weather", { city: "x" }] }, { text: "ok" });
+    await ask("go");
+    const result = (await store.getMessages())[2].tool_results![0].result;
+    result.data = { b: "1970-01-01T00:00:00.000Z", a: 1 };
+    claude.play({ text: "ok" });
+    await ask("same");
+    assert.doesNotMatch(claude.seen(), /conversation_so_far/);
+    result.data = "CORRECTED";
+    claude.play({ text: "ok" });
+    await ask("edited");
+    assert.match(claude.seen(), /CORRECTED/);
+  });
+
   it("carries on in another process, and without the session's file", async () => {
     let kept: ClaudeAgentSession | undefined;
     const options = { session: { get: async () => kept, set: async (next: ClaudeAgentSession | undefined) => { kept = next && structuredClone(next); } } };
@@ -179,7 +195,7 @@ describe("history", () => {
   });
 
   it("does not compact below the limit", async () => {
-    const { ask, store } = agent({ limit: 101 });
+    const { ask, store } = agent({ limit: 111 });
     claude.play({ text: "a" }, { text: "b" });
     await ask("one");
     await ask("two");
@@ -214,7 +230,84 @@ describe("history", () => {
   });
 });
 
+describe("deferred tools and decisions that wait", () => {
+  const hangUp = (extra: object, ran: string[]) => (glove: Glove) => {
+    glove.fold({ name: "hang_up", description: "d", inputSchema: z.object({}), deferred: true, async do() { ran.push("hang_up"); return { status: "success", data: "HUNG-UP" }; }, ...extra });
+  };
+
+  it("keeps a queued call through a suspension at a later one", async () => {
+    const ran: string[] = [];
+    const { ask, glove, display, store } = agent({ build: (g) => { hangUp({}, ran)(g); weather({ requiresPermission: true })(g); } });
+    display.pushAndWait = async () => { throw new ToolPermissionDeferred(); };
+    claude.play({ call: ["hang_up", {}] }, { call: ["get_weather", { city: "x" }] });
+    await assert.rejects(ask("go"), isTurnSuspended);
+    assert.deepEqual(ran, []);
+    await store.setPermission("get_weather", "granted", { city: "x" });
+    claude.play({ text: "Bye." });
+    const result = await glove.resumeToolCalls();
+    assert.equal(result && replyOf(result), "Bye.");
+    assert.deepEqual(ran, ["hang_up"]);
+  });
+
+  it("suspends at a deferred tool's own permission, and runs it once decided", async () => {
+    const ran: string[] = [];
+    const { ask, glove, display, store } = agent({ build: hangUp({ requiresPermission: true }, ran) });
+    display.pushAndWait = async () => { throw new ToolPermissionDeferred(); };
+    claude.play({ call: ["hang_up", {}] });
+    await assert.rejects(ask("go"), isTurnSuspended);
+    await store.setPermission("hang_up", "granted", {});
+    claude.play({ text: "Bye." });
+    await glove.resumeToolCalls();
+    assert.deepEqual(ran, ["hang_up"]);
+  });
+
+  it("waits for the agent's gates, and drops the call when the turn fails", async () => {
+    const ran: string[] = [];
+    const { ask, glove } = agent({ options: { maxTurns: 2 }, build: hangUp({}, ran) });
+    glove.addDeferredToolGate?.(() => { ran.push("gate"); });
+    claude.play({ call: ["hang_up", {}] }, { text: "Bye." });
+    await ask("go");
+    assert.deepEqual(ran, ["gate", "hang_up"]);
+    claude.play({ call: ["hang_up", {}] }, { call: ["hang_up", {}] });
+    await assert.rejects(ask("again"));
+    assert.deepEqual(ran, ["gate", "hang_up"]);
+  });
+});
+
 describe("the agent's setup", () => {
+  it("uses the agent's own call ids", async () => {
+    let n = 0;
+    const { ask, store } = agent({ build: weather(), ids: { newToolCallUid: () => `mine-${++n}` } });
+    claude.play({ call: ["get_weather", { city: "x" }] }, { text: "ok" });
+    await ask("go");
+    const messages = await store.getMessages();
+    assert.equal(messages[1].tool_calls?.[0].uid, "mine-1");
+    assert.equal(messages[2].tool_results?.[0].call_uid, "mine-1");
+  });
+
+  it("stops when cancelled while the session is looked up", async () => {
+    const controller = new AbortController();
+    const { ask } = agent({ options: { session: { async get() { controller.abort(); return undefined; }, async set() {} } } });
+    claude.play({ text: "too late" });
+    await assert.rejects(ask("hi", controller.signal), { name: "AbortError" });
+  });
+
+  it("sends a changed image with the tool's result", async () => {
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const other = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let data = pixel;
+    const { ask } = agent({
+      build: (glove) => {
+        weather({ async do() { data = other; return { status: "success", data: "" }; } })(glove);
+        glove.addContextProvider(() => [{ type: "image", source: { type: "base64", media_type: "image/png", data } }]);
+      },
+    });
+    claude.play({ call: ["get_weather", { city: "x" }] }, { text: "ok" });
+    await ask("go");
+    assert.equal(JSON.stringify(claude.requests[0].messages).match(/"type":"image"/g)?.length, 1);
+    assert.equal(claude.seen().match(/"type":"image"/g)?.length, 2);
+  });
+
   it("applies a changed system prompt and tool filter on the next turn", async () => {
     let hidden = false;
     const { ask, glove } = agent({ build: (g) => { weather()(g); g.filterTools((tools) => hidden ? tools.filter((t) => t.name !== "get_weather") : tools); } });

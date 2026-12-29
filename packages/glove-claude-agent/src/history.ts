@@ -13,8 +13,8 @@ export function savedMessages(messages: ReadonlyArray<Message>): Message[] {
 /**
  * A fingerprint of saved messages, to tell whether a Claude session still
  * matches Glove's history. Object keys are sorted, because a store may return
- * a call's input with its keys in another order. A result's data is left out,
- * because Glove can swap it for the tool's summary.
+ * a call's input with its keys in another order. A result that has a summary
+ * counts as that, because Glove can send it in place of the data.
  */
 export function fingerprint(messages: ReadonlyArray<Message>): string {
   const hash = createHash("sha256");
@@ -22,15 +22,17 @@ export function fingerprint(messages: ReadonlyArray<Message>): string {
     hash.update(JSON.stringify(sorted([
       message.sender,
       message.text,
-      (message.content ?? []).map((part) => [part.type, part.text ?? null, part.source?.url ?? part.source?.data?.length ?? null]),
+      (message.content ?? []).map((part) => [part.type, part.text ?? null, part.source?.url ?? part.source?.data ?? null]),
       (message.tool_calls ?? []).map((call) => [call.tool_name, call.input_args ?? null]),
-      (message.tool_results ?? []).map(({ tool_name, result }) => [tool_name, result.status]),
+      (message.tool_results ?? []).map(({ tool_name, result }) => [tool_name, result.status, result.message ?? null, result.summary ?? result.data ?? null]),
     ])));
   }
   return hash.digest("hex");
 }
 
 function sorted(value: unknown): unknown {
+  // As a store that keeps JSON gives it back: a date is its text.
+  if (typeof (value as { toJSON?: unknown } | null)?.toJSON === "function") return sorted(JSON.parse(JSON.stringify(value)));
   if (Array.isArray(value)) return value.map(sorted);
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, item]) => [key, sorted(item)]));
