@@ -340,6 +340,13 @@ export interface IGloveRunnable {
    */
   runToolCall?: (call: HostToolCall, options?: HostToolCallOptions) => Promise<ToolResultData>
   /**
+   * Compact the conversation if its context was at the compaction limit at
+   * the latest model request. Glove's loop does this between tool steps, so a
+   * model that runs a whole turn in one request (an agent SDK) never gets
+   * there: its adapter calls this from a turn preparer instead.
+   */
+  compactIfFull?: () => Promise<void>
+  /**
    * Deliver an event to the subscribers added with `addSubscriber`. For
    * runtimes that run the agent outside `processRequest` (a realtime session
    * executing tools and transcribing speech), so modules and UIs listening on
@@ -796,6 +803,10 @@ export class Glove implements IGloveBuilder, IGloveRunnable {
     executor.addToolCallToStack(queued)
     const [answered] = await executor.executeToolStack(this.handOver, options.signal)
     return answered!.result
+  }
+
+  async compactIfFull(): Promise<void> {
+    await this.observer.tryCompaction()
   }
 
   async prepareTurn(signal?: AbortSignal): Promise<void> {
