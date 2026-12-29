@@ -164,9 +164,11 @@ export default function PackagesPage() {
           <tr>
             <td>Integration</td>
             <td>
-              <code>glove-mcp</code>
+              <code>glove-mcp</code>, <code>glove-claude-agent</code>
             </td>
-            <td>You want tools you did not write.</td>
+            <td>
+              You want tools you did not write, or Claude Code to run the loop.
+            </td>
           </tr>
         </tbody>
       </table>
@@ -1397,6 +1399,39 @@ await mountMcp(runnable, {
         <p>
           → <a href="/docs/mcp">MCP guide</a>
         </p>
+      </Pkg>
+
+      <Pkg name="glove-claude-agent" tag="Claude Agent SDK">
+        <p>
+          Run an agent on the Claude Agent SDK. Claude Code runs the agent loop
+          and calls your tools; Glove&apos;s executor, permissions, events and
+          store work as usual. Context and events differ a little: see the
+          package README. Unofficial, and subject to Anthropic&apos;s
+          terms: use an API key for anything other people will use.
+        </p>
+        <CodeBlock
+          filename="terminal"
+          language="bash"
+          code={`pnpm add glove-claude-agent @anthropic-ai/claude-agent-sdk`}
+        />
+        <CodeBlock
+          filename="claude-agent.ts"
+          language="typescript"
+          code={`import { Glove, MemoryStore } from "glove-core";
+import { ClaudeAgentAdapter } from "glove-claude-agent";
+
+const model = new ClaudeAgentAdapter({ model: "sonnet" });
+const agent = new Glove({
+  model,
+  store: new MemoryStore("chat-1"),
+  systemPrompt: "You help with the weather.",
+  serverMode: true,
+  compaction_config: { compaction_instructions: "Summarise the conversation." },
+})
+  .fold(getWeather)
+  .build();
+model.attach(agent); // before the first request`}
+        />
       </Pkg>
 
       {/* ============================================================ */}
