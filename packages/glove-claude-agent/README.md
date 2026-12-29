@@ -46,7 +46,7 @@ An ordinary Glove model answers one request at a time, and Glove's loop runs the
 3. Each call goes through Glove's executor: validation, permission, guards, redaction and events. The call and its result are saved to your store.
 4. The final reply comes back with no tool calls left in it, so Glove's loop ends.
 
-Claude sees your tools as `mcp__glove__<name>`. Your events and history keep the plain name. Claude Code's own tools (`Bash`, `Edit`, …) are off, because they would bypass Glove, and so are the machine's Claude Code settings and `CLAUDE.md`.
+Claude sees your tools as `mcp__glove__<name>`. Your events and history keep the plain name. Claude Code's own tools (`Bash`, `Edit`, …) are off, because they would bypass Glove, and so are the machine's Claude Code settings, MCP servers and `CLAUDE.md`. `@file` and `/command` in a message are plain text.
 
 ## History
 
@@ -72,6 +72,8 @@ Claude Code keeps the session itself in its config directory on that machine, un
 - **Context providers.** `request` and `iteration` context is normally sent and forgotten. A Claude session keeps what it is sent, so old values stay until the next compaction. Prefer `history` delivery, or a tool, for anything large. When a tool changes `iteration` context, new text and inline images go back with its result; a changed document, or an image by URL, is only mentioned.
 - **Steps.** Glove sees one step per turn. Tool filters and the inbox are read at the start of a turn, and events that arrive during one wait for the next. Limit a turn with the adapter's `maxTurns` (default 50).
 - **Compaction.** It runs before a turn, not during one. Claude Code may compact its own session if a single turn gets very long.
+- **What Claude is told.** Claude Code adds a short note to each session with the working directory, operating system, model and date. Set `cwd` if the path should not be seen.
+- **Long results.** A tool result over 500,000 characters is cut. Claude is told, and your store keeps the whole result.
 - **Retries.** Claude Code retries its own requests. Glove does not send a failed turn again, since that would repeat its tool calls.
 
 Permissions that suspend a turn (`ToolPermissionDeferred`, `resumeToolCalls`) work.

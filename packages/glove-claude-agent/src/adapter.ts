@@ -107,7 +107,7 @@ export class ClaudeAgentAdapter implements ModelAdapter {
   private async turn(host: GloveHost, request: PromptRequest, notify: NotifySubscribersFunction, signal?: AbortSignal): Promise<ModelPromptResult> {
     const { messages } = request;
     const saved = savedMessages(messages);
-    const session = await this.matching(saved);
+    const session = await this.matching(messages);
     // Until this turn is over the session is ahead of what can be vouched for:
     // a turn that stops partway is carried on from Glove's history instead.
     await this.session.set(undefined);
@@ -115,32 +115,39 @@ export class ClaudeAgentAdapter implements ModelAdapter {
     const bridge = new ToolBridge(host, request.tools ?? [], notify, signal);
     let reply: Reply;
     try {
-      reply = await this.run({ fresh: transcriptBlocks(messages), resumed: session && unseen(messages, session.messages), session, bridge, notify, signal });
+      reply = await this.run({ fresh: transcriptBlocks(messages), resumed: session && messageBlocks(unseen(messages, session.messages)), session, bridge, notify, signal });
       if (bridge.suspended) throw bridge.suspended;
     } catch (error) {
       await bridge.close();
       throw bridge.suspended ?? error;
     }
     const text = bridge.takeText() || reply.text;
-    await notify("model_response_complete", { text, stop_reason: "end_turn", ...reply.usage });
+    await notify("model_response_complete", { text, stop_reason: reply.stop_reason, ...reply.usage });
     await bridge.close();
 
     const history = [...saved, ...bridge.saved, ...(text.trim() ? [{ sender: "agent" as const, text }] : [])];
     await this.session.set({ id: reply.session, messages: history.length, fingerprint: fingerprint(history) });
-    return { messages: [{ sender: "agent", text }], stop_reason: "end_turn", prompt_tokens: reply.context, ...reply.usage };
+    return { messages: [{ sender: "agent", text }], stop_reason: reply.stop_reason, prompt_tokens: reply.context, ...reply.usage };
   }
 
   /** Glove is compacting: answer on a copy of the session, with no tools. Its summary replaces the history, so the next turn starts a new one. */
   private async summary(messages: Message[], start: number, notify: NotifySubscribersFunction, signal?: AbortSignal): Promise<ModelPromptResult> {
-    const session = await this.matching(savedMessages(messages.slice(0, start)));
+    const session = await this.matching(messages, start);
     const reply = await this.run({ fresh: transcriptBlocks(messages), resumed: session && messageBlocks(messages.slice(start)), session, notify, signal });
-    return { messages: [{ sender: "agent", text: reply.text }], stop_reason: "end_turn", prompt_tokens: reply.context, ...reply.usage };
+    return { messages: [{ sender: "agent", text: reply.text }], stop_reason: reply.stop_reason, prompt_tokens: reply.context, ...reply.usage };
   }
 
-  /** The kept session, if everything it saw is still how `saved` begins. */
-  private async matching(saved: ReadonlyArray<Message>): Promise<ClaudeAgentSession | undefined> {
+  /**
+   * The kept session, if everything it saw is still how the history begins,
+   * and nothing after that was said by an agent: a session takes only the
+   * person's side, so another model's reply would read as theirs. `end` is
+   * where the history stops.
+   */
+  private async matching(messages: ReadonlyArray<Message>, end = messages.length): Promise<ClaudeAgentSession | undefined> {
     const session = await this.session.get();
+    const saved = savedMessages(messages.slice(0, end));
     if (!session || session.messages > saved.length) return undefined;
+    if (unseen(messages, session.messages).some((message) => message.sender === "agent")) return undefined;
     return fingerprint(saved.slice(0, session.messages)) === session.fingerprint ? session : undefined;
   }
 
@@ -173,7 +180,7 @@ export class ClaudeAgentAdapter implements ModelAdapter {
           ...sdk,
           ...(model !== undefined && { model }),
           ...(cwd !== undefined && { cwd }),
-          ...(env && { env }),
+          env: { ...(env ?? process.env), ...PLAIN_INPUT },
           ...(resume !== undefined && { resume }),
           // A summary is a question on the side: it leaves no session behind.
           ...(!bridge && { persistSession: false, ...(resume !== undefined && { forkSession: true }) }),
@@ -183,6 +190,7 @@ export class ClaudeAgentAdapter implements ModelAdapter {
           // Only Glove's tools, and none of the machine's Claude Code settings.
           tools: [],
           settingSources: [],
+          strictMcpConfig: true,
           ...(bridge?.size && { mcpServers: { [SERVER_NAME]: bridge.server() }, allowedTools: [`mcp__${SERVER_NAME}__*`] }),
           // Claude Code asks nobody. Glove's permission gates run inside each call.
           permissionMode: "dontAsk",
@@ -197,13 +205,17 @@ export class ClaudeAgentAdapter implements ModelAdapter {
         } else if (message.type === "assistant") {
           const { usage, content: blocks } = message.message;
           prompted = wholePrompt(usage.input_tokens, usage.cache_read_input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0);
-          for (const block of blocks) if (block.type === "text") bridge?.addText(block.text);
+          for (const block of blocks) {
+            if (block.type === "text") bridge?.addText(block.text);
+            else if (block.type === "tool_use") bridge?.reached(block.id);
+          }
         } else if (message.type === "result") {
           if (message.subtype !== "success") throw new Error(message.errors.join("\n") || `Claude Code stopped: ${message.subtype}`);
           if (message.is_error) throw new Error(message.result || "Claude Code stopped with an error");
           const { usage } = message;
           return {
             text: message.result,
+            stop_reason: message.stop_reason ?? "end_turn",
             session: message.session_id,
             // Glove adds `tokens_out` to this. Here that is the whole turn's output, and all but the last call's is in the last prompt already.
             context: Math.max(0, prompted - (usage.output_tokens - written)),
@@ -237,6 +249,7 @@ interface Run {
 
 interface Reply {
   readonly text: string;
+  readonly stop_reason: string;
   readonly session: string;
   /** The prompt of the turn's last model call, less the output of the calls before it. */
   readonly context: number;
@@ -244,11 +257,21 @@ interface Reply {
 }
 
 /** What follows the first `seen` saved messages, with the request's own context where Glove put it. */
-function unseen(messages: ReadonlyArray<Message>, seen: number): Block[] {
+function unseen(messages: ReadonlyArray<Message>, seen: number): Message[] {
   let counted = 0;
-  return messageBlocks(messages.filter((message) => message.transient || ++counted > seen));
+  return messages.filter((message) => message.transient || ++counted > seen);
 }
 
+/**
+ * Claude Code reads the last text of its input as if it was typed at its
+ * prompt: `@path` puts that file of this machine in the conversation, and
+ * `/name` runs one of its commands. What people write to an agent must do
+ * neither, so the last text is always this one.
+ */
+const END_OF_INPUT: Block = { type: "text", text: "<end_of_input />" };
+/** The same for files, from Claude Code's side. */
+const PLAIN_INPUT = { CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
+
 async function* once(content: Block[]): AsyncGenerator<SDKUserMessage> {
-  yield { type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid: randomUUID() };
+  yield { type: "user", message: { role: "user", content: [...content, END_OF_INPUT] }, parent_tool_use_id: null, uuid: randomUUID() };
 }

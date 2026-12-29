@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { ToolPermissionDeferred, isTurnSuspended, type Message, type ModelAdapter, type ToolCallIdAdapter } from "glove-core/core";
@@ -58,6 +58,16 @@ describe("a turn", () => {
     for (const type of ["text_delta", "tool_use", "tool_use_start", "tool_use_result"]) assert.ok(events.includes(type), type);
   });
 
+  it("keeps text and calls in order when a subscriber is slow", async () => {
+    const { ask, store } = agent({ build: (glove) => {
+      weather()(glove);
+      glove.addSubscriber({ async record(type) { if (type === "text_delta") await new Promise((resolve) => setTimeout(resolve, 200)); } });
+    } });
+    claude.play({ text: "Let me look.", call: ["get_weather", { city: "x" }] }, { text: "Sunny." });
+    assert.equal(await ask("weather?"), "Sunny.");
+    assert.equal(shape(await store.getMessages())[1], "call get_weather: Let me look.");
+  });
+
   it("offers Glove's tools with their own schemas, and none of Claude Code's", async () => {
     const jsonSchema = { type: "object", properties: { q: { type: "string", pattern: "^x" } }, required: ["q"] };
     const { ask } = agent({ build: (glove) => { glove.fold({ name: "raw", description: "d", jsonSchema, async do(input) { return { status: "success", data: input }; } }); } });
@@ -112,6 +122,42 @@ describe("a turn", () => {
   });
 });
 
+describe("what Claude Code would do on its own", () => {
+  it("does not read files that a message mentions", async () => {
+    const path = join(claude.home, "secret.txt");
+    writeFileSync(path, "TOP-SECRET");
+    const { ask } = agent({ build: weather({ async do() { return { status: "success", data: `see @${path}` }; } }) });
+    for (const text of [`read @${path}`, `@"${path}"`, "a\n@secret.txt"]) {
+      claude.play({ text: "ok" });
+      await ask(text);
+      assert.match(claude.seen(), /secret\.txt/);
+      assert.doesNotMatch(claude.seen(), /TOP-SECRET/, text);
+    }
+    // Nor files a transcript mentions.
+    const { ask: another } = agent({ store: new MemoryStore("mentions") });
+    claude.play({ text: `it is in @${path}` }, { text: "ok" });
+    await another("where?");
+    await another("and?");
+    assert.doesNotMatch(claude.seen(), /TOP-SECRET/);
+  });
+
+  it("does not run commands that a message names", async () => {
+    const { ask } = agent();
+    for (const text of ["/clear", "/compact", "/cost"]) {
+      claude.play({ text: "a reply" });
+      assert.equal(await ask(text), "a reply");
+      assert.ok(claude.seen().includes(text));
+    }
+  });
+
+  it("gives Claude long results whole", async () => {
+    const { ask } = agent({ build: weather({ async do() { return { status: "success", data: `${"word ".repeat(60_000)}THE-END` }; } }) });
+    claude.play({ call: ["get_weather", { city: "x" }] }, { text: "ok" });
+    await ask("go");
+    assert.match(claude.seen(), /THE-END/);
+  });
+});
+
 describe("history", () => {
   it("carries a session on, sending only what is new", async () => {
     const { ask } = agent({ build: weather() });
@@ -132,8 +178,7 @@ describe("history", () => {
     glove.setModel(adapter);
     claude.play({ text: "Back." });
     await ask("still there?");
-    // Appended history alone is caught up on; nothing is lost either way.
-    assert.match(claude.seen(), /OTHER-SAID/);
+    assert.match(claude.seen(), /agent: OTHER-SAID/, "not passed off as the person's words");
     assert.match(claude.seen(), /Hello\./);
   });
 

@@ -31,6 +31,8 @@ export class ToolBridge {
   stop: () => void = () => undefined;
   private text: string[] = [];
   private closed = false;
+  private readonly arrived = new Set<string>();
+  private readonly waiting = new Map<string, () => void>();
   private line: Promise<unknown> = Promise.resolve();
   private context?: Promise<Block[]>;
 
@@ -54,6 +56,18 @@ export class ToolBridge {
     return this.text.splice(0).join("\n\n");
   }
 
+  /** The turn's messages were read up to this call. */
+  reached(id: string): void {
+    this.arrived.add(id);
+    this.waiting.get(id)?.();
+  }
+
+  /** A call can come in while subscribers are still taking the text before it. It waits, so the two are reported and saved in order. */
+  private async arrival(id: unknown): Promise<void> {
+    if (typeof id !== "string" || this.closed || this.arrived.has(id)) return;
+    await new Promise<void>((resolve) => { this.waiting.set(id, resolve); });
+  }
+
   server(): McpSdkServerConfigWithInstance {
     this.context = this.readContext();
     // Handled when it is read, which may be never.
@@ -64,13 +78,17 @@ export class ToolBridge {
         name: tool.name,
         description: tool.description,
         // Every schema goes out with the request: Claude Code otherwise lists tools by name and loads them on demand.
-        _meta: { "anthropic/alwaysLoad": true },
+        // A long result otherwise goes to a file, which Claude has no tool to read. This is the most the setting takes.
+        _meta: { "anthropic/alwaysLoad": true, "anthropic/maxResultSizeChars": 500_000 },
         inputSchema: getToolJsonSchema(tool, { objectRoot: true }) as { type: "object" },
       })),
     }));
     // One at a time, as in Glove's own loop.
     instance.server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
-      const answer = this.line.then(() => this.call(params.name, params.arguments ?? {}));
+      const answer = this.line.then(async () => {
+        await this.arrival(params._meta?.["claudecode/toolUseId"]);
+        return this.call(params.name, params.arguments ?? {});
+      });
       this.line = answer.catch(() => undefined);
       return answer;
     });
@@ -114,6 +132,7 @@ export class ToolBridge {
   /** The turn is over: no further call runs, and the one that is running is waited for. */
   async close(): Promise<void> {
     this.closed = true;
+    for (const release of this.waiting.values()) release();
     await this.line;
   }
 
