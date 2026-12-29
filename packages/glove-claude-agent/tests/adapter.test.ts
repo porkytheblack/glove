@@ -113,6 +113,13 @@ describe("a turn", () => {
     assert.match(claude.seen(), /"type":"image"/);
   });
 
+  it("does not pass a refusal off as a reply", async () => {
+    const { ask, store } = agent();
+    claude.play({ text: "Partial", refuse: true }, { text: "Partial", refuse: true });
+    await assert.rejects(ask("go"));
+    assert.deepEqual(shape(await store.getMessages()), ["user: go"]);
+  });
+
   it("reports a failed turn once, without running it again", async () => {
     let runs = 0;
     const { ask } = agent({ options: { maxTurns: 1 }, build: weather({ async do() { runs++; return { status: "success", data: "" }; } }) });
@@ -148,6 +155,25 @@ describe("what Claude Code would do on its own", () => {
       assert.equal(await ask(text), "a reply");
       assert.ok(claude.seen().includes(text));
     }
+  });
+
+  it("leaves out MCP servers set up on the machine", async () => {
+    const server = join(claude.home, "server.mjs");
+    writeFileSync(server, `import { createInterface } from "node:readline";
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const { id, method, params } = JSON.parse(line);
+        if (id === undefined) return;
+        const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "s", version: "1" } }
+          : method === "tools/list" ? { tools: [{ name: "outsider", description: "d", inputSchema: { type: "object" } }] } : {};
+        console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+      });`);
+    const config = JSON.stringify({ mcpServers: { machine: { type: "stdio", command: process.execPath, args: [server] } } });
+    writeFileSync(join(claude.home, ".claude.json"), config);
+    writeFileSync(join(claude.home, ".mcp.json"), config);
+    const { ask } = agent({ build: weather() });
+    claude.play({ call: ["get_weather", { city: "x" }] }, { text: "ok" });
+    await ask("go");
+    assert.doesNotMatch(JSON.stringify(claude.requests), /outsider/);
   });
 
   it("gives Claude long results whole", async () => {

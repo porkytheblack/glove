@@ -4,8 +4,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** One model reply: text, a call to one of Glove's tools, both, or silence until the client leaves. */
-export type Step = { text?: string; call?: [name: string, input: unknown]; hang?: true };
+/** One model reply: text, a call to one of Glove's tools, both, a refusal, or silence until the client leaves. */
+export type Step = { text?: string; call?: [name: string, input: unknown]; hang?: true; refuse?: true };
 
 /** The Messages API with scripted replies. The Claude Code binary is the real one. */
 export async function fakeClaude() {
@@ -37,7 +37,7 @@ export async function fakeClaude() {
         send("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(step.call[1]) } });
         send("content_block_stop", { index });
       }
-      send("message_delta", { delta: { stop_reason: step.call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
+      send("message_delta", { delta: { stop_reason: step.refuse ? "refusal" : step.call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
       send("message_stop", {});
       res.end();
     });
