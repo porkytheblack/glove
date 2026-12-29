@@ -81,9 +81,10 @@ Write one in this order:
 1. **The parts in code first.** Tools, apps, transmissions, memory profiles and subscribers are the same convention files as for `agent.ts`, beside the factory. A factory names them by file name (`tools: [find-ticket]` is `tools/find-ticket.tool.ts`). It never describes how an app works, what it receives or how it signs in.
 2. **The agents.** `agents: { desk: { description, model, systemPrompt, tools } }` gives the route `support/desk`. An agent with the folder's name gets the folder's route. What all of them share goes in `defaults`, and names for models in `models`.
 3. **What differs per agent instance** is a place in a text, `{{context.company}}`, with `{{context.tone ?? friendly}}` where it may be missing. Without a fallback, a missing one fails the run. Never write a customer's name or key into the file.
-4. **What needs a function** comes from code: `{ from: ./hours.ts, export: turns }`. Don't look for conditions or loops in the YAML, there are none.
-5. **Stages** when an agent has to get to know somebody before its everyday work: the first stage has `goals` and `until`, the last one is `{}`. A stage adds its tools, schedules and playbooks to the agent's, and replaces its model, `maxTurns`, goals and `builtins`.
-6. **Run `npx glove-foundry check`** after every change. It lists all mistakes with their lines and ends with exit code 1, so it fits in CI.
+4. **What differs per deployment** is a variable: list it in `env`, with a default or with nothing when it has to be set, and use `"{{env.MODEL}}"` anywhere in the file or `process.env.MODEL` in a tool. Foundry passes down its own environment and `.env`. Values for one factory alone go in `foundry.config.ts`, `factories: { support: { env: { … } } }`. Keys are for code only: never in a prompt or in an installation's `config`.
+5. **What needs a function** comes from code: `{ from: ./hours.ts, export: turns }`. Don't look for conditions or loops in the YAML, there are none.
+6. **Stages** when an agent has to get to know somebody before its everyday work: the first stage has `goals` and `until`, the last one is `{}`. A stage adds its tools, schedules and playbooks to the agent's, and replaces its model, `maxTurns`, goals and `builtins`.
+7. **Run `npx glove-foundry check`** after every change. It lists all mistakes with their lines and ends with exit code 1, so it fits in CI.
 
 Every field, with what it becomes: https://glove.dterminal.net/foundry/docs/factories/spec. A project from an empty folder: https://glove.dterminal.net/foundry/docs/factories/tutorial.
 

@@ -202,6 +202,16 @@ agents:
     tools: [find-ticket, file-issue]
 ```
 
+What differs from one deployment to the next is a variable. A factory lists those that it
+takes, and Foundry passes them down from its own environment, or from `factories` in
+`foundry.config.ts` for one factory alone:
+
+```yaml
+env:
+  HELPDESK_URL:                 # has to be set; the tools read process.env.HELPDESK_URL
+  MODEL: claude-sonnet-5-6      # a default, for "{{env.MODEL}}" anywhere in the file
+```
+
 `glove foundry check` lists what is wrong with a factory, with the lines. See
 [Factories](./docs/factories.md) for every field, and
 [Build a factory](https://glove.dterminal.net/foundry/docs/factories/tutorial) to make one

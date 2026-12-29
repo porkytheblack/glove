@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { FOUNDRY_EXECUTION_MARKER, FOUNDRY_APPLICATION_ENV } from "../src/definition.js";
-import { DaemonDisconnectedError, FoundryExecutionBackend } from "../src/execution-backend.js";
+import { DaemonDisconnectedError, FoundryExecutionBackend, redactor } from "../src/execution-backend.js";
 import { FoundryObserver, MemoryObservabilityAdapter } from "../src/observability.js";
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
 function backend(filePath: string, env: Record<string, string> = {}) {
@@ -42,6 +42,10 @@ test("the execution daemon is a separate process and managed shutdown reaps it",
   } finally { await daemon.stop(); }
   assert.equal(alive(pid), false);
   await assert.rejects(daemon.ping(), /unavailable/);
+});
+test("secrets stay out of what the daemon said last, also those for one factory alone", () => {
+  const redact = redactor({ API_TOKEN: "of-foundry", MODEL: "some-model", GLOVE_FOUNDRY_FACTORIES: JSON.stringify({ support: { env: { DESK_KEY: "of-support", MODEL: "other-model" } } }) });
+  assert.equal(redact("of-foundry of-support some-model other-model"), "[redacted] [redacted] some-model other-model");
 });
 test("a daemon that goes away while stopping has stopped, and says how when it goes away unasked", async () => {
   // Asked to stop, the daemon may close its channel before its reply arrives (#208).

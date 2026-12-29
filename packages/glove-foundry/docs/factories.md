@@ -72,6 +72,7 @@ A factory is a file called `factory.yaml` or `factory.yml` in a folder under `ag
 | `agents` | agents by name | Required. Each one becomes a definition. A name has lowercase letters, digits and hyphens, and begins with a letter. |
 | `models` | models by name | What `model` can name: options of `createAdapter`, `{ from }`, or the name of another model. |
 | `defaults` | fields of an agent | For every agent that doesn't have the field itself. All fields but `stages` and `durableSubagents`. |
+| `env` | variables by name, [see below](#environment) | What the factory takes from the environment of Foundry. |
 | `description` | text | What the agents of this file are for. For whoever reads it. |
 
 - The route of an agent is the folder, then its name: `desk` in `agents/support/factory.yaml` is `support/desk`. An agent that is called what the folder is has the folder's own route: `support` in that file is `support`.
@@ -182,8 +183,10 @@ The fields of `defineAgent`, by their own names. `description` is required, and 
 | `conversation` | `{{conversation.context.topic}}` | The `id`, `title` or `context` of the conversation. |
 | `installations` | `{{installations.helpdesk.config.queue}}` | The `config` or `accountId` of something it has installed, by the name of its file. |
 | `workspaceId` | `{{workspaceId}}` | The workspace it is in. |
+| `env` | `{{env.MODEL}}` | A variable of the [environment](#environment). It works everywhere in the file, and is the same for every agent. |
 
-- They work in `systemPrompt`, `compactionInstructions`, the `instructions` of a skill, and all through `goals`, `schedules` and `playbooks`. Text from a `.md` or `.txt` file can have them too.
+- All but `env` work in `systemPrompt`, `compactionInstructions`, the `instructions` of a skill, and all through `goals`, `schedules` and `playbooks`. Text from a `.md` or `.txt` file can have them too.
+- Put a text in quotes when it begins with a place, or when it has one and stands within `{ }` or `[ ]`.
 - `{{context.city ?? your city}}` says what to write when there is nothing. Without that, the run fails and names what is missing.
 - A value that is one place and nothing else keeps its type, so a number stays a number.
 - `\{{` writes the braces themselves. `{{$event.id}}` is left alone, for the `caches` of a playbook.
@@ -194,6 +197,37 @@ description: A support agent for one company
 systemPrompt: |
   You are {{agent.name ?? the support desk}} of {{context.company}}.
 model: { provider: anthropic, model: claude-sonnet-5-6 }
+```
+
+## Environment
+
+The variables that a factory takes from Foundry, by name, as a container takes them from whoever runs it. After the name comes its default, or nothing when Foundry has to have it, or these fields.
+
+| Field | Holds | Means |
+| --- | --- | --- |
+| `default` | text, number, `true` or `false` | What it is when Foundry has none. When the default is a number, `true` or `false`, what Foundry has must be one too. |
+| `description` | text | What it is for. For whoever sets it. |
+| `optional` | `true` or `false` | Whether the factory can do without it. Without this and without a default, Foundry doesn't start until it is set. |
+
+- Its value is the one in `foundry.config.ts` for this factory alone, `factories: { support: { env: { MODEL: "…" } } }`, by the folder of the factory. After that comes the environment that Foundry runs in, with `.env` and `.env.local`, and last the default. An empty value counts as not set.
+- `{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.
+- The code of its agents finds the same values in `process.env` during a run, and so do SDKs. A factory with `ANTHROPIC_API_KEY` in its `env` can have a key of its own. The runs of other factories don't see what is for this one alone. A worker from another factory has what that factory takes as well.
+- Code that Foundry calls outside of a run has Foundry's own environment: `foundry.application.ts`, connections, transmissions and `cleanup`. An app can take a value for those in its `config`.
+- Keep keys out of prompts, which go to the model, and out of `config`, which is saved with every agent that is created. Leave them to code.
+
+```yaml
+env:
+  ANTHROPIC_API_KEY:                 # Foundry has to have it
+  MODEL: claude-sonnet-5-6           # what it is when Foundry has none
+  TURNS: 20                          # a number, so Foundry's has to be one
+  REGION: { description: Where the desk works, optional: true }
+
+agents:
+  desk:
+    description: A support agent
+    model: { provider: anthropic, model: "{{env.MODEL}}" }
+    maxTurns: "{{env.TURNS}}"
+    systemPrompt: You are support in {{env.REGION ?? every country}}.
 ```
 
 ## Installations
@@ -426,17 +460,21 @@ stages:
 ## Checking
 
 `glove foundry check [directory]` reads every factory of a project. It lists each agent
-with its route, tools, installations, schedules and playbooks, or all that is wrong with
-the lines, and then exits with 1:
+with its route, tools, installations, schedules and playbooks, and the names of the
+variables that each factory takes. When something is wrong, it lists all of it with the
+lines, and exits with 1:
 
 ```text
 agents/support/factory.yaml can't be used:
   line 9, agents.desk.tools[0]: There is no tool "find-tickets" in this folder. There are "file-issue", "find-ticket".
 ```
 
+A variable without a default has to be set for a check too, also where it runs in CI.
+
 In code, `loadFactory` from `glove-foundry/factories` does the same. `agents()` gives the
 definitions by name, and throws a `FactoryError` whose `problems` have a `path`, a `line` and
-a `message`:
+a `message`. `variables` are the names that the factory takes, and `loadFactory(path, { env })`
+passes it an environment of yours in place of `process.env`:
 
 ```ts
 import { loadFactory, FactoryError } from "glove-foundry/factories";

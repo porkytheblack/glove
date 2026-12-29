@@ -237,7 +237,7 @@ const groups: ReadonlyArray<Group> = [
       ["createFoundryClient", "function", "Typed HTTP client; also exported by `glove-foundry/client`. Options: `baseUrl` (default `http://127.0.0.1:4141`), `fetch`, `authorization`."],
       ["FoundryClient", "class", "The client class (see the method list below)."],
       ["FoundryRunHandle", "class", "Returned by `send` and `agent(route).request`: `id`, `initial`, `get()`, `wait({ pollMs: 150, timeoutMs: 60_000 })`, `cancel()`, `steer(message)`, `events()`."],
-      ["discoverAgents", "function", "Import every agent file under `agentsDir` and return `DiscoveredAgent[]` (`{ agentsDir, strictFileRoutes?, cacheBust? }`)."],
+      ["discoverAgents", "function", "Import every agent file under `agentsDir` and return `DiscoveredAgent[]` (`{ agentsDir, strictFileRoutes?, cacheBust?, env?, factories? }`)."],
       ["findAgentFiles", "function", "List agent files under a directory: `agent.*`, `<route>/agent.*`, `<route>.agent.*` (`.ts`, `.tsx`, `.mts`, `.js`, `.mjs`)."],
       ["routeFromAgentFile", "function", "Route for an agent file path, or `null`. A root `agent.ts` is the route `default`."],
       ["createManifest", "function", "Build the `FoundryManifest` (per-agent tools, calls, schedules, lazy fields …)."],
@@ -381,6 +381,7 @@ const configKeys: ReadonlyArray<readonly [string, string, string]> = [
   ["observability.maxEvents", "10000", "Events kept by the in-memory log."],
   ["observability.modelRequests", "true", "Record what each model request was sent (system prompt, messages, runtime context, tools) for the inspector's Network and Context views. `false` keeps prompts out of `/api/events`."],
   ["branding.name / label / descriptor / accent", "\"Glove Foundry\" / — / \"Inspector\" / —", "Inspector shell; `accent` is a six-digit hex colour."],
+  ["factories", "—", "What is for one factory alone, by its folder: `{ support: { env: { MODEL: \"…\" } } }`. Comes before the environment that Foundry runs in."],
   ["strictFileRoutes", "true", "Reject an agent module whose deprecated `id` export differs from its file route."],
 ];
 
@@ -389,6 +390,7 @@ const envVars: ReadonlyArray<readonly [string, string]> = [
   ["GLOVE_FOUNDRY_APPLICATION_FILE", "Set by the runtime for the execution daemon and job processes: absolute path of `foundry.application.ts`, which each process imports. Unset when there is no application file."],
   ["GLOVE_FOUNDRY_APPROVAL_DIRECTORY", "Set by the runtime: private directory for approval records."],
   ["GLOVE_FOUNDRY_CORE_COMMAND_DIRECTORY", "Set by the runtime: private directory for tool → runtime command requests (transmit calls, and what a run asks of a vault)."],
+  ["GLOVE_FOUNDRY_FACTORIES", "Set by the runtime for the execution daemon: `factories` of `foundry.config.ts`. A run takes what is for its own factory and drops the rest."],
   ["GLOVE_FOUNDRY_AGENT_ROUTE, GLOVE_FOUNDRY_AGENT_FILE", "Read only by the legacy `execution-agent` entrypoint; the daemon passes agent identity explicitly."],
   ["STATION_SIGNAL_RUN_ID", "Set by Station in each job process; becomes `ctx.runId` (\"unknown\" if absent)."],
   ["npm_config_user_agent", "Read by `init` to detect the package manager when there is no lockfile."],

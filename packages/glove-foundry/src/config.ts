@@ -1,3 +1,5 @@
+import type { FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
+
 /** Framework-level execution policy. The underlying runner is deliberately private. */
 export interface FoundryExecutionConfig {
   readonly pollIntervalMs?: number;
@@ -40,6 +42,12 @@ export interface FoundryConfig {
     readonly modelRequests?: boolean;
   };
   readonly branding?: FoundryBrandingConfig;
+  /**
+   * What is for one factory alone, by its folder in `agentsDir`, such as
+   * `{ support: { env: { MODEL: "…" } } }`. Every factory gets the variables
+   * that it takes from the environment Foundry runs in, and these come first.
+   */
+  readonly factories?: FoundryFactoriesConfig;
   readonly strictFileRoutes?: boolean;
 }
 
@@ -58,6 +66,9 @@ type ExactFoundryConfig<T extends FoundryConfig> = NoUnknownKeys<T, FoundryConfi
   readonly branding?: T["branding"] extends object
     ? NoUnknownKeys<T["branding"], FoundryBrandingConfig>
     : T["branding"];
+  readonly factories?: T["factories"] extends object
+    ? { readonly [Folder in keyof T["factories"]]: NoUnknownKeys<T["factories"][Folder], FoundryFactoryConfig> }
+    : T["factories"];
 };
 
 export function defineConfig<const TConfig extends FoundryConfig>(

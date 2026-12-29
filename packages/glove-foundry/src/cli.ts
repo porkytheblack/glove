@@ -158,8 +158,8 @@ async function check(parsed: ParsedArgs): Promise<void> {
   try {
     await loadEnvFile(resolve(rootDir, ".env"));
     await loadEnvFile(resolve(rootDir, ".env.local"));
-    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir } = await loadConfig(rootDir);
-    const { ok, lines } = await checkFactories(resolve(rootDir, agentsDir), rootDir);
+    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, factories } = await loadConfig(rootDir);
+    const { ok, lines } = await checkFactories(resolve(rootDir, agentsDir), rootDir, factories);
     (ok ? process.stdout : process.stderr).write(`${lines.join("\n")}\n`);
     if (!ok) process.exitCode = 1;
   } finally {

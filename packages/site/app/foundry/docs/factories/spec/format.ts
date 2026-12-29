@@ -11,7 +11,7 @@ export interface Section {
   readonly intro: string;
   readonly fields?: ReadonlyArray<Field>;
   readonly notes?: ReadonlyArray<string>;
-  /** Fields of one agent, or a whole file when it begins with `agents:` or `models:`. */
+  /** Fields of one agent, or a whole file when it begins with `env:`, `agents:` or `models:`. */
   readonly example?: string;
 }
 
@@ -24,6 +24,7 @@ export const SECTIONS: ReadonlyArray<Section> = [
       ["agents", "agents by name", "Required. Each one becomes a definition. A name has lowercase letters, digits and hyphens, and begins with a letter."],
       ["models", "models by name", "What `model` can name: options of `createAdapter`, `{ from }`, or the name of another model."],
       ["defaults", "fields of an agent", "For every agent that doesn't have the field itself. All fields but `stages` and `durableSubagents`."],
+      ["env", "variables by name, [see below](#environment)", "What the factory takes from the environment of Foundry."],
       ["description", "text", "What the agents of this file are for. For whoever reads it."],
     ],
     notes: [
@@ -133,9 +134,11 @@ agents:
       ["conversation", "`{{conversation.context.topic}}`", "The `id`, `title` or `context` of the conversation."],
       ["installations", "`{{installations.helpdesk.config.queue}}`", "The `config` or `accountId` of something it has installed, by the name of its file."],
       ["workspaceId", "`{{workspaceId}}`", "The workspace it is in."],
+      ["env", "`{{env.MODEL}}`", "A variable of the [environment](#environment). It works everywhere in the file, and is the same for every agent."],
     ],
     notes: [
-      "They work in `systemPrompt`, `compactionInstructions`, the `instructions` of a skill, and all through `goals`, `schedules` and `playbooks`. Text from a `.md` or `.txt` file can have them too.",
+      "All but `env` work in `systemPrompt`, `compactionInstructions`, the `instructions` of a skill, and all through `goals`, `schedules` and `playbooks`. Text from a `.md` or `.txt` file can have them too.",
+      "Put a text in quotes when it begins with a place, or when it has one and stands within `{ }` or `[ ]`.",
       "`{{context.city ?? your city}}` says what to write when there is nothing. Without that, the run fails and names what is missing.",
       "A value that is one place and nothing else keeps its type, so a number stays a number.",
       "`\\{{` writes the braces themselves. `{{$event.id}}` is left alone, for the `caches` of a playbook.",
@@ -144,6 +147,35 @@ agents:
 systemPrompt: |
   You are {{agent.name ?? the support desk}} of {{context.company}}.
 model: { provider: anthropic, model: claude-sonnet-5-6 }`,
+  },
+  {
+    id: "environment",
+    title: "Environment",
+    intro: "The variables that a factory takes from Foundry, by name, as a container takes them from whoever runs it. After the name comes its default, or nothing when Foundry has to have it, or these fields.",
+    fields: [
+      ["default", "text, number, `true` or `false`", "What it is when Foundry has none. When the default is a number, `true` or `false`, what Foundry has must be one too."],
+      ["description", "text", "What it is for. For whoever sets it."],
+      ["optional", "`true` or `false`", "Whether the factory can do without it. Without this and without a default, Foundry doesn't start until it is set."],
+    ],
+    notes: [
+      "Its value is the one in `foundry.config.ts` for this factory alone, `factories: { support: { env: { MODEL: \"…\" } } }`, by the folder of the factory. After that comes the environment that Foundry runs in, with `.env` and `.env.local`, and last the default. An empty value counts as not set.",
+      "`{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.",
+      "The code of its agents finds the same values in `process.env` during a run, and so do SDKs. A factory with `ANTHROPIC_API_KEY` in its `env` can have a key of its own. The runs of other factories don't see what is for this one alone. A worker from another factory has what that factory takes as well.",
+      "Code that Foundry calls outside of a run has Foundry's own environment: `foundry.application.ts`, connections, transmissions and `cleanup`. An app can take a value for those in its `config`.",
+      "Keep keys out of prompts, which go to the model, and out of `config`, which is saved with every agent that is created. Leave them to code.",
+    ],
+    example: `env:
+  ANTHROPIC_API_KEY:                 # Foundry has to have it
+  MODEL: claude-sonnet-5-6           # what it is when Foundry has none
+  TURNS: 20                          # a number, so Foundry's has to be one
+  REGION: { description: Where the desk works, optional: true }
+
+agents:
+  desk:
+    description: A support agent
+    model: { provider: anthropic, model: "{{env.MODEL}}" }
+    maxTurns: "{{env.TURNS}}"
+    systemPrompt: You are support in {{env.REGION ?? every country}}.`,
   },
   {
     id: "installations",

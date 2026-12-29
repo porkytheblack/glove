@@ -27,6 +27,10 @@ defineConfig({
   },
 });
 
+defineConfig({ factories: { support: { env: { MODEL: process.env.SUPPORT_MODEL, TURNS: 4 } } } });
+// @ts-expect-error unknown keys of a factory are rejected
+defineConfig({ factories: { support: { environment: { MODEL: "x" } } } });
+
 const configuredApplication = defineAgentApplication({
   description: "Typed config fixture",
   config: z.object({ channel: z.string(), retries: z.number().int().default(2) }),

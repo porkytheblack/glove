@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Run } from "station-signal";
 import type { FoundryObserver } from "./observability.js";
+import { factoriesIn } from "./factories/environment.js";
 import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse } from "./execution-protocol.js";
 
 /** The daemon went away (disconnected or exited) with requests still pending. */
@@ -27,11 +28,13 @@ export class DaemonDisconnectedError extends Error {
 const STDERR_TAIL_BYTES = 4096;
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i;
 
-/** Mask the values of secret-looking variables (keys, tokens, passwords) before keeping the daemon's output. */
-function redactor(env: Record<string, string | undefined>): (text: string) => string {
-  const values = Object.entries(env)
-    .filter(([name, value]) => typeof value === "string" && value.length >= 8 && SECRET_NAME.test(name))
-    .map(([, value]) => value as string)
+/** @internal Mask the values of secret-looking variables (keys, tokens, passwords) before keeping the daemon's output. */
+export function redactor(env: Record<string, string | undefined>): (text: string) => string {
+  const passed = Object.values(factoriesIn(env)).flatMap((factory) => Object.entries(factory.env ?? {}));
+  const values = [...Object.entries(env), ...passed]
+    .map(([name, value]) => [name, String(value ?? "")] as const)
+    .filter(([name, value]) => value.length >= 8 && SECRET_NAME.test(name))
+    .map(([, value]) => value)
     .sort((a, b) => b.length - a.length);
   return (text) => values.reduce((out, value) => out.split(value).join("[redacted]"), text);
 }

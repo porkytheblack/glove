@@ -71,6 +71,8 @@ export function* issuesOf(issues: ReadonlyArray<z.core.$ZodIssue>, base: Path = 
       else yield { path, message: "This isn't one of the ways to write it." };
     } else if (issue.code === "unrecognized_keys") {
       for (const key of issue.keys) yield { path: [...path, key], message: `There is no field "${key}" here.` };
+    } else if (issue.code === "invalid_key") {
+      yield* issuesOf(issue.issues, path);
     } else {
       yield { path, message: issue.message };
     }

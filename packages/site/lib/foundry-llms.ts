@@ -712,7 +712,7 @@ bindings, requestAuthorization, provisioner, approvals, mesh, owner, sender,
 shownAs, terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
-observability: { maxEvents, modelRequests }, branding, strictFileRoutes }) — unknown keys are
+observability: { maxEvents, modelRequests }, branding, factories, strictFileRoutes }) — unknown keys are
 rejected. Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
@@ -833,6 +833,13 @@ agents:
 - Places in texts: {{context.x}}, {{agent.name}}, {{conversation.context.x}},
   {{installations.<id>.config.x}}, {{workspaceId}}, with {{context.x ?? fallback}}.
   A missing one without a fallback fails the run.
+- env lists the variables a factory takes from Foundry, like ENV in a Dockerfile:
+  env: { HELPDESK_URL: , MODEL: claude-sonnet-5-6, REGION: { optional: true } }. One
+  without a default has to be set, or Foundry doesn't start. {{env.MODEL}} works in any
+  value of the file (in quotes when the value begins with it), and the code of its agents
+  reads process.env.MODEL during a run. Values: factories.<folder>.env in
+  foundry.config.ts, then Foundry's environment with .env, then the default. Never put a
+  key in a prompt or in an installation's config.
 - A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
   to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
   refused until the stage's goals are settled. configureAgent can set context.stage.

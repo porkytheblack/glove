@@ -15,6 +15,7 @@ import type { AnyFoundryTransmission } from "../integration.js";
 import { composePlaybook, type ComposedAgentPlaybook, type ComposedAgentPlaybookInput } from "../playbook.js";
 import { defineSchedule, type FoundryScheduleTimingInput } from "../schedule.js";
 import { configureLayer, type FoundryLayer } from "../surfaces.js";
+import type { Variables } from "./environment.js";
 import { TextFile, type Parts } from "./parts.js";
 import type { Path, Problems } from "./problems.js";
 import { isFrom, type AgentDocument, type FactoryDocument, type ModelDocument, type PlaybookDocument, type ScheduleDocument, type StageDocument } from "./schema.js";
@@ -30,6 +31,8 @@ export interface Workshop {
   readonly document: FactoryDocument;
   readonly parts: Parts;
   readonly problems: Problems;
+  /** The variables of the file. In the document they are filled in already, and in text files they aren't. */
+  readonly variables: Variables;
   /** The route or name by which `delegates` finds an agent. */
   readonly routeOf: (name: string) => string;
   /** Another agent of the same file. */
@@ -152,7 +155,7 @@ class Assembly {
     return this.shop.problems.attempt(path, async () => {
       const value = isFrom(written) ? await this.shop.parts.value(written) : written;
       if (typeof value === "function") return value as Resolver<string>;
-      const text = value instanceof TextFile ? value.text.trim() : value;
+      const text = value instanceof TextFile ? String(this.shop.variables.fillText(value.text.trim())) : value;
       if (typeof text !== "string") throw new Error("This has to be a text, or a function that returns one.");
       if (isFrom(written) && !(value instanceof TextFile)) return text;
       assertPlaces(text);

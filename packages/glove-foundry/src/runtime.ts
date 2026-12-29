@@ -40,6 +40,7 @@ import {
 import type { FoundryConfig } from "./config.js";
 import { DEFAULT_FOUNDRY_CONFIG } from "./config.js";
 import { FOUNDRY_MODEL_REQUESTS_ENV } from "./request-trace.js";
+import { FOUNDRY_FACTORIES_ENV } from "./factories/environment.js";
 import {
   FOUNDRY_APPLICATION_ENV,
   FOUNDRY_EXECUTION_MARKER,
@@ -858,6 +859,7 @@ export class FoundryRuntime {
         [FOUNDRY_MAILBOX_DIRECTORY_ENV]: this.mailboxDirectory,
         ...(this.applicationFilePath ? { [FOUNDRY_APPLICATION_ENV]: this.applicationFilePath } : {}),
         ...(options.config?.observability?.modelRequests === false ? { [FOUNDRY_MODEL_REQUESTS_ENV]: "off" } : {}),
+        ...(options.config?.factories ? { [FOUNDRY_FACTORIES_ENV]: JSON.stringify(options.config.factories) } : {}),
       },
     });
 
@@ -889,6 +891,7 @@ export class FoundryRuntime {
     const agents = await discoverAgents({
       agentsDir: options.agentsDir,
       strictFileRoutes: options.config?.strictFileRoutes,
+      factories: options.config?.factories,
     });
     const registry = await discoverFoundryRegistry({
       rootDir: options.rootDir,

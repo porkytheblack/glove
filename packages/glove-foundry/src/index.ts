@@ -349,6 +349,7 @@ export {
   type FoundryConfig,
   type FoundryExecutionConfig,
 } from "./config.js";
+export type { FoundryEnvironment, FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
 export { writeGeneratedTypes } from "./codegen.js";
 export {
   AccountId,

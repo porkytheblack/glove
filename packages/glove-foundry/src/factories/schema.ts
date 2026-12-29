@@ -147,6 +147,22 @@ const stage = z.strictObject({
   until: z.string().min(1).optional().describe("When this stage is over. The agent decides, and moves on with next_stage."),
 });
 
+/** A variable that Foundry passes down. What stands in place of a description is its default. */
+const variable = z.union([
+  z.null(),
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.strictObject({
+    description: z.string().min(1).optional(),
+    default: z.union([z.string(), z.number(), z.boolean()]).optional().describe("What it is when Foundry has none. A number or a boolean says that Foundry's has to be one too."),
+    optional: z.boolean().optional().describe("Whether the factory can do without it."),
+  }),
+]);
+const variableName = z.string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Use letters, digits and underscores, and don't start with a digit.")
+  .refine((one) => !/^(GLOVE_FOUNDRY|STATION)_/.test(one), "Names that begin with GLOVE_FOUNDRY_ or STATION_ are Foundry's own.");
+
 /** The fields of `defineAgent`, by their own names. */
 const fields = {
   ...staged,
@@ -201,6 +217,7 @@ export const agent = z.strictObject({ ...fields, stages: z.record(name, stage).o
 
 export const factory = z.strictObject({
   description: z.string().min(1).optional().describe("What the agents of this file are for."),
+  env: z.record(variableName, variable).optional().describe("The variables that the factory takes from Foundry, for `{{env.NAME}}` and its code."),
   models: z.record(z.string().min(1), model).optional().describe("Models by name, for `model` below."),
   defaults: agent.omit({ stages: true, durableSubagents: true }).partial().optional().describe("Fields for every agent that doesn't have its own."),
   agents: z.record(name, agent),

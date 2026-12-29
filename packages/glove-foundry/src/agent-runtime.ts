@@ -357,7 +357,8 @@ const HANDLER_ONLY_MODEL: ModelAdapter = {
   },
 };
 
-async function loadRuntimeApplication(): Promise<FoundryApplication> {
+/** @internal */
+export async function loadRuntimeApplication(): Promise<FoundryApplication> {
   const path = process.env[FOUNDRY_APPLICATION_ENV];
   if (!path) return EMPTY_FOUNDRY_APPLICATION;
   const imported = (await import(pathToFileURL(path).href)) as {

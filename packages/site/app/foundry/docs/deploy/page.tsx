@@ -338,7 +338,8 @@ export default defineConfig({
       </table>
       <p>
         <code>defineConfig</code> rejects unknown keys at compile time. <code>agentsDir</code>,{" "}
-        <code>applicationFile</code>, <code>strictFileRoutes</code> and <code>branding</code> are
+        <code>applicationFile</code>, <code>factories</code>, <code>strictFileRoutes</code> and{" "}
+        <code>branding</code> are
         covered in <Link href="/foundry/docs/project-structure">Project structure</Link> and{" "}
         <Link href="/foundry/docs/observability#branding">Inspector &amp; WebChat</Link>.
       </p>

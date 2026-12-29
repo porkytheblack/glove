@@ -6,7 +6,7 @@ import { SECTIONS, type Section } from "./format";
 export const metadata = {
   title: "Factory format",
   description:
-    "Every field of a factory.yaml: what it holds and what it means, with examples. Names, paths and from, places in texts, installations, playbooks, schedules, goals and stages.",
+    "Every field of a factory.yaml: what it holds and what it means, with examples. Names, paths and from, places in texts, environment variables, installations, playbooks, schedules, goals and stages.",
 };
 
 /** `code` and [links](to) in a text. Keeps the tables plain data. */
@@ -38,7 +38,7 @@ function SectionOf({ id, title, intro, fields, notes, example }: Section) {
         </table>
       )}
       {notes && <ul>{notes.map((text) => <li key={text}>{md(text)}</li>)}</ul>}
-      {example && <CodeBlock language="yaml" filename={/^(agents|models):/.test(example) ? "agents/support/factory.yaml" : "one agent of a factory.yaml"} code={example} />}
+      {example && <CodeBlock language="yaml" filename={/^(env|agents|models):/.test(example) ? "agents/support/factory.yaml" : "one agent of a factory.yaml"} code={example} />}
     </>
   );
 }
@@ -71,12 +71,19 @@ export default function FactoryFormatPage() {
 npx glove-foundry check ../support # another one`} />
       <p>
         It reads every factory, and lists each agent with its route, tools, installations,
-        schedules and playbooks. When something is wrong, it lists all of it with the lines, and
+        schedules and playbooks, and the names of the variables that each factory takes. When something is wrong, it lists all of it with the lines, and
         exits with 1:
       </p>
       <CodeBlock filename="output" language="text" code={`agents/support/factory.yaml can't be used:
   line 9, agents.desk.tools[0]: There is no tool "find-tickets" in this folder. There are "file-issue", "find-ticket".`} />
-      <p>In code, <code>loadFactory</code> does the same:</p>
+      <p>
+        A <a href="#environment">variable</a> without a default has to be set for a check too,
+        also where it runs in CI.
+      </p>
+      <p>
+        In code, <code>loadFactory</code> does the same. With <code>{"{ env }"}</code> it passes
+        the factory an environment of yours in place of <code>process.env</code>:
+      </p>
       <CodeBlock filename="scripts/list-agents.ts" language="typescript" code={`import { loadFactory, FactoryError } from "glove-foundry/factories";
 
 try {

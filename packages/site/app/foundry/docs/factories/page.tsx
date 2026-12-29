@@ -121,6 +121,42 @@ export const deskFor = (company: string) =>
         run.
       </p>
 
+      <h2 id="environment">Environment variables</h2>
+      <p>
+        Foundry is to a factory what the Docker daemon is to a Dockerfile: the file says what
+        there is to run, and whoever runs it passes down the environment. A factory lists the
+        variables that it takes in <code>env</code>, with a default or without one, and uses
+        them anywhere in the file.
+      </p>
+      <CodeBlock filename="agents/support/factory.yaml" language="yaml" code={`env:
+  HELPDESK_URL:                      # Foundry has to have it
+  MODEL: claude-sonnet-5-6           # what it is when Foundry has none
+
+agents:
+  desk:
+    description: A support agent
+    model: { provider: anthropic, model: "{{env.MODEL}}" }
+    systemPrompt: You are support. The helpdesk is at {{env.HELPDESK_URL}}.
+    tools: [find-ticket]             # reads process.env.HELPDESK_URL`} />
+      <p>
+        They come from the environment that Foundry runs in, with <code>.env</code> and{" "}
+        <code>.env.local</code>. When a factory should have a value of its own, pass it in{" "}
+        <code>foundry.config.ts</code>, by the folder of the factory:
+      </p>
+      <CodeBlock filename="foundry.config.ts" language="typescript" code={`import { defineConfig } from "glove-foundry/config";
+
+export default defineConfig({
+  factories: {
+    support: { env: { MODEL: process.env.SUPPORT_MODEL } },
+  },
+});`} />
+      <p>
+        Foundry doesn&apos;t start while a factory misses one that it needs, and{" "}
+        <code>glove foundry check</code> says which. What differs from one agent to the next is
+        no variable but data of the agent, such as <code>{"{{context.company}}"}</code>. The{" "}
+        <Link href="/foundry/docs/factories/spec#environment">factory format</Link> has the rest.
+      </p>
+
       <h2 id="stages">Stages, such as onboarding</h2>
       <p>
         Many agents have to get to know somebody before they can work for them. A factory can
