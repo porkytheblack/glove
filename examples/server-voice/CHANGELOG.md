@@ -1,5 +1,14 @@
 # glove-server-voice
 
+## 1.0.18
+
+### Patch Changes
+
+- Updated dependencies [[`c3bc244`](https://github.com/porkytheblack/glove/commit/c3bc2441d9a19327193577585470969640518290)]:
+  - glove-core@4.14.0
+  - glove-mesh@0.3.5
+  - glove-voice@3.7.4
+
 ## 1.0.17
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "glove-claude-agent",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run a Glove agent on the Claude Agent SDK: Claude Code runs the loop, Glove runs the tools and keeps the history",
   "type": "module",
   "license": "MIT",

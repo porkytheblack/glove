@@ -1,6 +1,6 @@
 {
   "name": "glove-mcp",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Model Context Protocol (MCP) integration for the Glove agent framework",
   "type": "module",
   "license": "MIT",

@@ -1,5 +1,15 @@
 # glove-fn-repl-example
 
+## 1.0.18
+
+### Patch Changes
+
+- Updated dependencies [[`c3bc244`](https://github.com/porkytheblack/glove/commit/c3bc2441d9a19327193577585470969640518290)]:
+  - glove-core@4.14.0
+  - glove-js@0.6.5
+  - glove-lisp@0.6.5
+  - glove-scratchpad@5.0.1
+
 ## 1.0.17
 
 ### Patch Changes
