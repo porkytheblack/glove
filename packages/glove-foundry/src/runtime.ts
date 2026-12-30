@@ -531,6 +531,9 @@ export class FoundryRuntime {
     { target: DeliveryTarget; deliveries: FoundryConversationDelivery[] }
   >();
   private readonly conversationQueues = new Map<string, Promise<unknown>>();
+  /** Ids of open delegations, by the conversation that handed the work out. */
+  private readonly openDelegations = new Map<string, Set<string>>();
+  private delegationsRead?: Promise<void>;
   /** Runs cancelled by steering: a replacement follows, so their delegation stays open. */
   private readonly steeredRuns = new Set<string>();
   /** One run at a time per conversation; the next starts once the one ahead has let go. */
@@ -3451,11 +3454,54 @@ export class FoundryRuntime {
     return found.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  /**
+   * Every delegation, read once from stored data: afterwards `noteDelegation`
+   * keeps the open ones known, so that starting a run doesn't read every
+   * conversation of every agent.
+   */
+  private async readDelegations(): Promise<ReadonlyArray<FoundryDelegation>> {
+    const all = await this.listDelegations();
+    // One that closes meanwhile may stay known. It is told apart when it is loaded.
+    for (const delegation of all) if (isOpenDelegation(delegation)) this.noteDelegation(delegation);
+    return all;
+  }
+
+  private noteDelegation(delegation: FoundryDelegation): void {
+    const { conversationId } = delegation.from;
+    const open = this.openDelegations.get(conversationId);
+    if (isOpenDelegation(delegation)) {
+      if (open) open.add(delegation.id);
+      else this.openDelegations.set(conversationId, new Set([delegation.id]));
+    } else if (open?.delete(delegation.id) && open.size === 0) {
+      this.openDelegations.delete(conversationId);
+    }
+  }
+
+  /** The open delegations of one conversation, or of all of them, as they are stored now. */
+  private async loadOpenDelegations(conversationId?: string): Promise<FoundryDelegation[]> {
+    this.delegationsRead ??= this.readDelegations().then(() => undefined, (cause: unknown) => {
+      this.delegationsRead = undefined;
+      throw cause;
+    });
+    await this.delegationsRead;
+    const known = conversationId === undefined ? [...this.openDelegations.keys()] : [conversationId];
+    const found: FoundryDelegation[] = [];
+    for (const from of known) {
+      for (const id of [...this.openDelegations.get(from) ?? []]) {
+        const delegation = await this.loadDelegation(id);
+        if (!delegation) this.openDelegations.get(from)?.delete(id); // Purged with its worker.
+        else if (isOpenDelegation(delegation)) found.push(delegation);
+      }
+    }
+    return found;
+  }
+
   private async openDelegationsFrom(
     agentId: string,
     conversationId: string,
   ): Promise<ReadonlyArray<FoundryDelegation>> {
-    return (await this.listDelegations({ agentId, conversationId })).filter(isOpenDelegation)
+    return (await this.loadOpenDelegations(conversationId))
+      .filter(({ from }) => from.agentId === agentId && from.conversationId === conversationId)
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   }
 
@@ -3660,7 +3706,7 @@ export class FoundryRuntime {
     const events = this.data.listEvents ? await Effect.runPromise(this.data.listEvents()) : [];
     if (events.some(({ status, delivery }) => status === "pending" && isPart(causeOfDelivery(delivery)))) return true;
     if ((await this.listApprovals({ status: "pending" })).some(({ cause }) => isPart(cause))) return true;
-    return (await this.listDelegations()).some((delegation) => isOpenDelegation(delegation) && isPart(delegation.cause));
+    return (await this.loadOpenDelegations()).some((delegation) => isPart(delegation.cause));
   }
 
   /** Start one run with everything held for a conversation, once nothing else holds it. */
@@ -3906,7 +3952,9 @@ export class FoundryRuntime {
 
   /** After a restart, hand over whatever was waiting when the runtime stopped. */
   private async redeliverDelegations(): Promise<void> {
-    for (const delegation of await this.listDelegations()) {
+    const all = this.readDelegations();
+    this.delegationsRead ??= all.then(() => undefined, () => { this.delegationsRead = undefined; });
+    for (const delegation of await all) {
       // Repair a crash between persisting the task conversation and enqueueing it.
       const worker = await Effect.runPromise(this.data.getAgent(delegation.workerAgentId));
       if (worker && delegation.status === "working" && !delegation.pendingReplies?.length && this.data.listPendingInbound) {
@@ -3977,6 +4025,7 @@ export class FoundryRuntime {
         context: Object.freeze({ ...conversation.context, delegation: next }),
         updatedAt: now,
       })));
+      this.noteDelegation(next);
       return next;
     });
   }
@@ -4148,6 +4197,7 @@ export class FoundryRuntime {
       title: title.length > 80 ? `${title.slice(0, 79)}…` : title,
       context: { delegation },
     });
+    this.noteDelegation(delegation);
     const workerRequest = carrying({
       agentId: workerId,
       conversationId: delegation.id,
