@@ -1667,6 +1667,7 @@ export function compileAgentDefinition(
       threadKey: z.string().optional(),
       occurrenceId: z.string().optional(),
       scheduledFor: z.string().optional(),
+      reconvene: z.boolean().optional(),
       sender: z.string().optional(),
       outside: z.boolean().optional(),
     }).optional(),

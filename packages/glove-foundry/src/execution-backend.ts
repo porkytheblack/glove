@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Run } from "station-signal";
 import type { FoundryObserver } from "./observability.js";
+import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse } from "./execution-protocol.js";
 
 /** The daemon went away (disconnected or exited) with requests still pending. */
@@ -54,7 +55,8 @@ export class FoundryExecutionBackend {
   private stderrTail = "";
   constructor(private readonly options: Omit<DaemonInit, "directory" | "loader"> & { env: Record<string, string>; observer: FoundryObserver }) {}
   get processId(): number | undefined { return this.child?.pid; }
-  async initialize() {
+  /** Starts the daemon, and answers what its queue still held of the process before. */
+  async initialize(): Promise<LeftRuns> {
     if (this.child || this.stopped) throw new Error("Execution backend cannot be initialized twice.");
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-daemon-"));
     const env = { ...process.env, ...this.options.env };
@@ -95,7 +97,7 @@ export class FoundryExecutionBackend {
     };
     child.once("error", failed); child.once("exit", failed); child.once("disconnect", failed);
     try {
-      await this.request({ method: "init", options: {
+      return await this.request<LeftRuns>({ method: "init", options: {
         rootDir: this.options.rootDir, directory: this.directory, loader: entry("execution-loader"),
         agents: this.options.agents, runner: this.options.runner,
       } }, 60000);
@@ -148,8 +150,12 @@ export class FoundryExecutionBackend {
   /** Make a parked run due, with the input it should start from. False when it is no longer pending. */
   releaseRun(id: string, input: unknown): Promise<boolean> { return this.request({ method: "release", id, input }); }
   getRun(id: string): Promise<Run | null> { return this.request({ method: "get", id }); }
-  listAllRuns(options: { signalName?: string } = {}): Promise<Run[]> { return this.request({ method: "list", ...options }); }
+  listAllRuns(options: { signalName?: string; live?: boolean } = {}): Promise<Run[]> { return this.request({ method: "list", ...options }); }
+  /** Asked before anything is started: it goes through all runs that are kept, so it may take longer than others. */
+  owedRuns(open: OpenWork): Promise<OwedRuns> { return this.request({ method: "owed", open }, 300_000); }
   cancel(id: string): Promise<boolean> { return this.request({ method: "cancel", id }); }
+  dropRun(id: string, reason: string): Promise<void> { return this.request({ method: "drop", id, reason }); }
+  forgetRuns(signalName: string | undefined, agentId: string): Promise<void> { return this.request({ method: "forget", signalName, agentId }); }
   ping(): Promise<boolean> { return this.request({ method: "ping" }); }
   getAdapter() { return { ping: () => this.ping() }; }
   async waitForRun(id: string, options: { pollMs?: number; timeoutMs?: number } = {}): Promise<Run | null> {

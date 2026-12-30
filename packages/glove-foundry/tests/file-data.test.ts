@@ -1,11 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Effect } from "effect";
 import { FileFoundryDataAdapter } from "../src/file-data.js";
 import { createAgentInstance, createConversation, MemoryFoundryDataAdapter } from "../src/primitives.js";
+
+test("a write outwaits the lock of a process that crashed in the middle of one", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "foundry-lock-left-"));
+  try {
+    const file = join(directory, "state.json");
+    await writeFile(`${file}.lock`, JSON.stringify({ pid: 0, acquiredAt: new Date().toISOString() }));
+    const agent = createAgentInstance("support", { id: "ann" });
+    await Effect.runPromise(new FileFoundryDataAdapter({ file, staleLockMs: 10_500 }).putAgent(agent));
+    assert.equal((await Effect.runPromise(new FileFoundryDataAdapter({ file }).getAgent("ann")))?.id, "ann");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 test("atomic workspace updates admit one competing writer and reject stale state", async () => {
   const directory = await mkdtemp(join(tmpdir(), "foundry-workspace-cas-"));

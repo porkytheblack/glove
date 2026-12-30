@@ -13,7 +13,7 @@ tabs:
   - {id: paint, label: Paint, buttons: [{id: white, label: White}]}
 `;
 
-test("purging a worker takes its terminals, its caches and what it may use along", { timeout: 90_000 }, (t) => withVault(t, async ({ start, site }) => {
+test("purging a worker takes its terminals, its caches, its runs and what it may use along", { timeout: 90_000 }, (t) => withVault(t, async ({ start, site }) => {
   const runtime = await start();
   const access = runtime.vault(OWNER);
   await runtime.createAgent("manager", { id: "boss", workspaceId: "acme", context: { vault: true } });
@@ -43,12 +43,13 @@ test("purging a worker takes its terminals, its caches and what it may use along
     (await runtime.caches.list(agent)).length,
     (await access.saves()).filter((save) => save.agent === agent).length,
     (await access.grants()).filter((grant) => grant.agent === agent).length,
+    Math.min(1, (await runtime.listRuns()).filter((run) => run.agentId === agent).length),
   ];
   const { token } = (await runtime.terminals.list({ agentId: branch }))[0]!;
   await runtime.archiveSubagent("boss", "branch");
-  assert.deepEqual([await has(branch), await has("ann")], [[1, 1, 1, 1], [1, 1, 1, 1]], "a worker that is put away may come back");
+  assert.deepEqual([await has(branch), await has("ann")], [[1, 1, 1, 1, 1], [1, 1, 1, 1, 1]], "a worker that is put away may come back");
   await runtime.purgeSubagent("boss", "branch");
-  assert.deepEqual([await has(branch), await has("ann")], [[0, 0, 0, 0], [1, 1, 1, 1]]);
+  assert.deepEqual([await has(branch), await has("ann")], [[0, 0, 0, 0, 0], [1, 1, 1, 1, 1]]);
   assert.equal(await runtime.terminals.find(token), undefined, "its links lead nowhere");
   assert.deepEqual((await access.items()).map(({ id }) => id), [item], "what the person saved is theirs");
 }));

@@ -15,7 +15,7 @@ import { defineApplication } from "../src/application.js";
 import type { FoundryCoreCommand } from "../src/core-tools.js";
 import type { FoundryEventRecord } from "../src/event-delivery.js";
 import { MemoryFoundryDataAdapter } from "../src/primitives.js";
-import { FoundryRuntime } from "../src/runtime.js";
+import { FoundryRuntime, type FoundryRun } from "../src/runtime.js";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
@@ -136,7 +136,7 @@ test("a run that finishes while the runtime stops is not started again", { timeo
   }
 });
 
-test("a stop in the middle of a background run is quiet", { timeout: 60_000 }, async () => {
+test("a stop in the middle of a background run is quiet, and its result is in the shared inbox", { timeout: 60_000 }, async () => {
   const runtime = await start(new MemoryFoundryDataAdapter());
   const agent = await runtime.createAgent("threader");
   const conversation = await runtime.createConversation(agent.id);
@@ -145,8 +145,13 @@ test("a stop in the middle of a background run is quiet", { timeout: 60_000 }, a
     workspaceId: agent.workspaceId, message: "linger", reconvene: true,
   });
   await eventually(async () => seen(runtime, "run.started"), "the background run to start");
-  // Waiting for its result ends with the daemon: an unhandled rejection would fail this test.
+  assert.deepEqual(await runtime.listSharedInbox(agent.workspaceId), [], "nothing is said of a task before it ends");
   await runtime.stop();
   await later(300);
   assert.equal(seen(runtime, "core.command.failed"), undefined);
+  const [item, ...others] = await runtime.listSharedInbox(agent.workspaceId);
+  assert.equal(others.length, 0);
+  assert.deepEqual([item?.topic, item?.status, item?.conversationId], ["background.reconvene", "resolved", conversation.id]);
+  const { commandId, run } = item!.payload as { commandId: string; run: FoundryRun };
+  assert.deepEqual([commandId, run.status, (run.output as { value: unknown }).value], ["background_stop", "completed", "lingered"]);
 });
