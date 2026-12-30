@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { GloveFoldArgs, ModelAdapter } from "glove-core";
 import type { DefineSkillArgs } from "glove-core/extensions";
 import { cacheTransmission } from "../cache-transmission.js";
+import { runScope } from "../run-scope.js";
 import { configureMemory, restrictApp, type AgentInstallation, type FoundryAgentApplication, type FoundryInstallable, type FoundryMemoryProfile, type FoundrySharedTool, install } from "../capabilities.js";
 import { composeAgent, type FoundryAgentComponent } from "../composition.js";
 import { defineAgent, defineSubagent, isFoundryAgentDefinition, resolveResolvable, type AgentAssemblyContext, type DefineAgentOptions, type FoundryAgentDefinition } from "../definition.js";
@@ -391,7 +392,7 @@ function scheduleOf({ cron, timezone, every, after, at, misfire, ...rest }: Sche
 /** Goals of agents whose factory names no other place for them. */
 async function goalsInAFile(): Promise<FoundryGoalsOptions["adapter"]> {
   const [{ createSqliteMemoryAdapters }, { MemorySchema }] = await Promise.all([import("glove-memory/sqlite"), import("glove-memory/core")]);
-  return createSqliteMemoryAdapters({ file: resolve(".foundry/data/goals.sqlite"), namespace: "factories", schema: new MemorySchema() }).goals;
+  return createSqliteMemoryAdapters({ file: resolve(runScope()?.directory ?? ".", ".foundry/data/goals.sqlite"), namespace: "factories", schema: new MemorySchema() }).goals;
 }
 
 // ─── What an agent has in the stage it is in ─────────────────────────────────

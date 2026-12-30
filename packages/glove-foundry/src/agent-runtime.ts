@@ -153,6 +153,7 @@ import {
   withFoundryPermissions,
   type FoundryApproval,
 } from "./approval.js";
+import { onRunStop, runEnv, runScope } from "./run-scope.js";
 import { runWaitDeadline, waitWithin } from "./run-deadline.js";
 import {
   FOUNDRY_CONVERSATION_LEASE_EVENT,
@@ -277,6 +278,11 @@ function writeAgentEvent(type: string, data: unknown): Promise<void> {
     data: serializable(data),
     timestamp: new Date().toISOString(),
   })}\n`;
+  const scope = runScope();
+  if (scope) {
+    scope.write("stdout", line);
+    return Promise.resolve();
+  }
   return new Promise<void>((resolveWrite, rejectWrite) => {
     process.stdout.write(line, (error) => {
       if (error) rejectWrite(error);
@@ -289,7 +295,7 @@ function executionSubscriber(): SubscriberAdapter {
   // Each model request is recorded compactly; see request-trace.ts.
   const trace = requestTracer();
   return {
-    modelRequests: process.env[FOUNDRY_MODEL_REQUESTS_ENV] !== "off",
+    modelRequests: runEnv()[FOUNDRY_MODEL_REQUESTS_ENV] !== "off",
     async record<T extends SubscriberEvent["type"]>(
       eventType: T,
       data: SubscriberEventDataMap[T],
@@ -360,7 +366,9 @@ const HANDLER_ONLY_MODEL: ModelAdapter = {
 
 /** @internal */
 export async function loadRuntimeApplication(): Promise<FoundryApplication> {
-  const path = process.env[FOUNDRY_APPLICATION_ENV];
+  const own = runScope()?.application;
+  if (isFoundryApplication(own)) return own;
+  const path = runEnv()[FOUNDRY_APPLICATION_ENV];
   if (!path) return EMPTY_FOUNDRY_APPLICATION;
   const imported = (await asHost(() => import(pathToFileURL(path).href))) as {
     default?: unknown;
@@ -459,23 +467,22 @@ async function executeDefinition(
     envelope = { ...envelope, request };
   }
   let input = request;
-  const runId = process.env.STATION_SIGNAL_RUN_ID ?? "unknown";
+  const runId = runEnv().STATION_SIGNAL_RUN_ID ?? "unknown";
   // Waits for a person or another agent end before the run's time limit, so
   // the run suspends and resumes on the answer instead of being killed.
-  const waitDeadline = runWaitDeadline();
+  const waitDeadline = runWaitDeadline(runEnv(), runScope()?.startedAt);
   const subscriber = executionSubscriber();
   const abortController = new AbortController();
-  const onTerminate = (): void => abortController.abort();
-  process.once("SIGTERM", onTerminate);
+  const stopListening = onRunStop(() => abortController.abort());
   // One run at a time per conversation: a run the runtime did not admit (a
   // schedule firing) waits here, before it reads any history, for its turn.
-  const leaseDirectory = process.env[FOUNDRY_MAILBOX_DIRECTORY_ENV];
+  const leaseDirectory = runEnv()[FOUNDRY_MAILBOX_DIRECTORY_ENV];
   if (!envelope.conversationLease && leaseDirectory) {
     try {
       await writeAgentEvent(FOUNDRY_CONVERSATION_LEASE_EVENT, { conversationId: request.conversationId });
       await waitForConversationLease(leaseDirectory, runId, abortController.signal);
     } catch (cause) {
-      process.removeListener("SIGTERM", onTerminate);
+      stopListening();
       throw cause;
     }
   }
@@ -655,7 +662,7 @@ async function executeDefinition(
           "displayManager",
           definition.displayManager,
           new FoundryApprovalDisplayManager({
-            directory: process.env[FOUNDRY_APPROVAL_DIRECTORY_ENV],
+            directory: runEnv()[FOUNDRY_APPROVAL_DIRECTORY_ENV],
             runId,
             definitionId: id,
             agentId: request.agentId,
@@ -663,7 +670,7 @@ async function executeDefinition(
             workspaceId: request.workspaceId,
             signal: abortController.signal,
             emit: controls.emit,
-            policy: readApprovalPolicy(process.env[FOUNDRY_APPROVAL_POLICY_ENV]),
+            policy: readApprovalPolicy(runEnv()[FOUNDRY_APPROVAL_POLICY_ENV]),
             ...(waitDeadline !== undefined ? { deadline: waitDeadline } : {}),
           }),
         ),
@@ -701,7 +708,7 @@ async function executeDefinition(
       },
     } : undefined);
     // Who created each record lives in the controller, for every run.
-    const commandDirectory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+    const commandDirectory = runEnv()[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
     const recordOwners = commandDirectory
       ? commandRecordOwners(async (operation) => {
           const command = { type: "records", id: foundryId("command"), agentId: request.agentId, workspaceId: request.workspaceId, ...operation } as FoundryRecordsCommand;
@@ -803,7 +810,7 @@ async function executeDefinition(
       applications: registry.capabilities.applications,
     })) foldBuiltin(tool);
     const sendReport = async (report: Omit<FoundryReport, "from">): Promise<string | undefined> => {
-      const directory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+      const directory = runEnv()[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
       // Without a control process, post it through this process's data.
       if (!directory) return (await postReport(data, envelope.agent, report, () => foundryId("inbox"))).id;
       const command: FoundryReportCommand = { type: "report", id: foundryId("command"), agentId: request.agentId, workspaceId: request.workspaceId, report };
@@ -845,7 +852,7 @@ async function executeDefinition(
     assembly.mark("definition", "Definition tools, skills and subagents");
 
     // Delegation: hand work to sibling agents, and hear back.
-    const mailboxDirectory = process.env[FOUNDRY_MAILBOX_DIRECTORY_ENV];
+    const mailboxDirectory = runEnv()[FOUNDRY_MAILBOX_DIRECTORY_ENV];
     const emitDelegationCommand = (command: FoundryDelegationCommand): void => {
       controls.commands.push(command);
       controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: command });
@@ -1043,7 +1050,7 @@ async function executeDefinition(
     }
     // The mesh Foundry hosts: message peers (existing instances in the
     // workspace) by id, and hear back through this run's mailbox.
-    const coreCommandDirectory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+    const coreCommandDirectory = runEnv()[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
     const emitMeshCommand = (command: FoundryMeshCommand): void => {
       controls.commands.push(command);
       controls.emit({ type: FOUNDRY_CORE_COMMAND_EVENT, data: command });
@@ -1633,7 +1640,7 @@ async function executeDefinition(
       try { await cleanup(); } catch (cause) { failures.push(cause); }
     }
     try { if (disposeSurfaces) await disposeSurfaces(); } catch (cause) { failures.push(cause); }
-    process.removeListener("SIGTERM", onTerminate);
+    stopListening();
     if (failures.length > 0) throw new AggregateError(failures, "Foundry agent cleanup failed.");
   }
 }
@@ -1642,6 +1649,8 @@ async function executeDefinition(
 export function compileAgentDefinition(
   definition: FoundryAgentDefinition,
   route: string,
+  /** Runs it in the environment that is its own, in a process that it shares. */
+  within: <T>(act: () => T) => T = (act) => act(),
 ): AnySignal {
   const contentPartSchema = z.object({
     type: z.enum(["text", "image", "video", "document"]),
@@ -1798,7 +1807,7 @@ export function compileAgentDefinition(
   if (definition.runTimeoutMs !== undefined) builder = builder.timeout(definition.runTimeoutMs);
   if (definition.maxConcurrentRuns !== undefined) builder = builder.concurrency(definition.maxConcurrentRuns);
   const built = builder.run((value) =>
-    runDefinition(definition, route, value),
+    within(() => runDefinition(definition, route, value)),
   );
   return built;
 }
@@ -1806,6 +1815,7 @@ export function compileAgentDefinition(
 export function compileAgentModule(
   route: string,
   module: FoundryAgentConventionModule,
+  within?: <T>(act: () => T) => T,
 ): AnySignal {
-  return compileAgentDefinition(defineAgentFromModule(route, module), route);
+  return compileAgentDefinition(defineAgentFromModule(route, module), route, within);
 }

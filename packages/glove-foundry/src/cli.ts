@@ -416,48 +416,14 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
   await follow();
 }
 
-async function superviseStart(parsed: ParsedArgs): Promise<void> {
-  const rootDir = resolve(
+async function start(parsed: ParsedArgs): Promise<void> {
+  const root = resolve(
     typeof parsed.flags.root === "string" ? parsed.flags.root : process.cwd(),
   );
-  const child = spawn(
-    process.execPath,
-    [
-      "--import",
-      import.meta.resolve("tsx"),
-      fileURLToPath(import.meta.url),
-      "__start-worker",
-      "--root",
-      rootDir,
-      ...(typeof parsed.flags.port === "string"
-        ? ["--port", parsed.flags.port]
-        : []),
-      ...(typeof parsed.flags.host === "string"
-        ? ["--host", parsed.flags.host]
-        : []),
-    ],
-    {
-      cwd: rootDir,
-      env: process.env,
-      stdio: "inherit",
-    },
-  );
-  const forwardSignal = (signal: NodeJS.Signals): void => {
-    if (!child.killed) child.kill(signal);
-  };
-  const interrupt = (): void => forwardSignal("SIGINT");
-  const terminate = (): void => forwardSignal("SIGTERM");
-  process.once("SIGINT", interrupt);
-  process.once("SIGTERM", terminate);
-  const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
-    child.once("error", rejectExit);
-    child.once("exit", resolveExit);
-  });
-  process.removeListener("SIGINT", interrupt);
-  process.removeListener("SIGTERM", terminate);
-  if (exitCode !== 0 && exitCode !== null) {
-    throw new Error(`Foundry worker exited with code ${exitCode}.`);
-  }
+  // The project's code can be TypeScript, and finds its files from its own folder.
+  process.chdir(root);
+  await import(import.meta.resolve("tsx"));
+  await runWorker({ ...parsed, flags: { ...parsed.flags, root } });
 }
 
 /** A mistake in how the command was typed, reported without a stack trace. */
@@ -571,10 +537,7 @@ async function create(directory: string | undefined, parsed: ParsedArgs): Promis
 
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv.slice(2));
-  if (
-    parsed.command === "__dev-worker" ||
-    parsed.command === "__start-worker"
-  ) {
+  if (parsed.command === "__dev-worker") {
     await runWorker(parsed);
     return;
   }
@@ -597,7 +560,7 @@ async function main(): Promise<void> {
     return;
   }
   if (parsed.command === "start") {
-    await superviseStart(parsed);
+    await start(parsed);
     return;
   }
   if (parsed.command === "check") {

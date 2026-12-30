@@ -14,6 +14,7 @@ import { placesOf, Registries, type FoundryRegistriesConfig } from "../../src/fa
 import { bindFileIdentity } from "../../src/identity.js";
 import { install } from "../../src/index.js";
 import { FoundryRuntime } from "../../src/runtime.js";
+import { waysToRun } from "../support/ways-to-run.js";
 import { discoverProject } from "../../src/discovery.js";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures/factory-host");
@@ -28,15 +29,22 @@ const listings = (rootDir: string, config: FoundryRegistriesConfig) => new Regis
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), "glove-factory-host-"));
-  Object.assign(process.env, { SEARCH_KEY: "of-the-host", FACTORY_HOST_TEST_DIRECTORY: directory });
+  process.env.SEARCH_KEY = "of-the-host";
   await mkdir(join(composed, "node_modules/@acme"), { recursive: true });
   await symlink(join(composed, "acme"), join(composed, "node_modules/@acme/registry"), "junction");
 });
 after(async () => {
-  delete process.env.SEARCH_KEY;
+  for (const name of ["SEARCH_KEY", "FACTORY_HOST_TEST_DIRECTORY"]) delete process.env[name];
   await rm(directory, { recursive: true, force: true });
   await rm(join(composed, "node_modules"), { recursive: true, force: true });
 });
+
+let reads = 0;
+/** The application, with a store of its own. */
+async function applicationIn(folder: string) {
+  process.env.FACTORY_HOST_TEST_DIRECTORY = folder;
+  return (await import(`../fixtures/factory-host/foundry.application.js?read=${++reads}`) as typeof import("../fixtures/factory-host/foundry.application.js")).default;
+}
 
 const problemsOf = async (file: string, options: Parameters<typeof loadFactory>[1]): Promise<string[]> => {
   const error = await loadFactory(join(agentsDir, file), { agentsDir, ...options }).then((factory) => factory.agents()).then(() => undefined, (cause: unknown) => cause);
@@ -60,7 +68,7 @@ test("a registry says what it offers", async () => {
 });
 
 test("a registry that isn't there says why, and only what points to it can't be used", async () => {
-  const problems = (await listings(composed, { gone: "./gone", none: "@acme/none", registry: "registry", away: { from: "./tools" } })).map(({ name, problem }) => `${name}: ${problem ?? ""}`);
+  const problems = (await listings(composed, { gone: "./gone", none: "@acme/none", registry: "registry", away: { from: "./actions" } })).map(({ name, problem }) => `${name}: ${problem ?? ""}`);
   assert.deepEqual(problems, [
     "host: ",
     'gone: The registry "gone" (./gone) can\'t be used. There is no folder ./gone.',
@@ -162,13 +170,14 @@ test("check says what a factory takes from registries, and what else there is", 
   assert.match(all.lines.join("\n"), /agents\/broken\/factory\.yaml can't be used/);
 });
 
-test("one that can't be used stops nobody else, and the host's code works with what the host has", async (t) => {
+for (const [where, execution] of Object.entries(waysToRun)) test(`one that can't be used stops nobody else, and the host's code works with what the host has, in ${where}`, async (t) => {
+  const application = await applicationIn(join(directory, "used", where));
   const runtime = await FoundryRuntime.discover({
     rootDir: directory,
     agentsDir,
-    application: (await import("../fixtures/factory-host/foundry.application.js")).default,
+    application,
     applicationFilePath: join(project, "foundry.application.ts"),
-    config: { registries, execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+    config: { registries, execution },
   });
   t.after(() => runtime.stop());
   await runtime.start();
@@ -203,15 +212,14 @@ test("one that can't be used stops nobody else, and the host's code works with w
   assert.match(JSON.stringify((await isPaged())?.input), /Heard with kind and none, written with kind and none/);
 });
 
-test("the code of a package works with what the package was given, next to the project's and the factory's", async (t) => {
-  const own = join(directory, "composed");
-  process.env.FACTORY_HOST_TEST_DIRECTORY = own;
+for (const [where, execution] of Object.entries(waysToRun)) test(`the code of a package works with what the package was given, next to the project's and the factory's, in ${where}`, async (t) => {
+  const application = await applicationIn(join(directory, "composed", where));
   const runtime = await FoundryRuntime.discover({
     rootDir: composed,
     agentsDir: join(composed, "agents"),
-    application: (await import("../fixtures/factory-host/foundry.application.js?composed" as string) as typeof import("../fixtures/factory-host/foundry.application.js")).default,
+    application,
     applicationFilePath: join(composed, "foundry.application.ts"),
-    config: { registries: both, execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+    config: { registries: both, execution },
   });
   t.after(() => runtime.stop());
   await runtime.start();

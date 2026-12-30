@@ -22,6 +22,7 @@ import {
   matchesOccurrenceFilter,
   prunableOccurrences,
 } from "./schedule-occurrences.js";
+import { matchesEventFilter } from "./event-delivery.js";
 import { assertEventReceipt, matchesReceiptFilter } from "./event-receipts.js";
 import type { FoundryScheduleTiming } from "./schedule.js";
 
@@ -195,7 +196,11 @@ export interface FoundryDataAdapter {
   /** Atomic insert-if-absent, scoped by eventRecordId. Required for durable event delivery. */
   claimEvent?(record: import("./event-delivery.js").FoundryEventRecord): Effect.Effect<boolean, unknown, never>;
   putEvent?(record: import("./event-delivery.js").FoundryEventRecord): Effect.Effect<void, unknown, never>;
-  listEvents?(): Effect.Effect<ReadonlyArray<import("./event-delivery.js").FoundryEventRecord>, unknown, never>;
+  /**
+   * The records that match. The journal keeps every record it had, so a filter
+   * saves reading all of them; one that is ignored is only slower.
+   */
+  listEvents?(filter?: import("./event-delivery.js").FoundryEventFilter): Effect.Effect<ReadonlyArray<import("./event-delivery.js").FoundryEventRecord>, unknown, never>;
   readonly identifier: string;
   /** Purge an archived worker's owned records, retaining an identity tombstone. Shared workspace data is untouched. */
   purgeAgentData?(agentId: string): Effect.Effect<void, unknown, never>;
@@ -638,7 +643,10 @@ export class MemoryFoundryDataAdapter implements FoundryDataAdapter {
   putEvent(record: import("./event-delivery.js").FoundryEventRecord) { return Effect.sync(() => {
     if (this.agents.get(record.target.agentId)?.durableSubagent?.status !== "purged") this.events.set(record.id, structuredClone(record));
   }); }
-  listEvents() { return Effect.sync(() => [...this.events.values()].map((record) => structuredClone(record))); }
+  listEvents(filter?: import("./event-delivery.js").FoundryEventFilter) { return Effect.sync(() => {
+    const records = filter?.ids ? [...new Set(filter.ids)].flatMap((id) => this.events.get(id) ?? []) : [...this.events.values()];
+    return records.filter((record) => matchesEventFilter(record, filter)).map((record) => structuredClone(record));
+  }); }
 
   claimEventReceipt(receipt: import("./event-receipts.js").FoundryEventReceipt) { return Effect.sync(() => {
     assertEventReceipt(receipt);

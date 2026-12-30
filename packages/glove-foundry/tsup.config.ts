@@ -14,6 +14,7 @@ export default defineConfig({
     "src/execution-agent.ts",
     "src/execution-loader.ts",
     "src/execution-daemon.ts",
+    "src/run-thread.ts",
     "src/default-application.ts",
     "src/factories/index.ts",
   ],

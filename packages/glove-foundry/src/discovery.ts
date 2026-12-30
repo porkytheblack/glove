@@ -473,7 +473,7 @@ export function workerOf(entry: DiscoveredAgent, name: string): DiscoveredAgent 
   if (!selection) throw new Error(`Durable subagent definition "${route}" was not found.`);
   // Code of its owner can come with it, and its own factory may be another one.
   const own = environmentOf(selection.agent);
-  const env = entry.env || own ? { ...entry.env, ...own } : undefined;
+  const env = own && own !== entry.env ? { ...entry.env, ...own } : entry.env;
   return { ...entry, route, definition: composeDurableAgent(entry.definition, name, selection), executionName: internalAgentName(route), ...(env ? { env } : {}) };
 }
 

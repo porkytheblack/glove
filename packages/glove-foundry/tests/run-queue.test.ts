@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SqliteAdapter } from "station-adapter-sqlite";
 import { MemoryAdapter, isSerializableAdapter, type Run, type SignalQueueAdapter } from "station-signal";
+import { LiveQueue } from "../src/live-queue.js";
 import { CUT_OFF, PARKED_UNTIL, forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, takeOver } from "../src/run-queue.js";
 
 const LEASE_MS = 15_000;
@@ -17,9 +18,9 @@ const run = (id: string, about: Partial<Run> = {}): Run => ({
 const working = (id: string, about: Partial<Run> = {}): Run =>
   run(id, { status: "running", attempts: 1, startedAt: at(0), leaseToken: "token", leaseExpiresAt: at(LEASE_MS), ...about });
 
-/** The same for the queue in memory and for one on disk. */
+/** The same for a queue of Station's in memory, Foundry's own, and one on disk. */
 function onEach(name: string, work: (queue: SignalQueueAdapter) => Promise<void>): void {
-  const stores = { memory: () => new MemoryAdapter(), sqlite: (directory: string) => new SqliteAdapter({ dbPath: join(directory, "runs.sqlite") }) };
+  const stores = { memory: () => new MemoryAdapter(), own: () => new LiveQueue(), sqlite: (directory: string) => new SqliteAdapter({ dbPath: join(directory, "runs.sqlite") }) };
   for (const [kind, open] of Object.entries(stores)) {
     test(`${name} (${kind})`, async () => {
       const directory = await mkdtemp(join(tmpdir(), "glove-foundry-queue-"));

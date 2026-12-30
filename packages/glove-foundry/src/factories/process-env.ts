@@ -25,7 +25,8 @@ let hosts: Environment | undefined;
 const shown = new AsyncLocalStorage<Environment | undefined>();
 const now = (): Environment => shown.getStore() ?? own!;
 
-function separate(): Environment {
+/** Show whichever is meant in `process.env` from now on. */
+export function separate(): Environment {
   if (own) return own;
   own = process.env;
   process.env = new Proxy({}, {
@@ -60,6 +61,13 @@ export const environmentOfHost = (): Readonly<Environment> => hosts ?? own ?? pr
 /** Do something as the code of a factory with these variables. */
 export function asFactory<T>(given: GivenVariables, act: () => T): T {
   const environment = environmentWith(given);
+  return shown.run(environment, act);
+}
+
+/** Do something as the host with these variables as well: for its agent that has a worker of a factory's. */
+export function asHostWith<T>(given: GivenVariables, act: () => T): T {
+  const environment = environments.get(given) ?? { ...hosts ?? separate(), ...given };
+  environments.set(given, environment);
   return shown.run(environment, act);
 }
 
@@ -192,9 +200,9 @@ export function hostedFields<T extends object>(value: T, lender = HOST): T {
   return { ...value, ...Object.fromEntries(fields) as object };
 }
 
-/** What the host's application has for a factory's run: its stores, and its functions. */
+/** What the host's application has for a factory's run: its stores, and its functions. The host's own runs have it as it is. */
 export function hostedApplication<T extends object>(application: T): T {
-  if (!own) return application;
+  if (!own || now() === (hosts ?? own)) return application;
   const lend = (value: unknown): unknown => typeof value === "function" ? hostedFunction(value as () => unknown) : value !== null && typeof value === "object" && !Array.isArray(value) ? hosted(value) : value;
   const { terminals, ...others } = hostedFields(application) as { terminals?: object };
   const opened = (["conversationStore", "toolCallIds"] as const).flatMap((name) => {

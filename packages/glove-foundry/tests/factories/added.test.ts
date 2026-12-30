@@ -11,11 +11,13 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { createFoundryClient } from "../../src/client.js";
 import { FactoryError, type FactoryProblem } from "../../src/factories/index.js";
+import type { FoundryExecutionConfig } from "../../src/config.js";
 import type { FoundryCoreCommand } from "../../src/core-tools.js";
 import type { FoundryRun } from "../../src/index.js";
 import { FoundryRuntime } from "../../src/runtime.js";
 import { FoundryServer } from "../../src/server.js";
 import { mirrorServer } from "../fixtures/factory-host/mirror-server.js";
+import { waysToRun } from "../support/ways-to-run.js";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures/factory-host");
 let directory: string;
@@ -56,7 +58,7 @@ ${extra}`;
 const files = (...args: Parameters<typeof watcher>) => ({ "factory.yaml": watcher(...args), "manners.md": "Be {{env.TONE}}." });
 
 /** Foundry with nothing in the project, and a folder for factories. */
-async function start(folder: string, { code = false, queue = false, host = join(project, "host") } = {}) {
+async function start(folder: string, { code = false, queue = false, host = join(project, "host"), execution = waysToRun["a process for each run"]! }: { code?: boolean; queue?: boolean; host?: string; execution?: FoundryExecutionConfig } = {}) {
   const root = join(directory, folder);
   Object.assign(process.env, { FACTORY_HOST_TEST_DIRECTORY: root, FACTORY_HOST_TEST_ADDED: join(root, "added"), FACTORY_HOST_TEST_CODE: code ? "1" : "", FACTORY_HOST_TEST_QUEUE: queue ? join(root, "runs.sqlite") : "" });
   // Each start reads it again, as a new process does.
@@ -66,7 +68,7 @@ async function start(folder: string, { code = false, queue = false, host = join(
     agentsDir: join(root, "agents"),
     application,
     applicationFilePath: join(project, "foundry.application.ts"),
-    config: { registries: { host }, execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+    config: { registries: { host }, execution },
   });
   const server = new FoundryServer(runtime, { port: 0 });
   await runtime.start();
@@ -241,17 +243,43 @@ test("who may add one, and what it may bring", async (t) => {
   assert.equal((await fetch(`${url}/api/factories/a`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" })).status, 400);
 });
 
-test("one that brings code runs it with what it was given", async (t) => {
-  const started = await start("code", { code: true });
+const ways = { ...waysToRun, "a process for each run of its agents, next to threads": { ...waysToRun["threads that runs share"], ownProcess: ["watcher/one"] } };
+for (const [where, execution] of Object.entries(ways)) test(`one that brings code runs it with what it was given, and a run keeps the version it began with, in ${where}`, async (t) => {
+  const started = await start(`code-${execution.mode}-${execution.threads}-${execution.ownProcess?.length ?? 0}`, { code: true, execution });
   t.after(started.stop);
-  assert.equal((await started.client.factories()).adds, "code");
-  const tool = await readFile(join(project, "agents/reviewer/tools/peek.tool.ts"), "utf8");
-  await started.client.addFactory({ name: "watcher", env: { REPO: "acme/api", TONE: "dry" }, files: { ...files({ tools: "[host:search-web, peek]", every: "1h" }), "tools/peek.tool.ts": tool.replace('import { z } from "zod";', `import { createRequire } from "node:module";\nconst { z } = createRequire(${JSON.stringify(fileURLToPath(import.meta.url))})("zod");`) } });
-  const agent = await started.client.agent("watcher/one").create({ id: "w1" });
+  const { client, runtime } = started;
+  assert.equal((await client.factories()).adds, "code");
+  const zod = `import { createRequire } from "node:module";\nconst { z } = createRequire(${JSON.stringify(fileURLToPath(import.meta.url))})("zod");`;
+  const peek = (await readFile(join(project, "agents/reviewer/tools/peek.tool.ts"), "utf8")).replace('import { z } from "zod";', zod);
+  const go = join(directory, `go-${Date.now()}`);
+  // It takes its time, and says at the end what it found when it was loaded and what it finds now.
+  const wait = (version: string) => `${zod}
+import { existsSync } from "node:fs";
+const whenLoaded = process.env.TONE;
+export default { name: "wait", description: "Wait", inputSchema: z.object({}), async do() {
+  console.log("waiting");
+  while (!existsSync(${JSON.stringify(go)})) await new Promise((next) => setTimeout(next, 20));
+  return { status: "success", data: ["${version}", whenLoaded, process.env.TONE, process.env.SEARCH_KEY ?? "none"].join(" ") };
+} };`;
+  const add = (version: string, TONE: string) => client.addFactory({
+    name: "watcher", env: { REPO: "acme/api", TONE },
+    files: { ...files({ tools: "[host:search-web, peek, wait]", every: "1h" }), "tools/peek.tool.ts": peek, "tools/wait.tool.ts": wait(version) },
+  });
+  await add("first", "dry");
+  const agent = await client.agent("watcher/one").create({ id: "w1" });
   const { last } = await say(started, agent.id, "call peek {}");
   assert.match(last, /"whenLoaded":"none"/);
   assert.match(last, /"TONE":"dry"/);
   assert.doesNotMatch(last, /of-the-host/);
+
+  const early = await runtime.send(agent.id, (await runtime.createConversation(agent.id)).id, "call wait {}");
+  await until("the first version to be at work", async () => runtime.observability.list().some(({ runId, data }) => runId === early.id && JSON.stringify(data).includes("waiting")) || undefined);
+  await add("second", "warm");
+  await writeFile(go, "");
+  assert.match(answerOf(await runtime.waitForRun(early.id, { timeoutMs: 30_000 })).last, /first dry dry none/);
+  assert.match((await say(started, agent.id, "call wait {}")).last, /second warm warm none/);
+  assert.match((await say(started, agent.id, "call search_web {\"query\":\"x\"}")).last, /of-the-host/);
+  assert.equal(process.env.SEARCH_KEY, "of-the-host");
 });
 
 test("the command line adds a folder and removes it again", async (t) => {

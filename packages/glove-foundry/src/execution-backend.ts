@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Run } from "station-signal";
 import type { FoundryObserver } from "./observability.js";
 import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
+import { RunWaits } from "./run-waits.js";
 import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 
 /** The daemon went away (disconnected or exited) with requests still pending. */
@@ -39,12 +40,51 @@ export function redactor(env: Record<string, string | undefined>, given: GivenTo
   return (text) => values.reduce((out, value) => out.split(value).join("[redacted]"), text);
 }
 
-function entry(name: string) {
+/** What starts runs and knows them. The managed daemon does, or the runtime's own process. */
+export interface ExecutionBackend {
+  readonly processId: number | undefined;
+  /** Answers what the queue still held of the process before. */
+  initialize(agents: ExecutionAgent[], given?: GivenToFactories): Promise<LeftRuns>;
+  /** Take in agents while it runs. Those with a route that is known take the place of the earlier ones, for runs that start from now on. */
+  define(agents: ExecutionAgent[], given: GivenToFactories): Promise<void>;
+  /** Settles when it stops, and rejects when it goes away unasked. */
+  start(): Promise<void>;
+  stop(options?: { graceful: boolean; timeoutMs: number }): Promise<void>;
+  triggerSignal(name: string, input: unknown, options?: { parked?: boolean }): Promise<string>;
+  /** Make a parked run due, with the input it should start from. False when it is no longer pending. */
+  releaseRun(id: string, input: unknown): Promise<boolean>;
+  getRun(id: string): Promise<Run | null>;
+  listAllRuns(options?: { signalName?: string; live?: boolean }): Promise<Run[]>;
+  /** Asked before anything is started: it goes through all runs that are kept, so it may take longer than others. */
+  owedRuns(open: OpenWork): Promise<OwedRuns>;
+  cancel(id: string): Promise<boolean>;
+  /** Settles a waiting run that something else stands in for, without a word to who follows runs. */
+  dropRun(id: string, reason: string): Promise<void>;
+  /** Removes an agent's ended runs, with the messages and results they hold. */
+  forgetRuns(signalName: string | undefined, agentId: string): Promise<void>;
+  ping(): Promise<boolean>;
+  waitForRun(id: string, options?: { timeoutMs?: number }): Promise<Run | null>;
+}
+
+export type ExecutionBackendOptions = Pick<DaemonInit, "rootDir" | "runner"> & {
+  /** What every run finds in its environment. */
+  readonly env: Record<string, string>;
+  readonly observer: FoundryObserver;
+};
+
+/** The environment for a process of Foundry's own: without what would load code into it. */
+export function processEnvironment(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const clean = { ...env };
+  for (const name of ["NODE_OPTIONS", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES"]) delete clean[name];
+  return clean;
+}
+
+export function executionEntry(name: string): string {
   const built = fileURLToPath(new URL(`./${name}.js`, import.meta.url));
   return existsSync(built) ? built : fileURLToPath(new URL(`./${name}.ts`, import.meta.url));
 }
 /** Private transport. Foundry never constructs or runs a SignalRunner. */
-export class FoundryExecutionBackend {
+export class FoundryExecutionBackend implements ExecutionBackend {
   private child?: ChildProcess;
   private directory?: string;
   private sequence = 0;
@@ -56,15 +96,18 @@ export class FoundryExecutionBackend {
   private loop?: Promise<void>;
   private stderrTail = "";
   private redact: (text: string) => string = (text) => text;
-  constructor(private readonly options: Pick<DaemonInit, "rootDir" | "runner"> & { env: Record<string, string>; observer: FoundryObserver }) {}
+  private readonly waits = new RunWaits();
+  constructor(private readonly options: ExecutionBackendOptions) {}
   get processId(): number | undefined { return this.child?.pid; }
-  /** Starts the daemon, and answers what its queue still held of the process before. */
   async initialize(agents: ExecutionAgent[], given: GivenToFactories = {}): Promise<LeftRuns> {
     if (this.child || this.stopped) throw new Error("Execution backend cannot be initialized twice.");
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-daemon-"));
-    const env = { ...process.env, ...this.options.env };
-    for (const name of ["NODE_OPTIONS", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES"]) delete env[name];
-    const child = this.child = fork(entry("execution-daemon"), [], {
+    if (this.stopped) {
+      await rm(this.directory, { recursive: true, force: true });
+      throw new Error("The runtime was stopped while it started.");
+    }
+    const env = processEnvironment({ ...process.env, ...this.options.env });
+    const child = this.child = fork(executionEntry("execution-daemon"), [], {
       cwd: this.options.rootDir, env, serialization: "advanced",
       execArgv: ["--import", import.meta.resolve("tsx")], stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
@@ -82,6 +125,7 @@ export class FoundryExecutionBackend {
         if (executionEvents.includes(message.event)) {
           const handler = this.options.observer[message.event] as (value: unknown) => void;
           handler.call(this.options.observer, message.value);
+          if (message.event === "onRunCompleted" || message.event === "onRunFailed" || message.event === "onRunCancelled") this.waits.over((message.value as { run: Run }).run.id);
         }
         return;
       }
@@ -101,7 +145,7 @@ export class FoundryExecutionBackend {
     child.once("error", failed); child.once("exit", failed); child.once("disconnect", failed);
     try {
       return await this.request<LeftRuns>({ method: "init", options: {
-        rootDir: this.options.rootDir, directory: this.directory, loader: entry("execution-loader"),
+        rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"),
         agents, given, runner: this.options.runner,
       } }, 60000);
     } catch (error) { await this.stop(); throw error; }
@@ -147,7 +191,6 @@ export class FoundryExecutionBackend {
     })();
     return this.stopping;
   }
-  /** Take in agents while it runs. Those with a route that is known take the place of the earlier ones, for runs that start from now on. */
   async define(agents: ExecutionAgent[], given: GivenToFactories): Promise<void> {
     const [before, added] = [this.redact, redactor({}, given)];
     this.redact = (text) => added(before(text));
@@ -156,24 +199,13 @@ export class FoundryExecutionBackend {
   triggerSignal(name: string, input: unknown, options: { parked?: boolean } = {}): Promise<string> {
     return this.request({ method: "trigger", name, input, ...(options.parked ? { parked: true } : {}) });
   }
-  /** Make a parked run due, with the input it should start from. False when it is no longer pending. */
   releaseRun(id: string, input: unknown): Promise<boolean> { return this.request({ method: "release", id, input }); }
   getRun(id: string): Promise<Run | null> { return this.request({ method: "get", id }); }
   listAllRuns(options: { signalName?: string; live?: boolean } = {}): Promise<Run[]> { return this.request({ method: "list", ...options }); }
-  /** Asked before anything is started: it goes through all runs that are kept, so it may take longer than others. */
   owedRuns(open: OpenWork): Promise<OwedRuns> { return this.request({ method: "owed", open }, 300_000); }
   cancel(id: string): Promise<boolean> { return this.request({ method: "cancel", id }); }
   dropRun(id: string, reason: string): Promise<void> { return this.request({ method: "drop", id, reason }); }
   forgetRuns(signalName: string | undefined, agentId: string): Promise<void> { return this.request({ method: "forget", signalName, agentId }); }
   ping(): Promise<boolean> { return this.request({ method: "ping" }); }
-  getAdapter() { return { ping: () => this.ping() }; }
-  async waitForRun(id: string, options: { pollMs?: number; timeoutMs?: number } = {}): Promise<Run | null> {
-    const deadline = Date.now() + (options.timeoutMs ?? 60000);
-    do {
-      const run = await this.getRun(id);
-      if (!run || ["completed", "failed", "cancelled"].includes(run.status)) return run;
-      await new Promise(resolve => setTimeout(resolve, options.pollMs ?? 100));
-    } while (Date.now() < deadline);
-    return this.getRun(id);
-  }
+  waitForRun(id: string, options: { timeoutMs?: number } = {}): Promise<Run | null> { return this.waits.wait(id, () => this.getRun(id), options); }
 }

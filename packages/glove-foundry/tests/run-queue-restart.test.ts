@@ -235,5 +235,8 @@ test("a queue that can't be opened is named when Foundry starts", { timeout: 60_
 test("a queue is given as a function, in the application's own file", () => {
   assert.throws(() => defineApplication({ name: "Queue", runQueue: new MemoryAdapter() as never }), /runQueue is a function/);
   const application = defineApplication({ name: "Queue", runQueue: () => new MemoryAdapter() });
-  assert.throws(() => new FoundryRuntime({ rootDir: here, agents: [], application }), /requires applicationFilePath/);
+  const config = (mode: "process-per-run" | "single-process") => ({ execution: { mode } });
+  assert.throws(() => new FoundryRuntime({ rootDir: here, agents: [], application, config: config("process-per-run") }), /requires applicationFilePath/);
+  // In one process the queue is opened by the runtime, which has the application already.
+  assert.ok(new FoundryRuntime({ rootDir: here, agents: [], application, config: config("single-process") }));
 });

@@ -15,8 +15,9 @@ export default function DeployPage() {
       <p className="blog-lede">
         A Foundry deployment is one Node 22+ process tree: the control process (HTTP API,
         inspector, instances, schedules) plus a managed execution daemon that runs each agent
-        turn in its own job process. Deploying it means giving that tree durable adapters, an
-        authorization boundary and a health check.
+        turn in its own job process, or <a href="#one-process">a single process</a> when you ask
+        for it. Deploying it means giving it durable adapters, an authorization boundary and a
+        health check.
       </p>
 
       <div className="docs-note"><span className="docs-note-icon">◆</span><p>
@@ -79,7 +80,7 @@ glove foundry start --host 0.0.0.0 --port 4141`} />
           <tr><td>TLS</td><td>A reverse proxy in front of Foundry</td><td>Foundry serves plain HTTP.</td></tr>
           <tr><td>Readiness</td><td><code>GET /health</code> → check <code>ok</code></td><td>Answers 503 (with the same body) when a subsystem is down, so a status-code probe works.</td></tr>
           <tr><td>Body limits</td><td><code>server.messageBodyBytes</code></td><td>1 MB default for message endpoints; raise only for trusted multimodal clients.</td></tr>
-          <tr><td>Concurrency and retries</td><td><code>execution.maxConcurrent</code>, <code>maxAttempts</code>, <code>retryBackoffMs</code></td><td>Each running turn is a Node process; retries re-run whole turns.</td></tr>
+          <tr><td>Concurrency and retries</td><td><code>execution.maxConcurrent</code>, <code>maxAttempts</code>, <code>retryBackoffMs</code></td><td>Each running turn is a Node process unless you run everything in <a href="#one-process">one process</a>; retries re-run whole turns.</td></tr>
           <tr><td>Event retention and export</td><td><code>observability.maxEvents</code>; a custom <code>FoundryObservabilityAdapter</code></td><td>Events are kept in memory only (<Link href="/foundry/docs/observability#export">export them</Link>).</td></tr>
           <tr><td>Secrets</td><td>Environment variables and your adapters</td><td>Never in instance <code>context</code>, installation config, workspace entries or environment values.</td></tr>
           <tr><td>One runtime per data store</td><td>—</td><td>Replicas would each re-arm every schedule (see <a href="#scaling">scaling</a>).</td></tr>
@@ -328,7 +329,10 @@ export default defineConfig({
         <tbody>
           <tr><td><code>server.host</code> / <code>server.port</code></td><td><code>127.0.0.1</code> / <code>4141</code></td><td>Overridden by <code>--host</code> / <code>--port</code>.</td></tr>
           <tr><td><code>server.messageBodyBytes</code></td><td>1,048,576</td><td>JSON limit for message-bearing endpoints; an integer from 1,048,576 to 134,217,728. Other endpoints stay at 1 MB.</td></tr>
-          <tr><td><code>execution.maxConcurrent</code></td><td><code>5</code></td><td>Runs executing at the same time.</td></tr>
+          <tr><td><code>execution.mode</code></td><td><code>&quot;process-per-run&quot;</code></td><td><code>&quot;single-process&quot;</code> runs everything in <a href="#one-process">one process</a>.</td></tr>
+          <tr><td><code>execution.threads</code></td><td>cores − 1</td><td>With <code>&quot;single-process&quot;</code>: the most threads runs share. <code>0</code> puts them on Foundry&apos;s own thread.</td></tr>
+          <tr><td><code>execution.ownProcess</code></td><td><code>[]</code></td><td>With <code>&quot;single-process&quot;</code>: agent routes whose runs still get a process each.</td></tr>
+          <tr><td><code>execution.maxConcurrent</code></td><td><code>5</code>, or <code>100</code> in one process</td><td>Runs executing at the same time.</td></tr>
           <tr><td><code>execution.maxAttempts</code></td><td><code>1</code></td><td>Attempts per run before it fails. Retries re-run the whole turn, so raise it only when tools are idempotent.</td></tr>
           <tr><td><code>execution.retryBackoffMs</code></td><td><code>1000</code></td><td>Delay before a retry.</td></tr>
           <tr><td><code>execution.pollIntervalMs</code></td><td><code>100</code></td><td>Queue polling interval.</td></tr>
@@ -345,11 +349,60 @@ export default defineConfig({
         <Link href="/foundry/docs/observability#branding">Inspector &amp; WebChat</Link>.
       </p>
 
+      <h2 id="one-process">Everything in one process</h2>
+      <p>
+        By default every run gets a new Node process: it takes about a second to start, and holds
+        a process&apos;s memory while it waits for the model. That keeps runs apart. When they
+        mostly wait, or there are many at once, let them share Foundry&apos;s own process instead:
+      </p>
+      <CodeBlock filename="foundry.config.ts" language="typescript" code={`import { defineConfig } from "glove-foundry/config";
+
+export default defineConfig({
+  execution: {
+    mode: "single-process",
+    ownProcess: ["coder"], // optional: these agents' runs still get a process each
+  },
+});`} />
+      <p>
+        Definitions, the API, conversations, approvals, steering, schedules and logs stay the
+        same. Runs start in milliseconds and share a few threads, each on a core of its own.
+        Foundry adds threads as they fill up, to one less than the machine&apos;s cores or to{" "}
+        <code>execution.threads</code>. The API keeps its own thread, so a run that computes for
+        long never holds it up. With <code>threads: 0</code> everything is on one thread, which
+        takes the least memory.
+      </p>
+      <p>What changes with it:</p>
+      <ul>
+        <li>
+          Code that computes for long without awaiting holds up the other runs on its thread. Name
+          such an agent in <code>ownProcess</code>.
+        </li>
+        <li>
+          An uncaught error or <code>process.exit()</code> still ends only its own run. A run that
+          never lets go of its thread is ended with that thread after a cancel or a timeout, and
+          the other runs on it fail. So does a thread that runs out of heap. With{" "}
+          <code>threads: 0</code> neither has a thread of its own to end: a loop that never ends
+          holds up the API and its cancels too, until you restart the process. A crash in a
+          native module ends the whole process.
+        </li>
+        <li>
+          Modules are loaded once in each thread, so what they keep in variables stays between
+          runs. Keep state in <code>ctx</code> or a store. Runs of{" "}
+          <Link href="/foundry/docs/factories#environment">factories</Link> still find what their own
+          factory was given, and nothing of Foundry&apos;s.
+        </li>
+        <li>
+          <code>process.chdir()</code> and signal handlers don&apos;t work inside a run, and{" "}
+          <code>process.pid</code> is the same for all of them.
+        </li>
+      </ul>
+
       <h2 id="scaling">Scaling by operational role</h2>
       <ul>
         <li>
           <strong>Scale the runtime up, not out.</strong> Every executing turn is a Node process;
-          size the machine and <code>execution.maxConcurrent</code> together.
+          size the machine and <code>execution.maxConcurrent</code> together. In{" "}
+          <a href="#one-process">one process</a> the same machine carries many more.
         </li>
         <li>
           <strong>One runtime per data store.</strong> Each runtime has a run queue to itself, also

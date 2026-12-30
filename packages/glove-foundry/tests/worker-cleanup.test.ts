@@ -23,7 +23,7 @@ test("completed and cancelled workers release leaked handles without exhausting 
   const runtime = await FoundryRuntime.discover({
     rootDir,
     agentsDir: resolve(rootDir, "cleanup-agents"),
-    config: { execution: { maxConcurrent: 1, pollIntervalMs: 20, idlePollIntervalMs: 20 } },
+    config: { execution: { mode: "process-per-run", maxConcurrent: 1, pollIntervalMs: 20, idlePollIntervalMs: 20 } },
   });
   const children = new Set<number>();
   const unsubscribe = runtime.observability.subscribe(event => {

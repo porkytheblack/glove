@@ -1,0 +1,38 @@
+import { existsSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { threadId } from "node:worker_threads";
+import { defineAgent } from "../../../../src/index.js";
+
+let runsHere = 0;
+
+/** Does what the first word of its message says. */
+export default defineAgent({
+  description: "Misbehaves on request",
+  run: async (_agent, ctx) => {
+    const [does, detail = ""] = ctx.messageText.split(" ");
+    const before = ++runsHere;
+    await ctx.emit({ type: "began", data: { does, threadId } });
+    if (does === "wait") while (!existsSync(detail)) await delay(20);
+    if (does === "print") {
+      console.log(`printed by ${detail}`);
+      await delay(20);
+      console.error(`complained by ${detail}`);
+    }
+    if (does === "env") {
+      process.env.TEST_SHARED = `changed by ${detail}`;
+      process.env.STATION_SIGNAL_RUN_ID = "mine";
+      process.env.TEST_SHARED_NEW = "new";
+      const seen = [process.env.TEST_SHARED, process.env.STATION_SIGNAL_RUN_ID, "TEST_SHARED_NEW" in process.env];
+      delete process.env.TEST_SHARED_NEW;
+      return { seen, left: "TEST_SHARED_NEW" in process.env };
+    }
+    if (does === "throw-later") {
+      setTimeout(() => { throw new Error("nobody catches this"); }, 10);
+      await delay(60_000);
+    }
+    if (does === "exit") process.exit(3);
+    if (does === "ignore-stop") await delay(60_000);
+    if (does === "spin") for (;;);
+    return { pid: process.pid, threadId, before, runId: process.env.STATION_SIGNAL_RUN_ID, listed: Object.keys(process.env).includes("STATION_SIGNAL_RUN_ID"), cwd: process.cwd() };
+  },
+});

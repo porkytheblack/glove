@@ -4,7 +4,7 @@
  * before delivery, people in threads, and take-over.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,10 +77,19 @@ async function withHarness(mesh: FoundryApplicationMesh, work: (harness: Harness
   }
 }
 
-/** Send the assistant a message and wait for its run. */
+/**
+ * Send the assistant a message and wait for its run. A coder it asks answers
+ * after that: a reply that is there sooner joins the run that asked.
+ */
 async function ask(runtime: FoundryRuntime, agentId: string, conversationId: string, message: string): Promise<FoundryRun | null> {
-  const run = await runtime.send(agentId, conversationId, message);
-  return runtime.waitForRun(run.id, { timeoutMs: 30_000 });
+  const hold = `${process.env.FOUNDRY_TEST_MESH_LOG}.hold`;
+  await writeFile(hold, "");
+  try {
+    const run = await runtime.send(agentId, conversationId, message);
+    return await runtime.waitForRun(run.id, { timeoutMs: 30_000 });
+  } finally {
+    await rm(hold);
+  }
 }
 
 async function onlyThread(runtime: FoundryRuntime, conversationId: string): Promise<FoundryMeshThread> {

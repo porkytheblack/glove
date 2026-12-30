@@ -2,6 +2,7 @@ export type {
   FoundryEventTarget,
   FoundryEventPolicy,
   FoundryMessageOptions,
+  FoundryEventFilter,
   FoundryEventRecord,
   FoundryHandledEvent,
   FoundryEventPreparation,

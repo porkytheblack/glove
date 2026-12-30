@@ -189,6 +189,11 @@ export class TerminalHost implements FoundryTerminals {
     await Promise.all([...this.served.values()].map(({ terminals }) => terminals.idle()));
   }
 
+  /** Resolves when the agent has been told all there is to tell it of its terminals now. */
+  async told(agentId: string): Promise<void> {
+    await this.served.get(agentId)?.terminals.idle();
+  }
+
   // ─── The terminals of one agent ────────────────────────────────────────────
 
   private async known(id: string): Promise<Served> {

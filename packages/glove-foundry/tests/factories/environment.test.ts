@@ -11,6 +11,8 @@ import { applicationInFiles } from "../../src/default-application.js";
 import { checkFactories } from "../../src/check.js";
 import { discoverAgents } from "../../src/discovery.js";
 import { FactoryError, loadFactory, type FoundryEnvironment, type FoundryFactoriesConfig } from "../../src/factories/index.js";
+import { MemoryObservabilityAdapter } from "../../src/observability.js";
+import { waysToRun } from "../support/ways-to-run.js";
 import { FoundryRuntime } from "../../src/runtime.js";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures/factory-env");
@@ -129,14 +131,24 @@ test("check names the variables, and never what is in them", async () => {
   assert.doesNotMatch(lines.join("\n"), /warm-secret|for-research-only/);
 });
 
-test("the code of a run finds its own factory's environment in process.env, and nobody else's", async (t) => {
-  Object.assign(process.env, { DESK_URL: "https://foundry.test", FACTORY_ENV_TEST_DIRECTORY: directory });
+for (const [where, execution] of Object.entries(waysToRun)) test(`the code of a run finds its own factory's environment in process.env, and nobody else's, in ${where}`, async (t) => {
+  Object.assign(process.env, { DESK_URL: "https://foundry.test", RESEARCH_KEY: "of-foundry", FACTORY_ENV_TEST_DIRECTORY: directory });
+  t.after(() => { delete process.env.RESEARCH_KEY; });
+  // What hears of the runs is Foundry, whoever's run it is.
+  const heardWith = new Set<string | undefined>();
+  const observability = new class extends MemoryObservabilityAdapter {
+    override append(event: Parameters<MemoryObservabilityAdapter["append"]>[0]) {
+      heardWith.add(process.env.TONE);
+      return super.append(event);
+    }
+  }();
   const runtime = await FoundryRuntime.discover({
+    observability,
     rootDir: directory,
     agentsDir,
     application: applicationInFiles(directory),
     applicationFilePath: join(project, "foundry.application.ts"),
-    config: { execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 }, factories },
+    config: { execution, factories },
   });
   t.after(() => runtime.stop());
   await runtime.start();
@@ -147,23 +159,33 @@ test("the code of a run finds its own factory's environment in process.env, and 
     const { value } = run.output as { value: string | { messages: { text: string }[] } };
     return JSON.parse(typeof value === "string" ? value : value.messages.at(-1)!.text) as { system: string; result?: { data: unknown } };
   };
-  const environment = async (agentId: string) => (await say(agentId, "call read_env {}")).result?.data;
+  const isAlone = execution.mode === "process-per-run";
+  const environment = async (agentId: string) => {
+    const { toneWhenLoaded, toneOfApplication, ...now } = (await say(agentId, "call read_env {}")).result?.data as Record<string, string>;
+    // Its file is loaded once where runs share a thread: for the factories that use it, and the agent in code.
+    return isAlone ? { ...now, toneWhenLoaded, toneOfApplication } : now;
+  };
 
-  const desk = await runtime.createAgent("support/desk", { id: "desk", context: { company: "Acme" } });
-  const plain = await runtime.createAgent("plain", { id: "plain" });
-  const [prompt, ofDesk, ofReader, ofSecond, ofPlain] = await Promise.all([
+  const desk = await runtime.createAgent("support/desk", { context: { company: "Acme" } });
+  const plain = await runtime.createAgent("plain");
+  const [prompt, ofDesk, ofReader, ofSecond, ofPlain, ofHelper] = await Promise.all([
     say(desk.id, "hello"),
     environment(desk.id),
     runtime.subagent(desk.id, "reader").then(({ id }) => environment(id)),
     runtime.subagent(desk.id, "second").then(({ id }) => environment(id)),
     environment(plain.id),
+    runtime.subagent(plain.id, "helper").then(({ id }) => environment(id)),
   ]);
   assert.match(prompt.system, /Be warm to Acme in any city\./);
-  const own = { DESK_URL: "https://desk.test", TONE: "warm", TURNS: "4", toneWhenLoaded: "warm", toneOfApplication: "none" };
+  const loaded = (toneWhenLoaded?: string) => isAlone ? { toneWhenLoaded, toneOfApplication: "none" } : {};
+  const own = { DESK_URL: "https://desk.test", TONE: "warm", TURNS: "4", ...loaded("warm") };
   assert.deepEqual(ofDesk, own);
   assert.deepEqual(ofSecond, own);
   assert.deepEqual(ofReader, { ...own, TONE: "dry", RESEARCH_KEY: "for-research-only" });
-  assert.deepEqual(ofPlain, { DESK_URL: "https://foundry.test", toneOfApplication: "none" });
+  assert.deepEqual(ofPlain, { DESK_URL: "https://foundry.test", RESEARCH_KEY: "of-foundry", ...loaded() });
+  assert.deepEqual(ofHelper, { DESK_URL: "https://in-code.test", TONE: "kind", TURNS: "4", RESEARCH_KEY: "of-foundry", ...loaded() }, "a worker of an agent in code has what the agent has as well");
+  assert.deepEqual([...heardWith], [undefined]);
+  assert.deepEqual([process.env.DESK_URL, process.env.RESEARCH_KEY, process.env.TONE], ["https://foundry.test", "of-foundry", undefined]);
   // The reader's tool says it out loud. Nothing else does.
   assert.doesNotMatch(JSON.stringify([runtime.manifest, runtime.observability.list().filter(({ agent }) => agent !== "support/desk/workers/reader")]), /for-research-only/);
 });
