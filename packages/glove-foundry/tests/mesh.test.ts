@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,8 +77,11 @@ test("a message to another agent starts a thread on it, and its reply comes back
     const ada = await runtime.createAgent("assistant", { id: "ada", name: "Ada's assistant" });
     await runtime.createAgent("coder", { id: "ada-coder", name: "Coder", description: "Writes code." });
     const conversation = await runtime.createConversation(ada.id, { id: "ada-chat" });
+    // The coder answers when the run that asked is over. A reply that is there sooner joins that run.
+    await writeFile(`${logFile}.hold`, "");
     const first = await runtime.send(ada.id, conversation.id, "build:ada-coder");
     assert.equal((await runtime.waitForRun(first.id, { timeoutMs: 30_000 }))?.status, "completed");
+    await rm(`${logFile}.hold`);
 
     const relay = await eventually(async () => {
       const runs = await runtime.listRuns("assistant");

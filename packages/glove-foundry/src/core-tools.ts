@@ -1,4 +1,5 @@
 import type { DurableMessageCommand } from "./durable-subagents.js";
+import { runEnv } from "./run-scope.js";
 import { randomUUID } from "node:crypto";
 import type { GloveFoldArgs } from "glove-core";
 import { Effect, Either, JSONSchema, ParseResult, Schema } from "effect";
@@ -314,7 +315,7 @@ export function createInstalledApplicationTransmissionTools(
             const payload = await Schema.decodeUnknownPromise(
               transmission.outbound!.input,
             )(input.payload);
-            const directory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+            const directory = runEnv()[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
             if (!directory) {
               throw new Error(
                 "Foundry cannot call an application transmission without its parent runtime.",
@@ -762,7 +763,7 @@ export function createFoundryCoreTools(
           routeId: input.routeId,
           payload: input.payload,
         };
-        const directory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+        const directory = runEnv()[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
         if (!directory) {
           return emit(command);
         }

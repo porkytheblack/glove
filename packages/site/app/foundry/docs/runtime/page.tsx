@@ -580,7 +580,8 @@ await runtime.stop();`} />
         <code>listen()</code> resolves <code>{"{ host, port, url }"}</code> and throws on a
         non-loopback host without <code>requestAuthorization</code>. Await <code>runtime.stop()</code>{" "}
         before the process exits: it resolves once what finished runs left to record is stored. Agent
-        turns always run in a separate managed execution daemon, not in this process; see{" "}
+        turns run in a separate managed execution daemon, not in this process, unless{" "}
+        <code>config.execution.mode</code> is <code>&quot;single-process&quot;</code>; see{" "}
         <Link href="/foundry/docs/browser-and-sandbox">Browser &amp; sandbox</Link> for the
         execution model.
       </p>

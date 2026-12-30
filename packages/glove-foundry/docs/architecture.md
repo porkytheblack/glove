@@ -2,7 +2,7 @@
 
 ## Boundary rule
 
-Foundry exposes concepts that belong to an agentic application. Its execution engine is private and replaceable. Agent jobs run in a separate managed Station 3 daemon process; the Foundry control process does not construct a runner. See [execution](execution.md) for the process boundary and lifecycle.
+Foundry exposes concepts that belong to an agentic application. Its execution engine is private and replaceable. Agent jobs run in a separate managed Station 3 daemon process, or in the control process itself with `execution.mode: "single-process"`. Both go through the same queue (`src/execution-core.ts`) behind one interface (`ExecutionBackend`), so nothing above it knows which it is. See [execution](execution.md) for the process boundary and lifecycle.
 
 ```text
 file-routed code definitions           durable data
@@ -237,7 +237,7 @@ Installable applications, shared tools, and MCPs are filtered by the current ins
 ## Multiplayer: what lives where
 
 Who a call runs for, what it may touch and the record of what it did are
-split between the agent process (a fresh process per run) and the controller
+split between the agent process (a fresh process per run by default) and the controller
 (`FoundryRuntime`, which owns data):
 
 | Piece | Where it is decided | How |

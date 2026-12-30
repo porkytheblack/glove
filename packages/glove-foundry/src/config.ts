@@ -1,8 +1,36 @@
 /** Framework-level execution policy. The underlying runner is deliberately private. */
 export interface FoundryExecutionConfig {
+  /**
+   * Where runs execute.
+   *
+   * - `"process-per-run"` (the default): a new process for each run. A run
+   *   that crashes, or never lets go of its thread, touches nothing else. A
+   *   run takes about a second to start, and holds a process's memory while it
+   *   waits.
+   * - `"single-process"`: runs execute in Foundry's own process and share a
+   *   few threads. A run starts in milliseconds, and hundreds can wait for
+   *   their models at once. Agents' modules are loaded once in each thread, so
+   *   what they keep in variables stays between runs.
+   */
+  readonly mode?: "process-per-run" | "single-process";
+  /**
+   * With `"single-process"`: the most threads that runs may share. Each uses a
+   * core of its own. They start as they are needed. One less than the cores of
+   * the machine when left out. With 0, runs share Foundry's own thread, which
+   * takes the least memory; a run that computes for long without awaiting
+   * holds up the server too, then.
+   */
+  readonly threads?: number;
+  /**
+   * With `"single-process"`: agents, by route, whose runs get a process each
+   * all the same. For those that compute for long, run code you don't trust,
+   * or need `process.chdir()` or signals of their own.
+   */
+  readonly ownProcess?: ReadonlyArray<string>;
   readonly pollIntervalMs?: number;
   /** @deprecated Station 3 daemon owns idle backoff; retained for source compatibility. */
   readonly idlePollIntervalMs?: number;
+  /** Runs at once. 5 when left out, or 100 with `"single-process"`. */
   readonly maxConcurrent?: number;
   readonly maxAttempts?: number;
   readonly retryBackoffMs?: number;
@@ -73,6 +101,7 @@ export const DEFAULT_FOUNDRY_CONFIG = Object.freeze({
   execution: {
     pollIntervalMs: 100,
     idlePollIntervalMs: 1_000,
+    mode: "process-per-run",
     maxConcurrent: 5,
     maxAttempts: 1,
     retryBackoffMs: 1_000,

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   Message,
   ModelAdapter,
@@ -14,10 +15,13 @@ export class FoundryEchoModel implements ModelAdapter {
   async prompt(
     request: PromptRequest,
     notify: NotifySubscribersFunction,
+    signal?: AbortSignal,
   ): Promise<ModelPromptResult> {
     const last = [...request.messages]
       .reverse()
       .find((message) => message.sender === "user");
+    // A run that is still going when a test does something about it.
+    if (last?.text.startsWith("slow:")) await delay(5_000, undefined, { signal });
     const text = `[foundry-echo] ${last?.text ?? ""}`;
     await notify("text_delta", { text });
     await notify("model_response_complete", {

@@ -24,6 +24,7 @@ import {
   type FoundryDataAdapter,
   type FoundryEventReceipt,
   type FoundryEventReceiptFilter,
+  type FoundryEventFilter,
   type FoundryEventRecord,
   type FoundryPendingInbound,
   type FoundryScheduleOccurrence,
@@ -247,8 +248,15 @@ export class PostgresFoundryDataAdapter implements FoundryDataAdapter {
     });
   }
 
-  listEvents() {
-    return run(() => this.rows<FoundryEventRecord>("select doc from foundry_events order by id"));
+  listEvents({ ids, agentId, conversationId, status }: FoundryEventFilter = {}) {
+    return run(() => this.rows<FoundryEventRecord>(
+      `select doc from foundry_events
+        where ($1::text[] is null or id = any($1))
+          and ($2::text is null or agent_id = $2)
+          and ($3::text is null or doc->'target'->>'conversationId' = $3)
+          and ($4::text is null or doc->>'status' = $4)
+        order by id`,
+      [ids ?? null, agentId ?? null, conversationId ?? null, status ?? null]));
   }
 
   // ── Pending inbound events ────────────────────────────────────────────────

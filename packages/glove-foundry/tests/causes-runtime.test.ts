@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { beganOutside } from "../src/chain.js";
+import { later } from "./fixtures/shop-model.js";
 import { ask, ended, eventually, hire, requestOf, runsOf, withShop } from "./shop.js";
 
 const call = (tool: string, input: unknown) => `[[${tool} ${JSON.stringify(input)}]]`;
@@ -15,7 +18,7 @@ describe("what led to a run", () => {
     assert.deepEqual(requestOf(run).chain, ["event:house:door-1"]);
   }));
 
-  it("is outside when work comes from the agent of somebody else, and only then", { timeout: 60_000 }, () => withShop(async ({ start }) => {
+  it("is outside when work comes from the agent of somebody else, and only then", { timeout: 60_000 }, () => withShop(async ({ start, directory }) => {
     const runtime = await start();
     await hire(runtime, "ann");
     await hire(runtime, "anns-other");
@@ -27,11 +30,14 @@ describe("what led to a run", () => {
       assert.equal(beganOutside(requestOf(spawned).chain), to === "omar", `spawned for ${to}: ${requestOf(spawned).chain}`);
       assert.match(requestOf(spawned).chain![0]!, /^turn:/, "it still says how it began");
 
-      await ask(runtime, "ann", call("glove_mesh_send_message", { to, content: "Are you open?" }));
+      // The answer comes once ann's run is over: one that comes sooner joins that run, and starts none.
+      await ask(runtime, "ann", call("glove_mesh_send_message", { to, content: later(call("count_stock", {})) }));
+      await writeFile(join(directory, "counted"), "");
       const asked = await ended(runtime, to, (run) => requestOf(run).source?.kind === "mesh", `${to} to answer`);
       assert.equal(beganOutside(requestOf(asked).chain), to === "omar", `asked ${to}: ${requestOf(asked).chain}`);
       // And what comes back is their word, not the owner's.
       const told = await ended(runtime, "ann", (run) => requestOf(run).source?.kind === "mesh" && !seen.has(run.id), `what ${to} said`);
+      await rm(join(directory, "counted"));
       seen.add(told.id);
       assert.equal(beganOutside(requestOf(told).chain), to === "omar", `told by ${to}: ${requestOf(told).chain}`);
     }
