@@ -17,7 +17,12 @@ import { desk, playbook as composed, route } from "./fixtures/desk-agent.js";
 
 test("an agent, its schedule and a subscription of a definition that is gone rest, and go on when it is back", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "glove-missing-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started: FoundryRuntime[] = [];
+  t.after(async () => {
+    // A run can still write there until then.
+    for (const runtime of started) await runtime.stop();
+    await rm(directory, { recursive: true, force: true });
+  });
   await writeFile(join(directory, "package.json"), JSON.stringify({ type: "module" }));
   const playbook = materializeComposedPlaybook(composed, "answer", composedPlaybookRevision(composed));
   /** Foundry with one agent, which is called this. */
@@ -31,9 +36,9 @@ test("an agent, its schedule and a subscription of a definition that is gone res
       application: defineApplication({ name: "Missing", data: new FileFoundryDataAdapter({ file: join(directory, "data.json") }) }),
       config: { execution: { pollIntervalMs: 10, idlePollIntervalMs: 10 } },
     });
+    started.push(runtime);
     await runtime.putRoute(route);
     await runtime.start();
-    t.after(() => runtime.stop());
     return runtime;
   };
   const arrives = (runtime: FoundryRuntime, eventId: string) => runtime.dispatchInbound({ routeId: route.id, eventId, threadKey: eventId, raw: { text: "Help" } });
