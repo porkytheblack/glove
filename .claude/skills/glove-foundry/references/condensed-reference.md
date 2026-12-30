@@ -31,6 +31,8 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
   pnpm|npm|yarn|bun, --yes/--no-interactive, --interactive, --install/--no-install, --help.
 - Inside a project: glove foundry dev | start | check | help; run options --root, --port,
   --host, --no-watch. dev watches agents/config and regenerates .foundry/routes.d.ts.
+- With a Foundry that runs: glove foundry add <folder> | list | remove <name>, for factories;
+  options --url, --token, and for add --name, --env, --check.
 - The wizard never asks for API keys. Starter storage is in-memory and resets.
 
 ## 2. Project layout and file conventions

@@ -103,7 +103,8 @@ failed run's events for provider failures. With npm, use `npm run dev` instead o
 `pnpm dev`; generated README commands follow your selected package manager.
 
 Inside an installed project, the framework binary also supports `glove foundry dev`
-and `glove foundry start`.
+and `glove foundry start`, and for [factories](docs/factories.md) `check`, `add`, `list`
+and `remove`.
 
 Foundry binds to loopback by default. A non-loopback host fails closed unless the
 application supplies `requestAuthorization`, an Effect-native adapter that returns
