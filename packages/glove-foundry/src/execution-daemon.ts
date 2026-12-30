@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { Run } from "station-signal";
 import type { FoundryApplication } from "./application.js";
 import { FOUNDRY_APPLICATION_ENV } from "./definition.js";
-import { ExecutionCore } from "./execution-core.js";
+import { ExecutionCore, Told } from "./execution-core.js";
 import type { DaemonRequest, DaemonResponse, ExecutionEvent } from "./execution-protocol.js";
 import { requestOnly } from "./live-queue.js";
 
@@ -51,12 +51,11 @@ process.on("message", ({ id, command }: DaemonRequest) => {
       const starting = core = (async () => {
         const application = applicationFile ? (await import(pathToFileURL(applicationFile).href)).default as FoundryApplication : undefined;
         return ExecutionCore.start({
-          init: command.options, station: true, daemon: application?.daemon,
+          init: command.options, station: true, application,
           emit: (event, detail) => send({ event, value: forRuntime(event, detail) }),
         });
       })();
-      await starting;
-      value = { pid: process.pid };
+      value = (await starting).left;
     } else if (command.method === "stop") {
       await stop();
       value = null;
@@ -65,9 +64,9 @@ process.on("message", ({ id, command }: DaemonRequest) => {
       value = await (await core).handle(command);
     }
     send({ id, value }, command.method === "stop" ? () => { if (process.connected) process.disconnect?.(); } : undefined);
-  })().catch(() => {
+  })().catch((cause: unknown) => {
     // Do not serialize arbitrary SDK/config errors (they may include credentials).
-    send({ id, error: `Execution daemon ${command.method} failed. Inspect daemon health before repeating mutations.` });
+    send({ id, error: cause instanceof Told ? cause.message : `Execution daemon ${command.method} failed. Inspect daemon health before repeating mutations.` });
   });
 });
 process.once("disconnect", () => { void stop().finally(() => process.exit(0)); });

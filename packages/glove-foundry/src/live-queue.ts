@@ -61,21 +61,6 @@ export class LiveQueue extends MemoryAdapter {
     return cancelled;
   }
 
-  override async requeueExpiredRuns(now: Date): Promise<number> {
-    const expired = [...this.live.values()].filter((run) => run.status === "running" && run.leaseExpiresAt && run.leaseExpiresAt <= now);
-    if (expired.length === 0) return 0;
-    const recovered = await super.requeueExpiredRuns(now);
-    for (const run of expired) this.settle(run.id);
-    return recovered;
-  }
-
-  /** More runs are due, or will be as soon as there is room for them. */
-  hasDue(): boolean {
-    const now = new Date();
-    for (const run of this.live.values()) if (run.status === "pending" && (!run.nextRunAt || run.nextRunAt <= now)) return true;
-    return false;
-  }
-
   private settle(id: string): void {
     const run = this.live.get(id);
     if (!run || !isOver(run.status)) return;

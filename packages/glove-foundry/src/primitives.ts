@@ -328,6 +328,8 @@ export interface FoundryRequest {
     readonly occurrenceId?: string;
     /** For an activation: the time the schedule meant, whenever the run actually starts. */
     readonly scheduledFor?: string;
+    /** For background work: how the run ends goes into the shared inbox, for this conversation. */
+    readonly reconvene?: boolean;
     /** Who wrote it, in the application's own ids, where the application says so. */
     readonly sender?: string;
     /**

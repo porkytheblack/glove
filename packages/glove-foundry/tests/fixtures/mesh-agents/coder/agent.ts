@@ -11,4 +11,8 @@ export default defineAgent({
     return { say: "hello world done" };
   }),
   systemPrompt: "Fixture worker",
+  run: async (_agent, ctx) => {
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.FOUNDRY_TEST_CODER_MS ?? 0)));
+    return ctx.defaultRun();
+  },
 });

@@ -8,23 +8,26 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { StationInstance } from "station-daemon/server";
-import { notifyLocalEnqueue, SignalRunner, type AnySignal, type ProcessRuntime, type SignalSubscriber } from "station-signal";
+import { notifyLocalEnqueue, SignalRunner, type AnySignal, type ProcessRuntime, type SignalQueueAdapter, type SignalSubscriber } from "station-signal";
 import type { FoundryApplication } from "./application.js";
 import { internalAgentName } from "./definition.js";
 import { executionEvents, type DaemonCommand, type DaemonInit, type ExecutionEvent } from "./execution-protocol.js";
 import { LiveQueue } from "./live-queue.js";
+import { forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, PARKED_UNTIL, takeOver, type LeftRuns } from "./run-queue.js";
 import type { FoundryStationResources } from "./station.js";
 
-// Far enough out that the runner never finds a parked run due on its own.
-const PARKED_UNTIL = new Date("9999-12-31T00:00:00.000Z");
+const DAY_MS = 24 * 3_600_000;
 /** How long runs may go on when the core is asked to stop. */
 const STOP_GRACE_MS = 5_000;
+
+/** An error in words of Foundry's own, which can be passed on. Any other may hold a credential. */
+export class Told extends Error {}
 
 export interface ExecutionCoreOptions {
   readonly init: DaemonInit;
   readonly emit: (event: ExecutionEvent, value: unknown) => void;
-  /** The daemon adapter the application brings, if any. */
-  readonly daemon?: FoundryApplication["daemon"];
+  /** Brings the queue, and the daemon adapter if any. */
+  readonly application?: FoundryApplication;
   /** Always run a whole Station, with its loopback API, as the managed daemon does. Otherwise only when the application brings a daemon adapter. */
   readonly station?: boolean;
   /** Where runs execute. A process for each when left out. */
@@ -47,8 +50,21 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+/** The application's queue, or one in memory. Why it can't be opened is told by its code alone. */
+async function openQueue(application: FoundryApplication | undefined): Promise<SignalQueueAdapter> {
+  try {
+    return await openRunQueue(application?.runQueue ?? (() => new LiveQueue()));
+  } catch (cause) {
+    const code = (cause as { code?: unknown } | null)?.code;
+    throw new Told(`The application's runQueue can't be opened${typeof code === "string" && /^\w+$/.test(code) ? ` (${code})` : ""}.`);
+  }
+}
+
 export class ExecutionCore {
-  private readonly queue = new LiveQueue();
+  /** What the queue still held of the process before. */
+  left: LeftRuns = { waiting: [], cutOff: [] };
+  private queue!: SignalQueueAdapter;
+  private purging?: ReturnType<typeof setInterval>;
   private readonly signals = new Map<string, AnySignal>();
   private engine?: Engine;
   private stopping?: Promise<void>;
@@ -58,12 +74,20 @@ export class ExecutionCore {
   /** Rejects when a definition can't be loaded, or the daemon adapter fails; nothing is left running then. */
   static async start(options: ExecutionCoreOptions): Promise<ExecutionCore> {
     const core = new ExecutionCore(options);
-    await core.open();
+    try {
+      await core.open();
+    } catch (error) {
+      clearInterval(core.purging);
+      // Whatever got as far as working the queue has closed it.
+      await Promise.resolve(core.queue?.close?.()).catch(() => {});
+      throw error;
+    }
     return core;
   }
 
   private async open(): Promise<void> {
-    const { init, daemon, processRuntime } = this.options;
+    const { init, application, processRuntime } = this.options;
+    const daemon = application?.daemon;
     if (daemon && daemon.kind !== "station") throw new Error("Unsupported daemon adapter.");
     const directory = join(init.directory, "signals");
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -77,6 +101,11 @@ export class ExecutionCore {
       this.signals.set(signal.name, signal);
       files.set(signal.name, file);
     }
+    this.queue = await openQueue(application);
+    this.left = await takeOver(this.queue);
+    await forgetOldRuns(this.queue);
+    // One that fails is made up for by the next.
+    this.purging = setInterval(() => void forgetOldRuns(this.queue).catch(() => {}), DAY_MS).unref();
     const subscriber = Object.fromEntries(executionEvents.map((event) => [event, (value: unknown) => this.tell(event, value)])) as SignalSubscriber;
     const runtime = processRuntime?.(this.signals);
     this.engine = daemon || this.options.station
@@ -87,7 +116,7 @@ export class ExecutionCore {
   private tell(event: ExecutionEvent, value: unknown): void {
     this.options.emit(event, value);
     // A run that ends makes room: whoever waits needn't wait for the next poll.
-    if ((event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") && this.queue.hasDue()) notifyLocalEnqueue();
+    if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") notifyLocalEnqueue();
   }
 
   /** Station's runner alone, without its API. */
@@ -109,11 +138,11 @@ export class ExecutionCore {
   }
 
   private async openStation(signalsDir: string, subscriber: SignalSubscriber, processRuntime?: ProcessRuntime): Promise<Engine> {
-    const { init, daemon } = this.options;
+    const { init, application } = this.options;
     const [{ createStation, MemoryKeyStorage, MemoryLogStorage }, { resolveConfig }, { StationClient, StationApiError }, { ScheduleMemoryAdapter }, { MemoryEnvStorage }] = await Promise.all([
       import("station-daemon/server"), import("station-daemon"), import("station-client"), import("station-schedules"), import("station-env"),
     ]);
-    const settings = daemon?.options;
+    const settings = application?.daemon?.options;
     const resources: FoundryStationResources | undefined = await settings?.resources?.();
     let station: StationInstance | undefined;
     try {
@@ -161,6 +190,7 @@ export class ExecutionCore {
   }
 
   stop(): Promise<void> {
+    clearInterval(this.purging);
     return this.stopping ??= Promise.resolve(this.engine?.stop());
   }
 
@@ -194,8 +224,13 @@ export class ExecutionCore {
         return true;
       }
       case "get": return queue.getRun(command.id);
-      case "list": return queue.listAllRuns({ signalName: command.signalName });
+      case "list": return listRuns(queue, command);
+      case "owed": return owedRuns(queue, command.open);
       case "cancel": return engine.cancel(command.id);
+      case "drop":
+        await queue.updateRun(command.id, { status: "cancelled", completedAt: new Date(), nextRunAt: undefined, error: command.reason });
+        return null;
+      case "forget": await forgetRunsOf(queue, command); return null;
       case "ping": return engine.ping();
       case "stop": await this.stop(); return null;
     }

@@ -10,4 +10,13 @@ export default defineAgent({
     return { say: "hello world done" };
   }),
   systemPrompt: "Fixture worker",
+  run: async (agent, ctx) => {
+    if (process.env.FOUNDRY_TEST_CODER_SLEEPS && !ctx.request.source?.occurrenceId) {
+      const sleep = agent.tools.find((tool) => tool.name === "glove_foundry_sleep")!;
+      await sleep.run({ kind: "until", at: new Date(Date.now() + 500).toISOString(), message: "Go on." });
+      return "asleep";
+    }
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.FOUNDRY_TEST_CODER_MS ?? 0)));
+    return ctx.defaultRun();
+  },
 });

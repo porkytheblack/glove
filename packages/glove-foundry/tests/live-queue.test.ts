@@ -24,7 +24,6 @@ test("the queue hands out what is due, the oldest first, and knows what is going
   // A run that failed and is to be tried again is due again.
   await queue.updateRun("a", { status: "pending", attempts: 1 });
   assert.ok((await queue.getRunsDue()).some(({ id }) => id === "a"));
-  assert.equal(queue.hasDue(), true);
 });
 
 test("a run that is over is remembered by what it was asked", async () => {
@@ -33,21 +32,11 @@ test("a run that is over is remembered by what it was asked", async () => {
   await queue.updateRun("done", { status: "running" });
   await queue.updateRun("done", { status: "completed", output: '"yes"' });
   assert.equal(await queue.cancelRun("gone", new Date()), true);
-  assert.deepEqual([await queue.getRunsDue(), await queue.getRunsRunning(), queue.hasDue()], [[], [], false]);
+  assert.deepEqual([await queue.getRunsDue(), await queue.getRunsRunning()], [[], []]);
   const done = await queue.getRun("done");
   assert.equal(done?.output, '"yes"');
   assert.deepEqual(JSON.parse(done!.input), { [FOUNDRY_EXECUTION_MARKER]: true, request: { agentId: "ann", conversationId: "chat", message: "done" } });
   assert.equal((await queue.listAllRuns()).length, 2);
-});
-
-test("a run whose lease ran out goes back into the queue", async () => {
-  const queue = new LiveQueue();
-  await queue.addRun(pending("lost", { maxAttempts: 2 }));
-  assert.equal(await queue.requeueExpiredRuns(new Date()), 0);
-  await queue.updateRun("lost", { status: "running", attempts: 1, leaseToken: "t", leaseExpiresAt: new Date(Date.now() - 1) });
-  assert.equal(await queue.requeueExpiredRuns(new Date()), 1);
-  assert.deepEqual((await queue.getRunsRunning()).length, 0);
-  assert.deepEqual((await queue.getRunsDue()).map(({ id }) => id), ["lost"]);
 });
 
 test("input that isn't an envelope stays as it is", () => {

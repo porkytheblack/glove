@@ -99,7 +99,7 @@ export interface FileFoundryDataAdapterOptions {
   readonly conversations?: ReadonlyArray<Conversation>;
   readonly subscriptions?: ReadonlyArray<PlaybookSubscription>;
   readonly activations?: ReadonlyArray<FoundryActivationRecord>;
-  /** Maximum wait for another process holding the state lock. */
+  /** Maximum wait for another process holding the state lock. By default 10 seconds more than `staleLockMs`, so that a write outwaits a lock left by a crash. */
   readonly lockTimeoutMs?: number;
   /** A dead process's abandoned lock is recoverable after this duration. */
   readonly staleLockMs?: number;
@@ -188,8 +188,8 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     this.file = options.file;
     this.lockFile = `${options.file}.lock`;
     this.identifier = options.identifier ?? `foundry-file:${options.file}`;
-    this.lockTimeoutMs = options.lockTimeoutMs ?? 10_000;
     this.staleLockMs = options.staleLockMs ?? 30_000;
+    this.lockTimeoutMs = options.lockTimeoutMs ?? this.staleLockMs + 10_000;
     this.terminals = new FileTerminalStore({ directory: `${options.file.replace(/\.json$/, "")}.terminals` });
     this.seeds = {
       agents: [...(options.agents ?? [])],

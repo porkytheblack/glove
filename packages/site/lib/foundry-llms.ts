@@ -319,7 +319,7 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 | glove_foundry_schedule | Create a future/recurring activation; timing { kind: "at", at } / { kind: "after", duration } / { kind: "every", interval, misfire? } / { kind: "cron", expression, timezone?, misfire? } |
 | glove_foundry_schedules | list / update / pause / resume / cancel this instance's activations |
 | glove_foundry_sleep | Record a wake-up for the same instance + conversation ({ kind: "for", duration } or { kind: "until", at } in UTC ISO with Z); the current run ends and a new run starts at wake time |
-| glove_foundry_background | Queue a run on the same instance + conversation; with reconvene (default true) it waits up to 60 s and posts a resolved background.reconvene item to the shared inbox (it does not wake the conversation) |
+| glove_foundry_background | Queue a run on the same instance + conversation; with reconvene (default true) a resolved background.reconvene item is posted to the shared inbox when the run ends, however long it takes (it does not wake the conversation) |
 | glove_foundry_transmit | Deliver an outbound event through a route declared by this instance's playbook |
 | glove_foundry_conversations | List this instance's conversations |
 | glove_foundry_workspace | Read or write a shared workspace value |
@@ -566,8 +566,9 @@ Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
 JSON bodies are limited to 1 MB by default (413 when exceeded); raise
-server.messageBodyBytes for media. Runs, events and pending approvals are held in
-the Foundry process's memory and are lost on restart; /health and /health/detailed
+server.messageBodyBytes for media. Runs (without a runQueue that lasts), events and
+approvals the data adapter doesn't keep are held in the Foundry process's memory and
+are lost on restart; /health and /health/detailed
 return 200 when ok is true and 503 with the same body when it is false
 (client.health() returns the body either way). Activations are read-only over HTTP.
 Installing an unknown id returns 400.
@@ -688,8 +689,14 @@ export class FileStore extends MemoryStore {
 3. Structured memory: glove-memory adapters, e.g. createSqliteMemoryAdapters({ file,
    namespace, schema }) from glove-memory/sqlite (Node 22.13+).
 4. Working-environment files: foundryDataEnvironmentPersistence or a persistent Vfs.
-Persisting one does not persist the others. The execution queue is in-memory;
-activations are reconstructed on startup but interrupted live runs are not resumed.
+Persisting one does not persist the others. The run queue is in memory unless
+defineApplication has runQueue: () => new SqliteAdapter({ dbPath }) (any
+SignalQueueAdapter of Station's; station-adapter-sqlite). Then waiting runs go on after
+a restart, in order and under their own ids. A run that was at work has failed, or is
+tried again under its id when execution.maxAttempts allows it: look at its status
+before sending the work again. Only the execution daemon opens it (the runtime
+itself in single-process mode); one runtime per queue. Activations are
+reconstructed on startup; interrupted live runs are never resumed.
 
 Durability model (see /foundry/docs/durability): Foundry writes an obligation
 before acting on it (inbound events, schedule occurrences, voice receipts),
@@ -707,7 +714,7 @@ process builds its own. Run one controller per data store.
 
 ## 17. Application, config and security
 
-defineApplication({ name, data, conversationStore, toolCallIds, accounts, routes,
+defineApplication({ name, data, conversationStore, runQueue, toolCallIds, accounts, routes,
 bindings, requestAuthorization, provisioner, approvals, mesh, owner, sender,
 shownAs, terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },

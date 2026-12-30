@@ -292,6 +292,7 @@ export {
   type FoundryRequestAuthorizationAdapter,
   type FoundryRequestAuthorizationInput,
 } from "./application.js";
+export type { FoundryRunQueue } from "./run-queue.js";
 export {
   createManifest,
   discoverAgents,

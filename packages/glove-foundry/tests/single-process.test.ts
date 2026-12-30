@@ -3,7 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { SqliteAdapter } from "station-adapter-sqlite";
+import { defineApplication } from "../src/application.js";
 import type { FoundryExecutionConfig } from "../src/config.js";
+import { FileFoundryDataAdapter } from "../src/file-data.js";
 import { FoundryRuntime } from "../src/runtime.js";
 
 const rootDir = resolve("tests/fixtures");
@@ -150,4 +153,65 @@ test("a mistake in the execution settings is told", async () => {
   await assert.rejects(discover({ mode: "threads" }), /execution\.mode must be "process-per-run" or "single-process"/);
   await assert.rejects(discover({ mode: "single-process", threads: 1.5 }), /execution\.threads must be a whole number/);
   await assert.rejects(discover({ mode: "single-process", ownProcess: ["nobody"] }), /names "nobody", and there is no such agent/);
+});
+
+for (const threads of [1, 0]) test(`runs that waited in the application's queue go on after a restart, in order (${threads} threads)`, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "glove-foundry-shared-queue-"));
+  let opened = 0;
+  let closed = 0;
+  class Queue extends SqliteAdapter {
+    override async close() { closed++; await super.close(); }
+  }
+  const start = async () => {
+    const runtime = await FoundryRuntime.discover({
+      rootDir,
+      agentsDir: resolve(rootDir, "shared-agents"),
+      application: defineApplication({
+        name: "Shared queue",
+        data: new FileFoundryDataAdapter({ file: join(directory, "foundry.json") }),
+        runQueue: () => { opened++; return new Queue({ dbPath: join(directory, "runs.sqlite") }); },
+      }),
+      config: { execution: { mode: "single-process", threads, maxConcurrent: 1, pollIntervalMs: 20, idlePollIntervalMs: 20 } },
+    });
+    await runtime.start();
+    return runtime;
+  };
+  try {
+    const go = join(directory, "go");
+    let runtime = await start();
+    await runtime.createAgent("worker", { id: "worker" });
+    const { id: chat } = await runtime.createConversation("worker");
+    const atWork = (await runtime.send("worker", chat, `wait ${go}`)).id;
+    while ((await runtime.getRun(atWork))?.status !== "running") await new Promise((done) => setTimeout(done, 10));
+    const waiting: string[] = [];
+    for (const name of ["one", "two"]) waiting.push((await runtime.send("worker", chat, `print ${name}`)).id);
+    const stopping = runtime.stop();
+    await writeFile(go, "");
+    await stopping;
+    assert.deepEqual([opened, closed], [1, 1], "the queue is let go of with the runtime");
+
+    runtime = await start();
+    try {
+      assert.equal((await runtime.getRun(atWork))?.status, "completed", "it had time to finish");
+      const [one, two] = await Promise.all(waiting.map((id) => runtime.waitForRun(id, { timeoutMs: 30_000 })));
+      assert.deepEqual([one?.status, two?.status], ["completed", "completed"]);
+      assert.ok(Date.parse(two!.startedAt!) >= Date.parse(one!.completedAt!), "one at a time, in the order they came");
+      assert.equal((await runtime.listRuns()).length, 3, "none ran twice");
+    } finally {
+      await runtime.stop();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a queue that can't be opened is named in single-process mode too, and nothing else of why", async () => {
+  const runtime = await FoundryRuntime.discover({
+    rootDir,
+    agentsDir: resolve(rootDir, "shared-agents"),
+    application: defineApplication({ name: "No queue", runQueue: () => { throw Object.assign(new Error("no way in with password hunter2"), { code: "EACCES" }); } }),
+    config: { execution: { mode: "single-process", threads: 0 } },
+  });
+  await assert.rejects(runtime.start(), (error: Error) => /runQueue can't be opened \(EACCES\)/.test(error.message) && !/hunter2/.test(error.message));
+  await runtime.stop();
 });

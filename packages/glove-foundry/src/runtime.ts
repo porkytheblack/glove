@@ -90,6 +90,7 @@ import {
 import { transmissionPredicate, type AnyFoundryTransmission, type IngressContext } from "./integration.js";
 import { serializeInboundTransmissionXml } from "./transmission.js";
 import { ConversationGate } from "./conversation-gate.js";
+import { CUT_OFF, type LeftRuns, type OpenWork } from "./run-queue.js";
 import type { CacheChanged } from "glove-caches";
 import { assertHasCaches, FOUNDRY_CACHE_CHANGED_EVENT, type FoundryCacheChange, type FoundryCaches } from "./caches.js";
 import { CacheHost, renderPlaybookWrites, type PlaybookWritten } from "./cache-host.js";
@@ -343,6 +344,14 @@ class MeshRefusal extends Error {
 const MESH_COMMIT_RETRY_MS = [1_000, 5_000, 30_000, 120_000, 600_000] as const;
 /** How many runs may fail at the same news, one after another, before it waits for the next one that starts for another reason. */
 const MOST_NEWS_RETRIES = 10;
+/** What the shared inbox holds of a background task that ended. */
+interface Reconvened {
+  readonly commandId: string;
+  readonly run: FoundryRun<FoundryResult>;
+}
+
+/** Why a run that waited when Foundry stopped doesn't go on: the journal its work came from starts another. */
+const DELIVERED_AGAIN = "Foundry stopped before this run began. What it was for is delivered again in another run.";
 
 function clipTitle(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -802,6 +811,8 @@ export class FoundryRuntime {
         }
       },
       (settled) => {
+        const { run, status, output, error } = settled;
+        this.reconvene({ ...run, status, output, error, completedAt: run.completedAt ?? new Date() });
         const handled = this.handleRunSettled(settled);
         // Whether a task is over shows when what follows from its last run has been handed on.
         this.inBackground(handled.catch(() => {}).then(() => this.vaultHost?.settled(settled.run.id)), (cause) => this.reportDeliveryFailure("vaults", cause));
@@ -868,6 +879,9 @@ export class FoundryRuntime {
 
     if (this.application.daemon && !this.applicationFilePath) {
       throw new Error("A daemon adapter requires applicationFilePath so Foundry can load it in the managed process.");
+    }
+    if (this.application.runQueue && !single && !this.applicationFilePath) {
+      throw new Error("An application with a runQueue requires applicationFilePath: the process that works the queue opens it, from that file.");
     }
     const backend: ExecutionBackendOptions = {
       rootDir: this.rootDir,
@@ -983,7 +997,7 @@ export class FoundryRuntime {
           await this.validatePlaybookSubscription(subscription);
         }
         await this.vaultHost?.start();
-        await this.signalRunner.initialize();
+        await this.takeOverRuns(await this.signalRunner.initialize());
         await this.reconstructActivations();
         this.runInBackground("signal", this.signalRunner.start());
         await this.reconcileApplicationConnections();
@@ -1453,8 +1467,8 @@ export class FoundryRuntime {
           this.conversationListeners.delete(conversation.id);
           await drainMailbox(this.mailboxDirectory, conversation.id);
         }
-        for (const run of await this.listRuns(current.definitionId)) {
-          if (run.agentId === current.id && !["completed", "cancelled", "failed"].includes(run.status)) {
+        for (const run of await this.runsOf(current.definitionId, { live: true })) {
+          if (run.agentId === current.id) {
             await this.cancel(run.id);
             const settled = await this.waitForRun(run.id, { timeoutMs: 30_000 });
             if (settled && !["completed", "cancelled", "failed"].includes(settled.status)) throw new Error("Worker is still stopping; retry archival before purging.");
@@ -1492,7 +1506,7 @@ export class FoundryRuntime {
       const { agent, conversations, children } = await this.subagentData(parentAgentId, name);
       if (agent.durableSubagent!.status === "purged") return;
       if (agent.durableSubagent!.status !== "archived") throw new Error("Archive the worker before purging it.");
-      const running = (await this.listRuns(agent.definitionId)).some((run) => run.agentId === agent.id && !["completed", "failed", "cancelled"].includes(run.status));
+      const running = (await this.runsOf(agent.definitionId, { live: true })).some((run) => run.agentId === agent.id);
       if (running) throw new Error("Wait for worker runs to stop before purging.");
       if (children.some((child) => child.durableSubagent?.status !== "purged")) throw new Error("Purge owned child workers first.");
       if (!this.data.purgeAgentData) throw new Error("The data adapter does not support purging agent data.");
@@ -1503,6 +1517,7 @@ export class FoundryRuntime {
       this.terminalHost?.forget(agent.id);
       await this.cacheHost?.forget(agent.id);
       await this.vaultHost?.forget(agent);
+      await this.signalRunner.forgetRuns(this.byRoute.get(agent.definitionId)?.executionName, agent.id);
       await Effect.runPromise(this.data.purgeAgentData(agent.id));
       this.observability.append({ type: "agent.subagent.purged", category: "agent", agent: agent.definitionId, data: { agentId: agent.id } });
     });
@@ -1838,10 +1853,15 @@ export class FoundryRuntime {
     return run ? this.toFoundryRun<TOutput>(run) : null;
   }
 
-  async listRuns(route?: string): Promise<FoundryRun[]> {
+  /** Runs, newest first: all that wait or are at work, and the last 1,000 that ended. */
+  listRuns(route?: string): Promise<FoundryRun[]> {
+    return this.runsOf(route, {});
+  }
+
+  private async runsOf(route: string | undefined, which: { readonly live?: boolean }): Promise<FoundryRun[]> {
     const signalName = route ? this.byRoute.get(route)?.executionName : undefined;
     if (route && !signalName) return [];
-    const runs = await this.signalRunner.listAllRuns({ signalName });
+    const runs = await this.signalRunner.listAllRuns({ signalName, ...which });
     return runs.map((run) => this.toFoundryRun(run));
   }
 
@@ -3788,8 +3808,8 @@ export class FoundryRuntime {
   /** Whether any work that began with this link is still going, or waits for something before it goes on. */
   private async goesOn(first: string): Promise<boolean> {
     const isPart = ({ chain }: FoundryCause = {}): boolean => chain?.[0] === first;
-    for (const { id, status } of await this.listRuns()) {
-      if (!["completed", "failed", "cancelled"].includes(status) && isPart(await this.causes.of(id))) return true;
+    for (const { id } of await this.runsOf(undefined, { live: true })) {
+      if (isPart(await this.causes.of(id))) return true;
     }
     if ((await this.journal({ status: "pending" })).some(({ delivery }) => isPart(causeOfDelivery(delivery)))) return true;
     if ((await this.listApprovals({ status: "pending" })).some(({ cause }) => isPart(cause))) return true;
@@ -4791,8 +4811,8 @@ export class FoundryRuntime {
       },
     }));
     if (leaving.includes(thread.to.agentId)) {
-      for (const run of await this.listRuns(thread.to.definitionId)) {
-        if (run.conversationId === threadId && (run.status === "pending" || run.status === "running")) await this.cancel(run.id);
+      for (const run of await this.runsOf(thread.to.definitionId, { live: true })) {
+        if (run.conversationId === threadId) await this.cancel(run.id);
       }
     }
     this.observability.append({
@@ -5249,15 +5269,6 @@ export class FoundryRuntime {
     this.runLedgers.delete(event.run.id);
     this.recentlySettledRuns.set(event.run.id, event.status);
     if (this.recentlySettledRuns.size > 1_000) this.recentlySettledRuns.delete(this.recentlySettledRuns.keys().next().value!);
-    this.inBackground(this.settleOccurrence(event.run.id, event.status), (cause) => {
-      this.observability.append({
-        type: "activation.persistence.error",
-        category: "activation",
-        agent: event.route,
-        runId: event.run.id,
-        data: { error: cause instanceof Error ? cause.message : String(cause) },
-      });
-    });
     const steered = this.steeredRuns.delete(event.run.id);
     const cancelled = event.status === "cancelled" && !steered;
     const run = this.toFoundryRun(event.run);
@@ -5272,9 +5283,19 @@ export class FoundryRuntime {
     // The conversation's next run starts once this one's process has let go, and
     // once the calls it was making can't be taken for those of the next one.
     void Promise.allSettled([released, left]).then(() => this.gate.settled(event.run.id));
+    // What the run was given is done with once what follows from it is written down: until then, a restart goes on with it.
     const finishDelivery = async (): Promise<void> => {
       this.settledRuns.add(event.run.id);
       if (this.settledRuns.size > 1_000) this.settledRuns.delete(this.settledRuns.values().next().value!);
+      this.inBackground(this.settleOccurrence(event.run.id, event.status), (cause) => {
+        this.observability.append({
+          type: "activation.persistence.error",
+          category: "activation",
+          agent: event.route,
+          runId: event.run.id,
+          data: { error: cause instanceof Error ? cause.message : String(cause) },
+        });
+      });
       if (event.status === "completed") {
         const result = parseJson(event.output) as FoundryResult | undefined;
         await this.finishEvents(this.toFoundryRun(event.run), result?.consumedEventIds ?? []);
@@ -5284,8 +5305,8 @@ export class FoundryRuntime {
         this.reportDeliveryFailure(this.toFoundryRun(event.run).conversationId ?? "settle", cause));
     };
     if (run.conversationId && (isThreadId(run.conversationId) || (this.application.mesh?.bindThread && await this.loadThread(run.conversationId)))) {
-      await finishDelivery();
-      await this.settleThread(event, run, steered);
+      // The message counts as handled once the reply is on its way: a crash in between has it answered again, not never.
+      try { await this.settleThread(event, run, steered); } finally { await finishDelivery(); }
       return;
     }
     if (!run.conversationId || !isDelegationId(run.conversationId)) { await finishDelivery(); return; }
@@ -5388,12 +5409,124 @@ export class FoundryRuntime {
         await this.executionEnvelope(request, { leased: true, eventTurn: options.eventTurn }),
         { parked },
       ),
-      async (runId) => this.signalRunner.releaseRun(
-        runId,
-        await this.executionEnvelope(request, { leased: true, eventTurn: options.eventTurn }),
-      ),
+      (runId) => this.releaseRun(runId, request, options),
       options,
     );
+  }
+
+  private async releaseRun(runId: string, request: FoundryRequest, { eventTurn }: { readonly eventTurn?: boolean } = {}): Promise<boolean> {
+    return this.signalRunner.releaseRun(runId, await this.executionEnvelope(request, { leased: true, eventTurn }));
+  }
+
+  /**
+   * After a restart: what a queue that outlasts its process still held. Runs
+   * that waited go on under their own ids, in the order they came, except
+   * those that the journals deliver again as runs of their own. This comes
+   * before anything is delivered, so that nothing is done twice.
+   */
+  private async takeOverRuns({ waiting, cutOff }: LeftRuns): Promise<void> {
+    for (const run of cutOff) this.tellLeftRun(run, "run.failed", CUT_OFF);
+    const left = waiting.map((run) => ({ run, ...parseJson(run.input) as { readonly request: FoundryRequest; readonly eventTurn?: boolean } }));
+    // None of them begins before the runs that ended are settled: it would be given events that those have handled.
+    const holds = left.map(({ request }) => this.gate.hold(request.conversationId));
+    try {
+      const { unheard, background } = await this.signalRunner.owedRuns(await this.openWork());
+      await this.reconveneLeftRuns(background);
+      await this.settleUnheard(unheard);
+      for (const { run, request, eventTurn } of left) {
+        if (this.isDeliveredAgain(request, eventTurn)) {
+          await this.signalRunner.dropRun(run.id, DELIVERED_AGAIN);
+          this.tellLeftRun(run, "run.cancelled", DELIVERED_AGAIN);
+          continue;
+        }
+        await this.gate.admit(request.conversationId, async () => run.id, (runId) => this.releaseRun(runId, request, { eventTurn }));
+      }
+    } finally {
+      for (const release of holds) release();
+    }
+  }
+
+  private async openWork(): Promise<OpenWork> {
+    const events = await this.journal({ status: "pending" });
+    const occurrences = await this.listScheduleOccurrences({ status: ["pending", "accepted"] });
+    return {
+      events: events.map(({ id }) => id),
+      runs: occurrences.flatMap(({ runId }) => runId ? [runId] : []),
+    };
+  }
+
+  /**
+   * Runs that finished with nobody there to hear of it, as when Foundry died
+   * while its last runs were ending. Everything that follows from them is
+   * still owed: a result to whoever handed out the work, and the events and
+   * the occurrence they took.
+   */
+  private async settleUnheard(runs: readonly Run[]): Promise<void> {
+    for (const run of runs) {
+      const { agent, input } = this.toFoundryRun(run);
+      const { source, conversationId } = input as FoundryRequest;
+      if (source?.occurrenceId) this.occurrenceRuns.set(run.id, { id: source.occurrenceId, conversationId });
+      await this.handleRunSettled({ route: agent, run, status: "completed", output: run.output })
+        .catch((cause) => this.reportDeliveryFailure(run.id, cause));
+    }
+  }
+
+  /** Whether a journal holds what this run was for, and hands it to a run again after a restart. */
+  private isDeliveredAgain({ source }: FoundryRequest, eventTurn = false): boolean {
+    return eventTurn || (source?.occurrenceId !== undefined && this.durableOccurrences());
+  }
+
+  /**
+   * Puts how a background task ended into the shared inbox, when its agent
+   * asked for that. The run itself says so, and not this process, so it holds
+   * however long the task takes and also when another Foundry goes on with it.
+   */
+  private reconvene(run: Run): void {
+    const item = this.reconvenedItem(run);
+    if (item) this.postReconvened(item);
+  }
+
+  /** Background tasks that ended with nobody there to write it down: cut off by a stop or a crash, or done in its last moment. */
+  private async reconveneLeftRuns(ended: readonly Run[]): Promise<void> {
+    const items = ended.flatMap((run) => this.reconvenedItem(run) ?? []);
+    for (const workspaceId of new Set(items.map((item) => item.workspaceId))) {
+      const posted = new Set((await this.listSharedInbox(workspaceId)).map(({ id }) => id));
+      for (const item of items) if (item.workspaceId === workspaceId && !posted.has(item.id)) this.postReconvened(item);
+    }
+  }
+
+  /** The item is the run's own, so that it is there once, however often it is posted. */
+  private reconvenedItem(run: Run): SharedInboxItem & { readonly payload: Reconvened } | null {
+    const ended = this.toFoundryRun<FoundryResult>(run);
+    const { source, agentId, conversationId, workspaceId } = (ended.input ?? {}) as Partial<FoundryRequest>;
+    if (source?.kind !== "background" || !source.reconvene || !source.id || !workspaceId) return null;
+    const now = new Date().toISOString();
+    return {
+      id: `inbox_${run.id}`,
+      workspaceId, agentId, conversationId,
+      topic: "background.reconvene",
+      payload: { commandId: source.id, run: ended },
+      status: "resolved",
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  private postReconvened(item: SharedInboxItem & { readonly payload: Reconvened }): void {
+    const { commandId, run } = item.payload;
+    this.inBackground(Effect.runPromise(this.data.putInboxItem(item)), (cause) => this.observability.append({
+      type: "core.command.failed",
+      category: "system",
+      agent: run.agent,
+      runId: run.id,
+      data: { error: cause instanceof Error ? cause.message : String(cause), command: { type: "background", id: commandId } },
+    }));
+  }
+
+  /** Foundry's own word on a run that Station no longer follows. */
+  private tellLeftRun(run: Run, type: "run.failed" | "run.cancelled", error: string): void {
+    const { agent, agentId, conversationId } = this.toFoundryRun(run);
+    this.observability.append({ type, category: "run", agent, runId: run.id, data: { agentId, conversationId, error } });
   }
 
   private async executeCoreCommand(command: FoundryCoreCommand, parentRunId: string): Promise<void> {
@@ -5575,7 +5708,7 @@ export class FoundryRuntime {
       workspaceId: command.workspaceId,
       message: command.message,
       ...("payload" in command && command.payload !== undefined ? { payload: command.payload } : {}),
-      source: { kind: command.type, id: command.id },
+      source: { kind: command.type, id: command.id, ...(command.type === "background" && command.reconvene ? { reconvene: true } : {}) },
     }, cause));
     this.observability.append({
       type: "core.command.accepted",
@@ -5584,35 +5717,6 @@ export class FoundryRuntime {
       runId: parentRunId,
       data: { commandId: command.id, childRunId: runId, type: command.type },
     });
-    if (command.type === "background" && command.reconvene) {
-      const failed = (cause: unknown) => {
-        this.observability.append({
-          type: "core.command.failed",
-          category: "system",
-          agent: command.definitionId,
-          runId: parentRunId,
-          data: { error: cause instanceof Error ? cause.message : String(cause), command },
-        });
-      };
-      void this.waitForRun<FoundryResult>(runId).then((run) => {
-        const now = new Date().toISOString();
-        const item: SharedInboxItem = {
-          id: foundryId("inbox"),
-          workspaceId: command.workspaceId,
-          agentId: command.agentId,
-          conversationId: command.conversationId,
-          topic: "background.reconvene",
-          payload: { commandId: command.id, run },
-          status: "resolved",
-          createdAt: now,
-          updatedAt: now,
-        };
-        this.inBackground(Effect.runPromise(this.data.putInboxItem(item)), failed);
-      }, (cause) => {
-        // The runtime stopped before the run ended: there is no result to report.
-        if (!this.stopping) failed(cause);
-      });
-    }
   }
 
   private async syncAgentPlaybooks(
@@ -6168,7 +6272,7 @@ export class FoundryRuntime {
         },
       });
       // The run may have finished before it was recorded as handling this occurrence.
-      const settled = this.recentlySettledRuns.get(runId);
+      const settled = this.settledRuns.has(runId) ? this.recentlySettledRuns.get(runId) : undefined;
       if (settled) await this.settleOccurrence(runId, settled, { locked: true });
     } catch (cause) {
       this.occurrencesInHand.delete(occurrence.id);
@@ -6221,7 +6325,9 @@ export class FoundryRuntime {
   private async replayScheduleOccurrences(): Promise<void> {
     for (const occurrence of await this.listScheduleOccurrences({ status: ["pending", "accepted"] })) {
       if (this.occurrencesInHand.has(occurrence.id)) continue;
-      if (occurrence.runId && await this.signalRunner.getRun(occurrence.runId)) continue;
+      const run = occurrence.runId ? await this.signalRunner.getRun(occurrence.runId) : null;
+      // It is being handled, or it was done and is being settled.
+      if (run && run.status !== "failed" && run.status !== "cancelled") continue;
       const activation = await Effect.runPromise(this.data.getActivation(occurrence.activationId));
       const reason = !activation || activation.status === "cancelled" || activation.status === "completed"
         ? "cancelled"

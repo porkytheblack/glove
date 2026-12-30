@@ -10,6 +10,7 @@ import { internalAgentName } from "./definition.js";
 import { executionEntry, processEnvironment, type ExecutionBackend, type ExecutionBackendOptions } from "./execution-backend.js";
 import { ExecutionCore } from "./execution-core.js";
 import { RunHost, type RunHostOptions, type RunOrder, type RunReport } from "./run-host.js";
+import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { RunThreads, type PlacedRun, type RunPlace } from "./run-threads.js";
 import { RunWaits } from "./run-waits.js";
 
@@ -35,19 +36,20 @@ export class SingleProcessBackend implements ExecutionBackend {
 
   get processId(): number { return process.pid; }
 
-  async initialize(): Promise<void> {
+  async initialize(): Promise<LeftRuns> {
     if (this.directory || this.stopping) throw new Error("Execution backend cannot be initialized twice.");
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-runs-"));
     try {
       this.core = await ExecutionCore.start({
         init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents: this.options.agents, runner: this.options.runner },
-        daemon: this.options.application.daemon,
+        application: this.options.application,
         processRuntime: (signals) => this.runtime(signals),
         emit: (event, value) => {
           (this.options.observer[event] as (value: unknown) => void).call(this.options.observer, value);
           if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") this.waits.over((value as { run: Run }).run.id);
         },
       });
+      return this.core.left;
     } catch (error) {
       await this.stop();
       throw error;
@@ -104,8 +106,11 @@ export class SingleProcessBackend implements ExecutionBackend {
   }
   async releaseRun(id: string, input: unknown): Promise<boolean> { return await this.live().handle({ method: "release", id, input }) as boolean; }
   async getRun(id: string): Promise<Run | null> { return await this.live().handle({ method: "get", id }) as Run | null; }
-  async listAllRuns(options: { signalName?: string } = {}): Promise<Run[]> { return await this.live().handle({ method: "list", ...options }) as Run[]; }
+  async listAllRuns(options: { signalName?: string; live?: boolean } = {}): Promise<Run[]> { return await this.live().handle({ method: "list", ...options }) as Run[]; }
+  async owedRuns(open: OpenWork): Promise<OwedRuns> { return await this.live().handle({ method: "owed", open }) as OwedRuns; }
   async cancel(id: string): Promise<boolean> { return await this.live().handle({ method: "cancel", id }) as boolean; }
+  async dropRun(id: string, reason: string): Promise<void> { await this.live().handle({ method: "drop", id, reason }); }
+  async forgetRuns(signalName: string | undefined, agentId: string): Promise<void> { await this.live().handle({ method: "forget", signalName, agentId }); }
   async ping(): Promise<boolean> { return await this.live().handle({ method: "ping" }) as boolean; }
   waitForRun(id: string, options: { timeoutMs?: number } = {}): Promise<Run | null> { return this.waits.wait(id, () => this.getRun(id), options); }
 }

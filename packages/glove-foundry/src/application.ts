@@ -6,6 +6,7 @@ import type { FoundryToolCallIds } from "./definition.js";
 import type { AccountReference, AgentBinding, Route } from "./domain.js";
 import type { AgentInstance, FoundryDataAdapter } from "./primitives.js";
 import type { AccountDirectory, EventStore, TopologyStore } from "./services.js";
+import type { FoundryRunQueue } from "./run-queue.js";
 import type { FoundryInstanceProvisioner } from "./subscription.js";
 import { assertApplicationTerminals } from "./terminals.js";
 import { assertApplicationVault } from "./vaults.js";
@@ -52,6 +53,14 @@ export interface FoundryApplicationOptions {
   readonly routes?: ReadonlyArray<Route>;
   readonly bindings?: ReadonlyArray<AgentBinding>;
   readonly data?: FoundryDataAdapter;
+  /**
+   * Where runs are kept: those that wait, those at work, and how each ended.
+   * In memory when left out, so a restart forgets them. Give it a queue
+   * adapter of Station's to have waiting runs go on after a restart:
+   * `runQueue: () => new SqliteAdapter({ dbPath })`, with `SqliteAdapter`
+   * from `station-adapter-sqlite`. The queue is this runtime's alone.
+   */
+  readonly runQueue?: FoundryRunQueue;
   readonly conversationStore?: (scope: {
     readonly definitionId: string;
     readonly agentId: string;
@@ -198,6 +207,9 @@ export function defineApplication(
   assertUnique("account", accounts);
   assertUnique("route", routes);
   assertUnique("binding", bindings);
+  if (options.runQueue !== undefined && typeof options.runQueue !== "function") {
+    throw new Error("runQueue is a function that opens the queue: runQueue: () => new SqliteAdapter({ dbPath }). Every process loads the application, and only one is to open it.");
+  }
   assertApplicationTerminals(options);
   assertApplicationCaches(options);
   assertApplicationVault(options);

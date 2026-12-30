@@ -73,6 +73,7 @@ glove foundry start --host 0.0.0.0 --port 4141`} />
           <tr><td>Durable transcripts</td><td><code>conversationStore</code> / <code>store</code> returning a durable <code>StoreAdapter</code></td><td><code>MemoryStore</code> gives every run an empty history.</td></tr>
           <tr><td>Durable memory</td><td><code>createSqliteMemoryAdapters</code> in <code>defineMemory</code></td><td>In-memory adapters reset.</td></tr>
           <tr><td>Persistent files</td><td><code>foundryDataEnvironmentPersistence</code> or a persistent <code>Vfs</code></td><td>The VFS is discarded after every run.</td></tr>
+          <tr><td>Run queue</td><td><code>runQueue</code> of <code>defineApplication</code>, in your database</td><td>In memory, runs that wait are lost with a restart unless the data adapter&apos;s journal holds them. See <Link href="/foundry/docs/persistence#run-queue">where runs are kept</Link>.</td></tr>
           <tr><td>Records and secrets</td><td><code>caches</code> and <code>vault</code> of <code>defineApplication</code>, on a disk that lasts</td><td>Only when agents use <Link href="/foundry/docs/terminals">caches</Link> or a <Link href="/foundry/docs/vault">vault</Link>. Give the vault&apos;s executor a folder that nothing else can read.</td></tr>
           <tr><td>Authorization</td><td><code>defineApplication({"{ requestAuthorization }"})</code></td><td>Required to bind a non-loopback address; gates every route.</td></tr>
           <tr><td>Client credentials</td><td><code>createFoundryClient({"{ authorization: { identifier, headers } }"})</code></td><td>Headers are resolved per request, outside Foundry data.</td></tr>
@@ -267,7 +268,7 @@ export const foundry = createFoundryClient({
         <li>Each run is a separate job process. Agent code, tools and adapters execute there, not in the control process.</li>
         <li>Stopping Foundry gracefully stops the daemon and its jobs. If the daemon loses its connection to the control process, it shuts down too.</li>
         <li>Runs in progress get about 5 seconds to finish; one that does counts as finished. <code>runtime.stop()</code> then waits until what finished runs left to record is stored, for at most 5 seconds more. A data adapter that does not answer in that time is reported as a <code>runtime.stop.write-timeout</code> event. Allow 30 seconds between <code>SIGTERM</code> and a forced kill.</li>
-        <li>The run queue lives in memory inside the daemon; interrupted jobs are not restored. Schedules are armed by the control process from persisted activations, and an occurrence that came due is stored before its run is queued, so a restart delivers it again rather than losing it (see <Link href="/foundry/docs/automation#occurrences">occurrences</Link>).</li>
+        <li>The daemon works the run queue, which is in memory unless the application gives it a <Link href="/foundry/docs/persistence#run-queue"><code>runQueue</code></Link> that lasts. A job that was interrupted is not resumed either way. Schedules are armed by the control process from persisted activations, and an occurrence that came due is stored before its run is queued, so a restart delivers it again rather than losing it (see <Link href="/foundry/docs/automation#occurrences">occurrences</Link>).</li>
       </ul>
       <div className="docs-note">
         <span className="docs-note-icon">!</span>
@@ -399,7 +400,8 @@ export default defineConfig({
           <a href="#one-process">one process</a> the same machine carries many more.
         </li>
         <li>
-          <strong>One runtime per data store.</strong> Each runtime has its own in-memory queue and
+          <strong>One runtime per data store.</strong> Each runtime has a run queue to itself, also
+          when it is <Link href="/foundry/docs/persistence#run-queue">one that lasts</Link>, and
           re-arms every persisted activation it finds at startup, so two runtimes over one data
           file or database would both fire the same schedules. There is no shared queue or
           failover yet.
