@@ -1,5 +1,6 @@
 import type { SignalSubscriber } from "station-signal";
 import type { FoundryEnvironment } from "./factories/environment.js";
+import type { RegistryPlace } from "./factories/registries.js";
 export const executionEvents = ["onSignalDiscovered", "onRunDispatched", "onRunStarted", "onRunCompleted", "onRunTimeout", "onRunRetry", "onRunFailed", "onRunCancelled", "onRunSkipped", "onRunRescheduled", "onCompleteError", "onLogOutput"] as const satisfies readonly (keyof SignalSubscriber)[];
 export type ExecutionEvent = typeof executionEvents[number];
 /** An agent, as the process of a run finds it. */
@@ -7,11 +8,15 @@ export interface ExecutionAgent {
   route: string;
   filePath: string;
   agentsDir?: string;
-  /** Where what the host offers to factories is. */
-  hostDir?: string;
+  /** The project's folder, for a factory of the project. */
+  rootDir?: string;
+  /** The registries that its factory can point to. An `env` is empty in here: its values are with those of the factories. */
+  registries?: ReadonlyArray<RegistryPlace>;
   /** For an agent of a factory that isn't the project's. */
   contained?: boolean;
 }
+/** Where `GivenToFactories` has what registries were given, by their names. No agents directory is called that. */
+export const REGISTRIES = "registries";
 /** What factories were given, by their folder, for each agents directory. */
 export type GivenToFactories = Record<string, Record<string, FoundryEnvironment>>;
 export interface DaemonInit {

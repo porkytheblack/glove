@@ -6,21 +6,22 @@ import { compileAgentModule, loadRuntimeApplication } from "./agent-runtime.js";
 import { agentsDirOf, bindAgentLocalDefinitions, isFactoryFile, workerOf, type DiscoveredAgent } from "./discovery.js";
 import { DURABLE_SEGMENT } from "./durable-subagents.js";
 import { asHost, becomeFactory, FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
-import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
+import { REGISTRIES, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 
 /** Private Station signal module loader. Explicit identity avoids process-global discovery races. */
-export async function loadExecutionAgent({ route, filePath, agentsDir = agentsDirOf(filePath, route), hostDir, contained }: ExecutionAgent) {
-  const given = (JSON.parse(process.env[FOUNDRY_FACTORIES_ENV] || "{}") as GivenToFactories)[resolve(agentsDir)] ?? {};
+export async function loadExecutionAgent({ route, filePath, agentsDir = agentsDirOf(filePath, route), rootDir, registries = [], contained }: ExecutionAgent) {
+  const { [resolve(agentsDir)]: given = {}, [REGISTRIES]: givenToRegistries = {} } = JSON.parse(process.env[FOUNDRY_FACTORIES_ENV] || "{}") as GivenToFactories;
   // A run has a process of its own. The one that queues runs reads all agents, and is nobody's but the host's.
   const isRun = getRunContext() !== undefined;
   if (isRun) delete process.env[FOUNDRY_FACTORIES_ENV];
   const [owner, ...workers] = route.split(DURABLE_SEGMENT) as [string, ...string[]];
   let agent: DiscoveredAgent = { route: owner, filePath, relativePath: "", executionName: internalAgentName(owner), definition: undefined! };
   if (isFactoryFile(filePath)) {
-    const [{ loadFactoryIn }, { Host }] = await Promise.all([import("./factories/load.js"), import("./factories/host.js")]);
+    const [{ loadFactoryIn }, { Registries }] = await Promise.all([import("./factories/load.js"), import("./factories/registries.js")]);
     const factory = await loadFactoryIn(filePath, {
       agentsDir: resolve(agentsDir),
-      host: new Host(hostDir),
+      ...(rootDir ? { rootDir: resolve(rootDir) } : {}),
+      registries: new Registries(registries.map((place) => place.env ? { ...place, env: givenToRegistries[place.name] ?? {} } : place)),
       giving: (folder) => ({ env: given[folder] ?? {}, how: () => "Give it one where Foundry starts" }),
       ...(contained ? { contained } : {}),
     });

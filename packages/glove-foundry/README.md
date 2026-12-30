@@ -212,9 +212,11 @@ env:
   MODEL: claude-sonnet-5-6      # a default, for "{{env.MODEL}}" anywhere in the file
 ```
 
-Your project can offer tools, apps and transmissions of its own to factories. They are files
-in the `host` folder, and a factory points to them by name, as in `tools: [host:search-web]`.
-It never has their code or their keys, and can only be used where they are there.
+Tools, apps and transmissions can also be in a registry, which belongs to no agent. The
+project's own is the `host` folder, and others are packages that you name in
+`foundry.config.ts`. A factory points to what is in them by name, as in
+`tools: [host:search-web, acme:translate]`. It never has their code or their keys, and can only
+be used where they are there. A `factory.yaml` at the root of the project works as well.
 
 With `factories: { folder: ".foundry/factories" }` in `defineApplication`, factories can be
 added, replaced and removed while Foundry runs:

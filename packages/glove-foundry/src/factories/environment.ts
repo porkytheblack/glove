@@ -20,7 +20,7 @@ export interface FoundryFactoryConfig {
   readonly env?: FoundryEnvironment;
 }
 
-/** By the folder of the factory in the agents directory, such as `support`. */
+/** By the folder of the factory in the agents directory, such as `support`. `.` is the one at the root of the project. */
 export type FoundryFactoriesConfig = Readonly<Record<string, FoundryFactoryConfig>>;
 
 /** A variable that a factory takes. */

@@ -55,7 +55,7 @@ test("docs/factories.md has the same tables", async () => {
   const text = await readFile(resolve(here, "../../docs/factories.md"), "utf8");
   for (const { title, fields = [] } of SECTIONS) {
     assert.ok(text.includes(`\n## ${title}\n`), title);
-    for (const [name, , meaning] of fields) assert.ok(text.includes(`| \`${name}\` |`) && text.includes(meaning.replace("[places](#places)", "[places](#places-in-texts)")), `${title}: ${name}`);
+    for (const [name, , meaning] of fields) assert.ok(text.includes(`| \`${name}\` |`) && text.includes(meaning.replace("[places](#places)", "[places](#places-in-texts)").replace("(/foundry/docs/factories#registries)", "(#registries)")), `${title}: ${name}`);
   }
 });
 

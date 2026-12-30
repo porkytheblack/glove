@@ -352,7 +352,7 @@ export {
 } from "./config.js";
 export type { FactoryVariable, FoundryEnvironment, FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
 export type { FoundryApplicationFactories, FoundryFactoryUpload } from "./factories/added.js";
-export type { HostOffer } from "./factories/host.js";
+export type { FoundryRegistriesConfig, FoundryRegistry, FoundryRegistryListing, RegistryOffer } from "./factories/registries.js";
 export { FactoryError, type FactoryProblem } from "./factories/problems.js";
 export { writeGeneratedTypes } from "./codegen.js";
 export {

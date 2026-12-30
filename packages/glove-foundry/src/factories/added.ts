@@ -9,8 +9,8 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import { parse } from "yaml";
 import { discoverFactory, isFactoryFile, type DiscoveredFactory } from "../discovery.js";
 import type { FoundryEnvironment } from "./environment.js";
-import type { Host } from "./host.js";
 import { FactoryError } from "./problems.js";
+import type { Registries } from "./registries.js";
 
 /** Where an application keeps the factories that are added while it runs. */
 export interface FoundryApplicationFactories {
@@ -19,7 +19,7 @@ export interface FoundryApplicationFactories {
   /**
    * Let them bring code. Whoever may add a factory can then run any code as
    * the user Foundry runs as. When left out, a factory is YAML and texts, and
-   * everything that it does goes through what the host offers.
+   * everything that it does goes through what registries offer.
    */
   readonly code?: boolean;
 }
@@ -69,7 +69,7 @@ export class AddedFactories {
   private readonly code: boolean;
   private readonly modules: string;
 
-  constructor(rootDir: string, { folder, code = false }: FoundryApplicationFactories, private readonly host: Host) {
+  constructor(rootDir: string, { folder, code = false }: FoundryApplicationFactories, private readonly registries: Registries) {
     this.folder = resolve(rootDir, folder);
     this.code = code;
     this.modules = resolve(rootDir, "node_modules");
@@ -138,7 +138,7 @@ export class AddedFactories {
       if (!file) throw new Error("Its files are gone. Add it again.");
       return await discoverFactory(file, {
         agentsDir,
-        host: this.host,
+        registries: this.registries,
         contained: true,
         giving: (folder) => ({ env: folder === name ? env : {}, how: (variable) => `Give it one with env: { ${variable}: "…" } where you add it` }),
       });

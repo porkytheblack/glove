@@ -1,6 +1,7 @@
 // Whose environment code finds in `process.env`. A factory's code finds what
-// the factory was given, and the host's code finds the host's, also when both
-// are at work in one process. This keeps them apart; it doesn't lock a factory
+// the factory was given, that of a registry from elsewhere what the registry
+// was given, and the host's code finds the host's, also when all of them are
+// at work in one process. This keeps them apart; it doesn't lock a factory
 // in, whose code runs as the same user and can read what that user can.
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -80,16 +81,37 @@ export function becomeFactory(given: GivenVariables): void {
 
 // ─── Whose a definition is ───────────────────────────────────────────────────
 
-const HOST = Symbol("host");
-const owners = new WeakMap<object, GivenVariables | typeof HOST>();
-
-/** Note whose code a definition is: a factory's with these variables, or the host's. What the host offers stays the host's. */
-export function belongs(value: object, owner: GivenVariables | "host"): void {
-  if (owner === "host") owners.set(value, HOST);
-  else if (owners.get(value) !== HOST) owners.set(value, owner);
+/** Whoever has definitions: a factory, or a registry, which lends them to factories. */
+export interface Owner {
+  /** What its code finds. The host's environment when left out. */
+  readonly given?: GivenVariables;
+  readonly lends: boolean;
 }
 
-export const isHosts = (value: object): boolean => owners.get(value) === HOST;
+/** The project's own registries. */
+export const HOST: Owner = { lends: true };
+
+/** A registry whose code finds these variables and no others. One without a value counts as not set. */
+export const lenderWith = (env: Readonly<Record<string, unknown>>): Owner =>
+  ({ lends: true, given: Object.fromEntries(Object.entries(env).flatMap(([name, value]) => value === undefined || value === "" ? [] : [[name, String(value)]])) });
+
+const owners = new WeakMap<object, Owner>();
+
+/** Note whose code a definition is. What a registry lends stays the registry's. */
+export function belongs(value: object, owner: Owner): void {
+  if (!owners.get(value)?.lends) owners.set(value, owner);
+}
+
+/** The registry that lends this. Undefined for what is a factory's own, and for code that no factory has to do with. */
+export function lenderOf(value: object): Owner | undefined {
+  const owner = owners.get(value);
+  return owner?.lends ? owner : undefined;
+}
+
+/** Do something as the code of a registry. */
+export function asLent<T>({ given }: Owner, act: () => T): T {
+  return given ? asFactory(given, act) : asHost(act);
+}
 
 /** A definition that is made from another one belongs to the same. */
 export function belongsWith<T extends object>(value: T, origin: object): T {
@@ -102,34 +124,42 @@ export function belongsWith<T extends object>(value: T, origin: object): T {
 export function asOwnerOf<T>(definitions: ReadonlyArray<object | undefined>, act: () => T): T {
   const owner = definitions.map((one) => one && owners.get(one)).find((one) => one !== undefined);
   if (owner === undefined) return act();
-  // In a factory's own run, everything is the factory's that isn't the host's.
-  return owner === HOST ? asHost(act) : hosts ? act() : asFactory(owner, act);
+  if (owner.lends) return asLent(owner, act);
+  // In a factory's own run, everything is the factory's that nobody lends to it.
+  return hosts ? act() : asFactory(owner.given!, act);
 }
 
-// ─── What the host lends to a factory's run ──────────────────────────────────
+// ─── What is lent to a factory's run ─────────────────────────────────────────
+//
+// By the host when nothing else is said, and otherwise by a registry.
 
-/** An effect of the host's, for a program that runs as somebody else. */
-export function hostedEffect<A, E>(effect: Effect.Effect<A, E, never>): Effect.Effect<A, E, never> {
-  if (!own) return effect;
-  return Effect.flatten(Effect.promise((signal) => asHost(() => Effect.runPromiseExit(effect, { signal }))));
+/** Without a second environment in this process, there is nothing to keep apart. */
+const isSame = ({ given }: Owner): boolean => !own && !given;
+
+/** An effect of a lender's, for a program that runs as somebody else. */
+export function hostedEffect<A, E>(effect: Effect.Effect<A, E, never>, lender = HOST): Effect.Effect<A, E, never> {
+  if (isSame(lender)) return effect;
+  return Effect.flatten(Effect.promise((signal) => asLent(lender, () => Effect.runPromiseExit(effect, { signal }))));
 }
 
 /** What it calls back is whoever's who called it. */
 const comingBack = (value: unknown): unknown => typeof value === "function" ? AsyncLocalStorage.bind(value as (...args: unknown[]) => unknown) : value;
 
-const functions = new WeakMap<object, unknown>();
+const functions = new WeakMap<Owner, WeakMap<object, unknown>>();
 
-/** A function of the host's that a factory's run may call. It works in the host's environment. */
-export function hostedFunction<T extends (...args: any[]) => unknown>(act: T): T {
-  if (!own) return act;
-  const known = functions.get(act);
+/** A function of a lender's that a factory's run may call. It works in the environment of the lender. */
+export function hostedFunction<T extends (...args: any[]) => unknown>(act: T, lender = HOST): T {
+  if (isSame(lender)) return act;
+  const ofLender = functions.get(lender) ?? new WeakMap<object, unknown>();
+  functions.set(lender, ofLender);
+  const known = ofLender.get(act);
   if (known) return known as T;
   const made = function (this: unknown, ...args: unknown[]): unknown {
     const theirs = args.map(comingBack);
-    const result = asHost(() => Reflect.apply(act, this, theirs));
-    return Effect.isEffect(result) ? hostedEffect(result as Effect.Effect<unknown, unknown, never>) : result;
+    const result = asLent(lender, () => Reflect.apply(act, this, theirs));
+    return Effect.isEffect(result) ? hostedEffect(result as Effect.Effect<unknown, unknown, never>, lender) : result;
   } as T;
-  functions.set(act, made);
+  ofLender.set(act, made);
   return made;
 }
 
@@ -155,10 +185,10 @@ export function hosted<T extends object>(value: T): T {
   });
 }
 
-/** The functions of a plain definition, such as a tool, as the host's. */
-export function hostedFields<T extends object>(value: T): T {
-  if (!own) return value;
-  const fields = Object.entries(value).flatMap(([name, field]) => typeof field === "function" && !Schema.isSchema(field) ? [[name, hostedFunction(field as () => unknown)]] : []);
+/** The functions of a plain definition, such as a tool, as the lender's. */
+export function hostedFields<T extends object>(value: T, lender = HOST): T {
+  if (isSame(lender)) return value;
+  const fields = Object.entries(value).flatMap(([name, field]) => typeof field === "function" && !Schema.isSchema(field) ? [[name, hostedFunction(field as () => unknown, lender)]] : []);
   return { ...value, ...Object.fromEntries(fields) as object };
 }
 

@@ -71,7 +71,7 @@ export default function FactoryFormatPage() {
 npx glove-foundry check ../support # another one`} />
       <p>
         It reads every factory, and lists each agent with its route, tools, installations,
-        schedules and playbooks, the names of the variables that each factory takes, and what it uses of the host&apos;s. When
+        schedules and playbooks, the names of the variables that each factory takes, and what it uses of registries. When
         something is wrong, it lists all of it with the lines, and exits with 1:
       </p>
       <CodeBlock filename="output" language="text" code={`agents/support/factory.yaml can't be used:
@@ -82,8 +82,8 @@ npx glove-foundry check ../support # another one`} />
         nothing else: its agents rest, and Foundry says why.
       </p>
       <p>
-        In code, <code>loadFactory</code> does the same. <code>{"{ env, hostDir }"}</code> says what
-        the factory is given, and which folder has what the host offers:
+        In code, <code>loadFactory</code> does the same. <code>{"{ env, registries }"}</code> says
+        what the factory is given, and where registries other than <code>./host</code> are:
       </p>
       <CodeBlock filename="scripts/list-agents.ts" language="typescript" code={`import { loadFactory, FactoryError } from "glove-foundry/factories";
 

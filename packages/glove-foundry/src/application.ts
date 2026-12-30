@@ -161,12 +161,12 @@ export interface FoundryApplicationOptions {
    */
   readonly factories?: import("./factories/added.js").FoundryApplicationFactories;
   /**
-   * How your app opens the accounts of what it offers to factories, which is
-   * what is in `host/`. A factory never names an account or sees what signs
-   * in to one. Agents in code keep naming their own `accountSessions`.
+   * How your app opens the accounts of what is in registries, such as
+   * `host:github`. A factory never names an account or sees what signs in to
+   * one. Agents in code keep naming their own `accountSessions`.
    */
   readonly accountSessions?: import("./capabilities.js").FoundryAccountSessionAdapter;
-  /** How the MCP servers that your app offers to factories are signed in to. */
+  /** How the MCP servers of registries are signed in to. */
   readonly mcpAdapter?: import("./capabilities.js").McpAdapterFactory;
   readonly services?: Layer.Layer<
     AccountDirectory | TopologyStore | EventStore,

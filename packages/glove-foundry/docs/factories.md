@@ -10,6 +10,7 @@ my-project/
   foundry.application.ts                    optional: database, accounts, routes, who may call
   host/
     apps/github.app.ts                      optional: host:github, for every factory
+  factory.yaml                              optional: agents of the project itself
   agents/
     support/
       factory.yaml                          support/desk and support/bug-writer
@@ -106,7 +107,7 @@ A factory points to code in one of four ways.
 | --- | --- | --- |
 | `name` | `helpdesk` | A definition in the factory's folder, by the name of its file: `helpdesk` is `apps/helpdesk.app.ts`. Files are found as they are for an `agent.ts` in that folder. |
 | `path` | `../shared/apps/helpdesk.app.ts` | A definition from another folder of the project, by its file. A path begins with `./` or `../` and is relative to the factory. |
-| `host` | `host:github` | A definition that the project offers to its factories, by the name of its file: `host:github` is `host/apps/github.app.ts`. It can be an app, a tool, an MCP server, a transmission, an event, a predicate or an action. The factory can only be used where it is there. |
+| `registry` | `host:github`, `acme:github` | A definition in a [registry](#registries), by the registry's name and the name of its file: `host:github` is `host/apps/github.app.ts` of the project, and `acme:github` is `apps/github.app.js` of the package that is called `acme`. It can be an app, a tool, an MCP server, a transmission, an event, a predicate or an action. The factory can only be used where it is there. |
 | `from` | `{ from: ./prompt.md }`, `{ from: ./tools.ts, export: botTools }` | Any other value. A `.md` or `.txt` file is a text. From a module it is the `export` that you name, or the default export. |
 
 - A function that `from` leads to is used as the field's resolver: it gets `(agent, context)` for each run, as it does in `defineAgent`.
@@ -212,10 +213,10 @@ The variables that a factory takes, by name, as a container takes them from whoe
 | `description` | text | What it is for. For whoever sets it. |
 | `optional` | `true` or `false` | Whether the factory can do without it. Without this and without a default, the factory can't be used until it is given one. |
 
-- A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: "…" } } }` in `foundry.config.ts`, by the folder of the factory. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.
+- A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: "…" } } }` in `foundry.config.ts`, by the folder of the factory, or `"."` for the one at the root of the project. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.
 - `{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.
 - The code of the factory finds the same values in `process.env`, and so do SDKs and the programs that it starts. It finds none of Foundry's, except for what any program needs, such as `PATH`, `HOME` and `HTTPS_PROXY`. A worker from another factory has what that factory was given as well.
-- What is the host's keeps the environment of the host, also in a run of this factory: `foundry.application.ts`, and everything that the factory takes as `host:…`. So does `model: { provider, model }`, which uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.
+- What isn't the factory's keeps its own environment, also in a run of this factory. `foundry.application.ts` and the registries of the project have the host's, and a registry that is a package has what it was given. A `model: { provider, model }` uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.
 - This keeps environments apart, and is no sandbox: the code of a factory runs as the user that Foundry runs as, and can read what that user can.
 - Keep keys out of prompts, which go to the model, and out of `config`, which is saved with every agent that is created. Leave them to code.
 
@@ -461,36 +462,81 @@ stages:
       - { name: check-in, every: 1d, message: Ask how it goes. }
 ```
 
-## What the host offers
+## Registries
 
-The project that Foundry runs can offer tools, apps, MCP servers, transmissions, events,
-predicates and actions to all of its factories. They are files in the `host` folder,
-sorted as they are in an agent's folder:
+A registry has tools, apps, MCP servers, transmissions, events, predicates and actions that
+belong to no agent. A factory makes its agents of any of them, by name. The project has one
+of its own, `host`, which is the `host` folder. Others are packages that you install, and
+`foundry.config.ts` says what each is called:
+
+```ts
+// foundry.config.ts
+import { defineConfig } from "glove-foundry/config";
+
+export default defineConfig({
+  registries: {
+    host: "./registry",
+    acme: { from: "@acme/registry", env: { GITHUB_KEY: process.env.GITHUB_KEY } },
+  },
+});
+```
 
 ```text
-host/
-  tools/search-web.tool.ts                  host:search-web
-  apps/github.app.ts                        host:github
-  transmissions/pull-requests.transmission.ts    host:pull-requests
+my-project/
+  foundry.config.ts
+  factory.yaml                              desk and reviewer
+  prompts/desk.md
+  registry/
+    tools/search-web.tool.ts                host:search-web
+    transmissions/pull-requests.transmission.ts    host:pull-requests
+  node_modules/@acme/registry/
+    apps/github.app.js                      acme:github
 ```
 
 ```yaml
-# agents/reviewer/factory.yaml
+# factory.yaml
 agents:
+  desk:
+    description: Answers questions
+    model: { provider: anthropic, model: claude-sonnet-5-6 }
+    systemPrompt: { from: ./prompts/desk.md }
+    tools: [host:search-web]
+    delegates: [{ agent: reviewer }]
   reviewer:
     description: Reviews pull requests
     model: { provider: anthropic, model: claude-sonnet-5-6 }
     systemPrompt: Review what is new in {{installations.github.config.repo}}.
     tools: [host:search-web]
-    installations: [{ app: host:github, config: { repo: acme/shop } }]
+    installations: [{ app: acme:github, config: { repo: acme/shop } }]
 ```
 
-- A factory points to them by name, and never gets their code or their keys. They work with the environment of the host.
-- When one isn't there, the factory can't be used on this host. What is wrong says which one, and what the host offers.
-- Which account an app uses is up to the agent. A factory that lists `host:github` works for everybody, and each agent gets its account as data, with `installations: [{ kind: "application", id: "github", accountId, config }]` when you create it, or later with `client.install`. The factory can't name one for an app of the host's.
-- `accountSessions` and `mcpAdapter` of `defineApplication` sign in for what the host offers. An agent's own come from its definition, as before.
-- `hostDir` in `foundry.config.ts` names another folder.
-- `npx glove-foundry check` and `GET /api/factories` list what there is.
+- A factory at the root of the project makes agents that are called by their names alone, such as `desk`. The project needs no `agents` folder then, and can have both. Of the root's own files, those in `tools`, `apps`, `transmissions` and so on are definitions of this factory, without a prefix.
+- A path, such as `./registry`, is a folder of the project. Its code has the environment of Foundry, unless you give it an `env`.
+- Anything else is the name of a package that is installed. Its code gets what `env` gives it and nothing else, apart from what any program needs, such as `PATH`. As with a factory, this keeps environments apart and is no sandbox.
+- A factory never gets the code or the keys of a registry.
+- When a registry doesn't have what a factory names, or isn't there, that factory can't be used. What is wrong says which one, and what there is.
+- Which account an app uses is up to the agent. A factory that lists `acme:github` works for everybody, and each agent gets its account as data, with `installations: [{ kind: "application", id: "github", accountId, config }]` when you create it, or later with `client.install`. The factory can't name one.
+- `accountSessions` and `mcpAdapter` of `defineApplication` sign in for all registries. An agent's own come from its definition, as before.
+- Two registries can have an app or a tool with the same name, and one agent can have one of the two. Transmissions are told apart by name in all of a project, so two different ones can't have the same name.
+- `npx glove-foundry check` and `GET /api/factories` list the registries and what each has.
+
+### Make a package that is a registry
+
+It has the same files in the same folders, compiled to JavaScript: `tools/translate.tool.js`,
+`apps/github.app.js`. When they aren't at its top, `package.json` says where they are:
+
+```json
+{
+  "name": "@acme/registry",
+  "type": "module",
+  "files": ["dist"],
+  "foundry": { "registry": "./dist" },
+  "peerDependencies": { "glove-foundry": ">=0.18.0" }
+}
+```
+
+`glove-foundry` belongs in `peerDependencies`, so that the package works with the one that
+runs it. Say in its README which variables it reads, for whoever gives it an `env`.
 
 ## Add a factory while Foundry runs
 
@@ -527,7 +573,7 @@ const agent = await foundry.agent("reviewer").create({ context: { company: "Acme
 - Adding one with the name of an earlier one replaces that. Its files are all there is, so a file that is left out is gone. It keeps the `env` that it had when you leave `env` out. Runs that have begun finish with the version that they began with, and the next ones use the new one.
 - `removeFactory` deletes its files and what it was given. The agents that it made stay in the data and rest. They go on when a factory with that name is added again.
 - They are there again after a restart. The folder has the values of their variables in plain text, for the user that Foundry runs as, so it needs to last and to be private.
-- A factory that is added brings `.yaml`, `.yml`, `.md` and `.txt` files, and everything that it does goes through what the host offers. With `factories: { folder, code: true }` it may bring code as well. Whoever may add one can then run any code as the user that Foundry runs as.
+- A factory that is added brings `.yaml`, `.yml`, `.md` and `.txt` files, and everything that it does goes through registries. With `factories: { folder, code: true }` it may bring code as well. Whoever may add one can then run any code as the user that Foundry runs as.
 - Without `requestAuthorization`, factories are added and removed only from this computer. With it, your adapter decides: the requests are `PUT` and `DELETE /api/factories/:name`.
 - The factories of the project aren't replaced or removed this way. Change their files.
 
@@ -535,7 +581,7 @@ const agent = await foundry.agent("reviewer").create({ context: { company: "Acme
 
 `glove foundry check [directory]` reads every factory of a project. It lists each agent
 with its route, tools, installations, schedules and playbooks, the names of the variables
-that each factory takes, and what it uses of the host's. When something is wrong, it lists all of it with the
+that each factory takes, and what it uses of registries. When something is wrong, it lists all of it with the
 lines, and exits with 1:
 
 ```text
@@ -551,9 +597,9 @@ same. `check` is what stops it before.
 
 In code, `loadFactory` from `glove-foundry/factories` does the same. `agents()` gives the
 definitions by name, and throws a `FactoryError` whose `problems` have a `path`, a `line` and
-a `message`. `variables` are the names that the factory takes, and `fromHost()` what it uses of the
-host's. `loadFactory(path, { env, hostDir })` says what the factory is given, and which
-folder has what the host offers:
+a `message`. `variables` are the names that the factory takes, and `uses()` what it uses of registries.
+`loadFactory(path, { env, registries })` says what the factory is given, and where registries
+other than `./host` are:
 
 ```ts
 import { loadFactory, FactoryError } from "glove-foundry/factories";

@@ -65,7 +65,7 @@ async function start(folder: string, code = false) {
     agentsDir: join(root, "agents"),
     application,
     applicationFilePath: join(project, "foundry.application.ts"),
-    config: { hostDir: join(project, "host"), execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+    config: { registries: { host: join(project, "host") }, execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
   });
   const server = new FoundryServer(runtime, { port: 0 });
   await runtime.start();
@@ -102,13 +102,13 @@ test("a factory is added, replaced and removed while Foundry runs, and is there 
   const { client } = started;
   const found = await client.factories();
   assert.deepEqual([found.factories, found.adds], [[], "texts"]);
-  assert.ok(found.offers.some(({ ref }) => ref === "host:github"));
+  assert.ok(found.registries.find(({ name }) => name === "host")!.offers.some(({ ref }) => ref === "host:github"));
 
   // What is wrong comes back with its lines, and leaves nothing behind.
   await assert.rejects(client.addFactory({ name: "watcher", files: files(), env: { TOEN: "x" } }), refused(
     /^3 env\.REPO: Nobody has given this factory REPO\. Give it one with env: \{ REPO: "…" \} where you add it, or a default here\.\n3 env\.TOEN: .*doesn't take it/,
   ));
-  await assert.rejects(client.addFactory({ name: "watcher", files: files({ tools: "[host:nothing]" }), env: { REPO: "x" } }), refused(/^11 agents\.one\.tools\[0\]: This host offers no tool "nothing"\. It offers "host:search-web"\.$/));
+  await assert.rejects(client.addFactory({ name: "watcher", files: files({ tools: "[host:nothing]" }), env: { REPO: "x" } }), refused(/^11 agents\.one\.tools\[0\]: The registry "host" has no tool "nothing"\. It has "host:search-web"\.$/));
   assert.deepEqual((await client.factories()).factories, []);
   assert.deepEqual((await readdir(join(directory, "texts/added/watcher"))), []);
 
@@ -116,7 +116,7 @@ test("a factory is added, replaced and removed while Foundry runs, and is there 
   assert.deepEqual(added, {
     name: "watcher", origin: "added", status: "ready", description: "Watches a repository", agents: ["watcher/one"],
     variables: [{ name: "REPO", from: "given" }, { name: "TONE", from: "default" }],
-    fromHost: ["host:github", "host:is-urgent", "host:pulls", "host:review", "host:search-web"],
+    uses: ["host:github", "host:is-urgent", "host:pulls", "host:review", "host:search-web"],
   });
 
   // Nobody has written to it, and it works: by its schedule, and by what comes in.
@@ -227,7 +227,7 @@ test("the command line adds a folder and removes it again", async (t) => {
   assert.match(unset.said, /NOT_SET isn't set here\. Write --env NOT_SET=… to give it a value\./);
   const added = await cli("add", folder, "--env", "REPO", "--env", "TONE=a=b");
   assert.equal(added.code, 0, added.said);
-  assert.equal(added.said, "watcher is running.\n  agents: watcher/one\n  env: REPO, TONE\n  from the host: host:github, host:is-urgent, host:pulls, host:review, host:search-web\n");
+  assert.equal(added.said, "watcher is running.\n  agents: watcher/one\n  env: REPO, TONE\n  from registries: host:github, host:is-urgent, host:pulls, host:review, host:search-web\n");
   assert.deepEqual(JSON.parse(await readFile(join(directory, "cli/added/watcher/current.json"), "utf8")).env, { REPO: "acme/api", TONE: "a=b" });
   assert.doesNotMatch(added.said, /acme\/api|stays-here/);
   assert.match((await cli("remove", "watcher")).said, /^watcher is removed\./);

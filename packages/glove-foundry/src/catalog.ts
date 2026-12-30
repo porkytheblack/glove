@@ -7,7 +7,7 @@ import type { FoundryApplication } from "./application.js";
 import { cacheTransmission } from "./cache-transmission.js";
 import { assertHasCaches } from "./caches.js";
 import type { FoundryCapabilityRegistry } from "./capabilities.js";
-import { EMPTY_AGENT_COMPOSITION, type FoundryAgentComposition } from "./composition.js";
+import { addTransmissions, EMPTY_AGENT_COMPOSITION, type FoundryAgentComposition } from "./composition.js";
 import { createManifest, type DiscoveredAgent, type FoundryManifest } from "./discovery.js";
 import type { AnyFoundryTransmission } from "./integration.js";
 import { compileApplicationManifest, type FoundryApplicationManifest } from "./manifest.js";
@@ -59,17 +59,7 @@ export function catalogOf(agents: ReadonlyArray<DiscoveredAgent>, application: F
     capabilities.memory.push(...composition.capabilities.memory);
     native.layers.push(...composition.native.layers);
     native.subscribers.push(...composition.native.subscribers);
-    for (const { transmissions: own } of composition.capabilities.applications) {
-      for (const transmission of own ?? []) {
-        const existing = transmissions.get(transmission.id);
-        if (existing && existing !== transmission) {
-          throw new Error(
-            `Transmission "${transmission.id}" is defined by more than one agent-local application. Share one application definition instead.`,
-          );
-        }
-        transmissions.set(transmission.id, transmission);
-      }
-    }
+    addTransmissions(transmissions, composition);
   }
   if (transmissions.has(cacheTransmission.id)) {
     throw new Error(`Transmission "${cacheTransmission.id}" is Foundry's own: changes in an agent's caches come by it. Give yours another name.`);

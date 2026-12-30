@@ -59,7 +59,7 @@ import type { FoundryCaches } from "./caches.js";
 import { cachesOver } from "./cache-client.js";
 import { posted, readResponse } from "./client-io.js";
 import type { FoundryFactoryUpload } from "./factories/added.js";
-import type { HostOffer } from "./factories/host.js";
+import type { FoundryRegistryListing } from "./factories/registries.js";
 import { FactoryError, type FactoryProblem } from "./factories/problems.js";
 import { terminalsOver } from "./terminal-client.js";
 import type { FoundryTerminals } from "./terminals.js";
@@ -222,8 +222,8 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
     return createVaultClient({ url: `${this.baseUrl}/api/vaults/${encodeURIComponent(owner)}`, fetch: (url, init) => this.fetcher(url, init) });
   }
 
-  /** The factories that there are, what the host offers to them, and whether they can be added while Foundry runs. */
-  async factories(): Promise<{ readonly factories: ReadonlyArray<FoundryFactory>; readonly offers: ReadonlyArray<HostOffer>; readonly adds: false | "texts" | "code" }> {
+  /** The factories that there are, the registries that they can point to, and whether they can be added while Foundry runs. */
+  async factories(): Promise<{ readonly factories: ReadonlyArray<FoundryFactory>; readonly registries: ReadonlyArray<FoundryRegistryListing>; readonly adds: false | "texts" | "code" }> {
     return readResponse(await this.fetcher(`${this.baseUrl}/api/factories`));
   }
 

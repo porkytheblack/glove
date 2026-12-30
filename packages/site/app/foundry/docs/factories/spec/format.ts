@@ -54,7 +54,7 @@ agents:
     fields: [
       ["name", "`helpdesk`", "A definition in the factory's folder, by the name of its file: `helpdesk` is `apps/helpdesk.app.ts`. Files are found as they are for an `agent.ts` in that folder."],
       ["path", "`../shared/apps/helpdesk.app.ts`", "A definition from another folder of the project, by its file. A path begins with `./` or `../` and is relative to the factory."],
-      ["host", "`host:github`", "A definition that the project offers to its factories, by the name of its file: `host:github` is `host/apps/github.app.ts`. It can be an app, a tool, an MCP server, a transmission, an event, a predicate or an action. The factory can only be used where it is there."],
+      ["registry", "`host:github`, `acme:github`", "A definition in a [registry](/foundry/docs/factories#registries), by the registry's name and the name of its file: `host:github` is `host/apps/github.app.ts` of the project, and `acme:github` is `apps/github.app.js` of the package that is called `acme`. It can be an app, a tool, an MCP server, a transmission, an event, a predicate or an action. The factory can only be used where it is there."],
       ["from", "`{ from: ./prompt.md }`, `{ from: ./tools.ts, export: botTools }`", "Any other value. A `.md` or `.txt` file is a text. From a module it is the `export` that you name, or the default export."],
     ],
     notes: [
@@ -159,10 +159,10 @@ model: { provider: anthropic, model: claude-sonnet-5-6 }`,
       ["optional", "`true` or `false`", "Whether the factory can do without it. Without this and without a default, the factory can't be used until it is given one."],
     ],
     notes: [
-      "A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: \"…\" } } }` in `foundry.config.ts`, by the folder of the factory. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.",
+      "A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: \"…\" } } }` in `foundry.config.ts`, by the folder of the factory, or `\".\"` for the one at the root of the project. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.",
       "`{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.",
       "The code of the factory finds the same values in `process.env`, and so do SDKs and the programs that it starts. It finds none of Foundry's, except for what any program needs, such as `PATH`, `HOME` and `HTTPS_PROXY`. A worker from another factory has what that factory was given as well.",
-      "What is the host's keeps the environment of the host, also in a run of this factory: `foundry.application.ts`, and everything that the factory takes as `host:…`. So does `model: { provider, model }`, which uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.",
+      "What isn't the factory's keeps its own environment, also in a run of this factory. `foundry.application.ts` and the registries of the project have the host's, and a registry that is a package has what it was given. A `model: { provider, model }` uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.",
       "This keeps environments apart, and is no sandbox: the code of a factory runs as the user that Foundry runs as, and can read what that user can.",
       "Keep keys out of prompts, which go to the model, and out of `config`, which is saved with every agent that is created. Leave them to code.",
     ],

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { watch, type FSWatcher } from "node:fs";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, readdir, readFile, stat } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
 import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,7 +19,9 @@ import { writeGeneratedTypes } from "./codegen.js";
 import { checkFactories } from "./check.js";
 import { applicationInFiles } from "./default-application.js";
 import { loadEnvFile } from "./env.js";
+import { CONVENTION_FOLDERS } from "./discovery.js";
 import { FactoryError } from "./factories/problems.js";
+import { isPath, placesOf } from "./factories/registries.js";
 import { FoundryRuntime } from "./runtime.js";
 import {
   FOUNDRY_TEMPLATES,
@@ -179,8 +181,8 @@ async function check(parsed: ParsedArgs): Promise<void> {
   try {
     await loadEnvFile(resolve(rootDir, ".env"));
     await loadEnvFile(resolve(rootDir, ".env.local"));
-    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, hostDir = DEFAULT_FOUNDRY_CONFIG.hostDir, factories } = await loadConfig(rootDir);
-    const { ok, lines } = await checkFactories({ agentsDir: resolve(rootDir, agentsDir), hostDir: resolve(rootDir, hostDir), rootDir, factories });
+    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, factories, registries } = await loadConfig(rootDir);
+    const { ok, lines } = await checkFactories({ agentsDir: resolve(rootDir, agentsDir), rootDir, factories, registries });
     (ok ? process.stdout : process.stderr).write(`${lines.join("\n")}\n`);
     if (!ok) process.exitCode = 1;
   } finally {
@@ -231,7 +233,7 @@ async function add(parsed: ParsedArgs): Promise<void> {
     `${factory.name} is running.`,
     `  agents: ${factory.agents.join(", ")}`,
     ...(factory.variables.length ? [`  env: ${factory.variables.map(({ name }) => name).join(", ")}`] : []),
-    ...(factory.fromHost.length ? [`  from the host: ${factory.fromHost.join(", ")}`] : []),
+    ...(factory.uses.length ? [`  from registries: ${factory.uses.join(", ")}`] : []),
     "",
   ].join("\n"));
 }
@@ -303,33 +305,38 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
   process.once("SIGINT", () => void close());
 }
 
-function shouldRestart(
-  rootDir: string,
-  changed: string | null,
-  folders: ReadonlyArray<string>,
-): boolean {
-  if (!changed) return false;
-  const normalized = relative(rootDir, resolve(rootDir, changed)).split(sep).join("/");
-  return (
-    folders.some((folder) => normalized.startsWith(`${folder}/`)) ||
-    normalized === ".env" ||
-    normalized === ".env.local" ||
-    /^(?:[\w.-]+\/)*foundry\.application\.(?:ts|mts|js|mjs)$/.test(normalized) ||
-    /^foundry\.config\.(?:ts|mts|js|mjs)$/.test(normalized)
-  );
+const isWithin = (folder: string, path: string): boolean => path === folder || path.startsWith(`${folder}${sep}`);
+
+/** Whether Foundry has to start again when this file changes. `watched` are the folders and files of the project that agents are made of. */
+function shouldRestart(rootDir: string, changed: string, watched: ReadonlyArray<string>): boolean {
+  if (changed.split(sep).includes("node_modules")) return false;
+  return watched.some((one) => isWithin(one, changed))
+    || /^foundry\.application\.(?:ts|mts|js|mjs)$/.test(basename(changed))
+    || (dirname(changed) === rootDir && /^(?:\.env(?:\.local)?|foundry\.config\.(?:ts|mts|js|mjs)|factory\.ya?ml)$/.test(basename(changed)));
+}
+
+/** What agents are made of: the agents directory, the project's own registries, and what a factory at the project's root points to. */
+async function watchedIn(rootDir: string): Promise<string[]> {
+  // Hot restart has to follow the configured layout, not assume agents/ at the
+  // root -- a Next.js project keeps them under foundry/agents.
+  const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, registries } = await loadConfig(rootDir);
+  const folders = [agentsDir, ...placesOf(rootDir, registries).flatMap(({ from }) => isPath(from) ? [from] : [])].map((folder) => resolve(rootDir, folder));
+  const texts = await Promise.all(["factory.yaml", "factory.yml"].map((name) => readFile(resolve(rootDir, name), "utf8").catch(() => "")));
+  const named = [...texts.join("\n").matchAll(/(?:^|[\s"'])\.\/([^/\s"',}]+)/g)].map(([, name]) => name!);
+  // All of the project would be too much to follow, with what is installed there and what the agents write.
+  const inRoot = texts.some(Boolean) || folders.includes(rootDir) ? [...CONVENTION_FOLDERS, ...named] : [];
+  return [...new Set([...folders.filter((folder) => folder !== rootDir), ...inRoot.map((name) => resolve(rootDir, name))])];
 }
 
 async function superviseDev(parsed: ParsedArgs): Promise<void> {
   const rootDir = resolve(
     typeof parsed.flags.root === "string" ? parsed.flags.root : process.cwd(),
   );
-  // Hot restart has to follow the configured layout, not assume agents/ at the
-  // root -- a Next.js project keeps them under foundry/agents.
-  const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, hostDir = DEFAULT_FOUNDRY_CONFIG.hostDir } = await loadConfig(rootDir);
+  let watched = await watchedIn(rootDir);
   const cliPath = fileURLToPath(import.meta.url);
   const tsxImport = import.meta.resolve("tsx");
   let child: ChildProcess | null = null;
-  const watchers: FSWatcher[] = [];
+  const watchers = new Map<string, FSWatcher>();
   let restarting = false;
   let stopping = false;
   let debounce: ReturnType<typeof setTimeout> | null = null;
@@ -361,6 +368,7 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
     if (stopping || restarting) return;
     restarting = true;
     process.stdout.write("\n  Change detected — restarting Foundry…\n");
+    void follow();
     const old = child;
     if (!old) {
       restarting = false;
@@ -374,60 +382,38 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
     old.kill("SIGTERM");
   };
 
-  start();
-  if (!parsed.flags["no-watch"]) {
+  const onChange = (changed: string): void => {
+    if (!shouldRestart(rootDir, changed, watched)) return;
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(restart, 120);
+  };
+  /** Watch what there is to watch now. A change can add a folder, or name one that nothing was made of before. */
+  const follow = async (): Promise<void> => {
+    if (parsed.flags["no-watch"]) return;
+    // While the config can't be read, the worker says so.
+    watched = await watchedIn(rootDir).catch(() => watched);
     try {
-      const onChange = (filename: string | null): void => {
-        if (!shouldRestart(rootDir, filename?.toString() ?? null, [agentsDir, hostDir])) return;
-        if (debounce) clearTimeout(debounce);
-        debounce = setTimeout(restart, 120);
-      };
-      watchers.push(
-        watch(rootDir, { recursive: false }, (_event, filename) =>
-          onChange(filename?.toString() ?? null),
-        ),
-      );
-      for (const folder of [agentsDir, hostDir]) {
-        if (await pathExists(resolve(rootDir, folder))) {
-          watchers.push(
-            watch(resolve(rootDir, folder), { recursive: true }, (_event, filename) =>
-              onChange(filename ? `${folder}/${filename.toString()}` : folder),
-            ),
-          );
-        }
-      }
-      for (const directory of [
-        "tools",
-        "applications",
-        "mcp",
-        "memory",
-        "inboxes",
-      ]) {
-        const watched = resolve(rootDir, directory);
-        if (await pathExists(watched)) {
-          watchers.push(
-            watch(watched, { recursive: true }, (_event, filename) =>
-              onChange(
-                filename ? `${directory}/${filename.toString()}` : directory,
-              ),
-            ),
-          );
-        }
+      for (const folder of [rootDir, ...watched]) {
+        if (stopping || watchers.has(folder) || !await stat(folder).then((found) => found.isDirectory(), () => false)) continue;
+        watchers.set(folder, watch(folder, { recursive: folder !== rootDir }, (_event, filename) => onChange(filename ? resolve(folder, filename.toString()) : folder)));
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       process.stderr.write(`Foundry file watching is unavailable: ${message}\n`);
     }
-  }
+  };
+
   const stop = (): void => {
     if (stopping) return;
     stopping = true;
-    for (const watcher of watchers) watcher.close();
+    for (const watcher of watchers.values()) watcher.close();
     if (debounce) clearTimeout(debounce);
     child?.kill("SIGTERM");
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  start();
+  await follow();
 }
 
 async function superviseStart(parsed: ParsedArgs): Promise<void> {

@@ -3,8 +3,8 @@
 import { relative } from "node:path";
 import { discoverProject } from "./discovery.js";
 import type { FactoryVariable, FoundryFactoriesConfig } from "./factories/environment.js";
-import { Host, type HostOffer } from "./factories/host.js";
 import { FactoryError } from "./factories/problems.js";
+import { placesOf, Registries, type FoundryRegistriesConfig, type FoundryRegistryListing } from "./factories/registries.js";
 import type { FoundryAgentDefinition } from "./definition.js";
 
 const names = (label: string, values: unknown): string[] => {
@@ -29,17 +29,21 @@ function taken(variables: ReadonlyArray<FactoryVariable>): string[] {
   return variables.length ? [`  env: ${variables.map((one) => one.name + from(one)).join(", ")}`] : [];
 }
 
-/** What the host offers, by its kinds: `tools host:a, host:b`. */
-function offered(offers: ReadonlyArray<HostOffer>): string[] {
+/** What a registry offers, by its kinds: `tool: acme:a, acme:b`. One that can't be used says why. */
+function offered({ name, from, offers, problem }: FoundryRegistryListing): string[] {
+  if (problem) return [problem];
   const kinds = [...new Set(offers.map(({ kind }) => kind))];
-  return offers.length ? ["The host offers:", ...kinds.map((kind) => `  ${kind}: ${offers.filter((one) => one.kind === kind).map(({ ref }) => ref).join(", ")}`)] : [];
+  if (!kinds.length) return from === "./host" ? [] : [`${name} (${from}) offers nothing.`];
+  return [`${name} (${from}) offers:`, ...kinds.map((kind) => `  ${kind}: ${offers.filter((one) => one.kind === kind).map(({ ref }) => ref).join(", ")}`)];
 }
 
 /** What to say about the factories, and whether all of them can be used. */
-export async function checkFactories({ agentsDir, rootDir, ...given }: { readonly agentsDir: string; readonly rootDir: string; readonly factories?: FoundryFactoriesConfig; readonly hostDir?: string }): Promise<{ readonly ok: boolean; readonly lines: ReadonlyArray<string> }> {
-  const offers = offered(await new Host(given.hostDir).offers());
+export async function checkFactories({ agentsDir, rootDir, ...given }: { readonly agentsDir: string; readonly rootDir: string; readonly factories?: FoundryFactoriesConfig; readonly registries?: FoundryRegistriesConfig }): Promise<{ readonly ok: boolean; readonly lines: ReadonlyArray<string> }> {
+  const listings = await new Registries(placesOf(rootDir, given.registries)).listings();
+  const ok = listings.every(({ problem }) => !problem);
+  const offers = listings.flatMap(offered);
   // Together with the agents in code, so that two with one id show as well.
-  const { factories, refused } = await discoverProject({ agentsDir, ...given });
+  const { factories, refused } = await discoverProject({ agentsDir, rootDir, ...given });
   if (refused.length) {
     return {
       ok: false,
@@ -49,15 +53,15 @@ export async function checkFactories({ agentsDir, rootDir, ...given }: { readonl
       ]),
     };
   }
-  if (!factories.length) return { ok: true, lines: [`No factory.yaml in ${relative(rootDir, agentsDir) || "."}.`, ...offers] };
-  const lines = factories.flatMap(({ filePath, variables, fromHost, agents }) => [
+  if (!factories.length) return { ok, lines: [`No factory.yaml in ${relative(rootDir, agentsDir) || "."}, nor at the top of the project.`, ...offers] };
+  const lines = factories.flatMap(({ filePath, variables, uses, agents }) => [
     relative(rootDir, filePath),
     ...taken(variables),
-    ...(fromHost.length ? [`  from the host: ${fromHost.join(", ")}`] : []),
+    ...(uses.length ? [`  from registries: ${uses.join(", ")}`] : []),
     ...agents.filter(({ route }) => !route.includes("/workers/")).flatMap(({ route, definition }) => {
       const [description, ...rest] = about(definition);
       return [`  ${route}  ${description}`, ...rest.map((line) => `    ${line}`)];
     }),
   ]);
-  return { ok: true, lines: [...lines, ...offers] };
+  return { ok, lines: [...lines, ...offers] };
 }

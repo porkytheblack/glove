@@ -157,25 +157,63 @@ export default defineConfig({
         <Link href="/foundry/docs/factories/spec#environment">factory format</Link> has the rest.
       </p>
 
-      <h2 id="host">What the host offers</h2>
+      <h2 id="registries">Registries</h2>
       <p>
-        The project that Foundry runs can offer its own tools, apps, MCP servers and
-        transmissions to factories. They are files in the <code>host</code> folder:{" "}
-        <code>host/apps/github.app.ts</code> is <code>host:github</code>.
+        Tools, apps, MCP servers and transmissions don&apos;t have to belong to an agent. A project
+        can be a registry of them, with a <code>factory.yaml</code> at its root that makes agents
+        of any of them. A registry can also be somebody else&apos;s, installed as a package.
       </p>
-      <CodeBlock filename="agents/reviewer/factory.yaml" language="yaml" code={`agents:
+      <CodeBlock filename="folder" language="text" code={`my-project/
+  foundry.config.ts
+  factory.yaml                              # desk and reviewer
+  registry/
+    tools/search-web.tool.ts                # host:search-web
+    transmissions/pull-requests.transmission.ts
+  node_modules/@acme/registry/
+    apps/github.app.js                      # acme:github`} />
+      <p>
+        <code>foundry.config.ts</code> gives each registry the name that factories use.{" "}
+        <code>host</code> is the project&apos;s own, and is the <code>host</code> folder when you
+        don&apos;t name one:
+      </p>
+      <CodeBlock filename="foundry.config.ts" language="typescript" code={`import { defineConfig } from "glove-foundry/config";
+
+export default defineConfig({
+  registries: {
+    host: "./registry",
+    acme: { from: "@acme/registry", env: { GITHUB_KEY: process.env.GITHUB_KEY } },
+  },
+});`} />
+      <CodeBlock filename="factory.yaml" language="yaml" code={`agents:
+  desk:
+    description: Answers questions
+    model: { provider: anthropic, model: claude-sonnet-5-6 }
+    systemPrompt: Answer, and leave pull requests to the reviewer.
+    tools: [host:search-web]
+    delegates: [{ agent: reviewer }]
   reviewer:
     description: Reviews pull requests
     model: { provider: anthropic, model: claude-sonnet-5-6 }
     systemPrompt: Review what is new in {{installations.github.config.repo}}.
-    tools: [host:search-web]
-    installations: [{ app: host:github, config: { repo: acme/shop } }]`} />
+    installations: [{ app: acme:github, config: { repo: acme/shop } }]`} />
+      <ul>
+        <li>The agents of a factory at the root have their names alone, here <code>desk</code> and <code>reviewer</code>. A project can have an <code>agents</code> folder as well, and all of its factories use the same registries.</li>
+        <li>A folder of the project has Foundry&apos;s environment. A package has the variables that you give it and no others. The factory has neither their code nor their keys.</li>
+        <li>A factory can only be used where the registries have what it names, and otherwise says what is missing.</li>
+        <li>Whose account an app uses belongs to the <em>agent</em>, as for any installation, so one factory works for many people: see <Link href="/foundry/docs/applications">Applications</Link> for accounts.</li>
+      </ul>
       <p>
-        The factory has neither their code nor their keys. It can only be used on a host that
-        offers what it names, and otherwise says what is missing. Whose account an app uses
-        belongs to the <em>agent</em>, as for any installation, so one factory works for many
-        people: see <Link href="/foundry/docs/applications">Applications</Link> for accounts.
+        A package that is a registry has the same files in the same folders, compiled to
+        JavaScript, and <code>glove-foundry</code> in its <code>peerDependencies</code>. When the
+        folders aren&apos;t at its top, <code>package.json</code> says where they are:
       </p>
+      <CodeBlock filename="package.json" language="json" code={`{
+  "name": "@acme/registry",
+  "type": "module",
+  "files": ["dist"],
+  "foundry": { "registry": "./dist" },
+  "peerDependencies": { "glove-foundry": ">=0.18.0" }
+}`} />
 
       <h2 id="add">Add a factory while Foundry runs</h2>
       <p>
@@ -202,7 +240,7 @@ export const addReviewer = (yaml: string) =>
         <li>One with the name of an earlier one replaces that. Runs that have begun finish as they were, and the next ones use the new version.</li>
         <li>The agents of a factory that is removed stay in the data and rest, until one with its name is added again.</li>
         <li>It is there again after a restart. The folder also has the values of its variables, so it needs to last and to be private.</li>
-        <li>It brings YAML and texts, and uses the code that the host offers. <code>factories: {"{ folder, code: true }"}</code> lets it bring code too, which then runs as the user that Foundry runs as.</li>
+        <li>It brings YAML and texts, and uses the code that is in registries. <code>factories: {"{ folder, code: true }"}</code> lets it bring code too, which then runs as the user that Foundry runs as.</li>
         <li>Without <Link href="/foundry/docs/deploy"><code>requestAuthorization</code></Link>, this works from the same computer only.</li>
       </ul>
 

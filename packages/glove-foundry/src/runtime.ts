@@ -9,7 +9,7 @@ import { FOUNDRY_ASSEMBLY_COMPOSED_EVENT } from "./assembly-trace.js";
 import { MemoryRecordOwnerStore, type FoundryRecordsCommand } from "./record-owners.js";
 import { ancestorLimits, appsByTool, childAccess, childGrants, isReport, parentChain, pendingReports, postReport, type FoundryReport, type FoundryResolvedLink, type SpawnChildOptions } from "./multiplayer.js";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   Effect,
   Layer,
@@ -65,11 +65,11 @@ import {
   type RefusedFactory,
 } from "./discovery.js";
 import { schedulesOf, playbooksOf } from "./definition-sync.js";
-import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
+import { REGISTRIES, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 import { AddedFactories, type FoundryFactoryUpload } from "./factories/added.js";
 import type { FactoryVariable } from "./factories/environment.js";
-import { Host, type HostOffer } from "./factories/host.js";
-import { asFactory, asOwnerOf, isHosts } from "./factories/process-env.js";
+import { asFactory, asOwnerOf, lenderOf } from "./factories/process-env.js";
+import { placesOf, Registries, type FoundryRegistryListing, type RegistryPlace } from "./factories/registries.js";
 import { FactoryError, type FactoryProblem } from "./factories/problems.js";
 import { isOfAgent } from "./factories/text.js";
 import type {
@@ -331,8 +331,8 @@ export interface FoundryFactory {
   readonly agents: ReadonlyArray<string>;
   /** What it takes, without the values. */
   readonly variables: ReadonlyArray<FactoryVariable>;
-  /** What it uses of the host's, such as `host:github`. */
-  readonly fromHost: ReadonlyArray<string>;
+  /** What it uses of registries, such as `host:github`. */
+  readonly uses: ReadonlyArray<string>;
   /** Why it can't be used. */
   readonly problems?: ReadonlyArray<FactoryProblem>;
 }
@@ -517,8 +517,9 @@ export class FoundryRuntime {
   /** The agents that no factory makes. */
   private readonly inCode: ReadonlyArray<DiscoveredAgent>;
   private readonly factoryRecords = new Map<string, FactoryRecord>();
-  /** What the host offers to factories. */
-  private readonly host: Host;
+  /** What factories can point to, and where that is. */
+  private readonly places: ReadonlyArray<RegistryPlace>;
+  private readonly registriesHere: Registries;
   /** Those that are added while this runs, when the application lets anybody do that. */
   private readonly added?: AddedFactories;
   /** What the project's factories are given, by their folders. */
@@ -642,8 +643,9 @@ export class FoundryRuntime {
     for (const { folder, error } of options.refused ?? []) this.factoryRecords.set(folder, { origin: "project", error });
     this.vaultTools = this.catalog.vaultTools;
     this.givenInProject = Object.fromEntries(Object.entries(options.config?.factories ?? {}).map(([folder, { env }]) => [folder, env ?? {}]));
-    this.host = new Host(resolve(this.rootDir, options.config?.hostDir ?? DEFAULT_FOUNDRY_CONFIG.hostDir));
-    if (this.application.factories) this.added = new AddedFactories(this.rootDir, this.application.factories, this.host);
+    this.places = placesOf(this.rootDir, options.config?.registries);
+    this.registriesHere = new Registries(this.places);
+    if (this.application.factories) this.added = new AddedFactories(this.rootDir, this.application.factories, this.registriesHere);
     this.observability =
       options.observability ??
       new MemoryObservabilityAdapter({
@@ -884,9 +886,10 @@ export class FoundryRuntime {
   }): Promise<FoundryRuntime> {
     const { agents, factories, refused } = await discoverProject({
       agentsDir: options.agentsDir,
+      rootDir: options.rootDir,
       strictFileRoutes: options.config?.strictFileRoutes,
       factories: options.config?.factories,
-      hostDir: resolve(options.rootDir, options.config?.hostDir ?? DEFAULT_FOUNDRY_CONFIG.hostDir),
+      registries: options.config?.registries,
       mayBeMissing: options.application?.factories !== undefined,
     });
     const registry = await discoverFoundryRegistry({
@@ -926,14 +929,14 @@ export class FoundryRuntime {
       ...(factory?.description ? { description: factory.description } : {}),
       agents: (factory?.agents ?? []).flatMap(({ route }) => route.includes("/workers/") ? [] : [route]),
       variables: factory?.variables ?? [],
-      fromHost: factory?.fromHost ?? [],
+      uses: factory?.uses ?? [],
       ...(error ? { problems: problemsOf(error) } : {}),
     }] : []);
   }
 
-  /** What the host offers to factories: the definitions in the project's `host` folder. */
-  hostOffers(): Promise<ReadonlyArray<HostOffer>> {
-    return this.host.offers();
+  /** The registries that factories can point to, with everything that each has. */
+  registries(): Promise<ReadonlyArray<FoundryRegistryListing>> {
+    return this.registriesHere.listings();
   }
 
   /** Whether factories can be added while this runs, and whether they may bring code. */
@@ -1066,9 +1069,10 @@ export class FoundryRuntime {
   /** Why there is no such definition right now, when a factory is why. */
   private away(definitionId: string): string | undefined {
     if (this.byRoute.has(definitionId)) return undefined;
-    for (const [name, { factory, error }] of this.factoryRecords) {
+    // Any agent could be of the one at the project's root, so it comes last.
+    for (const [name, { factory, error }] of [...this.factoryRecords].sort(([one], [other]) => Number(one === ".") - Number(other === "."))) {
       if (!isOfFactory(name, definitionId)) continue;
-      if (error) return `Factory "${name}" can't be used right now: ${problemsOf(error)[0]!.message}`;
+      if (error) return `${name === "." ? "The project's factory" : `Factory "${name}"`} can't be used right now: ${problemsOf(error)[0]!.message}`;
       if (!factory) return `Factory "${name}" was removed.`;
       if (name !== ".") return `Factory "${name}" makes no such agent any more.`;
     }
@@ -1104,20 +1108,23 @@ export class FoundryRuntime {
     return env ? asFactory(env, act) : act();
   }
 
-  /** Who opens the accounts of an app or a transmission. For a factory's agent, those of what the host offers are the host's. */
+  /** Who opens the accounts of an app or a transmission. For a factory's agent, those of what a registry offers are the host's. */
   private accountSessionsFor(definitionId: string, use: object): FoundryAccountSessionAdapter | undefined {
     const discovered = this.byRoute.get(definitionId);
-    return (discovered?.env && isHosts(use) ? this.application.accountSessions : undefined) ?? discovered?.definition.accountSessions;
+    return (discovered?.env && lenderOf(use) ? this.application.accountSessions : undefined) ?? discovered?.definition.accountSessions;
   }
 
-  /** Also one that the host offers and that no factory uses yet. */
+  /** Also one that a registry offers and that no factory uses yet. */
   private async transmissionNamed(id: string): Promise<AnyFoundryTransmission | undefined> {
-    return this.catalog.transmissions.get(id) ?? this.host.transmission(id);
+    return this.catalog.transmissions.get(id) ?? this.registriesHere.transmission(id);
   }
 
   /** What the process of a run has to know of an agent. */
   private executionAgent({ route, filePath, agentsDir, contained }: DiscoveredAgent): ExecutionAgent {
-    return { route, filePath, ...(agentsDir ? { agentsDir } : {}), ...(this.host.directory ? { hostDir: this.host.directory } : {}), ...(contained ? { contained } : {}) };
+    if (!isFactoryFile(filePath)) return { route, filePath, ...(agentsDir ? { agentsDir } : {}) };
+    // The entry of a run is a file, and nothing that a registry was given is for a file.
+    const registries = this.places.map((place) => place.env ? { ...place, env: {} } : place);
+    return { route, filePath, ...(agentsDir ? { agentsDir } : {}), registries, ...(contained ? { contained } : { rootDir: this.rootDir }) };
   }
 
   /** The timers of a factory's agents stop. What is stored of their schedules stays, and says when they go on. */
@@ -1176,6 +1183,7 @@ export class FoundryRuntime {
         throw new Error("Foundry runtime has been stopped and cannot be restarted.");
       }
       const given: GivenToFactories = Object.fromEntries(this.agents.flatMap(({ filePath, agentsDir }) => agentsDir && isFactoryFile(filePath) ? [[agentsDir, this.givenInProject]] : []));
+      given[REGISTRIES] = Object.fromEntries(this.places.flatMap(({ name, env }) => env ? [[name, env]] : []));
       for (const { name, factory, error, removed, agentsDir, env } of await this.added?.load() ?? []) {
         if (this.factoryRecords.get(name)?.origin === "project") continue;
         if (agentsDir && env) given[agentsDir] = { [name]: env };

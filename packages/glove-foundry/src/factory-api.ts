@@ -20,7 +20,7 @@ export async function serveFactories(runtime: FoundryRuntime, hosts: ReadonlyArr
   const name = place[1] === undefined ? undefined : decodeURIComponent(place[1]);
   if (name === undefined) {
     if (method !== "GET") return false;
-    json(response, 200, { factories: runtime.factories(), offers: await runtime.hostOffers(), adds: runtime.addsFactories });
+    json(response, 200, { factories: runtime.factories(), registries: await runtime.registries(), adds: runtime.addsFactories });
     return true;
   }
   if (method !== "PUT" && method !== "DELETE") return false;

@@ -38,7 +38,8 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
 ```text
 agents/<route>/agent.ts              defineAgent — the route id is the folder path
 agents/<folder>/factory.yaml         one or more agents in YAML, in place of agent.ts
-host/{apps,tools,mcp,transmissions,…}    what the project offers to factories, as host:<name>
+factory.yaml                             the same at the project's root: agents called by their names alone
+host/{apps,tools,mcp,transmissions,…}    the project's own registry: host:<name> in any factory
 agents/<route>/composition.ts        composeAgent(...) catalogue (ordinary module)
 agents/<route>/tools/*.tool.ts       defineSharedTool
 agents/<route>/apps/*.app.ts         defineApp
@@ -602,7 +603,7 @@ requestAuthorization, provisioner, approvals, mesh, owner, sender, shownAs,
 terminals, caches, vault, factories, accountSessions, mcpAdapter, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
-observability: { maxEvents }, branding, factories, hostDir, strictFileRoutes }) — unknown keys are
+observability: { maxEvents }, branding, factories, registries, strictFileRoutes }) — unknown keys are
 rejected. Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
@@ -740,10 +741,17 @@ agents:
   code doesn't find Foundry's other variables in process.env. {{env.MODEL}} works in any
   value of the file (in quotes when the value begins with it). Never put a key in a prompt
   or in an installation's config. model: { provider, model } uses Foundry's own key.
-- host:<name> points to what the project offers from its host/ folder (hostDir): apps,
-  tools, MCP servers, transmissions, events, predicates, actions. host/apps/github.app.ts
-  is host:github. It works with the host's environment, and accounts stay on the agent.
-  Where the host doesn't offer it, the factory can't be used.
+- Registries have apps, tools, MCP servers, transmissions, events, predicates and actions
+  that belong to no agent: host:github is host/apps/github.app.ts of the project. Others go
+  into foundry.config.ts by name, registries: { host: "./registry", acme: { from:
+  "@acme/registry", env: { GITHUB_KEY: process.env.GITHUB_KEY } } }, and give acme:github.
+  A folder has Foundry's environment; a package gets its env and nothing else. The package
+  has *.tool.js, *.app.js … in tools/, apps/ …, at its top or where "foundry": {
+  "registry": "./dist" } in its package.json says, and glove-foundry in peerDependencies.
+  Accounts stay on the agent. Where a registry lacks what it names, a factory can't be used.
+- factory.yaml at the project's root needs no agents directory. Its agents are desk, not
+  support/desk, its variables are factories: { ".": { env } }, and tools/, apps/ … at the
+  root are its own.
 - A factory that can't be used stops nothing else: its agents rest and say why.
 - While Foundry runs: defineApplication({ factories: { folder, code? } }), then
   glove-foundry add <folder> [--env NAME[=value]] / remove <name>, client.addFactory({ name,

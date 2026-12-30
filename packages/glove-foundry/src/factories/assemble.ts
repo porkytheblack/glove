@@ -16,9 +16,9 @@ import { composePlaybook, type ComposedAgentPlaybook, type ComposedAgentPlaybook
 import { defineSchedule, type FoundryScheduleTimingInput } from "../schedule.js";
 import { configureLayer, type FoundryLayer } from "../surfaces.js";
 import type { Variables } from "./environment.js";
-import { isOfHost } from "./host.js";
-import { TextFile, type Parts } from "./parts.js";
-import { asHost, hosted, hostedFields, isHosts } from "./process-env.js";
+import { called, TextFile, type Parts } from "./parts.js";
+import { asHost, hosted, hostedFields, lenderOf } from "./process-env.js";
+import { Registries } from "./registries.js";
 import type { Path, Problems } from "./problems.js";
 import { isFrom, type AgentDocument, type FactoryDocument, type ModelDocument, type PlaybookDocument, type ScheduleDocument, type StageDocument } from "./schema.js";
 import { nextStageTool, stageOf, type StageStep } from "./stages.js";
@@ -68,6 +68,7 @@ export async function assembleAgent(name: string, workshop: Workshop): Promise<F
 class Assembly {
   private readonly agent: AgentDocument;
   private readonly components = new Set<FoundryAgentComponent>();
+  private readonly named = new Map<string, FoundryAgentComponent>();
 
   constructor(private readonly name: string, private readonly shop: Workshop) {
     this.agent = { ...shop.document.defaults, ...shop.document.agents[name]! };
@@ -123,7 +124,10 @@ class Assembly {
 
   /** A definition that belongs in the catalogue of this agent. */
   private async component(ref: string, kinds: ReadonlyArray<FoundryFileDefinitionKind> = ["tool", "application", "mcp", "memory", "layer", "subscriber"]): Promise<FoundryAgentComponent> {
-    const { value } = await this.shop.parts.find(ref, kinds);
+    const { value, kind, id } = await this.shop.parts.find(ref, kinds);
+    const other = this.named.get(`${kind} ${id}`);
+    if (other && other !== value) throw new Error(`"${ref}" is another ${called(kind)} "${id}" than the one that this agent has already. An agent tells them apart by their names, so it can have one of the two.`);
+    this.named.set(`${kind} ${id}`, value as FoundryAgentComponent);
     this.components.add(value as FoundryAgentComponent);
     return value as FoundryAgentComponent;
   }
@@ -197,8 +201,15 @@ class Assembly {
   private async surface(document: AgentDocument | StageDocument, at: (field: string) => Path, stage?: string): Promise<Surface> {
     const { problems, routeOf } = this.shop;
     const list = <T>(field: ListField, make: (entry: T, path: Path) => unknown) => this.list(field, document[field], make, at(field));
+    const refs = new Map<string, string>();
     const lists = {
-      tools: await list<string>("tools", (ref) => this.tool(ref)),
+      tools: await list<string>("tools", async (ref) => {
+        const tool = await this.tool(ref);
+        const other = refs.get(tool.name);
+        if (other !== undefined && other !== ref) throw new Error(`"${ref}" and "${other}" are both "${tool.name}" to the model, which can't tell them apart.`);
+        refs.set(tool.name, ref);
+        return tool;
+      }),
       skills: await list<NonNullable<Exclude<AgentDocument["skills"], { from: string }>>[number] & { name: string }>("skills", async (skill, path) => {
         const { name, description, exposeToAgent, instructions } = skill as { name: string; description?: string; exposeToAgent?: boolean; instructions: unknown };
         const text = await this.text(instructions, [...path, "instructions"]);
@@ -236,7 +247,8 @@ class Assembly {
   private async tool(ref: string): Promise<GloveFoldArgs<any>> {
     const shared = (await this.shop.parts.find(ref, ["tool"])).value as FoundrySharedTool;
     if (!shared.tool) throw new Error(`The tool "${ref}" is made for each installation. Put it in installations, as { tool: ${ref} }.`);
-    return isHosts(shared) ? hostedFields(shared.tool) : shared.tool;
+    const lender = lenderOf(shared);
+    return lender ? hostedFields(shared.tool, lender) : shared.tool;
   }
 
   private async subagent({ name, description, systemPrompt, model, tools = [], ...rest }: { name: string; description: string; systemPrompt: unknown; model?: ModelDocument; tools?: ReadonlyArray<string> }, path: Path): Promise<Entry> {
@@ -334,7 +346,7 @@ class Assembly {
         const checked = definition.config?.safeParse(entry.config ?? {});
         if (checked && !checked.success) throw new Error(`This config doesn't fit "${ref}". ${checked.error.issues.map(({ path, message }: { path: PropertyKey[]; message: string }) => [path.join("."), message].filter(Boolean).join(": ")).join(" ")}`);
         const account = "account" in entry ? entry.account : undefined;
-        if (account !== undefined && isOfHost(ref)) throw new Error(`The host says which account "${ref}" uses. Leave account out, and give it to the agent when you create it.`);
+        if (account !== undefined && Registries.isRef(ref)) throw new Error(`Which account "${ref}" uses is up to each agent. Leave account out, and give it to the agent when you create it.`);
         made.push(install(definition as FoundrySharedTool<any>, entry.config as never, account ? { account: { id: account } as never } : undefined));
       });
     }

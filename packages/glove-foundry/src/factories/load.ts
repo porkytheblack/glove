@@ -4,12 +4,12 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from "yaml";
 import type { FoundryAgentDefinition } from "../definition.js";
-import { folderOfFactory, routeInFactory } from "../discovery.js";
+import { folderOfFactory, homeOf, routeInFactory } from "../discovery.js";
 import { assembleAgent } from "./assemble.js";
 import { givenInConfig, Variables, withEnvironment, type FactoryVariable, type FoundryEnvironment, type FoundryFactoriesConfig, type Giving } from "./environment.js";
-import { Host } from "./host.js";
 import { Parts } from "./parts.js";
 import { FactoryError, issuesOf, Problems, type Path } from "./problems.js";
+import { placesOf, Registries, type FoundryRegistriesConfig } from "./registries.js";
 import { factory as schema } from "./schema.js";
 
 /** A factory file, read. Its agents are assembled when they are asked for. */
@@ -21,8 +21,8 @@ export interface Factory {
   readonly variables: ReadonlyArray<FactoryVariable>;
   /** The values of those that are set, as its code finds them in `process.env` during a run. */
   readonly env: Readonly<Record<string, string>>;
-  /** What the agents that were assembled use of the host's, such as `host:github`. */
-  readonly fromHost: () => ReadonlyArray<string>;
+  /** What the agents that were assembled use of registries, such as `host:github`. */
+  readonly uses: () => ReadonlyArray<string>;
   /** One agent as a definition, like the default export of an `agent.ts`. */
   readonly agent: (name: string) => Promise<FoundryAgentDefinition>;
   /** All of them by name. Throws a `FactoryError` with everything that is wrong. */
@@ -36,14 +36,18 @@ export interface LoadFactoryOptions {
   readonly env?: FoundryEnvironment;
   /** `factories` of `foundry.config.ts`: what each factory is given, by its folder in `agentsDir`. `env` above comes in place of this one's. */
   readonly factories?: FoundryFactoriesConfig;
-  /** The folder with what the host offers to factories, such as `host/apps/github.app.ts`. */
-  readonly hostDir?: string;
+  /** `registries` of `foundry.config.ts`. */
+  readonly registries?: FoundryRegistriesConfig;
+  /** The project's folder, from which registries are found. The working directory when left out. */
+  readonly rootDir?: string;
 }
 
 /** @internal What it takes to load factories, for everybody who loads several. */
 export interface FactorySurroundings {
   readonly agentsDir: string;
-  readonly host: Host;
+  /** The project's folder, which can have a factory as well. */
+  readonly rootDir?: string;
+  readonly registries: Registries;
   /** What the factory in a folder of `agentsDir` is given. */
   readonly giving: (folder: string) => Giving;
   /** For one that isn't the project's: no path leads out of `agentsDir`. */
@@ -51,13 +55,13 @@ export interface FactorySurroundings {
 }
 
 /** @internal */
-export function surroundingsOf({ agentsDir, factories = {}, hostDir }: { readonly agentsDir: string; readonly factories?: FoundryFactoriesConfig; readonly hostDir?: string }): FactorySurroundings {
-  return { agentsDir: resolve(agentsDir), host: new Host(hostDir), giving: (folder) => givenInConfig(factories, folder) };
+export function surroundingsOf({ agentsDir, factories = {}, registries, rootDir = process.cwd() }: Pick<LoadFactoryOptions, "factories" | "registries" | "rootDir"> & { readonly agentsDir: string }): FactorySurroundings {
+  return { agentsDir: resolve(agentsDir), rootDir: resolve(rootDir), registries: new Registries(placesOf(rootDir, registries)), giving: (folder) => givenInConfig(factories, folder) };
 }
 
-export function loadFactory(filePath: string, { agentsDir = dirname(filePath), env, factories, hostDir }: LoadFactoryOptions = {}): Promise<Factory> {
-  const surroundings = surroundingsOf({ agentsDir, factories, hostDir });
-  const own = folderOfFactory(surroundings.agentsDir, resolve(filePath));
+export function loadFactory(filePath: string, { agentsDir = dirname(filePath), env, ...options }: LoadFactoryOptions = {}): Promise<Factory> {
+  const surroundings = surroundingsOf({ agentsDir, ...options });
+  const own = folderOfFactory(homeOf(surroundings, resolve(filePath)), resolve(filePath));
   return loadFactoryIn(filePath, env ? { ...surroundings, giving: (folder) => folder === own ? { ...surroundings.giving(folder), env } : surroundings.giving(folder) } : surroundings);
 }
 
@@ -66,7 +70,8 @@ export const loadFactoryIn = (filePath: string, surroundings: FactorySurrounding
 
 /** `within` are the agents that are being assembled right now, which this one can't be made of. */
 async function load(filePath: string, surroundings: FactorySurroundings, within: ReadonlyArray<string>): Promise<Factory> {
-  const { agentsDir, host, giving, contained } = surroundings;
+  const { agentsDir, rootDir, registries, giving, contained } = surroundings;
+  const home = homeOf(surroundings, filePath);
   const lines = new LineCounter();
   const source = await readFile(filePath, "utf8");
   const parsed = parseDocument(source, { lineCounter: lines, merge: true });
@@ -74,10 +79,9 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
   const problems = new Problems(filePath, parsed, lines);
   for (const path of unquotedPlaces(parsed.contents)) problems.add(path, 'Put quotes around a text that begins with a place, such as "{{context.company}}".');
   problems.throwAny();
-  // The host's code comes first, so that what both use is loaded as the host's.
-  if (source.includes("host:")) await host.definitions();
+  await registries.loadThoseIn(source);
   const written = parsed.toJS() as { env?: unknown } | null;
-  const variables = new Variables(written?.env, giving(folderOfFactory(agentsDir, filePath)), problems);
+  const variables = new Variables(written?.env, giving(folderOfFactory(home, filePath)), problems);
   const filled = variables.fill(written);
   const checked = schema.safeParse(filled.document);
   if (!checked.success) {
@@ -101,14 +105,20 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
       problems,
       variables,
       parts: new Parts(filePath, {
-        host,
+        registries,
         given: variables.env,
+        isAtRoot: dirname(filePath) === rootDir,
         ...(contained ? { within: agentsDir } : {}),
         taken,
-        factoryAt: async (path, other) => (await load(path, surroundings, inside)).agent(other),
+        factoryAt: async (path, other) => {
+          const elsewhere = await load(path, surroundings, inside);
+          const agent = await elsewhere.agent(other);
+          for (const ref of elsewhere.uses()) taken.add(ref);
+          return agent;
+        },
       }),
       sibling: (other) => agentWithin(other, inside),
-      routeOf: (route) => names.includes(route) ? routeInFactory(agentsDir, filePath, route) : route,
+      routeOf: (route) => names.includes(route) ? routeInFactory(home, filePath, route) : route,
     }).then((definition) => withEnvironment(definition, variables.env));
     made.set(name, agent);
     return agent;
@@ -119,7 +129,7 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
     names,
     variables: variables.list,
     env: variables.env,
-    fromHost: () => [...taken].sort(),
+    uses: () => [...taken].sort(),
     agent: (name) => agentWithin(name, within),
     agents: async () => {
       const agents = new Map<string, FoundryAgentDefinition>();

@@ -38,7 +38,7 @@ import type { AnyFoundryTransmission } from "./integration.js";
 import type { AccountReference } from "./domain.js";
 import type { FoundryApplicationConnection } from "./connection.js";
 import type { FoundryMessageInput, FoundryRequest } from "./primitives.js";
-import { belongsWith, hosted, hostedEffect, hostedFields, isHosts } from "./factories/process-env.js";
+import { belongsWith, hosted, hostedEffect, hostedFields, lenderOf } from "./factories/process-env.js";
 import {
   fileDefinitionKey,
   fileIdentified,
@@ -812,7 +812,7 @@ export interface InstallRegistryOptions {
   readonly context: Omit<AgentInstallContext, "installation" | "config">;
   readonly mcpAdapter?: McpAdapterFactory;
   readonly accountSessions?: FoundryAccountSessionAdapter;
-  /** How the host signs in for what it offers to factories. What an agent's own code has comes with the two above. */
+  /** How the host signs in for what is in registries. What an agent's own code has comes with the two above. */
   readonly host?: { readonly mcpAdapter?: McpAdapterFactory; readonly accountSessions?: FoundryAccountSessionAdapter };
   /** Receives each installed app and its tools. */
   readonly onApp?: (app: FoundryInstalledApp) => void;
@@ -996,11 +996,11 @@ export function installRegistry(
         definition as ConfiguredCapability,
         installation,
       );
-      // What the host offers works in the host's environment, with the accounts that the host opens.
-      const isOffered = isHosts(definition);
-      const lent = <T extends GloveFoldArgs<any>>(tool: T): T => isOffered ? hostedFields(tool) : tool;
-      const lentEffect = <A>(make: () => Effect.Effect<A, unknown, never>): Effect.Effect<A, unknown, never> => isOffered ? hostedEffect(Effect.suspend(make)) : make();
-      const accountSessions = (isOffered ? options.host?.accountSessions : undefined) ?? options.accountSessions;
+      // What a registry lends works in the environment of the registry, with the accounts that the host opens.
+      const lender = lenderOf(definition);
+      const lent = <T extends GloveFoldArgs<any>>(tool: T): T => lender ? hostedFields(tool, lender) : tool;
+      const lentEffect = <A>(make: () => Effect.Effect<A, unknown, never>): Effect.Effect<A, unknown, never> => lender ? hostedEffect(Effect.suspend(make), lender) : make();
+      const accountSessions = (lender ? options.host?.accountSessions : undefined) ?? options.accountSessions;
       const context: AgentInstallContext = {
         ...options.context,
         installation,
@@ -1091,15 +1091,15 @@ export function installRegistry(
     }
 
     if (installedMcp.length > 0) {
-      // The servers that the host offers are asked about at the host's adapter, and the agent's own at its own.
+      // The servers that registries offer are asked about at the host's adapter, and the agent's own at its own.
       const adapters = new Map<string, McpAdapter>();
-      for (const isOffered of [true, false]) {
-        const some = installedMcp.filter(({ definition }) => isHosts(definition) === isOffered);
-        const adapterFor = (isOffered ? options.host?.mcpAdapter : undefined) ?? options.mcpAdapter;
+      for (const isLent of [true, false]) {
+        const some = installedMcp.filter(({ definition }) => (lenderOf(definition) !== undefined) === isLent);
+        const adapterFor = (isLent ? options.host?.mcpAdapter : undefined) ?? options.mcpAdapter;
         if (!some.length) continue;
         if (!adapterFor) {
-          throw new Error(isOffered
-            ? `Agent "${options.context.agentId}" installs MCP capabilities of its host, and the application does not define mcpAdapter.`
+          throw new Error(isLent
+            ? `Agent "${options.context.agentId}" installs MCP capabilities of a registry, and the application does not define mcpAdapter.`
             : `Agent "${options.context.agentId}" installs MCP capabilities but the application does not define mcpAdapter.`);
         }
         const adapter = yield* adapterFor({
@@ -1107,7 +1107,7 @@ export function installRegistry(
           installed: some.map(({ definition }) => definition),
           resolved: some,
         });
-        for (const { definition } of some) adapters.set(definition.id, isOffered && options.host?.mcpAdapter ? hosted(adapter) : adapter);
+        for (const { definition } of some) adapters.set(definition.id, isLent && options.host?.mcpAdapter ? hosted(adapter) : adapter);
       }
       const known = [...new Set(adapters.values())];
       const of = (id: string): McpAdapter => adapters.get(id) ?? known[0]!;

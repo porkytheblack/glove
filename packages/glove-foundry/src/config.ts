@@ -1,4 +1,5 @@
 import type { FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
+import type { FoundryRegistriesConfig, FoundryRegistry } from "./factories/registries.js";
 
 /** Framework-level execution policy. The underlying runner is deliberately private. */
 export interface FoundryExecutionConfig {
@@ -49,10 +50,12 @@ export interface FoundryConfig {
    */
   readonly factories?: FoundryFactoriesConfig;
   /**
-   * The folder with what this project offers to factories, `host` when left
-   * out. `host/apps/github.app.ts` is `host:github` to them.
+   * Tools, apps, transmissions and the like that any factory can use, by the
+   * names that factories point to them with. `./registry/apps/github.app.ts`
+   * is `host:github` with `{ host: "./registry" }`. A package is named as it
+   * is installed, `{ acme: { from: "@acme/registry", env: { … } } }`.
    */
-  readonly hostDir?: string;
+  readonly registries?: FoundryRegistriesConfig;
   readonly strictFileRoutes?: boolean;
 }
 
@@ -74,6 +77,9 @@ type ExactFoundryConfig<T extends FoundryConfig> = NoUnknownKeys<T, FoundryConfi
   readonly factories?: T["factories"] extends object
     ? { readonly [Folder in keyof T["factories"]]: NoUnknownKeys<T["factories"][Folder], FoundryFactoryConfig> }
     : T["factories"];
+  readonly registries?: T["registries"] extends object
+    ? { readonly [Name in keyof T["registries"]]: T["registries"][Name] extends string ? T["registries"][Name] : NoUnknownKeys<T["registries"][Name], Exclude<FoundryRegistry, string>> }
+    : T["registries"];
 };
 
 export function defineConfig<const TConfig extends FoundryConfig>(
@@ -84,7 +90,6 @@ export function defineConfig<const TConfig extends FoundryConfig>(
 
 export const DEFAULT_FOUNDRY_CONFIG = Object.freeze({
   agentsDir: "agents",
-  hostDir: "host",
   applicationFile: "foundry.application.ts",
   server: { host: "127.0.0.1", port: 4141 },
   execution: {
