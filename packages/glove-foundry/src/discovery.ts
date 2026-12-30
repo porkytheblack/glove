@@ -1,4 +1,5 @@
 import { composeDurableAgent, durableRoute, DURABLE_SEGMENT } from "./durable-subagents.js";
+import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,7 +30,8 @@ import {
   type FoundryFileDefinitionKind,
 } from "./identity.js";
 import { composedToolDefinition } from "./composition.js";
-import { environmentOf, type FoundryEnvironment, type FoundryFactoriesConfig } from "./factories/environment.js";
+import { environmentOf, type FactoryVariable, type FoundryFactoriesConfig } from "./factories/environment.js";
+import type { FactorySurroundings } from "./factories/load.js";
 import { FactoryError } from "./factories/problems.js";
 
 const AGENT_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".js", ".mjs"]);
@@ -61,8 +63,36 @@ export interface DiscoveredAgent {
   agentsDir?: string;
   definition: FoundryAgentDefinition;
   executionName: string;
-  /** What its factory puts into the environment of its runs. */
+  /** What its factory puts into the environment of its runs. An agent in code has the host's. */
   env?: Readonly<Record<string, string>>;
+  /** For an agent of a factory that isn't the project's. */
+  contained?: boolean;
+}
+
+/** A factory, and the agents that it makes. */
+export interface DiscoveredFactory {
+  /** Where it is in the agents directory, such as `support`. */
+  readonly folder: string;
+  readonly filePath: string;
+  readonly description?: string;
+  readonly variables: ReadonlyArray<FactoryVariable>;
+  /** What it uses of the host's, such as `host:github`. */
+  readonly fromHost: ReadonlyArray<string>;
+  readonly agents: ReadonlyArray<DiscoveredAgent>;
+}
+
+/** A factory that can't be used, and why. */
+export interface RefusedFactory {
+  readonly folder: string;
+  readonly filePath: string;
+  readonly error: Error;
+}
+
+export interface DiscoveredProject {
+  /** Those in code. */
+  readonly agents: ReadonlyArray<DiscoveredAgent>;
+  readonly factories: ReadonlyArray<DiscoveredFactory>;
+  readonly refused: ReadonlyArray<RefusedFactory>;
 }
 
 export interface FoundryManifestAgent {
@@ -227,8 +257,9 @@ export function routeFromAgentFile(
   return null;
 }
 
-async function filesIn(agentsDir: string): Promise<string[]> {
+async function filesIn(agentsDir: string, mayBeMissing = false): Promise<string[]> {
   const absolute = resolve(agentsDir);
+  if (mayBeMissing && !existsSync(absolute)) return [];
   try {
     return (await readdir(absolute, { recursive: true })).map((entry) => resolve(absolute, entry)).sort();
   } catch (error) {
@@ -237,13 +268,13 @@ async function filesIn(agentsDir: string): Promise<string[]> {
   }
 }
 
-export async function findAgentFiles(agentsDir: string): Promise<string[]> {
-  return (await filesIn(agentsDir)).filter((file) => hasAgentExtension(file) && routeFromAgentFile(resolve(agentsDir), file) !== null);
+export async function findAgentFiles(agentsDir: string, mayBeMissing = false): Promise<string[]> {
+  return (await filesIn(agentsDir, mayBeMissing)).filter((file) => hasAgentExtension(file) && routeFromAgentFile(resolve(agentsDir), file) !== null);
 }
 
 /** The `factory.yaml` files of a project, each with agents of its own. Throws when `factories` has something for one that isn't there. */
-export async function findFactoryFiles(agentsDir: string, factories: FoundryFactoriesConfig = {}): Promise<string[]> {
-  const files = (await filesIn(agentsDir)).filter(isFactoryFile);
+export async function findFactoryFiles(agentsDir: string, factories: FoundryFactoriesConfig = {}, mayBeMissing = false): Promise<string[]> {
+  const files = (await filesIn(agentsDir, mayBeMissing)).filter(isFactoryFile);
   const folders = files.map((file) => folderOfFactory(resolve(agentsDir), file));
   const lost = Object.keys(factories).filter((folder) => !folders.includes(folder));
   const known = folders.length ? `There ${folders.length > 1 ? "are" : "is"} ${folders.map((one) => `"${one}"`).join(", ")}.` : "There is none in this project.";
@@ -251,39 +282,30 @@ export async function findFactoryFiles(agentsDir: string, factories: FoundryFact
   return files;
 }
 
-export async function discoverAgents(options: {
-  agentsDir: string;
-  strictFileRoutes?: boolean;
-  cacheBust?: boolean;
-  /** The environment that factories get their variables from. `process.env` when left out. */
-  env?: FoundryEnvironment;
-  /** What is for one factory alone, by its folder. */
-  factories?: FoundryFactoriesConfig;
-}): Promise<DiscoveredAgent[]> {
-  const agentsDir = resolve(options.agentsDir);
-  const files = await findAgentFiles(agentsDir);
-  const discovered: DiscoveredAgent[] = [];
-  const seen = new Map<string, string>();
-  const add = (route: string, filePath: string, definition: FoundryAgentDefinition, env?: Readonly<Record<string, string>>): void => {
-    const prior = seen.get(route);
-    if (prior) {
-      throw new Error(
-        `Duplicate Foundry agent id "${route}" in ${prior} and ${filePath}.`,
-      );
-    }
-    seen.set(route, filePath);
-    discovered.push({
-      route,
-      filePath,
-      relativePath: normalizePath(relative(agentsDir, filePath)),
-      agentsDir,
-      definition,
-      executionName: internalAgentName(route),
-      ...(env ? { env } : {}),
-    });
-  };
+export interface DiscoverOptions {
+  readonly agentsDir: string;
+  readonly strictFileRoutes?: boolean;
+  readonly cacheBust?: boolean;
+  /** What each factory is given, by its folder. */
+  readonly factories?: FoundryFactoriesConfig;
+  /** The folder with what the host offers to factories. */
+  readonly hostDir?: string;
+  /** For a project whose agents all come from factories that are added while it runs. */
+  readonly mayBeMissing?: boolean;
+}
 
-  for (const filePath of files) {
+/** Every agent of a project. Throws when a factory can't be used. */
+export async function discoverAgents(options: DiscoverOptions): Promise<DiscoveredAgent[]> {
+  const { agents, factories, refused } = await discoverProject(options);
+  if (refused[0]) throw refused[0].error;
+  return [...agents, ...factories.flatMap((factory) => factory.agents)];
+}
+
+/** Every agent of a project, in code and by factory. A factory that can't be used takes nothing else down with it. */
+export async function discoverProject(options: DiscoverOptions): Promise<DiscoveredProject> {
+  const agentsDir = resolve(options.agentsDir);
+  const agents: DiscoveredAgent[] = [];
+  for (const filePath of await findAgentFiles(agentsDir, options.mayBeMissing)) {
     const route = routeFromAgentFile(agentsDir, filePath);
     if (!route) continue;
     const url = pathToFileURL(filePath);
@@ -302,37 +324,106 @@ export async function discoverAgents(options: {
     await bindAgentLocalDefinitions(
       dirname(filePath),
     );
-    add(route, filePath, definition);
+    agents.push(entryOf(agentsDir, route, filePath, definition));
   }
-  const factories = await findFactoryFiles(agentsDir, options.factories);
-  if (factories.length) {
+  const inCode = withWorkers(agents);
+  const routes = new Map<string, string>();
+  assertFree(routes, inCode);
+
+  const factories: DiscoveredFactory[] = [];
+  const refused: RefusedFactory[] = [];
+  const files = await findFactoryFiles(agentsDir, options.factories, options.mayBeMissing);
+  if (files.length) {
     // Loaded on demand: a project without factories needs no YAML.
-    const { loadFactory } = await import("./factories/load.js");
-    for (const filePath of factories) {
-      for (const [name, definition] of await (await loadFactory(filePath, { agentsDir, env: options.env, factories: options.factories })).agents()) {
-        const route = routeInFactory(agentsDir, filePath, name);
-        add(route, filePath, defineAgentFromModule(route, { default: definition }), environmentOf(definition));
+    const { surroundingsOf } = await import("./factories/load.js");
+    const surroundings = surroundingsOf({ ...options, agentsDir });
+    for (const filePath of files) {
+      try {
+        const factory = await discoverFactory(filePath, surroundings);
+        assertFree(routes, factory.agents);
+        factories.push(factory);
+      } catch (cause) {
+        refused.push({ folder: folderOfFactory(agentsDir, filePath), filePath, error: cause instanceof Error ? cause : new Error(String(cause)) });
       }
     }
   }
+  return { agents: inCode, factories, refused };
+}
+
+/** One factory, with everything that its agents are made of. */
+export async function discoverFactory(filePath: string, surroundings: FactorySurroundings): Promise<DiscoveredFactory> {
+  const { loadFactoryIn } = await import("./factories/load.js");
+  const { agentsDir, contained } = surroundings;
+  const factory = await loadFactoryIn(filePath, surroundings);
+  const agents: DiscoveredAgent[] = [];
+  for (const [name, definition] of await factory.agents()) {
+    const route = routeInFactory(agentsDir, filePath, name);
+    agents.push({ ...entryOf(agentsDir, route, filePath, defineAgentFromModule(route, { default: definition }), environmentOf(definition)), ...(contained ? { contained } : {}) });
+  }
+  return {
+    folder: folderOfFactory(agentsDir, filePath),
+    filePath,
+    ...(factory.description ? { description: factory.description } : {}),
+    variables: factory.variables,
+    fromHost: factory.fromHost(),
+    agents: withWorkers(agents),
+  };
+}
+
+function entryOf(agentsDir: string, route: string, filePath: string, definition: FoundryAgentDefinition, env?: Readonly<Record<string, string>>): DiscoveredAgent {
+  return {
+    route,
+    filePath,
+    relativePath: normalizePath(relative(agentsDir, filePath)),
+    agentsDir,
+    definition,
+    executionName: internalAgentName(route),
+    ...(env ? { env } : {}),
+  };
+}
+
+/** Throws when one of these agents has the route of another one. */
+function assertFree(routes: Map<string, string>, agents: ReadonlyArray<DiscoveredAgent>): void {
+  const added = new Map<string, string>();
+  for (const { route, filePath } of agents) {
+    const prior = routes.get(route) ?? added.get(route);
+    if (prior) {
+      throw new Error(route.includes(DURABLE_SEGMENT)
+        ? `Durable subagent route "${route}" conflicts with an existing agent.`
+        : `Duplicate Foundry agent id "${route}" in ${prior} and ${filePath}.`);
+    }
+    added.set(route, filePath);
+  }
+  for (const [route, filePath] of added) routes.set(route, filePath);
+}
+
+/** The agent and the workers that it owns, and those that they own. */
+export function withWorkers(agents: ReadonlyArray<DiscoveredAgent>): DiscoveredAgent[] {
+  const found = [...agents];
   const expand = (entry: DiscoveredAgent, ancestors: ReadonlySet<FoundryAgentDefinition>): void => {
     for (const [name, selection] of Object.entries(entry.definition.durableSubagents ?? {})) {
       if (ancestors.has(selection.agent)) throw new Error(`Cyclic durable subagents at "${entry.route}/${name}".`);
-      const route = durableRoute(entry.route, name);
-      if (seen.has(route)) throw new Error(`Durable subagent route "${route}" conflicts with an existing agent.`);
-      seen.set(route, entry.filePath);
-      // Code of its owner can come with it, and its own factory may be another one.
-      const env = { ...entry.env, ...environmentOf(selection.agent) };
-      const child = { ...entry, route, definition: composeDurableAgent(entry.definition, name, selection), executionName: internalAgentName(route), env };
-      discovered.push(child);
+      const child = workerOf(entry, name);
+      found.push(child);
       expand(child, new Set([...ancestors, selection.agent]));
     }
   };
-  for (const entry of [...discovered]) {
+  for (const entry of agents) {
     if (entry.route.includes(DURABLE_SEGMENT)) throw new Error(`The route segment "workers" is reserved for durable subagents.`);
     expand(entry, new Set([entry.definition]));
   }
-  return discovered;
+  return found;
+}
+
+/** The worker of this agent that has this name. */
+export function workerOf(entry: DiscoveredAgent, name: string): DiscoveredAgent {
+  const selection = entry.definition.durableSubagents?.[name];
+  const route = durableRoute(entry.route, name);
+  if (!selection) throw new Error(`Durable subagent definition "${route}" was not found.`);
+  // Code of its owner can come with it, and its own factory may be another one.
+  const own = environmentOf(selection.agent);
+  const env = entry.env || own ? { ...entry.env, ...own } : undefined;
+  return { ...entry, route, definition: composeDurableAgent(entry.definition, name, selection), executionName: internalAgentName(route), ...(env ? { env } : {}) };
 }
 
 export function createManifest(

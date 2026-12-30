@@ -317,7 +317,8 @@ export default defineApplication({
           <tr><td><code>observability.maxEvents</code></td><td><code>10000</code></td><td>Events retained for traces</td></tr>
           <tr><td><code>observability.modelRequests</code></td><td><code>true</code></td><td>Record what each model request was sent, for the inspector&apos;s Network and Context views; <code>false</code> keeps prompts out of <code>/api/events</code></td></tr>
           <tr><td><code>branding.name</code> / <code>label</code> / <code>descriptor</code> / <code>accent</code></td><td>Glove Foundry / — / Inspector / —</td><td>Inspector shell text and a six-digit hex accent</td></tr>
-          <tr><td><code>factories</code></td><td>—</td><td>Variables for one <Link href="/foundry/docs/factories#environment">factory</Link> alone, by its folder: <code>{"{ support: { env: { MODEL: \"…\" } } }"}</code></td></tr>
+          <tr><td><code>factories</code></td><td>—</td><td>The variables that each <Link href="/foundry/docs/factories#environment">factory</Link> is given, by its folder: <code>{"{ support: { env: { MODEL: \"…\" } } }"}</code></td></tr>
+          <tr><td><code>hostDir</code></td><td><code>&quot;host&quot;</code></td><td>The folder with what the project <Link href="/foundry/docs/factories#host">offers to factories</Link></td></tr>
           <tr><td><code>strictFileRoutes</code></td><td><code>true</code></td><td>Reject an agent module whose exported <code>id</code> differs from its file route</td></tr>
         </tbody>
       </table>

@@ -1,0 +1,235 @@
+// Factories that are added, replaced and removed while Foundry runs, over its
+// API, by somebody who has only the texts of one.
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, before, test } from "node:test";
+import { createFoundryClient } from "../../src/client.js";
+import { FactoryError, type FactoryProblem } from "../../src/factories/index.js";
+import type { FoundryRun } from "../../src/index.js";
+import { FoundryRuntime } from "../../src/runtime.js";
+import { FoundryServer } from "../../src/server.js";
+import { mirrorServer } from "../fixtures/factory-host/mirror-server.js";
+
+const project = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures/factory-host");
+let directory: string;
+let model: Awaited<ReturnType<typeof mirrorServer>>;
+let starts = 0;
+
+before(async () => {
+  directory = await mkdtemp(join(tmpdir(), "glove-factory-added-"));
+  model = await mirrorServer();
+  Object.assign(process.env, { SEARCH_KEY: "of-the-host", MIMO_API_KEY: "key-of-the-host", MIMO_BASE_URL: model.url });
+});
+after(async () => {
+  model.close();
+  for (const name of ["SEARCH_KEY", "MIMO_API_KEY", "MIMO_BASE_URL", "FACTORY_HOST_TEST_CODE"]) delete process.env[name];
+  await rm(directory, { recursive: true, force: true });
+});
+
+const watcher = ({ says = "Watch {{env.REPO}}.", tools = "[host:search-web]", every = "3s", extra = "" } = {}) => `
+description: Watches a repository
+env: { REPO: , TONE: kind }
+
+agents:
+  one:
+    description: Watches {{env.REPO}}
+    model: { provider: mimo, model: mirror, stream: false }
+    systemPrompt: ${says}
+    skills: [{ name: manners, instructions: { from: ./manners.md } }]
+    tools: ${tools}
+    installations: [{ app: host:github }]
+    schedules: [{ name: often, every: ${every}, message: "Anything new in {{env.REPO}}?" }]
+    playbooks:
+      - name: urgent
+        transmission: host:pulls
+        match: { predicate: { definition: host:is-urgent } }
+        directives: [{ action: host:review, instruction: Look at it now. }]
+        applications: [host:github]
+${extra}`;
+const files = (...args: Parameters<typeof watcher>) => ({ "factory.yaml": watcher(...args), "manners.md": "Be {{env.TONE}}." });
+
+/** Foundry with nothing in the project, and a folder for factories. */
+async function start(folder: string, code = false) {
+  const root = join(directory, folder);
+  Object.assign(process.env, { FACTORY_HOST_TEST_DIRECTORY: root, FACTORY_HOST_TEST_ADDED: join(root, "added"), FACTORY_HOST_TEST_CODE: code ? "1" : "" });
+  // Each start reads it again, as a new process does.
+  const { default: application } = await import(`../fixtures/factory-host/foundry.application.js?start=${++starts}`) as typeof import("../fixtures/factory-host/foundry.application.js");
+  const runtime = await FoundryRuntime.discover({
+    rootDir: root,
+    agentsDir: join(root, "agents"),
+    application,
+    applicationFilePath: join(project, "foundry.application.ts"),
+    config: { hostDir: join(project, "host"), execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+  });
+  const server = new FoundryServer(runtime, { port: 0 });
+  await runtime.start();
+  const { url } = await server.listen();
+  const stop = async () => { await server.close(); await runtime.stop(); };
+  return { runtime, url, stop, client: createFoundryClient({ baseUrl: url }) };
+}
+type Started = Awaited<ReturnType<typeof start>>;
+
+const refused = (problem: RegExp) => (error: unknown): boolean => {
+  assert.ok(error instanceof FactoryError, String(error));
+  assert.match(error.problems.map(({ line, path, message }: FactoryProblem) => `${line ?? ""} ${path}: ${message}`).join("\n"), problem);
+  return true;
+};
+const answerOf = (run: FoundryRun | null): { readonly system: string; readonly last: string; readonly key: string } => {
+  assert.equal(run?.status, "completed", JSON.stringify(run?.error ?? run));
+  const { value } = run!.output as { value: string | { messages: { text: string }[] } };
+  return JSON.parse(typeof value === "string" ? value : value.messages.at(-1)!.text) as ReturnType<typeof answerOf>;
+};
+const say = async ({ runtime }: Started, agentId: string, message: string) =>
+  answerOf(await runtime.waitForRun((await runtime.send(agentId, (await runtime.createConversation(agentId)).id, message)).id, { timeoutMs: 30_000 }));
+async function until<T>(what: string, find: () => Promise<T | undefined>): Promise<T> {
+  for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((next) => setTimeout(next, 50))) {
+    const found = await find();
+    if (found) return found;
+  }
+  throw new Error(`Waited too long for ${what}.`);
+}
+const scheduled = async ({ runtime }: Started, agentId: string) => (await runtime.listRuns("watcher/one")).filter((run) => run.agentId === agentId && run.status === "completed" && JSON.stringify(run.input).includes("Anything new in"));
+
+test("a factory is added, replaced and removed while Foundry runs, and is there again after a restart", async (t) => {
+  let started = await start("texts");
+  t.after(() => started.stop());
+  const { client } = started;
+  const found = await client.factories();
+  assert.deepEqual([found.factories, found.adds], [[], "texts"]);
+  assert.ok(found.offers.some(({ ref }) => ref === "host:github"));
+
+  // What is wrong comes back with its lines, and leaves nothing behind.
+  await assert.rejects(client.addFactory({ name: "watcher", files: files(), env: { TOEN: "x" } }), refused(
+    /^3 env\.REPO: Nobody has given this factory REPO\. Give it one with env: \{ REPO: "…" \} where you add it, or a default here\.\n3 env\.TOEN: .*doesn't take it/,
+  ));
+  await assert.rejects(client.addFactory({ name: "watcher", files: files({ tools: "[host:nothing]" }), env: { REPO: "x" } }), refused(/^11 agents\.one\.tools\[0\]: This host offers no tool "nothing"\. It offers "host:search-web"\.$/));
+  assert.deepEqual((await client.factories()).factories, []);
+  assert.deepEqual((await readdir(join(directory, "texts/added/watcher"))), []);
+
+  const added = await client.addFactory({ name: "watcher", files: files(), env: { REPO: "acme/api" } });
+  assert.deepEqual(added, {
+    name: "watcher", origin: "added", status: "ready", description: "Watches a repository", agents: ["watcher/one"],
+    variables: [{ name: "REPO", from: "given" }, { name: "TONE", from: "default" }],
+    fromHost: ["host:github", "host:is-urgent", "host:pulls", "host:review", "host:search-web"],
+  });
+
+  // Nobody has written to it, and it works: by its schedule, and by what comes in.
+  const agent = await client.agent("watcher/one").create({ id: "w1" });
+  const byItself = answerOf((await until("the first scheduled run", async () => (await scheduled(started, agent.id))[0]))!);
+  assert.match(byItself.last, /Anything new in acme\/api\?/);
+  assert.match(byItself.key, /key-of-the-host/, "the host has the key of the model");
+  await started.runtime.putRoute({ id: "pulls", direction: "inbound", transmissionId: "pulls", enabled: true, config: {} } as never);
+  const [none, urgent] = [
+    await started.runtime.dispatchInbound({ routeId: "pulls", eventId: "1", threadKey: "a", raw: { title: "A small thing" } }),
+    await started.runtime.dispatchInbound({ routeId: "pulls", eventId: "2", threadKey: "b", raw: { title: "An urgent thing" } }),
+  ];
+  assert.equal(none.length, 0);
+  assert.match(answerOf(await started.runtime.waitForRun(urgent[0]!.id, { timeoutMs: 30_000 })).last, /An urgent thing, as of-the-host says/);
+
+  // One that can't be used doesn't take the place of the one that works.
+  await assert.rejects(client.addFactory({ name: "watcher", files: files({ extra: "    toolz: []" }) }), refused(/There is no field "toolz" here/));
+  const alone = { ...files(), "factory.yaml": watcher().replace("    installations: [{ app: host:github }]\n", "").split("    playbooks:")[0]! };
+  await assert.rejects(client.addFactory({ name: "watcher", files: alone }), refused(/Agent instance "w1" doesn't go with its definition "watcher\/one"\..*github/));
+  assert.match((await say(started, agent.id, "hello")).system, /^Watch acme\/api\./);
+  // The next one keeps what this one was given.
+  await client.addFactory({ name: "watcher", files: files({ says: "Look after {{env.REPO}}.", every: "1h" }) });
+  assert.match((await say(started, agent.id, "hello")).system, /^Look after acme\/api\./);
+  const schedules = async () => (await started.runtime.listActivations()).map(({ timing, status }) => [(timing as { intervalMs?: number }).intervalMs, status]);
+  assert.deepEqual(await schedules(), [[3_600_000, "active"]]);
+  // A schedule that a version doesn't have any more ends, and one that has it again begins it again.
+  const quiet = files({ every: "1h" });
+  await client.addFactory({ name: "watcher", files: { ...quiet, "factory.yaml": quiet["factory.yaml"].replace(/\n {4}schedules:.*/, "") } });
+  assert.deepEqual(await schedules(), [[3_600_000, "cancelled"]]);
+  await client.addFactory({ name: "watcher", files: quiet });
+  assert.deepEqual(await schedules(), [[3_600_000, "active"]]);
+
+  // Removed, its agents rest and say why.
+  await client.removeFactory("watcher");
+  assert.deepEqual((await client.factories()).factories, []);
+  await assert.rejects(say(started, agent.id, "hello"), /Factory "watcher" was removed\./);
+  await assert.rejects(client.removeFactory("watcher"), /was not found/);
+  assert.deepEqual(await readdir(join(directory, "texts/added/watcher")), ["current.json"]);
+  await started.stop();
+  started = await start("texts");
+  await assert.rejects(say(started, agent.id, "hello"), /Factory "watcher" was removed\./);
+
+  // Added again, the same agents go on, also after a restart.
+  await assert.rejects(started.client.addFactory({ name: "watcher", files: files() }), refused(/Nobody has given this factory REPO/));
+  await started.client.addFactory({ name: "watcher", files: files(), env: { REPO: "acme/web" } });
+  await until("a scheduled run", async () => (await scheduled(started, agent.id)).length > 0 || undefined);
+  assert.equal((await stat(join(directory, "texts/added/watcher/current.json"))).mode & 0o777, 0o600);
+  await started.stop();
+  started = await start("texts");
+  assert.deepEqual((await started.client.factories()).factories.map(({ name, status }) => [name, status]), [["watcher", "ready"]]);
+  assert.match((await say(started, agent.id, "hello")).system, /^Watch acme\/web\./);
+  assert.doesNotMatch(JSON.stringify([started.runtime.manifest, started.runtime.observability.list()]), /key-of-the-host"/);
+});
+
+test("who may add one, and what it may bring", async (t) => {
+  const started = await start("rules");
+  t.after(started.stop);
+  const { client, url } = started;
+  const add = (name: string, more: Record<string, string>) => client.addFactory({ name, files: { ...files(), ...more }, env: { REPO: "x" } });
+  await assert.rejects(add("a", { "tools/peek.tool.ts": "export default {}" }), refused(/tools\/peek\.tool\.ts is code.*factories: \{ code: true \}/));
+  await assert.rejects(add("a", { "../b/x.md": "x" }), refused(/"\.\.\/b\/x\.md" can't be the path of a file/));
+  await assert.rejects(add("a", { "more/factory.yaml": "x" }), refused(/would be another factory/));
+  await assert.rejects(add("..", {}), /can't be the name of a factory|was not found/);
+  await assert.rejects(client.addFactory({ name: "a", files: { "x.md": "x" } }), refused(/It takes one factory\.yaml/));
+  await assert.rejects(client.addFactory({ name: "a", files: { "factory.yaml": watcher().replace("./manners.md", "../../../../secret.md") }, env: { REPO: "x" } }), refused(/is outside of this factory's folder/));
+  assert.deepEqual((await client.factories()).factories, []);
+
+  // By another name that leads here, as a page of another site could have it.
+  const { request } = await import("node:http");
+  const status = await new Promise<number>((done, fail) => {
+    const asked = request(`${url}/api/factories/a`, { method: "PUT", headers: { host: "somebody.example", "content-type": "application/json" } }, (response) => { response.resume(); done(response.statusCode!); });
+    asked.on("error", fail);
+    asked.end(JSON.stringify({ files: files(), env: { REPO: "x" } }));
+  });
+  assert.equal(status, 421);
+  assert.equal((await fetch(`${url}/api/factories/a`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" })).status, 400);
+});
+
+test("one that brings code runs it with what it was given", async (t) => {
+  const started = await start("code", true);
+  t.after(started.stop);
+  assert.equal((await started.client.factories()).adds, "code");
+  const tool = await readFile(join(project, "agents/reviewer/tools/peek.tool.ts"), "utf8");
+  await started.client.addFactory({ name: "watcher", env: { REPO: "acme/api", TONE: "dry" }, files: { ...files({ tools: "[host:search-web, peek]", every: "1h" }), "tools/peek.tool.ts": tool.replace('import { z } from "zod";', `import { createRequire } from "node:module";\nconst { z } = createRequire(${JSON.stringify(fileURLToPath(import.meta.url))})("zod");`) } });
+  const agent = await started.client.agent("watcher/one").create({ id: "w1" });
+  const { last } = await say(started, agent.id, "call peek {}");
+  assert.match(last, /"whenLoaded":"none"/);
+  assert.match(last, /"TONE":"dry"/);
+  assert.doesNotMatch(last, /of-the-host/);
+});
+
+test("the command line adds a folder and removes it again", async (t) => {
+  const started = await start("cli");
+  t.after(started.stop);
+  const folder = join(directory, "watcher");
+  await mkdir(folder);
+  for (const [path, text] of Object.entries({ ...files(), ".env": "SECRET=stays-here" })) await writeFile(join(folder, path), text);
+  const cli = async (...args: string[]) => {
+    const child = spawn(process.execPath, ["--import", "tsx", resolve(project, "../../../src/cli.ts"), ...args, "--url", started.url], { env: { ...process.env, REPO: "acme/api" } });
+    let said = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => { said += String(chunk); });
+    const [code] = await once(child, "close") as [number];
+    return { code, said };
+  };
+  const [lacking, unset] = await Promise.all([cli("add", folder), cli("add", folder, "--env", "NOT_SET")]);
+  assert.equal(lacking.code, 1);
+  assert.match(lacking.said, /watcher\/factory\.yaml can't be used:\n {2}line 3, env\.REPO: Nobody has given this factory REPO/);
+  assert.match(unset.said, /NOT_SET isn't set here\. Write --env NOT_SET=… to give it a value\./);
+  const added = await cli("add", folder, "--env", "REPO", "--env", "TONE=a=b");
+  assert.equal(added.code, 0, added.said);
+  assert.equal(added.said, "watcher is running.\n  agents: watcher/one\n  env: REPO, TONE\n  from the host: host:github, host:is-urgent, host:pulls, host:review, host:search-web\n");
+  assert.deepEqual(JSON.parse(await readFile(join(directory, "cli/added/watcher/current.json"), "utf8")).env, { REPO: "acme/api", TONE: "a=b" });
+  assert.doesNotMatch(added.said, /acme\/api|stays-here/);
+  assert.match((await cli("remove", "watcher")).said, /^watcher is removed\./);
+  assert.equal((await cli("remove", "watcher")).said, '\n  Foundry factory "watcher" was not found.\n\n');
+});

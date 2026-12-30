@@ -71,18 +71,19 @@ export default function FactoryFormatPage() {
 npx glove-foundry check ../support # another one`} />
       <p>
         It reads every factory, and lists each agent with its route, tools, installations,
-        schedules and playbooks, and the names of the variables that each factory takes. When something is wrong, it lists all of it with the lines, and
-        exits with 1:
+        schedules and playbooks, the names of the variables that each factory takes, and what it uses of the host&apos;s. When
+        something is wrong, it lists all of it with the lines, and exits with 1:
       </p>
       <CodeBlock filename="output" language="text" code={`agents/support/factory.yaml can't be used:
   line 9, agents.desk.tools[0]: There is no tool "find-tickets" in this folder. There are "file-issue", "find-ticket".`} />
       <p>
-        A <a href="#environment">variable</a> without a default has to be set for a check too,
-        also where it runs in CI.
+        A <a href="#environment">variable</a> without a default has to be given for a check too,
+        also where it runs in CI. When Foundry starts, a factory that can&apos;t be used stops
+        nothing else: its agents rest, and Foundry says why.
       </p>
       <p>
-        In code, <code>loadFactory</code> does the same. With <code>{"{ env }"}</code> it passes
-        the factory an environment of yours in place of <code>process.env</code>:
+        In code, <code>loadFactory</code> does the same. <code>{"{ env, hostDir }"}</code> says what
+        the factory is given, and which folder has what the host offers:
       </p>
       <CodeBlock filename="scripts/list-agents.ts" language="typescript" code={`import { loadFactory, FactoryError } from "glove-foundry/factories";
 

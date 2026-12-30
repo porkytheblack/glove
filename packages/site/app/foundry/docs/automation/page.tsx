@@ -135,7 +135,7 @@ export default defineAgent({
       <ul>
         <li>The resolver runs each time an instance is assembled for a run. Foundry writes the result onto the instance with <code>origin: &quot;agent-definition&quot;</code>, keeps a stored playbook whose content is unchanged, and removes definition playbooks the resolver stops returning.</li>
         <li>A playbook referencing an app the instance has not installed fails validation, which is why the resolver checks <code>installations</code> (the <code>travel-concierge</code> template does the same).</li>
-        <li>A new instance has no definition playbooks until its first run. Until then inbound events pass it by.</li>
+        <li>Plain playbooks, and those of a <Link href="/foundry/docs/factories">factory</Link>, are there as soon as <code>createAgent</code> has made the instance. When the field is a resolver, a new instance has none until its first run, and until then inbound events pass it by.</li>
         <li>If <code>defineAgent</code> has no <code>playbooks</code> field, Foundry never changes the instance’s playbooks.</li>
       </ul>
 
@@ -365,7 +365,7 @@ export default defineSchedule({
         global registry. How the resolver’s output is reconciled:
       </p>
       <ul>
-        <li>It runs on every assembly of an instance. A new instance’s schedules are armed after its first run, and fire into the conversation of the run that first loaded them.</li>
+        <li>It runs on every assembly of an instance. A plain list of schedules, and those of a <Link href="/foundry/docs/factories">factory</Link>, are armed as soon as <code>createAgent</code> has made the instance. They fire into its own &ldquo;Agent events&rdquo; conversation, and move to the conversation of its first other run. When the field is a resolver, they are armed by the first run and fire into its conversation.</li>
         <li>The activation id is derived from definition, instance and schedule name, so each instance has one activation per name.</li>
         <li>Unchanged definition (same <code>message</code>, <code>payload</code>, <code>timing</code>, <code>enabled</code>): the stored activation is kept, including edits and pauses made with <code>glove_foundry_schedules</code>.</li>
         <li>Changed definition: the activation is replaced and re-armed, discarding runtime edits and pause state.</li>

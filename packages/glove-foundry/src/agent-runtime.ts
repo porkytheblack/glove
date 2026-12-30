@@ -58,6 +58,7 @@ import {
   isFoundryApplication,
   type FoundryApplication,
 } from "./application.js";
+import { asHost, hostedApplication } from "./factories/process-env.js";
 import {
   EMPTY_CAPABILITY_REGISTRY,
   installRegistry,
@@ -361,7 +362,7 @@ const HANDLER_ONLY_MODEL: ModelAdapter = {
 export async function loadRuntimeApplication(): Promise<FoundryApplication> {
   const path = process.env[FOUNDRY_APPLICATION_ENV];
   if (!path) return EMPTY_FOUNDRY_APPLICATION;
-  const imported = (await import(pathToFileURL(path).href)) as {
+  const imported = (await asHost(() => import(pathToFileURL(path).href))) as {
     default?: unknown;
   };
   if (!isFoundryApplication(imported.default)) {
@@ -487,7 +488,7 @@ async function executeDefinition(
     if (isOver) void Promise.resolve().then(cleanup).catch(() => undefined);
     else cleanups.push(cleanup);
   };
-  const application = await loadRuntimeApplication();
+  const application = hostedApplication(await loadRuntimeApplication());
   if (envelope.agent.durableSubagent && application.data) {
     const refreshed = await refreshDurableAuthority(definition, envelope.agent, application.data);
     request = { ...request, context: { ...request.context, durableMemoryOwners: refreshed.owners } };
@@ -1366,6 +1367,7 @@ async function executeDefinition(
         },
         ...(definition.mcpAdapter ? { mcpAdapter: definition.mcpAdapter } : {}),
         ...(definition.accountSessions ? { accountSessions: definition.accountSessions } : {}),
+        host: application,
         onApp: (app) => { installedApps.push(app); },
         onCleanup,
       }),

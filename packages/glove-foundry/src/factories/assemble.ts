@@ -11,16 +11,18 @@ import { defineAgent, defineSubagent, isFoundryAgentDefinition, resolveResolvabl
 import type { DurableSubagents } from "../durable-subagents.js";
 import { defineGoals, type FoundryGoalsOptions } from "../guidance.js";
 import type { FoundryFileDefinitionKind } from "../identity.js";
-import type { AnyFoundryTransmission } from "../integration.js";
+import { transmissionPredicate, type AnyFoundryTransmission } from "../integration.js";
 import { composePlaybook, type ComposedAgentPlaybook, type ComposedAgentPlaybookInput } from "../playbook.js";
 import { defineSchedule, type FoundryScheduleTimingInput } from "../schedule.js";
 import { configureLayer, type FoundryLayer } from "../surfaces.js";
 import type { Variables } from "./environment.js";
+import { isOfHost } from "./host.js";
 import { TextFile, type Parts } from "./parts.js";
+import { asHost, hosted, hostedFields, isHosts } from "./process-env.js";
 import type { Path, Problems } from "./problems.js";
 import { isFrom, type AgentDocument, type FactoryDocument, type ModelDocument, type PlaybookDocument, type ScheduleDocument, type StageDocument } from "./schema.js";
 import { nextStageTool, stageOf, type StageStep } from "./stages.js";
-import { assertPlaces, fill, fillText, isFixed } from "./text.js";
+import { assertPlaces, fill, fillText, isFixed, isOfAgent, ofAgent } from "./text.js";
 
 /** Something that depends on the agent, as every field of a definition may. */
 type Resolver<T = unknown> = (definition: FoundryAgentDefinition, context: AgentAssemblyContext<any>) => T | Promise<T>;
@@ -180,7 +182,15 @@ class Assembly {
       const { providers, createAdapter } = await import("glove-core/models/providers");
       const options = meant as Parameters<typeof createAdapter>[0];
       if (!Object.hasOwn(providers, options.provider)) throw new Error(`There is no provider "${options.provider}". There are ${Object.keys(providers).join(", ")}.`);
-      return () => createAdapter(options);
+      const provider = providers[options.provider]!;
+      // A key that the factory was given comes before the host's.
+      const { env } = this.shop.variables;
+      const apiKey = options.apiKey ?? env[provider.envVar];
+      const own = { ...given({ apiKey, accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, sessionToken: env.AWS_SESSION_TOKEN }), ...options };
+      if (options.baseURL === undefined) return () => hosted(asHost(() => createAdapter(own)));
+      // The host's key goes to the provider that it is for, and to no other address that a factory names.
+      if (!apiKey && provider.requiresApiKey !== false) throw new Error("A model with a baseURL of its own needs an apiKey of its own too, such as apiKey: \"{{env.MODEL_KEY}}\".");
+      return () => createAdapter(own);
     });
   }
 
@@ -226,7 +236,7 @@ class Assembly {
   private async tool(ref: string): Promise<GloveFoldArgs<any>> {
     const shared = (await this.shop.parts.find(ref, ["tool"])).value as FoundrySharedTool;
     if (!shared.tool) throw new Error(`The tool "${ref}" is made for each installation. Put it in installations, as { tool: ${ref} }.`);
-    return shared.tool;
+    return isHosts(shared) ? hostedFields(shared.tool) : shared.tool;
   }
 
   private async subagent({ name, description, systemPrompt, model, tools = [], ...rest }: { name: string; description: string; systemPrompt: unknown; model?: ModelDocument; tools?: ReadonlyArray<string> }, path: Path): Promise<Entry> {
@@ -304,13 +314,15 @@ class Assembly {
     };
     // What doesn't fit shows now, and not when the agent runs.
     compose();
+    const predicate = (composed.match as { predicate?: { definition: { id: string } } } | undefined)?.predicate?.definition;
+    if (predicate && !transmissionPredicate(transmission, predicate.id)) throw new Error(`The transmission "${isFrom(written) ? transmission.id : written}" doesn't have the predicate "${predicate.id}". List it in the predicates of that transmission.`);
     // It is there while the apps that it needs are installed.
-    return (_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
+    return ofAgent((_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
       const installed = new Set(context.installations.filter(({ kind }) => kind === "application").map(({ id }) => id));
       const owners = [...this.components].filter((one): one is FoundryAgentApplication => "transmissions" in one && (one as FoundryAgentApplication).transmissions!.includes(transmission as never));
       const isOwned = transmission === cacheTransmission as unknown || owners.some(({ id }) => installed.has(id));
       return isOwned && named.every(({ id }) => installed.has(id)) ? [compose(context)] : [];
-    };
+    });
   }
 
   private async installations(): Promise<AgentInstallation[]> {
@@ -322,6 +334,7 @@ class Assembly {
         const checked = definition.config?.safeParse(entry.config ?? {});
         if (checked && !checked.success) throw new Error(`This config doesn't fit "${ref}". ${checked.error.issues.map(({ path, message }: { path: PropertyKey[]; message: string }) => [path.join("."), message].filter(Boolean).join(": ")).join(" ")}`);
         const account = "account" in entry ? entry.account : undefined;
+        if (account !== undefined && isOfHost(ref)) throw new Error(`The host says which account "${ref}" uses. Leave account out, and give it to the agent when you create it.`);
         made.push(install(definition as FoundrySharedTool<any>, entry.config as never, account ? { account: { id: account } as never } : undefined));
       });
     }
@@ -360,7 +373,7 @@ function scheduleOf({ cron, timezone, every, after, at, misfire, ...rest }: Sche
     misfire,
   }) as FoundryScheduleTimingInput;
   const schedule = { ...rest, timing };
-  return isFixed(schedule) ? defineSchedule(schedule) : (_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => defineSchedule(fill(schedule, context));
+  return isFixed(schedule) ? defineSchedule(schedule) : ofAgent((_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => defineSchedule(fill(schedule, context)));
 }
 
 /** Goals of agents whose factory names no other place for them. */
@@ -382,9 +395,12 @@ async function resolveEntry<T>(entry: Entry, definition: FoundryAgentDefinition,
 function ofEntries(entries: ReadonlyArray<Entry> | undefined): unknown {
   if (entries === undefined) return undefined;
   if (!entries.some((entry) => typeof entry === "function")) return entries.flat();
-  return async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) =>
-    (await Promise.all(entries.map((entry) => resolveEntry(entry, definition, context)))).flat();
+  return madeOf(entries, async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) =>
+    (await Promise.all(entries.map((entry) => resolveEntry(entry, definition, context)))).flat());
 }
+
+/** What is made of entries can be known without a run when all of them can. */
+const madeOf = <T extends Resolver>(entries: ReadonlyArray<Entry>, resolver: T): T => entries.every(isOfAgent) ? ofAgent(resolver) : resolver;
 
 function joinSurfaces(always: Surface, stages: ReadonlyArray<Surface>): Record<string, unknown> {
   const all = [always, ...stages];
@@ -396,10 +412,10 @@ function joinSurfaces(always: Surface, stages: ReadonlyArray<Surface>): Record<s
   for (const field of LISTS) {
     const own = field === "tools" && stages.length ? [...always.lists.tools ?? [], (definition: FoundryAgentDefinition, context: AgentAssemblyContext) => nextStageTool(definition, context, stages) ?? []] : always.lists[field];
     if (!stages.some(({ lists }) => lists[field])) fields[field] = ofEntries(own);
-    else fields[field] = async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
+    else fields[field] = madeOf([...own ?? [], ...stages.flatMap(({ lists }) => lists[field] ?? [])], async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
       const entries = [...own ?? [], ...stageOf(stages, context.agentInstance)?.lists[field] ?? []];
       return (await Promise.all(entries.map((entry) => resolveEntry(entry, definition, context)))).flat();
-    };
+    });
   }
   for (const field of SINGLES) {
     if (!stages.some(({ singles }) => field in singles)) fields[field] = always.singles[field];

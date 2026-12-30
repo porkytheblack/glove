@@ -24,7 +24,7 @@ export const SECTIONS: ReadonlyArray<Section> = [
       ["agents", "agents by name", "Required. Each one becomes a definition. A name has lowercase letters, digits and hyphens, and begins with a letter."],
       ["models", "models by name", "What `model` can name: options of `createAdapter`, `{ from }`, or the name of another model."],
       ["defaults", "fields of an agent", "For every agent that doesn't have the field itself. All fields but `stages` and `durableSubagents`."],
-      ["env", "variables by name, [see below](#environment)", "What the factory takes from the environment of Foundry."],
+      ["env", "variables by name, [see below](#environment)", "What the factory takes from whoever runs it."],
       ["description", "text", "What the agents of this file are for. For whoever reads it."],
     ],
     notes: [
@@ -50,10 +50,11 @@ agents:
   {
     id: "names",
     title: "Names, paths and from",
-    intro: "A factory points to the code of your project in one of three ways.",
+    intro: "A factory points to code in one of four ways.",
     fields: [
       ["name", "`helpdesk`", "A definition in the factory's folder, by the name of its file: `helpdesk` is `apps/helpdesk.app.ts`. Files are found as they are for an `agent.ts` in that folder."],
       ["path", "`../shared/apps/helpdesk.app.ts`", "A definition from another folder of the project, by its file. A path begins with `./` or `../` and is relative to the factory."],
+      ["host", "`host:github`", "A definition that the project offers to its factories, by the name of its file: `host:github` is `host/apps/github.app.ts`. It can be an app, a tool, an MCP server, a transmission, an event, a predicate or an action. The factory can only be used where it is there."],
       ["from", "`{ from: ./prompt.md }`, `{ from: ./tools.ts, export: botTools }`", "Any other value. A `.md` or `.txt` file is a text. From a module it is the `export` that you name, or the default export."],
     ],
     notes: [
@@ -151,23 +152,24 @@ model: { provider: anthropic, model: claude-sonnet-5-6 }`,
   {
     id: "environment",
     title: "Environment",
-    intro: "The variables that a factory takes from Foundry, by name, as a container takes them from whoever runs it. After the name comes its default, or nothing when Foundry has to have it, or these fields.",
+    intro: "The variables that a factory takes, by name, as a container takes them from whoever runs it. After the name comes its default, or nothing when it has to be given one, or these fields.",
     fields: [
-      ["default", "text, number, `true` or `false`", "What it is when Foundry has none. When the default is a number, `true` or `false`, what Foundry has must be one too."],
+      ["default", "text, number, `true` or `false`", "What it is when the factory is given none. When the default is a number, `true` or `false`, what it is given must be one too."],
       ["description", "text", "What it is for. For whoever sets it."],
-      ["optional", "`true` or `false`", "Whether the factory can do without it. Without this and without a default, Foundry doesn't start until it is set."],
+      ["optional", "`true` or `false`", "Whether the factory can do without it. Without this and without a default, the factory can't be used until it is given one."],
     ],
     notes: [
-      "Its value is the one in `foundry.config.ts` for this factory alone, `factories: { support: { env: { MODEL: \"…\" } } }`, by the folder of the factory. After that comes the environment that Foundry runs in, with `.env` and `.env.local`, and last the default. An empty value counts as not set.",
+      "A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: \"…\" } } }` in `foundry.config.ts`, by the folder of the factory. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.",
       "`{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.",
-      "The code of its agents finds the same values in `process.env` during a run, and so do SDKs. A factory with `ANTHROPIC_API_KEY` in its `env` can have a key of its own. The runs of other factories don't see what is for this one alone. A worker from another factory has what that factory takes as well.",
-      "Code that Foundry calls outside of a run has Foundry's own environment: `foundry.application.ts`, connections, transmissions and `cleanup`. An app can take a value for those in its `config`.",
+      "The code of the factory finds the same values in `process.env`, and so do SDKs and the programs that it starts. It finds none of Foundry's, except for what any program needs, such as `PATH`, `HOME` and `HTTPS_PROXY`. A worker from another factory has what that factory was given as well.",
+      "What is the host's keeps the environment of the host, also in a run of this factory: `foundry.application.ts`, and everything that the factory takes as `host:…`. So does `model: { provider, model }`, which uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.",
+      "This keeps environments apart, and is no sandbox: the code of a factory runs as the user that Foundry runs as, and can read what that user can.",
       "Keep keys out of prompts, which go to the model, and out of `config`, which is saved with every agent that is created. Leave them to code.",
     ],
     example: `env:
-  ANTHROPIC_API_KEY:                 # Foundry has to have it
-  MODEL: claude-sonnet-5-6           # what it is when Foundry has none
-  TURNS: 20                          # a number, so Foundry's has to be one
+  HELPDESK_KEY:                      # has to be given; the code of its tools reads it
+  MODEL: claude-sonnet-5-6           # what it is when nobody gives another one
+  TURNS: 20                          # a number, so what is given has to be one
   REGION: { description: Where the desk works, optional: true }
 
 agents:
@@ -282,7 +284,7 @@ subagents:
       ["description", "text", "For whoever reads it."],
       ["enabled", "`true` or `false`", "`false` keeps it without running it."],
     ],
-    notes: ["An agent's schedules and playbooks begin with its first run."],
+    notes: ["An agent's schedules and playbooks begin when it is created. Until somebody talks with it, they work in a conversation of its own, called Agent events. What the agent's data doesn't have yet, or code works out, begins with its first run."],
     example: `description: A support agent
 systemPrompt: You are support.
 model: { provider: anthropic, model: claude-sonnet-5-6 }

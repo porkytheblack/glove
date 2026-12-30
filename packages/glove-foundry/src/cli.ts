@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 import { watch, type FSWatcher } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
-import { dirname, extname, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 import {
@@ -14,6 +14,7 @@ import {
   DEFAULT_FOUNDRY_CONFIG,
   type FoundryConfig,
 } from "./config.js";
+import { createFoundryClient } from "./client.js";
 import { writeGeneratedTypes } from "./codegen.js";
 import { checkFactories } from "./check.js";
 import { applicationInFiles } from "./default-application.js";
@@ -35,6 +36,8 @@ interface ParsedArgs {
   command?: string;
   positional: string[];
   flags: Record<string, string | boolean>;
+  /** What came with each --env. */
+  env: string[];
   gloveSyntax: boolean;
 }
 
@@ -45,6 +48,8 @@ Usage:
   glove foundry dev [options]     Run the development runtime and inspector
   glove foundry start [options]   Run without file watching
   glove foundry check [directory] Read every factory.yaml and say what is wrong
+  glove foundry add <folder>      Add a factory to a Foundry that is running, or replace it
+  glove foundry remove <name>     Remove a factory that was added
 
   The bare form still works: glove foundry my-app
 
@@ -70,10 +75,20 @@ Run options:
   --host <address>                Override the configured host
   --no-watch                      Disable agent/config hot restart
 
+Add and remove options:
+  --url <address>                 Where Foundry runs (default: FOUNDRY_URL, or
+                                  http://127.0.0.1:4141)
+  --token <token>                 Sent as its authorization (default: FOUNDRY_TOKEN)
+  --name <name>                   What it is called (default: the folder's name)
+  --env <NAME=value>              A variable to give it. --env NAME takes the value
+                                  that it has here. Repeat it for each one. A factory
+                                  that is replaced without any keeps those it has.
+
 Examples:
   glove foundry init my-agents
   glove foundry init my-agents --template minimal
   glove foundry init . --target nextjs     Add agents to the app in this directory
+  glove foundry add ./reviewer --env REPO=acme/shop --env STORE_TOKEN
 `;
 
 function parseArgs(raw: string[]): ParsedArgs {
@@ -83,6 +98,7 @@ function parseArgs(raw: string[]): ParsedArgs {
   const command = args[0]?.startsWith("--") ? undefined : args[0];
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
+  const env: string[] = [];
   for (let index = command ? 1 : 0; index < args.length; index++) {
     const value = args[index]!;
     if (value.startsWith("--")) {
@@ -92,6 +108,11 @@ function parseArgs(raw: string[]): ParsedArgs {
         continue;
       }
       const next = args[index + 1];
+      if (name === "env" && next) {
+        env.push(next);
+        index++;
+        continue;
+      }
       if (next && !next.startsWith("--")) {
         flags[name] = next;
         index++;
@@ -102,7 +123,7 @@ function parseArgs(raw: string[]): ParsedArgs {
       positional.push(value);
     }
   }
-  return { command, positional, flags, gloveSyntax };
+  return { command, positional, flags, env, gloveSyntax };
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -158,13 +179,68 @@ async function check(parsed: ParsedArgs): Promise<void> {
   try {
     await loadEnvFile(resolve(rootDir, ".env"));
     await loadEnvFile(resolve(rootDir, ".env.local"));
-    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, factories } = await loadConfig(rootDir);
-    const { ok, lines } = await checkFactories(resolve(rootDir, agentsDir), rootDir, factories);
+    const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, hostDir = DEFAULT_FOUNDRY_CONFIG.hostDir, factories } = await loadConfig(rootDir);
+    const { ok, lines } = await checkFactories({ agentsDir: resolve(rootDir, agentsDir), hostDir: resolve(rootDir, hostDir), rootDir, factories });
     (ok ? process.stdout : process.stderr).write(`${lines.join("\n")}\n`);
     if (!ok) process.exitCode = 1;
   } finally {
     await unregister();
   }
+}
+
+function clientOf({ flags }: ParsedArgs) {
+  const token = typeof flags.token === "string" ? flags.token : process.env.FOUNDRY_TOKEN;
+  return createFoundryClient({
+    baseUrl: typeof flags.url === "string" ? flags.url : process.env.FOUNDRY_URL,
+    ...(token ? { authorization: { identifier: "cli", headers: () => ({ authorization: `Bearer ${token}` }) } } : {}),
+  });
+}
+
+/** The files of a folder by their paths. What begins with a dot, such as .env, stays here. */
+async function textsIn(folder: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => { throw new UsageError(`There is no folder ${folder}.`); });
+  for (const entry of entries) {
+    const path = relative(folder, resolve(entry.parentPath, entry.name)).split(sep);
+    if (!entry.isFile() || path.some((step) => step.startsWith(".") || step === "node_modules")) continue;
+    try {
+      files[path.join("/")] = new TextDecoder("utf-8", { fatal: true }).decode(await readFile(resolve(folder, ...path)));
+    } catch {
+      throw new UsageError(`${path.join("/")} is no text, and a factory is made of texts.`);
+    }
+  }
+  return files;
+}
+
+async function add(parsed: ParsedArgs): Promise<void> {
+  const [given, ...more] = parsed.positional;
+  if (!given || more.length) throw new UsageError("Say which folder has the factory: glove foundry add <folder>.");
+  const folder = resolve(given);
+  const env = Object.fromEntries(parsed.env.map((one) => {
+    const [name = "", ...value] = one.split("=");
+    if (value.length) return [name, value.join("=")];
+    if (!process.env[name]) throw new UsageError(`${name} isn't set here. Write --env ${name}=… to give it a value.`);
+    return [name, process.env[name]];
+  }));
+  const factory = await clientOf(parsed).addFactory({
+    name: typeof parsed.flags.name === "string" ? parsed.flags.name : basename(folder),
+    files: await textsIn(folder),
+    ...(parsed.env.length ? { env } : {}),
+  });
+  process.stdout.write([
+    `${factory.name} is running.`,
+    `  agents: ${factory.agents.join(", ")}`,
+    ...(factory.variables.length ? [`  env: ${factory.variables.map(({ name }) => name).join(", ")}`] : []),
+    ...(factory.fromHost.length ? [`  from the host: ${factory.fromHost.join(", ")}`] : []),
+    "",
+  ].join("\n"));
+}
+
+async function remove(parsed: ParsedArgs): Promise<void> {
+  const [name, ...more] = parsed.positional;
+  if (!name || more.length) throw new UsageError("Say which factory: glove foundry remove <name>.");
+  await clientOf(parsed).removeFactory(name);
+  process.stdout.write(`${name} is removed. The agents that it made rest until one with its name is added again.\n`);
 }
 
 async function runWorker(parsed: ParsedArgs): Promise<void> {
@@ -186,12 +262,16 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
     applicationFilePath,
     config,
   });
+  // Those that are added later aren't part of the project that these types are for.
   await writeGeneratedTypes({
     rootDir,
     agents: runtime.agents,
     manifest: runtime.manifest,
   });
   await runtime.start();
+  for (const { name, problems } of runtime.factories()) {
+    if (problems) process.stderr.write(`\n  The rest runs, but ${new FactoryError(`factory ${name}`, problems).message}\n`);
+  }
   const server = new FoundryServer(runtime, {
     host:
       typeof parsed.flags.host === "string"
@@ -226,12 +306,12 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
 function shouldRestart(
   rootDir: string,
   changed: string | null,
-  agentsDir: string,
+  folders: ReadonlyArray<string>,
 ): boolean {
   if (!changed) return false;
   const normalized = relative(rootDir, resolve(rootDir, changed)).split(sep).join("/");
   return (
-    normalized.startsWith(`${agentsDir}/`) ||
+    folders.some((folder) => normalized.startsWith(`${folder}/`)) ||
     normalized === ".env" ||
     normalized === ".env.local" ||
     /^(?:[\w.-]+\/)*foundry\.application\.(?:ts|mts|js|mjs)$/.test(normalized) ||
@@ -245,8 +325,7 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
   );
   // Hot restart has to follow the configured layout, not assume agents/ at the
   // root -- a Next.js project keeps them under foundry/agents.
-  const agentsDir = (await loadConfig(rootDir)).agentsDir
-    ?? DEFAULT_FOUNDRY_CONFIG.agentsDir;
+  const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, hostDir = DEFAULT_FOUNDRY_CONFIG.hostDir } = await loadConfig(rootDir);
   const cliPath = fileURLToPath(import.meta.url);
   const tsxImport = import.meta.resolve("tsx");
   let child: ChildProcess | null = null;
@@ -299,7 +378,7 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
   if (!parsed.flags["no-watch"]) {
     try {
       const onChange = (filename: string | null): void => {
-        if (!shouldRestart(rootDir, filename?.toString() ?? null, agentsDir)) return;
+        if (!shouldRestart(rootDir, filename?.toString() ?? null, [agentsDir, hostDir])) return;
         if (debounce) clearTimeout(debounce);
         debounce = setTimeout(restart, 120);
       };
@@ -308,15 +387,14 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
           onChange(filename?.toString() ?? null),
         ),
       );
-      const watchedAgentsDir = resolve(rootDir, agentsDir);
-      if (await pathExists(watchedAgentsDir)) {
-        watchers.push(
-          watch(watchedAgentsDir, { recursive: true }, (_event, filename) =>
-            onChange(
-              filename ? `${agentsDir}/${filename.toString()}` : agentsDir,
+      for (const folder of [agentsDir, hostDir]) {
+        if (await pathExists(resolve(rootDir, folder))) {
+          watchers.push(
+            watch(resolve(rootDir, folder), { recursive: true }, (_event, filename) =>
+              onChange(filename ? `${folder}/${filename.toString()}` : folder),
             ),
-          ),
-        );
+          );
+        }
       }
       for (const directory of [
         "tools",
@@ -519,7 +597,7 @@ async function main(): Promise<void> {
     return;
   }
   const createByGloveSyntax = parsed.gloveSyntax &&
-    !["dev", "start", "check"].includes(parsed.command ?? "");
+    !["dev", "start", "check", "add", "remove"].includes(parsed.command ?? "");
   if (parsed.command === "init" || createByGloveSyntax || (!parsed.command && (process.stdin.isTTY || parsed.flags.yes))) {
     const directory =
       parsed.command === "init"
@@ -540,6 +618,14 @@ async function main(): Promise<void> {
     await check(parsed);
     return;
   }
+  if (parsed.command === "add") {
+    await add(parsed);
+    return;
+  }
+  if (parsed.command === "remove") {
+    await remove(parsed);
+    return;
+  }
   process.stdout.write(HELP);
 }
 
@@ -549,6 +635,9 @@ main().catch((error: unknown) => {
     process.stderr.write(`\n  ${error.message}\n\n  Run "glove foundry help" for usage.\n\n`);
   } else if (error instanceof FactoryError) {
     process.stderr.write(`\n${error.message}\n\n`);
+  } else if (error instanceof Error && ["add", "remove"].some((command) => process.argv.slice(2, 4).includes(command))) {
+    // What the server says, or that there is none. Where in this program it was asked doesn't help anybody.
+    process.stderr.write(`\n  ${error.message}${error.cause instanceof Error ? ` (${error.cause.message})` : ""}\n\n`);
   } else {
     process.stderr.write(
       `${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,

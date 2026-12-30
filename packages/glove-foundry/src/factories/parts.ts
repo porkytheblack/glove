@@ -6,6 +6,8 @@ import { dirname, extname, isAbsolute, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FoundryFileDefinitionKind } from "../identity.js";
 import { bindAgentLocalDefinitions, CONVENTION_FOLDERS, isFactoryFile, type LocalDefinition } from "../discovery.js";
+import { isOfHost, type Host } from "./host.js";
+import { asFactory, belongs, type GivenVariables } from "./process-env.js";
 import type { From } from "./schema.js";
 
 const KINDS: Readonly<Record<string, string>> = { application: "app", memory: "memory profile", mcp: "MCP server" };
@@ -16,19 +18,36 @@ export class TextFile {
   constructor(readonly text: string) {}
 }
 
+/** Where the parts of a factory come from. */
+export interface Shelf {
+  readonly host: Host;
+  /** What the factory was given, for its code. */
+  readonly given: GivenVariables;
+  /** The folder that no path leads out of. A factory of the project can point to all of the project. */
+  readonly within?: string;
+  /** What it uses of the host's, as it is written. */
+  readonly taken: Set<string>;
+  readonly factoryAt: (filePath: string, name: string) => Promise<unknown>;
+}
+
 export class Parts {
   private readonly folder: string;
   private own: Promise<ReadonlyArray<LocalDefinition>> | undefined;
   private readonly elsewhere = new Map<string, Promise<ReadonlyArray<LocalDefinition>>>();
 
-  constructor(factoryPath: string, private readonly factoryAt: (filePath: string, name: string) => Promise<unknown>) {
+  constructor(factoryPath: string, private readonly shelf: Shelf) {
     this.folder = dirname(factoryPath);
   }
 
-  /** The definition with this name in the factory's folder, or in the file that a path leads to. */
+  /** The definition with this name in the factory's folder, in the file that a path leads to, or that the host offers. */
   async find(ref: string, kinds: ReadonlyArray<FoundryFileDefinitionKind>): Promise<LocalDefinition> {
+    if (isOfHost(ref)) {
+      const found = await this.shelf.host.find(ref, kinds);
+      this.shelf.taken.add(ref);
+      return found;
+    }
     const isPath = ref.startsWith(".") || isAbsolute(ref);
-    const path = resolve(this.folder, ref);
+    const path = isPath ? this.pathTo(ref) : ref;
     const among = (isPath ? await this.around(path) : await this.here()).filter(({ kind }) => kinds.includes(kind));
     const matching = among.filter((one) => isPath ? one.filePath === path : one.id === ref);
     const [found, another] = matching;
@@ -41,15 +60,16 @@ export class Parts {
 
   /** What `{ from, export }` leads to. */
   async value({ from, export: name }: From): Promise<unknown> {
-    const path = resolve(this.folder, from);
+    if (isOfHost(from)) throw new Error(`"${from}" is something that the host offers. Write it by itself, without from.`);
+    const path = this.pathTo(from);
     if ([".md", ".txt"].includes(extname(path))) return new TextFile(await readFile(path, "utf8").catch(() => { throw new Error(`There is no file ${from}.`); }));
     if (isFactoryFile(path)) {
       if (!name) throw new Error(`Say which agent of ${from}, with export.`);
-      return this.factoryAt(path, name);
+      return this.shelf.factoryAt(path, name);
     }
     // What the code refers to by a file's name has to know that name.
     await this.here();
-    const module = await import(pathToFileURL(path).href).catch((error: NodeJS.ErrnoException) => {
+    const module = await asFactory(this.shelf.given, () => import(pathToFileURL(path).href) as Promise<unknown>).catch((error: NodeJS.ErrnoException) => {
       throw new Error(error.code === "ERR_MODULE_NOT_FOUND" && error.message.includes(path) ? `There is no file ${from}.` : `${from} can't be loaded: ${error.message}`);
     }) as Record<string, unknown>;
     const value = module[name ?? "default"];
@@ -58,7 +78,21 @@ export class Parts {
   }
 
   private here(): Promise<ReadonlyArray<LocalDefinition>> {
-    return this.own ??= bindAgentLocalDefinitions(this.folder);
+    return this.own ??= this.definitionsIn(this.folder).then((found) => {
+      for (const { value } of found) belongs(value, this.shelf.given);
+      return found;
+    });
+  }
+
+  private definitionsIn(folder: string): Promise<ReadonlyArray<LocalDefinition>> {
+    return asFactory(this.shelf.given, () => bindAgentLocalDefinitions(folder));
+  }
+
+  private pathTo(ref: string): string {
+    const path = resolve(this.folder, ref);
+    const { within } = this.shelf;
+    if (within !== undefined && !path.startsWith(`${within}${sep}`)) throw new Error(`"${ref}" is outside of this factory's folder. One that was added has its own files, and what the host offers, such as host:github.`);
+    return path;
   }
 
   /** The definitions of the folder that a file belongs to: the one that has its `apps`, `tools` and so on. */
@@ -67,7 +101,7 @@ export class Parts {
     const steps = dirname(path).split(sep);
     const sorted = Math.max(...CONVENTION_FOLDERS.map((name) => steps.lastIndexOf(name)));
     const folder = sorted > 0 ? steps.slice(0, sorted).join(sep) : dirname(path);
-    const found = this.elsewhere.get(folder) ?? bindAgentLocalDefinitions(folder);
+    const found = this.elsewhere.get(folder) ?? this.definitionsIn(folder);
     this.elsewhere.set(folder, found);
     return found;
   }

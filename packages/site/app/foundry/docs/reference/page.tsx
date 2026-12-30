@@ -237,7 +237,7 @@ const groups: ReadonlyArray<Group> = [
       ["createFoundryClient", "function", "Typed HTTP client; also exported by `glove-foundry/client`. Options: `baseUrl` (default `http://127.0.0.1:4141`), `fetch`, `authorization`."],
       ["FoundryClient", "class", "The client class (see the method list below)."],
       ["FoundryRunHandle", "class", "Returned by `send` and `agent(route).request`: `id`, `initial`, `get()`, `wait({ pollMs: 150, timeoutMs: 60_000 })`, `cancel()`, `steer(message)`, `events()`."],
-      ["discoverAgents", "function", "Import every agent file under `agentsDir` and return `DiscoveredAgent[]` (`{ agentsDir, strictFileRoutes?, cacheBust?, env?, factories? }`)."],
+      ["discoverAgents", "function", "Import every agent file under `agentsDir` and return `DiscoveredAgent[]` (`{ agentsDir, strictFileRoutes?, cacheBust?, factories?, hostDir? }`)."],
       ["findAgentFiles", "function", "List agent files under a directory: `agent.*`, `<route>/agent.*`, `<route>.agent.*` (`.ts`, `.tsx`, `.mts`, `.js`, `.mjs`)."],
       ["routeFromAgentFile", "function", "Route for an agent file path, or `null`. A root `agent.ts` is the route `default`."],
       ["createManifest", "function", "Build the `FoundryManifest` (per-agent tools, calls, schedules, lazy fields …)."],
@@ -364,6 +364,7 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
   ["playbookSubscriptions · putPlaybookSubscription · deletePlaybookSubscription · activations · scheduleOccurrences(filter?)", "/api/playbook-subscriptions · /api/activations · /api/schedule-occurrences"],
   ["applicationConnections() · reconnectApplicationConnection(id)", "/api/application-connections[/:id/reconnect]"],
   ["manifest() · capabilities(definitionId) · surfaces(definitionId)", "GET /api/manifest · /api/capabilities · /api/surfaces"],
+  ["factories() · addFactory({ name, files, env? }) · removeFactory(name)", "GET /api/factories · PUT · DELETE /api/factories/:name. What is wrong with a factory comes back with 422 and `problems`."],
   ["accounts · routes · putRoute · removeRoute · bindings · putBinding · removeBinding · resolveGrant", "/api/accounts · /api/routes · /api/bindings · /api/grants/resolve"],
 ];
 
@@ -381,7 +382,8 @@ const configKeys: ReadonlyArray<readonly [string, string, string]> = [
   ["observability.maxEvents", "10000", "Events kept by the in-memory log."],
   ["observability.modelRequests", "true", "Record what each model request was sent (system prompt, messages, runtime context, tools) for the inspector's Network and Context views. `false` keeps prompts out of `/api/events`."],
   ["branding.name / label / descriptor / accent", "\"Glove Foundry\" / — / \"Inspector\" / —", "Inspector shell; `accent` is a six-digit hex colour."],
-  ["factories", "—", "What is for one factory alone, by its folder: `{ support: { env: { MODEL: \"…\" } } }`. Comes before the environment that Foundry runs in."],
+  ["factories", "—", "What each factory of the project is given, by its folder: `{ support: { env: { MODEL: \"…\" } } }`. It gets nothing else that Foundry has."],
+  ["hostDir", "\"host\"", "The folder with the tools, apps, MCP servers and transmissions that the project offers to factories, as `host:github`."],
   ["strictFileRoutes", "true", "Reject an agent module whose deprecated `id` export differs from its file route."],
 ];
 
@@ -390,12 +392,12 @@ const envVars: ReadonlyArray<readonly [string, string]> = [
   ["GLOVE_FOUNDRY_APPLICATION_FILE", "Set by the runtime for the execution daemon and job processes: absolute path of `foundry.application.ts`, which each process imports. Unset when there is no application file."],
   ["GLOVE_FOUNDRY_APPROVAL_DIRECTORY", "Set by the runtime: private directory for approval records."],
   ["GLOVE_FOUNDRY_CORE_COMMAND_DIRECTORY", "Set by the runtime: private directory for tool → runtime command requests (transmit calls, and what a run asks of a vault)."],
-  ["GLOVE_FOUNDRY_FACTORIES", "Set by the runtime for the execution daemon: `factories` of `foundry.config.ts`. A run takes what is for its own factory and drops the rest."],
+  ["GLOVE_FOUNDRY_FACTORIES", "Set by Foundry for the processes of runs: what each factory was given. A run takes what is for its own factory and drops the rest before any code of yours is loaded."],
   ["GLOVE_FOUNDRY_AGENT_ROUTE, GLOVE_FOUNDRY_AGENT_FILE", "Read only by the legacy `execution-agent` entrypoint; the daemon passes agent identity explicitly."],
   ["STATION_SIGNAL_RUN_ID", "Set by Station in each job process; becomes `ctx.runId` (\"unknown\" if absent)."],
   ["npm_config_user_agent", "Read by `init` to detect the package manager when there is no lockfile."],
   ["NODE_OPTIONS, LD_PRELOAD, LD_LIBRARY_PATH, DYLD_INSERT_LIBRARIES", "Removed from the environment of the execution daemon."],
-  ["FOUNDRY_URL", "Not read by Foundry. The generated Next.js `lib/foundry.ts` uses it as the client `baseUrl`."],
+  ["FOUNDRY_URL, FOUNDRY_TOKEN", "Read by `glove foundry add` and `remove`. The generated Next.js `lib/foundry.ts` uses `FOUNDRY_URL` as the client `baseUrl`."],
 ];
 
 /** In a narrow column a name goes on in the next line between two of its words, and not in the middle of one. */
@@ -591,8 +593,10 @@ export default [
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td><code>glove foundry init [directory]</code></td><td>Create a project (interactive in a terminal). <code>glove foundry my-app</code> is the same. Non-interactive default directory: <code>glove-foundry-app</code>.</td></tr>
-          <tr><td><code>glove foundry check [directory]</code></td><td>Read every <Link href="/foundry/docs/factories">factory</Link> and list what its agents have, or what is wrong, with the lines. Exits with 1 when something is wrong.</td></tr>
-          <tr><td><code>glove foundry dev</code></td><td>Run the runtime and inspector, restarting on changes to the agents directory, <code>.env</code>, <code>.env.local</code>, <code>foundry.application.*</code>, <code>foundry.config.*</code> and root <code>tools/</code>, <code>applications/</code>, <code>mcp/</code>, <code>memory/</code>, <code>inboxes/</code>.</td></tr>
+          <tr><td><code>glove foundry check [directory]</code></td><td>Read every <Link href="/foundry/docs/factories">factory</Link> and list what its agents have, or what is wrong, with the lines, and what the host offers. Exits with 1 when something is wrong.</td></tr>
+          <tr><td><code>glove foundry add &lt;folder&gt;</code></td><td><Link href="/foundry/docs/factories#add">Add a factory</Link> to a Foundry that is running, or replace it.</td></tr>
+          <tr><td><code>glove foundry remove &lt;name&gt;</code></td><td>Remove a factory that was added.</td></tr>
+          <tr><td><code>glove foundry dev</code></td><td>Run the runtime and inspector, restarting on changes to the agents directory, <code>host/</code>, <code>.env</code>, <code>.env.local</code>, <code>foundry.application.*</code>, <code>foundry.config.*</code> and root <code>tools/</code>, <code>applications/</code>, <code>mcp/</code>, <code>memory/</code>, <code>inboxes/</code>.</td></tr>
           <tr><td><code>glove foundry start</code></td><td>Run without file watching.</td></tr>
           <tr><td><code>glove foundry help</code></td><td>Print usage (also <code>--help</code>, <code>-h</code>).</td></tr>
         </tbody>
@@ -608,6 +612,8 @@ export default [
           <tr><td><code>--install</code> / <code>--no-install</code></td><td>init</td><td>Install dependencies now, or print the command.</td></tr>
           <tr><td><code>--root &lt;dir&gt;</code></td><td>dev, start</td><td>Project root (default: current directory).</td></tr>
           <tr><td><code>--port &lt;n&gt;</code>, <code>--host &lt;addr&gt;</code></td><td>dev, start</td><td>Override <code>server.port</code> / <code>server.host</code>.</td></tr>
+          <tr><td><code>--url &lt;address&gt;</code>, <code>--token &lt;token&gt;</code></td><td>add, remove</td><td>Where Foundry runs, and the bearer token to send. Default: <code>FOUNDRY_URL</code>, <code>FOUNDRY_TOKEN</code>.</td></tr>
+          <tr><td><code>--name &lt;name&gt;</code>, <code>--env NAME[=value]</code></td><td>add</td><td>What the factory is called, by default the folder&apos;s name, and what it is given. <code>--env NAME</code> takes the value from your shell. Repeat it for each variable.</td></tr>
           <tr><td><code>--no-watch</code></td><td>dev</td><td>Disable hot restart.</td></tr>
         </tbody>
       </table>

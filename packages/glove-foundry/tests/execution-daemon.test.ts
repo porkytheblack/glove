@@ -11,15 +11,16 @@ import { DaemonDisconnectedError, FoundryExecutionBackend, redactor } from "../s
 import { FoundryObserver, MemoryObservabilityAdapter } from "../src/observability.js";
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
 function backend(filePath: string, env: Record<string, string> = {}) {
-  return new FoundryExecutionBackend({ rootDir, agents: [{ route: "assistant", filePath }],
+  const agents = [{ route: "assistant", filePath }];
+  return Object.assign(new FoundryExecutionBackend({ rootDir,
     runner: { pollIntervalMs: 25, maxConcurrent: 1, maxAttempts: 1, retryBackoffMs: 100 }, env,
     observer: new FoundryObserver(new MemoryObservabilityAdapter(), name => name),
-  });
+  }), { agents });
 }
 function alive(pid: number) { try { process.kill(pid, 0); return true; } catch { return false; } }
 test("the execution daemon is a separate process and managed shutdown reaps it", async () => {
   const daemon = backend(resolve(rootDir, "agents/assistant/agent.ts"));
-  await daemon.initialize();
+  await daemon.initialize(daemon.agents);
   const pid = daemon.processId!;
   try {
     assert.notEqual(pid, process.pid);
@@ -44,14 +45,14 @@ test("the execution daemon is a separate process and managed shutdown reaps it",
   await assert.rejects(daemon.ping(), /unavailable/);
 });
 test("secrets stay out of what the daemon said last, also those for one factory alone", () => {
-  const redact = redactor({ API_TOKEN: "of-foundry", MODEL: "some-model", GLOVE_FOUNDRY_FACTORIES: JSON.stringify({ support: { env: { DESK_KEY: "of-support", MODEL: "other-model" } } }) });
+  const redact = redactor({ API_TOKEN: "of-foundry", MODEL: "some-model" }, { "/agents": { support: { DESK_KEY: "of-support", MODEL: "other-model" } } });
   assert.equal(redact("of-foundry of-support some-model other-model"), "[redacted] [redacted] some-model other-model");
 });
 test("a daemon that goes away while stopping has stopped, and says how when it goes away unasked", async () => {
   // Asked to stop, the daemon may close its channel before its reply arrives (#208).
   // Killing it as stop is sent makes that happen every time.
   const stopping = backend(resolve(rootDir, "agents/assistant/agent.ts"));
-  await stopping.initialize();
+  await stopping.initialize(stopping.agents);
   const pid = stopping.processId!;
   const stopped = stopping.stop();
   process.kill(pid, "SIGKILL");
@@ -60,7 +61,7 @@ test("a daemon that goes away while stopping has stopped, and says how when it g
 
   // Unasked, it is a failure, with the exit and the masked end of its stderr.
   const crashing = backend(resolve(rootDir, "agents/assistant/agent.ts"), { FOUNDRY_TEST_SECRET_TOKEN: "sk-test-1234567890" });
-  await crashing.initialize();
+  await crashing.initialize(crashing.agents);
   const loop = crashing.start().then(() => undefined, (cause: unknown) => cause);
   const pending = crashing.getRun("missing").then(() => undefined, (cause: unknown) => cause);
   process.kill(crashing.processId!, "SIGKILL");
@@ -74,7 +75,7 @@ test("a daemon that goes away while stopping has stopped, and says how when it g
 });
 test("failed definition discovery fails startup and reaps the daemon", async () => {
   const daemon = backend(resolve(rootDir, "missing-agent.ts"));
-  await assert.rejects(daemon.initialize(), /init failed/);
+  await assert.rejects(daemon.initialize(daemon.agents), /init failed/);
   assert.equal(alive(daemon.processId!), false);
   await daemon.stop();
 });
@@ -90,7 +91,7 @@ test("one managed Station owns resource adapters and agent execution", async () 
     FOUNDRY_TEST_RESOURCE_CONNECTION: connectionFile,
   });
   try {
-    await daemon.initialize();
+    await daemon.initialize(daemon.agents);
     const connection: FoundryStationConnection = JSON.parse(await readFile(connectionFile, "utf8"));
     const client = new StationClient({ url: connection.url, token: connection.token });
     const stations = await client.executionStations();
@@ -122,7 +123,7 @@ test("failed resource startup callback closes resources and reaps the daemon", a
     FOUNDRY_TEST_RESOURCE_EVENTS: events, FOUNDRY_TEST_RESOURCE_FAIL: "1",
   });
   try {
-    await assert.rejects(daemon.initialize(), /init failed/);
+    await assert.rejects(daemon.initialize(daemon.agents), /init failed/);
     assert.equal(await readFile(events, "utf8"), `setup:${daemon.processId}\nclosed\n`);
     assert.equal(alive(daemon.processId!), false);
   } finally { await daemon.stop(); await rm(directory, { recursive: true, force: true }); }

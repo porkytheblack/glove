@@ -91,10 +91,10 @@ test("the agent that is called what its folder is has the folder's route", async
 test("check reads every factory of a project", async () => {
   const good = await written(agent("tags: [a]"));
   const root = resolve(dirname(good), "../..");
-  assert.deepEqual(await checkFactories(join(root, "agents"), root), { ok: true, lines: ["agents/team/factory.yaml", "  team/one  One agent"] });
+  assert.deepEqual(await checkFactories({ agentsDir: join(root, "agents"), rootDir: root }), { ok: true, lines: ["agents/team/factory.yaml", "  team/one  One agent"] });
   await mkdir(join(root, "agents/other"));
   await writeFile(join(root, "agents/other/factory.yaml"), agent("nope: 1"));
-  const { ok, lines } = await checkFactories(join(root, "agents"), root);
+  const { ok, lines } = await checkFactories({ agentsDir: join(root, "agents"), rootDir: root });
   assert.equal(ok, false);
   assert.match(lines.join("\n"), /agents\/other\/factory\.yaml can't be used:\n  line 8, agents\.one\.nope/);
 });

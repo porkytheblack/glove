@@ -1,0 +1,21 @@
+description: Reviews pull requests
+env: { TONE: kind }
+
+agents:
+  one:
+    description: Reviews one repository
+    model: { from: ../../../factories/lib/model.ts }
+    systemPrompt: Review in a {{env.TONE}} way.
+    tools: [host:search-web, peek]
+    installations: [{ app: host:github, config: { repo: acme/api } }, { app: pager }]
+    playbooks:
+      - name: urgent
+        transmission: host:pulls
+        match: { predicate: { definition: host:is-urgent } }
+        directives: [{ action: review, instruction: Look at it now. }]
+        applications: [host:github]
+      - name: paged
+        transmission: pages
+        directives: [{ action: review, instruction: Answer it. }]
+        applications: [pager]
+    schedules: [{ name: hourly, every: 1h, message: Look for new pull requests. }]

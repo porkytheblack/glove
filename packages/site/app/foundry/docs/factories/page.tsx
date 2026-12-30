@@ -129,33 +129,82 @@ export const deskFor = (company: string) =>
         them anywhere in the file.
       </p>
       <CodeBlock filename="agents/support/factory.yaml" language="yaml" code={`env:
-  HELPDESK_URL:                      # Foundry has to have it
-  MODEL: claude-sonnet-5-6           # what it is when Foundry has none
+  HELPDESK_KEY:                      # has to be given
+  MODEL: claude-sonnet-5-6           # what it is when nobody gives another one
 
 agents:
   desk:
     description: A support agent
     model: { provider: anthropic, model: "{{env.MODEL}}" }
-    systemPrompt: You are support. The helpdesk is at {{env.HELPDESK_URL}}.
-    tools: [find-ticket]             # reads process.env.HELPDESK_URL`} />
+    systemPrompt: You are support.
+    tools: [find-ticket]             # reads process.env.HELPDESK_KEY`} />
       <p>
-        They come from the environment that Foundry runs in, with <code>.env</code> and{" "}
-        <code>.env.local</code>. When a factory should have a value of its own, pass it in{" "}
-        <code>foundry.config.ts</code>, by the folder of the factory:
+        It gets what you give it in <code>foundry.config.ts</code>, by the folder of the
+        factory, and nothing else that Foundry has:
       </p>
       <CodeBlock filename="foundry.config.ts" language="typescript" code={`import { defineConfig } from "glove-foundry/config";
 
 export default defineConfig({
   factories: {
-    support: { env: { MODEL: process.env.SUPPORT_MODEL } },
+    support: { env: { HELPDESK_KEY: process.env.SUPPORT_HELPDESK_KEY } },
   },
 });`} />
       <p>
-        Foundry doesn&apos;t start while a factory misses one that it needs, and{" "}
-        <code>glove foundry check</code> says which. What differs from one agent to the next is
-        no variable but data of the agent, such as <code>{"{{context.company}}"}</code>. The{" "}
+        A factory that misses one can&apos;t be used, and <code>glove foundry check</code> says
+        which. The others go on. Models that a factory names by provider use Foundry&apos;s own
+        key, so there is none to give. What differs from one agent to the next is no variable but
+        data of the agent, such as <code>{"{{context.company}}"}</code>. The{" "}
         <Link href="/foundry/docs/factories/spec#environment">factory format</Link> has the rest.
       </p>
+
+      <h2 id="host">What the host offers</h2>
+      <p>
+        The project that Foundry runs can offer its own tools, apps, MCP servers and
+        transmissions to factories. They are files in the <code>host</code> folder:{" "}
+        <code>host/apps/github.app.ts</code> is <code>host:github</code>.
+      </p>
+      <CodeBlock filename="agents/reviewer/factory.yaml" language="yaml" code={`agents:
+  reviewer:
+    description: Reviews pull requests
+    model: { provider: anthropic, model: claude-sonnet-5-6 }
+    systemPrompt: Review what is new in {{installations.github.config.repo}}.
+    tools: [host:search-web]
+    installations: [{ app: host:github, config: { repo: acme/shop } }]`} />
+      <p>
+        The factory has neither their code nor their keys. It can only be used on a host that
+        offers what it names, and otherwise says what is missing. Whose account an app uses
+        belongs to the <em>agent</em>, as for any installation, so one factory works for many
+        people: see <Link href="/foundry/docs/applications">Applications</Link> for accounts.
+      </p>
+
+      <h2 id="add">Add a factory while Foundry runs</h2>
+      <p>
+        Say in <code>foundry.application.ts</code> where Foundry keeps the factories that are
+        added to it:
+      </p>
+      <CodeBlock filename="foundry.application.ts" language="typescript" code={`import { defineApplication } from "glove-foundry";
+
+export default defineApplication({
+  name: "support",
+  factories: { folder: ".foundry/factories" },
+});`} />
+      <p>Then add one from the command line, or from your code:</p>
+      <CodeBlock filename="terminal" language="bash" code={`npx glove-foundry add ./reviewer --env TEAM=web --env HELPDESK_KEY
+npx glove-foundry remove reviewer`} />
+      <CodeBlock filename="app/factories.ts" language="typescript" code={`import { createFoundryClient } from "glove-foundry/client";
+
+const foundry = createFoundryClient({ baseUrl: "http://127.0.0.1:4141" });
+
+export const addReviewer = (yaml: string) =>
+  foundry.addFactory({ name: "reviewer", files: { "factory.yaml": yaml }, env: { TEAM: "web" } });`} />
+      <ul>
+        <li>It is read and checked first. When something is wrong, you get all of it, and nothing changes.</li>
+        <li>One with the name of an earlier one replaces that. Runs that have begun finish as they were, and the next ones use the new version.</li>
+        <li>The agents of a factory that is removed stay in the data and rest, until one with its name is added again.</li>
+        <li>It is there again after a restart. The folder also has the values of its variables, so it needs to last and to be private.</li>
+        <li>It brings YAML and texts, and uses the code that the host offers. <code>factories: {"{ folder, code: true }"}</code> lets it bring code too, which then runs as the user that Foundry runs as.</li>
+        <li>Without <Link href="/foundry/docs/deploy"><code>requestAuthorization</code></Link>, this works from the same computer only.</li>
+      </ul>
 
       <h2 id="stages">Stages, such as onboarding</h2>
       <p>
@@ -194,7 +243,8 @@ npx glove-foundry start    # run it in production`} />
         API: see <Link href="/foundry/docs/applications">Applications</Link>.
       </p>
       <p>
-        In production, a change to a factory counts after a restart, as a change to code does.
+        In production, a change to a factory of the project counts after a restart, as a change
+        to code does. One that you <a href="#add">added</a> is replaced while Foundry runs.
       </p>
     </article>
   );

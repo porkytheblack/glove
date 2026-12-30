@@ -15,7 +15,7 @@ import { FoundryRuntime } from "../../src/runtime.js";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures/factory-env");
 const agentsDir = join(project, "agents");
-const factories: FoundryFactoriesConfig = { support: { env: { TONE: "warm", CITY: undefined } }, research: { env: { RESEARCH_KEY: "for-research-only" } } };
+const factories: FoundryFactoriesConfig = { support: { env: { DESK_URL: "https://desk.test", TONE: "warm", CITY: undefined } }, research: { env: { RESEARCH_KEY: "for-research-only" } } };
 
 let directory: string;
 let count = 0;
@@ -31,12 +31,12 @@ agents:
     systemPrompt: You are one.
 `;
 
-async function read(yaml: string, env: FoundryEnvironment = {}, own?: FoundryEnvironment) {
+async function read(yaml: string, env: FoundryEnvironment = {}) {
   const agents = join(directory, String(++count));
   const file = join(agents, "team/factory.yaml");
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, yaml);
-  return loadFactory(file, { agentsDir: agents, env, ...(own ? { factories: { team: { env: own } } } : {}) });
+  return loadFactory(file, { agentsDir: agents, factories: { team: { env } } });
 }
 
 async function problemsOf(...args: Parameters<typeof read>): Promise<string[]> {
@@ -45,14 +45,18 @@ async function problemsOf(...args: Parameters<typeof read>): Promise<string[]> {
   return error.problems.map(({ line, path, message }) => `${line} ${path}: ${message}`);
 }
 
-test("what is for one factory comes before Foundry's environment, and that before the default", async () => {
-  const yaml = `env: { MODEL: small }${agent}`;
-  const model = async (...[env, own]: [FoundryEnvironment?, FoundryEnvironment?]) => (await read(yaml, env, own)).env.MODEL;
-  assert.equal(await model(), "small");
-  assert.equal(await model({ MODEL: "" }), "small", "an empty one counts as not set");
-  assert.equal(await model({ MODEL: "large" }), "large");
-  assert.equal(await model({ MODEL: "large" }, { MODEL: "huge" }), "huge");
-  assert.equal(await model({ MODEL: "large" }, { MODEL: undefined }), "large");
+test("a factory gets what it is given, or its default, and nothing that Foundry has", async () => {
+  process.env.MODEL = "of-foundry";
+  const model = async (env?: FoundryEnvironment) => (await read(`env: { MODEL: small }${agent}`, env)).env.MODEL;
+  try {
+    assert.equal(await model(), "small");
+    assert.equal(await model({ MODEL: "" }), "small", "an empty one counts as not set");
+    assert.equal(await model({ MODEL: undefined }), "small");
+    assert.equal(await model({ MODEL: "large" }), "large");
+    assert.deepEqual(await problemsOf(`env: { MODEL: }${agent}`), ["1 env.MODEL: Nobody has given this factory MODEL. Foundry has one, and passes on nothing by itself. Give it one with factories: { team: { env: { MODEL: process.env.MODEL } } } in foundry.config.ts, or a default here."]);
+  } finally {
+    delete process.env.MODEL;
+  }
 });
 
 test("a value is filled in wherever the file has a place for it, as what its default is", async () => {
@@ -66,13 +70,13 @@ agents:
     systemPrompt: "{{env.MODEL}} for {{context.company}}"
     maxTurns: "{{env.TURNS}}"
     serverMode: "{{env.ON}}"
-`, { TURNS: "012", ON: "true", OTHER: "not taken" });
+`, { TURNS: "012", ON: true });
   const one = await factory.agent("one");
   assert.deepEqual([one.description, one.tags, one.maxTurns, one.serverMode], ["Runs on small, for anybody", ["small", "\\{{env.MODEL}}"], 12, true]);
   assert.equal(typeof one.systemPrompt, "function", "the rest of it depends on the agent");
   assert.deepEqual(factory.env, { MODEL: "small", TURNS: "012", ON: "true" });
   assert.deepEqual(factory.variables, [
-    { name: "MODEL", from: "default" }, { name: "TURNS", from: "foundry" }, { name: "ON", from: "foundry" }, { name: "WHO" }, { name: "UNUSED", description: "Not needed" },
+    { name: "MODEL", from: "default" }, { name: "TURNS", from: "given" }, { name: "ON", from: "given" }, { name: "WHO" }, { name: "UNUSED", description: "Not needed" },
   ]);
 });
 
@@ -88,9 +92,9 @@ agents:
     systemPrompt: You are {{env.WHO}}.
     maxTurns: "{{env.TURNS}}"
     toolz: []
-`, { TURNS: "a-secret" }, { MODELS: "x" }), [
-    "2 env.MODEL: Foundry has no MODEL to pass down. Set it where Foundry starts, such as in .env, or give it a default here.",
-    '2 env.MODELS: Foundry passes MODELS to this factory, which doesn\'t take it. There are "MODEL", "TURNS", "WHO".',
+`, { TURNS: "a-secret", MODELS: "x" }), [
+    '2 env.MODEL: Nobody has given this factory MODEL. Give it one with factories: { team: { env: { MODEL: "…" } } } in foundry.config.ts, or a default here.',
+    '2 env.MODELS: This factory is given MODELS, and doesn\'t take it. There are "MODEL", "TURNS", "WHO".',
     "3 env.TURNS: TURNS has to be a number, as its default is.",
     '8 agents.one.model.model: There is no variable "MODLE" in env. There are "MODEL", "TURNS", "WHO".',
     "9 agents.one.systemPrompt: Nobody has set WHO, which is optional. Give the text something to say without it: {{env.WHO ?? …}}.",
@@ -108,18 +112,17 @@ test("the names in env, and how they are written", async () => {
 });
 
 test("discovery passes to each factory what is its own", async () => {
-  const agents = await discoverAgents({ agentsDir, env: { DESK_URL: "https://desk.test", TONE: "loud" }, factories });
+  const agents = await discoverAgents({ agentsDir, factories });
   const envOf = (name: string) => agents.find(({ route }) => route === name)?.env;
   assert.deepEqual(envOf("support/desk"), { DESK_URL: "https://desk.test", TONE: "warm", TURNS: "4" });
-  assert.deepEqual(envOf("research/reader"), { TONE: "loud", RESEARCH_KEY: "for-research-only" });
-  assert.deepEqual(envOf("support/desk/workers/reader"), { DESK_URL: "https://desk.test", TURNS: "4", TONE: "loud", RESEARCH_KEY: "for-research-only" });
+  assert.deepEqual(envOf("research/reader"), { TONE: "dry", RESEARCH_KEY: "for-research-only" });
+  assert.deepEqual(envOf("support/desk/workers/reader"), { DESK_URL: "https://desk.test", TURNS: "4", TONE: "dry", RESEARCH_KEY: "for-research-only" }, "a worker has what its owner has, since code of its owner can come with it");
   assert.equal(envOf("plain"), undefined);
   await assert.rejects(discoverAgents({ agentsDir, factories: { suport: { env: {} } } }), /foundry\.config\.ts can't be used:\n {2}factories\.suport: There is no factory in this folder of the agents directory\. There are "research", "support"\./);
 });
 
 test("check names the variables, and never what is in them", async () => {
-  process.env.DESK_URL = "https://desk.test";
-  const { ok, lines } = await checkFactories(agentsDir, project, { ...factories, support: { env: { TONE: "warm-secret" } } });
+  const { ok, lines } = await checkFactories({ agentsDir, rootDir: project, factories: { ...factories, support: { env: { ...factories.support!.env, TONE: "warm-secret" } } } });
   assert.equal(ok, true, lines.join("\n"));
   assert.ok(lines.includes("  env: DESK_URL, TONE, TURNS (its default), CITY (not set)"), lines.join("\n"));
   assert.ok(lines.includes("  env: TONE (its default), RESEARCH_KEY"));
@@ -127,7 +130,7 @@ test("check names the variables, and never what is in them", async () => {
 });
 
 test("the code of a run finds its own factory's environment in process.env, and nobody else's", async (t) => {
-  Object.assign(process.env, { DESK_URL: "https://desk.test", FACTORY_ENV_TEST_DIRECTORY: directory });
+  Object.assign(process.env, { DESK_URL: "https://foundry.test", FACTORY_ENV_TEST_DIRECTORY: directory });
   const runtime = await FoundryRuntime.discover({
     rootDir: directory,
     agentsDir,
@@ -160,7 +163,7 @@ test("the code of a run finds its own factory's environment in process.env, and 
   assert.deepEqual(ofDesk, own);
   assert.deepEqual(ofSecond, own);
   assert.deepEqual(ofReader, { ...own, TONE: "dry", RESEARCH_KEY: "for-research-only" });
-  assert.deepEqual(ofPlain, { DESK_URL: "https://desk.test", toneOfApplication: "none" });
+  assert.deepEqual(ofPlain, { DESK_URL: "https://foundry.test", toneOfApplication: "none" });
   // The reader's tool says it out loud. Nothing else does.
   assert.doesNotMatch(JSON.stringify([runtime.manifest, runtime.observability.list().filter(({ agent }) => agent !== "support/desk/workers/reader")]), /for-research-only/);
 });

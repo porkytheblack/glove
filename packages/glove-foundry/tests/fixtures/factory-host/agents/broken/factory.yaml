@@ -1,0 +1,7 @@
+agents:
+  one:
+    description: Wants what this host doesn't have
+    model: { from: ../../../factories/lib/model.ts }
+    systemPrompt: Hi.
+    tools: [host:serach-web, host:github]
+    installations: [{ app: host:gitlab }]

@@ -2,9 +2,13 @@
 "glove-foundry": minor
 ---
 
-Factories take environment variables from Foundry, as a container takes them from whoever runs it. A `factory.yaml` lists them in `env`, with a default or without one, and `{{env.MODEL}}` works anywhere in the file.
+Foundry runs factories as Docker runs images: a factory lists the variables that it takes, points to what the host offers, and can be added while Foundry runs.
 
-- They come from the environment that Foundry runs in, with `.env` and `.env.local`. `factories: { support: { env: { … } } }` in `foundry.config.ts` passes values to one factory alone.
-- During a run, the code of a factory's agents finds the same values in `process.env`. `foundry.application.ts` keeps Foundry's own environment.
-- Foundry doesn't start while a variable without a default is missing. `glove foundry check` says which, and names the variables that each factory takes. `loadFactory` takes an `env`.
-- A place without quotes, such as `maxTurns: {{env.TURNS}}`, now says that it needs them. A name that can't be used says how names are written.
+- **Variables.** A `factory.yaml` lists them in `env`, with a default or without one, and `{{env.MODEL}}` works anywhere in the file. A factory gets what `factories: { support: { env: { … } } }` in `foundry.config.ts` gives it, and its code finds the same values in `process.env`.
+- **Breaking:** the code of a factory no longer finds Foundry's other variables in `process.env`. List what it reads in its `env`, and pass it on with `KEY: process.env.KEY`. Agents in code, `foundry.application.ts` and models that are named by provider have Foundry's environment as before. This keeps environments apart and is no sandbox: the code of a factory still runs as the user that Foundry runs as.
+- **Host.** Tools, apps, MCP servers, transmissions, events, predicates and actions in the project's `host` folder can be used by every factory, as `host:github`. They work with the host's environment, and the factory has neither their code nor their keys. Accounts stay on each agent's installation. `defineApplication` takes `accountSessions` and `mcpAdapter` for them.
+- **Adding them while Foundry runs.** With `factories: { folder }` in `defineApplication`, `glove foundry add` and `remove`, `client.addFactory` and `removeFactory`, and `/api/factories` add, replace and remove factories. One is checked in full before anything changes. They bring YAML and texts, and code only with `code: true`.
+- **A factory that can't be used stops nothing else.** Its agents rest and say why, and the rest of the project starts. `glove foundry check` still fails.
+- **Schedules and playbooks begin when an agent is created** with `createAgent`, for those that are plain values or come from a factory. Before, a new agent did nothing until somebody wrote to it. Those that a resolver returns still begin with the first run, and so do those of agents that a data adapter writes by itself.
+- A schedule that a definition dropped begins again when the definition has it again.
+- A place without quotes, such as `maxTurns: {{env.TURNS}}`, now says that it needs them.

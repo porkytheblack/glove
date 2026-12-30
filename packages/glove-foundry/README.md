@@ -203,13 +203,25 @@ agents:
 ```
 
 What differs from one deployment to the next is a variable. A factory lists those that it
-takes, and Foundry passes them down from its own environment, or from `factories` in
-`foundry.config.ts` for one factory alone:
+takes, and gets what `factories` in `foundry.config.ts` gives it, and nothing else that
+Foundry has:
 
 ```yaml
 env:
-  HELPDESK_URL:                 # has to be set; the tools read process.env.HELPDESK_URL
+  HELPDESK_KEY:                 # has to be given; the tools read process.env.HELPDESK_KEY
   MODEL: claude-sonnet-5-6      # a default, for "{{env.MODEL}}" anywhere in the file
+```
+
+Your project can offer tools, apps and transmissions of its own to factories. They are files
+in the `host` folder, and a factory points to them by name, as in `tools: [host:search-web]`.
+It never has their code or their keys, and can only be used where they are there.
+
+With `factories: { folder: ".foundry/factories" }` in `defineApplication`, factories can be
+added, replaced and removed while Foundry runs:
+
+```bash
+npx glove-foundry add ./reviewer --env TEAM=web
+npx glove-foundry remove reviewer
 ```
 
 `glove foundry check` lists what is wrong with a factory, with the lines. See

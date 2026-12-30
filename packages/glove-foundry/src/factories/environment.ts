@@ -3,6 +3,7 @@
 
 import type { FoundryAgentDefinition } from "../definition.js";
 import type { Path, Problems } from "./problems.js";
+import { environmentOfHost, type GivenVariables } from "./process-env.js";
 import { fillVariables } from "./text.js";
 
 export type VariableValue = string | number | boolean;
@@ -10,9 +11,12 @@ export type VariableValue = string | number | boolean;
 /** Variables by name. One that is undefined or empty counts as not set. */
 export type FoundryEnvironment = Readonly<Record<string, VariableValue | undefined>>;
 
-/** What Foundry has for one factory alone. */
+/** What one factory gets. */
 export interface FoundryFactoryConfig {
-  /** Variables for the names in the factory's `env`. They come before those of the environment that Foundry runs in. */
+  /**
+   * Values for the names in the factory's `env`. It gets these and no others:
+   * to pass on one that Foundry has, write `KEY: process.env.KEY`.
+   */
   readonly env?: FoundryEnvironment;
 }
 
@@ -23,26 +27,36 @@ export type FoundryFactoriesConfig = Readonly<Record<string, FoundryFactoryConfi
 export interface FactoryVariable {
   readonly name: string;
   readonly description?: string;
-  /** Where its value is from. Nowhere, when it's optional and nobody has set it. */
-  readonly from?: "foundry" | "default";
+  /** Where its value is from. Nowhere, when it's optional and nobody has given it one. */
+  readonly from?: "given" | "default";
 }
 
-/** @internal How the processes of runs hear of what is for one factory alone. */
-export const FOUNDRY_FACTORIES_ENV = "GLOVE_FOUNDRY_FACTORIES";
+/** What a factory is given, and what somebody has to do to give it more. */
+export interface Giving {
+  readonly env: FoundryEnvironment;
+  readonly how: (name: string) => string;
+}
 
-/** @internal */
-export const factoriesIn = (env: Readonly<Record<string, string | undefined>>): FoundryFactoriesConfig =>
-  JSON.parse(env[FOUNDRY_FACTORIES_ENV] || "{}") as FoundryFactoriesConfig;
+/** What `foundry.config.ts` gives to the factory in this folder. */
+export function givenInConfig(factories: FoundryFactoriesConfig, folder: string): Giving {
+  return {
+    env: factories[folder]?.env ?? {},
+    how: (name) => {
+      const has = isSet(environmentOfHost()[name]);
+      return `${has ? "Foundry has one, and passes on nothing by itself. " : ""}Give it one with factories: { ${/^\w+$/.test(folder) ? folder : JSON.stringify(folder)}: { env: { ${name}: ${has ? `process.env.${name}` : '"…"'} } } } in foundry.config.ts`;
+    },
+  };
+}
 
-const environments = new WeakMap<FoundryAgentDefinition, Readonly<Record<string, string>>>();
+const environments = new WeakMap<FoundryAgentDefinition, GivenVariables>();
 
 /** Note what the code of an agent has in its environment while it runs. */
-export function withEnvironment(definition: FoundryAgentDefinition, env: Readonly<Record<string, string>>): FoundryAgentDefinition {
+export function withEnvironment(definition: FoundryAgentDefinition, env: GivenVariables): FoundryAgentDefinition {
   environments.set(definition, env);
   return definition;
 }
 
-export const environmentOf = (definition: FoundryAgentDefinition): Readonly<Record<string, string>> | undefined => environments.get(definition);
+export const environmentOf = (definition: FoundryAgentDefinition): GivenVariables | undefined => environments.get(definition);
 
 const isEntries = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isValue = (value: unknown): value is VariableValue => ["string", "number", "boolean"].includes(typeof value);
@@ -55,17 +69,17 @@ export class Variables {
   /** Those that can't be used, which is a problem already, are undefined in here. Those that nobody has set are null. */
   private readonly values = new Map<string, VariableValue | null | undefined>();
 
-  /** `declared` is the `env` of the file, before anybody has checked it. `own` is for this factory alone. */
-  constructor(declared: unknown, env: FoundryEnvironment, own: FoundryEnvironment = {}, private readonly problems: Problems) {
+  /** `declared` is the `env` of the file, before anybody has checked it. */
+  constructor(declared: unknown, { env, how }: Giving, private readonly problems: Problems) {
     const variables = isEntries(declared) ? declared : {};
     for (const [name, written] of Object.entries(variables)) {
       this.values.set(name, undefined);
       const { default: fallback, optional, description } = isEntries(written) ? written : { default: written, optional: undefined, description: undefined };
       if (fallback !== undefined && fallback !== null && !isValue(fallback)) continue;
-      const given = [own[name], env[name]].find(isSet);
+      const given = isSet(env[name]) ? env[name] : undefined;
       const isDefault = given === undefined && fallback !== undefined && fallback !== null;
       if (given === undefined && !isDefault && optional !== true) {
-        problems.add(["env", name], `Foundry has no ${name} to pass down. Set it where Foundry starts, such as in .env, or give it a default here.`);
+        problems.add(["env", name], `Nobody has given this factory ${name}. ${how(name)}, or a default here.`);
         continue;
       }
       const value = isDefault ? fallback as VariableValue : given === undefined ? null : readAs(given, fallback);
@@ -75,10 +89,10 @@ export class Variables {
         continue;
       }
       this.values.set(name, value);
-      this.list.push({ name, ...(typeof description === "string" ? { description } : {}), ...(value === null ? {} : { from: isDefault ? "default" as const : "foundry" as const }) });
+      this.list.push({ name, ...(typeof description === "string" ? { description } : {}), ...(value === null ? {} : { from: isDefault ? "default" as const : "given" as const }) });
       if (value !== null) this.env[name] = String(given ?? value);
     }
-    for (const name of Object.keys(own)) if (!this.values.has(name)) problems.add(["env", name], `Foundry passes ${name} to this factory, which doesn't take it. ${this.known()}`);
+    for (const name of Object.keys(env)) if (!this.values.has(name)) problems.add(["env", name], `This factory is given ${name}, and doesn't take it. ${this.known()}`);
   }
 
   /** The file with its variables filled in, and the places that couldn't be. */

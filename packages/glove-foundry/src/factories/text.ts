@@ -96,3 +96,14 @@ export function fill<T>(value: T, context: AgentAssemblyContext): T {
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, fill(one, context)])) as T;
 }
+
+const ofAgents = new WeakSet<object>();
+
+/** Note that a resolver asks for nothing but the agent and the conversation that it is in. */
+export function ofAgent<T extends (...args: never[]) => unknown>(resolver: T): T {
+  ofAgents.add(resolver);
+  return resolver;
+}
+
+/** Whether a field of a definition can be known without a run: it's a value, or made of what the agent's data says. */
+export const isOfAgent = (field: unknown): boolean => typeof field !== "function" || ofAgents.has(field);

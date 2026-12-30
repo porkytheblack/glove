@@ -7,13 +7,14 @@ import { pathToFileURL } from "node:url";
 import { createStation, MemoryKeyStorage, MemoryLogStorage, type StationInstance } from "station-daemon/server";
 import { resolveConfig } from "station-daemon";
 import { StationClient, StationApiError } from "station-client";
-import { MemoryAdapter, configure, notifyLocalEnqueue, type AnySignal, type SignalSubscriber } from "station-signal";
+import { MemoryAdapter, SignalRunner, configure, notifyLocalEnqueue, type AnySignal, type SignalSubscriber } from "station-signal";
 import { ScheduleMemoryAdapter } from "station-schedules";
 import { MemoryEnvStorage } from "station-env";
 import type { FoundryApplication } from "./application.js";
 import type { FoundryStationResources } from "./station.js";
 import { FOUNDRY_APPLICATION_ENV, internalAgentName } from "./definition.js";
-import { executionEvents, type DaemonRequest, type DaemonResponse } from "./execution-protocol.js";
+import { executionEvents, type DaemonInit, type DaemonRequest, type DaemonResponse, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
+import { FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
 
 let station: StationInstance | undefined;
 let client: StationClient | undefined;
@@ -26,6 +27,23 @@ const schedules = new ScheduleMemoryAdapter();
 const definitions = new Map<string, AnySignal>();
 let stopping: Promise<void> | undefined;
 let resources: FoundryStationResources | undefined;
+let init: Pick<DaemonInit, "directory" | "loader"> | undefined;
+/** Station's own runner, which it shows to nobody. It takes new definitions while it runs. */
+let runner: SignalRunner | undefined;
+let defined = 0;
+/** Write the file that a run of this agent begins with, and read what Station needs to know of it. Each one is new, so a run that has begun keeps its own. */
+async function define(agent: ExecutionAgent): Promise<{ signal: AnySignal; entry: string }> {
+  const { directory, loader } = init!;
+  const entry = join(directory, "signals", `${defined++}.js`);
+  await writeFile(entry,
+    `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent)});\n`, { mode: 0o600 });
+  return { signal: (await import(pathToFileURL(entry).href)).default as AnySignal, entry };
+}
+/** The process of a run finds in here what its factory was given, and takes it away at once. */
+function give(given: GivenToFactories) {
+  const before = JSON.parse(process.env[FOUNDRY_FACTORIES_ENV] || "{}") as GivenToFactories;
+  process.env[FOUNDRY_FACTORIES_ENV] = JSON.stringify({ ...before, ...given });
+}
 /** `then` runs once the message is written, so closing the channel after it can't drop it (#208). */
 function send(message: DaemonResponse, then?: () => void) {
   if (!process.connected || !process.send) { then?.(); return; }
@@ -54,11 +72,10 @@ process.on("message", (message: DaemonRequest) => {
         const signals = join(options.directory, "signals");
         await mkdir(signals, { recursive: true, mode: 0o700 });
         await writeFile(join(signals, "package.json"), '{"type":"module"}', { mode: 0o600 });
-        for (const [index, agent] of options.agents.entries()) {
-          const entry = join(signals, `${index}.js`);
-          await writeFile(entry,
-            `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(options.loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent.route)}, ${JSON.stringify(agent.filePath)}${agent.agentsDir ? `, ${JSON.stringify(agent.agentsDir)}` : ""});\n`, { mode: 0o600 });
-          const signal = (await import(pathToFileURL(entry).href)).default as AnySignal;
+        init = options;
+        give(options.given);
+        for (const agent of options.agents) {
+          const { signal } = await define(agent);
           definitions.set(signal.name, signal);
         }
         const subscribers = Object.fromEntries(executionEvents.map(event => [event, (value: unknown) => send({ event, value })])) as SignalSubscriber;
@@ -80,7 +97,9 @@ process.on("message", (message: DaemonRequest) => {
         }), options.rootDir);
         const key = await station.keyStore!.create("foundry-execution", ["trigger", "read", "cancel"]);
         client = new StationClient({ url: `http://127.0.0.1:${port}`, token: key.key });
-        await station.start();
+        const initialize = SignalRunner.prototype.initialize;
+        SignalRunner.prototype.initialize = function (this: SignalRunner) { runner = this; return initialize.call(this); };
+        try { await station.start(); } finally { SignalRunner.prototype.initialize = initialize; }
         await client.connect();
         for (const agent of options.agents) {
           const name = internalAgentName(agent.route);
@@ -94,6 +113,19 @@ process.on("message", (message: DaemonRequest) => {
         }
         configure({ adapter: queue });
         value = { pid: process.pid };
+        break;
+      }
+      case "define": {
+        if (!runner) throw new Error("Execution daemon is not initialized.");
+        give(command.given);
+        // All of them can be read before any of them counts.
+        const made: Awaited<ReturnType<typeof define>>[] = [];
+        for (const agent of command.agents) made.push(await define(agent));
+        for (const { signal, entry } of made) {
+          definitions.set(signal.name, signal);
+          runner.registerSignal(signal, entry);
+        }
+        value = null;
         break;
       }
       case "trigger": {

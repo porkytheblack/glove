@@ -43,11 +43,16 @@ export interface FoundryConfig {
   };
   readonly branding?: FoundryBrandingConfig;
   /**
-   * What is for one factory alone, by its folder in `agentsDir`, such as
-   * `{ support: { env: { MODEL: "…" } } }`. Every factory gets the variables
-   * that it takes from the environment Foundry runs in, and these come first.
+   * What each factory is given, by its folder in `agentsDir`, such as
+   * `{ support: { env: { STORE_TOKEN: process.env.STORE_TOKEN } } }`. It gets
+   * nothing else of the environment Foundry runs in.
    */
   readonly factories?: FoundryFactoriesConfig;
+  /**
+   * The folder with what this project offers to factories, `host` when left
+   * out. `host/apps/github.app.ts` is `host:github` to them.
+   */
+  readonly hostDir?: string;
   readonly strictFileRoutes?: boolean;
 }
 
@@ -79,6 +84,7 @@ export function defineConfig<const TConfig extends FoundryConfig>(
 
 export const DEFAULT_FOUNDRY_CONFIG = Object.freeze({
   agentsDir: "agents",
+  hostDir: "host",
   applicationFile: "foundry.application.ts",
   server: { host: "127.0.0.1", port: 4141 },
   execution: {

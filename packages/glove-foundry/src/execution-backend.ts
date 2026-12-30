@@ -6,8 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Run } from "station-signal";
 import type { FoundryObserver } from "./observability.js";
-import { factoriesIn } from "./factories/environment.js";
-import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse } from "./execution-protocol.js";
+import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 
 /** The daemon went away (disconnected or exited) with requests still pending. */
 export class DaemonDisconnectedError extends Error {
@@ -29,8 +28,8 @@ const STDERR_TAIL_BYTES = 4096;
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i;
 
 /** @internal Mask the values of secret-looking variables (keys, tokens, passwords) before keeping the daemon's output. */
-export function redactor(env: Record<string, string | undefined>): (text: string) => string {
-  const passed = Object.values(factoriesIn(env)).flatMap((factory) => Object.entries(factory.env ?? {}));
+export function redactor(env: Record<string, string | undefined>, given: GivenToFactories = {}): (text: string) => string {
+  const passed = Object.values(given).flatMap((factories) => Object.values(factories).flatMap((values) => Object.entries(values)));
   const values = [...Object.entries(env), ...passed]
     .map(([name, value]) => [name, String(value ?? "")] as const)
     .filter(([name, value]) => value.length >= 8 && SECRET_NAME.test(name))
@@ -55,9 +54,10 @@ export class FoundryExecutionBackend {
   private loopReject?: (error: Error) => void;
   private loop?: Promise<void>;
   private stderrTail = "";
-  constructor(private readonly options: Omit<DaemonInit, "directory" | "loader"> & { env: Record<string, string>; observer: FoundryObserver }) {}
+  private redact: (text: string) => string = (text) => text;
+  constructor(private readonly options: Pick<DaemonInit, "rootDir" | "runner"> & { env: Record<string, string>; observer: FoundryObserver }) {}
   get processId(): number | undefined { return this.child?.pid; }
-  async initialize() {
+  async initialize(agents: ExecutionAgent[], given: GivenToFactories = {}) {
     if (this.child || this.stopped) throw new Error("Execution backend cannot be initialized twice.");
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-daemon-"));
     const env = { ...process.env, ...this.options.env };
@@ -69,9 +69,9 @@ export class FoundryExecutionBackend {
     // Keep raw daemon diagnostics out of retained Foundry events; errors at this
     // boundary are deliberately generic. The parent never receives credentials.
     // Only the end of stderr is kept, masked, for the error when the daemon goes away.
-    const redact = redactor(env);
+    this.redact = redactor(env, given);
     child.stderr?.on("data", (chunk: Buffer) => {
-      this.stderrTail = redact((this.stderrTail + chunk.toString("utf8")).slice(-STDERR_TAIL_BYTES * 2)).slice(-STDERR_TAIL_BYTES);
+      this.stderrTail = this.redact((this.stderrTail + chunk.toString("utf8")).slice(-STDERR_TAIL_BYTES * 2)).slice(-STDERR_TAIL_BYTES);
     });
     this.loop = new Promise<void>((resolve, reject) => { this.loopResolve = resolve; this.loopReject = reject; });
     void this.loop.catch(() => {});
@@ -100,7 +100,7 @@ export class FoundryExecutionBackend {
     try {
       await this.request({ method: "init", options: {
         rootDir: this.options.rootDir, directory: this.directory, loader: entry("execution-loader"),
-        agents: this.options.agents, runner: this.options.runner,
+        agents, given, runner: this.options.runner,
       } }, 60000);
     } catch (error) { await this.stop(); throw error; }
   }
@@ -144,6 +144,12 @@ export class FoundryExecutionBackend {
       }
     })();
     return this.stopping;
+  }
+  /** Take in agents while it runs. Those with a route that is known take the place of the earlier ones, for runs that start from now on. */
+  async define(agents: ExecutionAgent[], given: GivenToFactories): Promise<void> {
+    const [before, added] = [this.redact, redactor({}, given)];
+    this.redact = (text) => added(before(text));
+    await this.request({ method: "define", agents, given }, 60000);
   }
   triggerSignal(name: string, input: unknown, options: { parked?: boolean } = {}): Promise<string> {
     return this.request({ method: "trigger", name, input, ...(options.parked ? { parked: true } : {}) });

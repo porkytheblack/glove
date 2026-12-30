@@ -1,15 +1,31 @@
 import type { SignalSubscriber } from "station-signal";
+import type { FoundryEnvironment } from "./factories/environment.js";
 export const executionEvents = ["onSignalDiscovered", "onRunDispatched", "onRunStarted", "onRunCompleted", "onRunTimeout", "onRunRetry", "onRunFailed", "onRunCancelled", "onRunSkipped", "onRunRescheduled", "onCompleteError", "onLogOutput"] as const satisfies readonly (keyof SignalSubscriber)[];
 export type ExecutionEvent = typeof executionEvents[number];
+/** An agent, as the process of a run finds it. */
+export interface ExecutionAgent {
+  route: string;
+  filePath: string;
+  agentsDir?: string;
+  /** Where what the host offers to factories is. */
+  hostDir?: string;
+  /** For an agent of a factory that isn't the project's. */
+  contained?: boolean;
+}
+/** What factories were given, by their folder, for each agents directory. */
+export type GivenToFactories = Record<string, Record<string, FoundryEnvironment>>;
 export interface DaemonInit {
   rootDir: string;
   directory: string;
   loader: string;
-  agents: Array<{ route: string; filePath: string; agentsDir?: string }>;
+  agents: ExecutionAgent[];
+  given: GivenToFactories;
   runner: { pollIntervalMs: number; maxConcurrent: number; maxAttempts: number; retryBackoffMs: number };
 }
 export type DaemonCommand =
   | { method: "init"; options: DaemonInit }
+  /** Agents that come later, or that take the place of those with the same routes. */
+  | { method: "define"; agents: ExecutionAgent[]; given: GivenToFactories }
   | { method: "trigger"; name: string; input: unknown; parked?: boolean }
   | { method: "release"; id: string; input: unknown }
   | { method: "get"; id: string }

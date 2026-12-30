@@ -13,4 +13,4 @@ if (!route || !file) {
 }
 
 const { loadExecutionAgent } = await import("./execution-loader.js");
-export default await loadExecutionAgent(route, file);
+export default await loadExecutionAgent({ route, filePath: file });

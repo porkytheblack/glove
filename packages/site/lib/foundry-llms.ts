@@ -87,6 +87,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
 \`\`\`text
 agents/<route>/agent.ts              defineAgent — the route id is the folder path
 agents/<folder>/factory.yaml         one or more agents in YAML, in place of agent.ts
+host/{apps,tools,mcp,transmissions,…}    what the project offers to factories, as host:<name>
 agents/<route>/composition.ts        composeAgent(...) catalogue (ordinary module)
 agents/<route>/tools/*.tool.ts       defineSharedTool
 agents/<route>/apps/*.app.ts         defineApp
@@ -308,9 +309,11 @@ Playbook subscriptions (runtime.putPlaybookSubscription / client.putPlaybookSubs
 PUT /api/playbook-subscriptions) are evaluated even when no instance exists and can
 provision agents: singleton, per-thread, per-event, existing, or custom (the
 application's provisioner). provisioningKey makes provisioning atomic.
-Playbooks and schedules returned by a definition's resolvers are written onto an
-instance during its first run, so a brand-new instance ignores inbound events until
-it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
+Playbooks and schedules that are plain values, and those of a factory, begin when
+createAgent makes the instance; its schedules fire into the conversation "Agent events"
+until it has another one. Those returned by a resolver are written onto the instance
+during its first run, so until then it ignores inbound events; subscriptions and
+client.setAgentPlaybooks apply immediately.
 
 ## 8. Built-in agent tools (mounted on every Foundry agent)
 
@@ -709,10 +712,10 @@ process builds its own. Run one controller per data store.
 
 defineApplication({ name, data, conversationStore, toolCallIds, accounts, routes,
 bindings, requestAuthorization, provisioner, approvals, mesh, owner, sender,
-shownAs, terminals, caches, vault, services, daemon }).
+shownAs, terminals, caches, vault, factories, accountSessions, mcpAdapter, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
 execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
-observability: { maxEvents, modelRequests }, branding, factories, strictFileRoutes }) — unknown keys are
+observability: { maxEvents, modelRequests }, branding, factories, hostDir, strictFileRoutes }) — unknown keys are
 rejected. Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
@@ -833,13 +836,23 @@ agents:
 - Places in texts: {{context.x}}, {{agent.name}}, {{conversation.context.x}},
   {{installations.<id>.config.x}}, {{workspaceId}}, with {{context.x ?? fallback}}.
   A missing one without a fallback fails the run.
-- env lists the variables a factory takes from Foundry, like ENV in a Dockerfile:
-  env: { HELPDESK_URL: , MODEL: claude-sonnet-5-6, REGION: { optional: true } }. One
-  without a default has to be set, or Foundry doesn't start. {{env.MODEL}} works in any
-  value of the file (in quotes when the value begins with it), and the code of its agents
-  reads process.env.MODEL during a run. Values: factories.<folder>.env in
-  foundry.config.ts, then Foundry's environment with .env, then the default. Never put a
-  key in a prompt or in an installation's config.
+- env lists the variables a factory takes, like ENV in a Dockerfile:
+  env: { HELPDESK_KEY: , MODEL: claude-sonnet-5-6, REGION: { optional: true } }. It gets
+  what foundry.config.ts gives it, factories: { <folder>: { env: { HELPDESK_KEY:
+  process.env.HELPDESK_KEY } } }, or its defaults, and nothing else that Foundry has: its
+  code doesn't find Foundry's other variables in process.env. {{env.MODEL}} works in any
+  value of the file (in quotes when the value begins with it). Never put a key in a prompt
+  or in an installation's config. model: { provider, model } uses Foundry's own key.
+- host:<name> points to what the project offers from its host/ folder (hostDir): apps,
+  tools, MCP servers, transmissions, events, predicates, actions. host/apps/github.app.ts
+  is host:github. It works with the host's environment, and accounts stay on the agent.
+  Where the host doesn't offer it, the factory can't be used.
+- A factory that can't be used stops nothing else: its agents rest and say why.
+- While Foundry runs: defineApplication({ factories: { folder, code? } }), then
+  glove-foundry add <folder> [--env NAME[=value]] / remove <name>, client.addFactory({ name,
+  files, env? }) / removeFactory(name) / factories(), or PUT / DELETE / GET
+  /api/factories[/:name]. Checked in full first; the same name replaces; env is kept when
+  left out. Without code: true it brings YAML and texts only.
 - A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
   to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
   refused until the stage's goals are settled. configureAgent can set context.stage.
