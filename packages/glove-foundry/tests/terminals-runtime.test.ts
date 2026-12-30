@@ -65,13 +65,15 @@ tabs:
 const heardOnTerminal = (run: Parameters<typeof requestOf>[0]) => requestOf(run).source?.kind === "terminal";
 
 /** Ann pressed two buttons at once. The run that hears of it counts, which takes long, and is to order afterwards. */
-async function counting({ directory, start }: Shop) {
+async function counting({ directory, start }: Shop, { orderLater = false } = {}) {
   const runtime = await start();
   await hire(runtime, "ann");
   const { id, revision } = await open(runtime, "ann", COUNT_AND_ORDER);
-  await runtime.terminals.act(id, { key: "both", revision, acts: ["count", "order"].map((tab) => ({ act: "tap" as const, tab, button: "yes" })) }, ann);
+  const tap = (tab: string) => ({ act: "tap" as const, tab, button: "yes" });
+  await runtime.terminals.act(id, { key: "both", revision, acts: orderLater ? [tap("count")] : ["count", "order"].map(tap) }, ann);
   const file = join(directory, "counting");
   const pid = await eventually(() => existsSync(file) && Number(readFileSync(file, "utf8")), "the counting to begin");
+  if (orderLater) await runtime.terminals.act(id, { key: "order", revision: (await runtime.terminals.get(id))!.revision, acts: [tap("order")] }, ann);
   assert.deepEqual((await runtime.terminals.get(id))!.answers.map(({ action }) => action?.state), ["running", "pending"]);
   return { runtime, pid, run: (await runsOf(runtime, "ann")).find(({ status }) => status === "running")! };
 }
@@ -236,9 +238,9 @@ test("a run that fails at an answer is followed by another one", async () => {
   });
 });
 
-test("cancelling a run starts no other one, and what somebody pressed is still owed after a restart", async () => {
+for (const [when, orderLater] of [["pressed", false], ["pressed while it was going on", true]] as const) test(`cancelling a run starts no other one, and what somebody ${when} is still owed after a restart`, async () => {
   await withShop(async (shop) => {
-    const { runtime, run } = await counting(shop);
+    const { runtime, run } = await counting(shop, { orderLater });
     const before = (await runsOf(runtime, "ann")).length;
     await runtime.cancel(run.id);
     await eventually(async () => (await runtime.terminals.list({ agentId: "ann" }))[0]!.answers[0]!.action!.state === "unknown", "the call to be given up");
@@ -258,10 +260,10 @@ test("cancelling a run starts no other one, and what somebody pressed is still o
 for (const [when, write] of [
   ["cuts in on a run", async (runtime: FoundryRuntime, runId: string) => (await runtime.steer(runId, "hello")).run],
   ["comes after a run was cancelled", async (runtime: FoundryRuntime, runId: string) => { await runtime.cancel(runId); return runtime.send("ann", "ann-chat", "hello"); }],
-] as const) {
-  test(`a message that ${when} starts one that does what somebody pressed, and knows how it went`, async () => {
+] as const) for (const orderLater of [false, true]) {
+  test(`a message that ${when} starts one that does what somebody pressed${orderLater ? " meanwhile" : ""}, and knows how it went`, async () => {
     await withShop(async (shop) => {
-      const { runtime, run } = await counting(shop);
+      const { runtime, run } = await counting(shop, { orderLater });
       const { id } = await write(runtime, run.id);
       assert.equal(said(await runtime.waitForRun(id, { timeoutMs: 30_000 }) ?? undefined), "heard: hello");
       const told = JSON.stringify(await new FileStore(join(shop.directory, "transcripts"), "ann-chat").getMessages());
@@ -275,7 +277,9 @@ for (const [when, write] of [
 test("a run that dies during a call is followed at once by one that makes the next, and not that one again", async () => {
   await withShop(async (shop) => {
     const { runtime, run, pid } = await counting(shop);
-    process.kill(pid, "SIGKILL");
+    // A run that shares this process can only end itself.
+    if (pid === process.pid) writeFileSync(join(shop.directory, "die"), "");
+    else process.kill(pid, "SIGKILL");
     const told = String(said(await ended(runtime, "ann", heardOnTerminal, "another run")));
     assert.match(told, /count_stock, was started, and it isn't known how it ended\./);
     assert.match(told, /place_order, has run: 3 paint ordered\./);

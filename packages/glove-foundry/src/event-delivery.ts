@@ -57,6 +57,21 @@ export interface FoundryEventRecord {
   readonly createdAt: string;
 }
 
+/** Which records of the journal to list. What is left out matches every record. */
+export interface FoundryEventFilter {
+  readonly ids?: ReadonlyArray<string>;
+  readonly agentId?: string;
+  readonly conversationId?: string;
+  readonly status?: FoundryEventRecord["status"];
+}
+
+export function matchesEventFilter(record: FoundryEventRecord, filter: FoundryEventFilter = {}): boolean {
+  return (!filter.ids || filter.ids.includes(record.id))
+    && (!filter.agentId || record.target.agentId === filter.agentId)
+    && (!filter.conversationId || record.target.conversationId === filter.conversationId)
+    && (!filter.status || record.status === filter.status);
+}
+
 export function eventRecordId(target: FoundryEventTarget, eventId: string): string {
   return `event_${createHash("sha256").update(JSON.stringify([target.agentId, target.conversationId, eventId])).digest("hex")}`;
 }

@@ -36,7 +36,10 @@ export default defineAgent({
     inputSchema: z.object({}),
     async do() {
       writeFileSync(join(directory(), "counting"), String(process.pid));
-      while (!existsSync(join(directory(), "counted"))) await new Promise((resolveWait) => setTimeout(resolveWait, 10));
+      while (!existsSync(join(directory(), "counted"))) {
+        if (existsSync(join(directory(), "die"))) process.exit(1);
+        await new Promise((resolveWait) => setTimeout(resolveWait, 10));
+      }
       return { status: "success" as const, data: "14 tins" };
     },
   }, {

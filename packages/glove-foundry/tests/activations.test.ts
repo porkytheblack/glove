@@ -192,7 +192,7 @@ for (const action of ["pause", "cancel"] as const) {
         agentId: agent.id,
         conversationId: conversation.id,
         workspaceId: agent.workspaceId,
-        message: "This run should be interrupted without unpausing its trigger.",
+        message: "slow: this run should be interrupted without unpausing its trigger.",
         timing: { kind: "at", at: new Date(Date.now() + 50).toISOString() },
       };
       const execute = (command: FoundryCoreCommand) =>

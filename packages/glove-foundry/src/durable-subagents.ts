@@ -1,4 +1,5 @@
 import { messageOptionsSchema, eventPolicySchema } from "./event-delivery.js";
+import { runEnv } from "./run-scope.js";
 import { FOUNDRY_CORE_COMMAND_DIRECTORY_ENV, createFoundryCoreCommandRequest, waitForFoundryCoreCommandResult } from "./core-command-result.js";
 import { createHash, randomUUID } from "node:crypto";
 import { Effect } from "effect";
@@ -146,7 +147,7 @@ export function createAgentMessagingTool(ctx: AgentAssemblyContext, names: Reado
     inputSchema: z.object({ to: z.enum([...(hasParent ? ["parent"] : []), ...names] as [string, ...string[]]), message: z.string().min(1), delivery: messageOptionsSchema.optional() }),
     async do(input: { to: string; message: string; delivery?: import("./event-delivery.js").FoundryMessageOptions }) {
       const command: DurableMessageCommand = { type: "agent.message", id: `command_${randomUUID()}`, definitionId: ctx.definitionId, agentId: ctx.agentId, conversationId: ctx.conversationId, workspaceId: ctx.workspaceId, ...input };
-      const directory = process.env[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
+      const directory = runEnv()[FOUNDRY_CORE_COMMAND_DIRECTORY_ENV];
       if (!directory) throw new Error("Durable messaging requires a running Foundry control process.");
       const request = await createFoundryCoreCommandRequest(directory, { id: command.id, runId: ctx.runId, type: "agent.message", timeoutMs: 30_000 });
       ctx.controls.commands.push(command);

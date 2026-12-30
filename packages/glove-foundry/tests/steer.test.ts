@@ -19,14 +19,14 @@ async function entries(file: string): Promise<LogEntry[]> {
   }
 }
 
-test("steering starts the replacement only after the interrupted process lets go", async () => {
+for (const mode of ["process-per-run", "single-process"] as const) test(`steering starts the replacement only after the interrupted run lets go (${mode})`, async () => {
   const directory = await mkdtemp(join(tmpdir(), "glove-foundry-steer-"));
   const logFile = join(directory, "steer.log");
   process.env.FOUNDRY_TEST_STEER_LOG = logFile;
   const runtime = await FoundryRuntime.discover({
     rootDir,
     agentsDir: resolve(rootDir, "steer-agents"),
-    config: { execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+    config: { execution: { mode, pollIntervalMs: 25, idlePollIntervalMs: 25 } },
   });
   await runtime.start();
   try {
@@ -50,7 +50,7 @@ test("steering starts the replacement only after the interrupted process lets go
     const replacementCall = log.find((entry) => entry.event === "replacement-model-call");
     assert.ok(committed, "the uninterruptible tool still finished");
     assert.ok(replacementCall, "the replacement ran");
-    assert.notEqual(committed.pid, replacementCall.pid, "two separate run processes");
+    if (mode === "process-per-run") assert.notEqual(committed.pid, replacementCall.pid, "two separate run processes");
     assert.ok(
       committed.t <= replacementCall.t,
       `the replacement read the conversation ${committed.t - replacementCall.t} ms before the interrupted process finished`,

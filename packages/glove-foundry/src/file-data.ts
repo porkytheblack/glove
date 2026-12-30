@@ -14,6 +14,7 @@ import {
   type AgentBinding,
   type Route,
 } from "./domain.js";
+import { matchesEventFilter, type FoundryEventFilter } from "./event-delivery.js";
 import { TopologyStore } from "./services.js";
 import {
   assertEventReceipt,
@@ -53,6 +54,18 @@ import {
 interface PersistedWorkingEnvironment {
   readonly owner: FoundryWorkingEnvironmentSnapshotOwner;
   readonly snapshot: EnvSnapshot;
+}
+
+/** What the file held when it had this identity. Every commit makes another file. */
+interface Kept {
+  readonly identity: string | undefined;
+  readonly state: FileFoundryState;
+}
+
+interface WaitingMutation {
+  readonly operation: (state: FileFoundryState) => unknown;
+  readonly resolve: (value: never) => void;
+  readonly reject: (cause: unknown) => void;
 }
 
 interface FileFoundryState {
@@ -137,6 +150,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function identityOf({ ino, size, mtimeNs }: { readonly ino: bigint; readonly size: bigint; readonly mtimeNs: bigint }): string {
+  return `${ino}:${size}:${mtimeNs}`;
+}
+
 function errorCode(cause: unknown): string | undefined {
   return cause && typeof cause === "object" && "code" in cause
     ? String((cause as { readonly code?: unknown }).code)
@@ -148,6 +165,9 @@ function errorCode(cause: unknown): string | undefined {
  *
  * The adapter serializes in-process mutations, coordinates sibling Foundry
  * worker processes with an advisory lock, and commits with atomic rename.
+ * Mutations that wait at the same time are committed together, and each one
+ * resolves once it is on the disk. The file is parsed again only when it is
+ * another one than last time.
  * Deployments with several hosts should provide a database-backed adapter.
  */
 export class FileFoundryDataAdapter implements FoundryDataAdapter {
@@ -160,6 +180,8 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   private readonly seeds: Omit<FileFoundryState, "events" | "occurrences" | "receipts" | "version" | "inboundDeliveries" | "pendingInbound" | "approvals" | "workspaceEntries" | "workingEnvironments" | "inbox" | "tasks">;
   private initialized: Promise<void> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly waiting: WaitingMutation[] = [];
+  private kept: Kept | undefined;
 
   constructor(options: FileFoundryDataAdapterOptions) {
     if (!options.file.trim()) throw new Error("FileFoundryDataAdapter requires a file path.");
@@ -219,13 +241,38 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     }
   }
 
-  private async read(): Promise<FileFoundryState> {
+  /** Tells one commit from another, or undefined when there is no file. */
+  private async identity(): Promise<string | undefined> {
     try {
-      const parsed = JSON.parse(await readFile(this.file, "utf8")) as Partial<FileFoundryState>;
-      if (parsed.version !== 1) {
-        throw new Error(`Unsupported Foundry data version ${String(parsed.version)} in "${this.file}".`);
+      return identityOf(await stat(this.file, { bigint: true }));
+    } catch (cause) {
+      if (errorCode(cause) === "ENOENT") return undefined;
+      throw cause;
+    }
+  }
+
+  private async load(): Promise<Kept> {
+    let identity: string;
+    let text: string;
+    try {
+      const handle = await open(this.file, "r");
+      try {
+        identity = identityOf(await handle.stat({ bigint: true }));
+        text = await handle.readFile("utf8");
+      } finally {
+        await handle.close();
       }
-      return {
+    } catch (cause) {
+      if (errorCode(cause) === "ENOENT") return { identity: undefined, state: emptyState(this.seeds.environment) };
+      throw cause;
+    }
+    const parsed = JSON.parse(text) as Partial<FileFoundryState>;
+    if (parsed.version !== 1) {
+      throw new Error(`Unsupported Foundry data version ${String(parsed.version)} in "${this.file}".`);
+    }
+    return {
+      identity,
+      state: {
         version: 1,
         agents: parsed.agents ?? [],
         subscriptions: parsed.subscriptions ?? [],
@@ -242,11 +289,8 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
         inbox: parsed.inbox ?? [],
         tasks: parsed.tasks ?? [],
         environment: parsed.environment ?? [],
-      };
-    } catch (cause) {
-      if (errorCode(cause) === "ENOENT") return emptyState(this.seeds.environment);
-      throw cause;
-    }
+      },
+    };
   }
 
   private async write(state: FileFoundryState): Promise<void> {
@@ -255,6 +299,9 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     const handle = await open(temporary, "wx", 0o600);
     try {
       await handle.writeFile(`${JSON.stringify(state, null, 2)}\n`, "utf8");
+      // The system's own clock for this can stand still over two quick commits.
+      const now = (performance.timeOrigin + performance.now()) / 1_000;
+      await handle.utimes(now, now);
       await handle.sync();
     } finally {
       await handle.close();
@@ -267,18 +314,60 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     }
   }
 
-  private async mutate<A>(operation: (state: FileFoundryState) => A | Promise<A>): Promise<A> {
-    return this.serialize(async () => {
+  private mutate<A>(operation: (state: FileFoundryState) => A | Promise<A>): Promise<A> {
+    return new Promise<A>((resolve, reject) => {
+      this.waiting.push({ operation, resolve, reject });
+      // One commit takes everything that waits by the time it has the lock.
+      if (this.waiting.length === 1) void this.serialize(() => this.commit());
+    });
+  }
+
+  private async commit(): Promise<void> {
+    let batch: WaitingMutation[] = [];
+    let outcomes: Array<() => void> = [];
+    try {
       const release = await this.acquireLock();
       try {
-        const state = await this.read();
-        const result = await operation(state);
-        await this.write(state);
-        return result;
+        batch = this.waiting.splice(0);
+        try {
+          outcomes = await this.apply(batch);
+        } catch (cause) {
+          // What can't be written, such as a value JSON has no word for, fails alone.
+          for (const mutation of batch) {
+            outcomes.push(...await (batch.length > 1 ? this.apply([mutation]) : Promise.reject(cause))
+              .catch((failure: unknown) => [() => mutation.reject(failure)]));
+          }
+        }
       } finally {
         await release();
       }
-    });
+    } catch (cause) {
+      for (const { reject } of batch.length > 0 ? batch : this.waiting.splice(0)) reject(cause);
+      return;
+    }
+    for (const tell of outcomes) tell();
+  }
+
+  /** Write what the mutations make of the state, and say how each went. One that throws does so before it changes anything, so the others go on. */
+  private async apply(batch: ReadonlyArray<WaitingMutation>): Promise<Array<() => void>> {
+    // Taken out, so that nobody reads what isn't written yet.
+    const { kept } = this;
+    this.kept = undefined;
+    const identity = await this.identity();
+    const { state } = kept && identity !== undefined && kept.identity === identity ? kept : await this.load();
+    const outcomes: Array<() => void> = [];
+    let done = 0;
+    for (const { operation, resolve, reject } of batch) {
+      try {
+        const value = await operation(state) as never;
+        done++;
+        outcomes.push(() => resolve(value));
+      } catch (cause) {
+        outcomes.push(() => reject(cause));
+      }
+    }
+    if (done > 0) await this.write(state);
+    return outcomes;
   }
 
   private async ensureInitialized(): Promise<void> {
@@ -313,14 +402,18 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     await this.initialized;
   }
 
-  private async snapshot(): Promise<FileFoundryState> {
+  /** What `select` finds, as a copy that is the caller's to keep. */
+  private async look<A>(select: (state: FileFoundryState) => A): Promise<A> {
     await this.ensureInitialized();
     await this.queue;
-    return this.read();
+    const identity = await this.identity();
+    const kept = this.kept && identity !== undefined && this.kept.identity === identity ? this.kept : await this.load();
+    this.kept = kept;
+    return structuredClone(select(kept.state));
   }
 
   getAgent(id: string) { return effect(async () => {
-    const value = (await this.snapshot()).agents.find((agent) => agent.id === id);
+    const value = await this.look((state) => state.agents.find((agent) => agent.id === id));
     return value ? reconstructAgentInstance(value) : null;
   }); }
 
@@ -330,8 +423,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listAgents(definitionId?: string) { return effect(async () =>
-    (await this.snapshot()).agents
-      .filter((agent) => !definitionId || agent.definitionId === definitionId)
+    (await this.look((state) => state.agents.filter((agent) => !definitionId || agent.definitionId === definitionId)))
       .map(reconstructAgentInstance)); }
 
   provisionAgent(input: ProvisionAgentOptions) { return effect(async () => {
@@ -372,7 +464,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   getPlaybookSubscription(id: string) { return effect(async () => {
-    const value = (await this.snapshot()).subscriptions.find((item) => item.id === id);
+    const value = await this.look((state) => state.subscriptions.find((item) => item.id === id));
     return value ? reconstructPlaybookSubscription(value) : null;
   }); }
 
@@ -391,12 +483,11 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listPlaybookSubscriptions(workspaceId?: string) { return effect(async () =>
-    (await this.snapshot()).subscriptions
-      .filter((item) => !workspaceId || item.workspaceId === workspaceId)
+    (await this.look((state) => state.subscriptions.filter((item) => !workspaceId || item.workspaceId === workspaceId)))
       .map(reconstructPlaybookSubscription)); }
 
   getInboundDelivery(key: string) { return effect(async () =>
-    (await this.snapshot()).inboundDeliveries.find((item) => item.key === key) ?? null); }
+    this.look((state) => state.inboundDeliveries.find((item) => item.key === key) ?? null)); }
 
   claimInboundDelivery(key: string) { return effect(async () => {
     await this.ensureInitialized();
@@ -442,7 +533,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
       replaceById(state.events, record);
     });
   }); }
-  listEvents() { return effect(async () => structuredClone((await this.snapshot()).events)); }
+  listEvents(filter?: FoundryEventFilter) { return effect(async () => this.look((state) => state.events.filter((record) => matchesEventFilter(record, filter)))); }
 
   claimEventReceipt(receipt: FoundryEventReceipt) { return effect(async () => {
     assertEventReceipt(receipt);
@@ -459,9 +550,9 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     await this.mutate((state) => { replaceById(state.receipts, receipt); });
   }); }
   getEventReceipt(id: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).receipts.find((item) => item.id === id) ?? null)); }
+    this.look((state) => state.receipts.find((item) => item.id === id) ?? null)); }
   listEventReceipts(filter?: FoundryEventReceiptFilter) { return effect(async () =>
-    structuredClone((await this.snapshot()).receipts.filter((item) => matchesReceiptFilter(item, filter)))); }
+    this.look((state) => state.receipts.filter((item) => matchesReceiptFilter(item, filter)))); }
   claimScheduleOccurrence(occurrence: FoundryScheduleOccurrence) { return effect(async () => {
     assertScheduleOccurrence(occurrence);
     await this.ensureInitialized();
@@ -481,9 +572,9 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
     });
   }); }
   getScheduleOccurrence(id: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).occurrences.find((item) => item.id === id) ?? null)); }
+    this.look((state) => state.occurrences.find((item) => item.id === id) ?? null)); }
   listScheduleOccurrences(filter?: FoundryScheduleOccurrenceFilter) { return effect(async () =>
-    structuredClone((await this.snapshot()).occurrences
+    this.look((state) => state.occurrences
       .filter((item) => matchesOccurrenceFilter(item, filter))
       .sort(compareOccurrences))); }
 
@@ -505,7 +596,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listPendingInbound() { return effect(async () =>
-    structuredClone((await this.snapshot()).pendingInbound)); }
+    this.look((state) => state.pendingInbound)); }
 
   putApproval(approval: FoundryApproval) { return effect(async () => {
     await this.ensureInitialized();
@@ -513,10 +604,10 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   getApproval(id: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).approvals.find((item) => item.id === id) ?? null)); }
+    this.look((state) => state.approvals.find((item) => item.id === id) ?? null)); }
 
   listApprovals() { return effect(async () =>
-    structuredClone((await this.snapshot()).approvals)); }
+    this.look((state) => state.approvals)); }
 
   claimTerminal(terminal: StoredTerminal) { return effect(() => this.terminals.create(terminal)); }
 
@@ -536,7 +627,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   getActivation(id: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).activations.find((item) => item.id === id) ?? null)); }
+    this.look((state) => state.activations.find((item) => item.id === id) ?? null)); }
 
   putActivation(activation: FoundryActivationRecord) { return effect(async () => {
     await this.ensureInitialized();
@@ -544,10 +635,10 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listActivations(workspaceId?: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).activations.filter((item) => !workspaceId || item.workspaceId === workspaceId))); }
+    this.look((state) => state.activations.filter((item) => !workspaceId || item.workspaceId === workspaceId))); }
 
   getConversation(id: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).conversations.find((item) => item.id === id) ?? null)); }
+    this.look((state) => state.conversations.find((item) => item.id === id) ?? null)); }
 
   putConversation(conversation: Conversation) { return effect(async () => {
     await this.ensureInitialized();
@@ -555,10 +646,10 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listConversations(agentId: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).conversations.filter((item) => item.agentId === agentId))); }
+    this.look((state) => state.conversations.filter((item) => item.agentId === agentId))); }
 
   getWorkspaceEntry(workspaceId: string, key: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).workspaceEntries.find((item) => item.workspaceId === workspaceId && item.key === key) ?? null)); }
+    this.look((state) => state.workspaceEntries.find((item) => item.workspaceId === workspaceId && item.key === key) ?? null)); }
 
   putWorkspaceEntry(entry: WorkspaceEntry) { return effect(async () => {
     await this.ensureInitialized();
@@ -570,7 +661,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listWorkspaceEntries(workspaceId: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).workspaceEntries.filter((item) => item.workspaceId === workspaceId))); }
+    this.look((state) => state.workspaceEntries.filter((item) => item.workspaceId === workspaceId))); }
 
   compareAndSetWorkspaceEntry(entry: WorkspaceEntry, expectedUpdatedAt: string | null) { return effect(async () => {
     await this.ensureInitialized();
@@ -589,7 +680,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
 
   getWorkingEnvironmentSnapshot(owner: FoundryWorkingEnvironmentSnapshotOwner) { return effect(async () => {
     const key = environmentOwnerKey(owner);
-    const value = (await this.snapshot()).workingEnvironments.find((item) => environmentOwnerKey(item.owner) === key);
+    const value = await this.look((state) => state.workingEnvironments.find((item) => environmentOwnerKey(item.owner) === key));
     return value ? structuredClone(value.snapshot) : null;
   }); }
 
@@ -610,7 +701,7 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listInboxItems(workspaceId: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).inbox.filter((item) => item.workspaceId === workspaceId))); }
+    this.look((state) => state.inbox.filter((item) => item.workspaceId === workspaceId))); }
 
   putTask(task: FoundryTask) { return effect(async () => {
     await this.ensureInitialized();
@@ -618,10 +709,10 @@ export class FileFoundryDataAdapter implements FoundryDataAdapter {
   }); }
 
   listTasks(workspaceId: string) { return effect(async () =>
-    structuredClone((await this.snapshot()).tasks.filter((item) => item.workspaceId === workspaceId))); }
+    this.look((state) => state.tasks.filter((item) => item.workspaceId === workspaceId))); }
 
   listEnvironment(scope: { readonly workspaceId: string; readonly agentId?: string; readonly conversationId?: string }) {
-    return effect(async () => structuredClone((await this.snapshot()).environment.filter((item) =>
+    return effect(async () => this.look((state) => state.environment.filter((item) =>
       item.workspaceId === scope.workspaceId &&
       (item.scope === "workspace" ||
         (item.scope === "agent" && item.agentId === scope.agentId) ||

@@ -12,6 +12,7 @@ import {
   createConversation,
   scheduleOccurrenceId,
   type FoundryEventReceipt,
+  type FoundryEventFilter,
   type FoundryEventRecord,
   type FoundryScheduleOccurrence,
   type StoredTerminal,
@@ -92,6 +93,16 @@ test("every claim is insert-if-absent under concurrency", { skip: skip() }, asyn
   assert.equal(wins(await many(() => adapter().claimEventReceipt(receipt))), 1);
 
   assert.equal(wins(await many(() => adapter().claimTerminal(terminal("terminal_claims", agent.id)))), 1);
+
+  // A filter reads less, and finds the same.
+  await runs(adapter().claimEvent({ ...event, id: "event_other", target: { ...event.target, conversationId: "elsewhere" }, status: "acknowledged" }));
+  const found = async (filter: FoundryEventFilter) => (await runs(adapter().listEvents(filter))).map(({ id }) => id).filter((id) => [event.id, "event_other"].includes(id)).sort();
+  assert.deepEqual(await found({}), [event.id, "event_other"].sort());
+  assert.deepEqual(await found({ ids: [event.id, "nothing"] }), [event.id]);
+  assert.deepEqual(await found({ ids: [] }), []);
+  assert.deepEqual(await found({ agentId: event.target.agentId, conversationId: "elsewhere" }), ["event_other"]);
+  assert.deepEqual(await found({ agentId: event.target.agentId, status: event.status }), [event.id]);
+  assert.deepEqual(await found({ agentId: "nobody" }), []);
 });
 
 test("of several people who answer a terminal at once, one is first", { skip: skip() }, async () => {

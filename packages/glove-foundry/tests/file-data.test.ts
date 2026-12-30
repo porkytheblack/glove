@@ -123,3 +123,38 @@ test("FileFoundryDataAdapter survives reconstruction and serializes competing wr
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("what is read is the caller's own, and what others write is seen", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "foundry-file-data-kept-"));
+  try {
+    const file = join(directory, "state.json");
+    const [mine, theirs] = [new FileFoundryDataAdapter({ file }), new FileFoundryDataAdapter({ file })];
+    const entry = (value: number) => ({ workspaceId: "w", key: "k", value: { value }, updatedAt: new Date().toISOString() });
+    await Effect.runPromise(mine.putWorkspaceEntry(entry(1)));
+    const read = async (data: FileFoundryDataAdapter) => (await Effect.runPromise(data.getWorkspaceEntry("w", "k")))!.value as { value: number };
+    const first = await read(mine);
+    first.value = 99;
+    assert.equal((await read(mine)).value, 1, "changing what was read changes nothing");
+    for (let value = 2; value < 30; value++) {
+      const [writer, reader] = value % 2 ? [mine, theirs] : [theirs, mine];
+      await Effect.runPromise(writer.putWorkspaceEntry(entry(value % 10)));
+      assert.equal((await read(reader)).value, value % 10);
+      assert.equal((await read(writer)).value, value % 10);
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("many writers at once lose nothing, and one that can't be written fails alone", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "foundry-file-data-batch-"));
+  try {
+    const file = join(directory, "state.json");
+    const adapters = [new FileFoundryDataAdapter({ file }), new FileFoundryDataAdapter({ file })];
+    const put = (index: number, value: unknown) => Effect.runPromise(adapters[index % 2]!.putWorkspaceEntry({ workspaceId: "w", key: `k${index}`, value, updatedAt: new Date().toISOString() }));
+    const results = await Promise.allSettled(Array.from({ length: 200 }, (_, index) => put(index, index === 50 ? 1n : index)));
+    assert.deepEqual(results.flatMap(({ status }, index) => status === "rejected" ? [index] : []), [50]);
+    const saved = JSON.parse(await readFile(file, "utf8")) as { workspaceEntries: { key: string; value: number }[] };
+    assert.equal(saved.workspaceEntries.length, 199);
+    const claims = await Promise.all(Array.from({ length: 40 }, (_, index) => Effect.runPromise(adapters[index % 2]!.claimInboundDelivery("one"))));
+    assert.equal(claims.filter(Boolean).length, 1, "one claim wins");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

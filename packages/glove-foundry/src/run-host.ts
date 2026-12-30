@@ -1,0 +1,249 @@
+/**
+ * Runs that share a thread. A run mostly waits, for its model and its tools,
+ * and while it does the thread is free for others, so one thread serves
+ * hundreds of them. Each has its own scope: its output, its cancellation, and
+ * what it throws where nobody catches it stay its own.
+ */
+import { inspect } from "node:util";
+import type { AnySignal } from "station-signal";
+import { internalAgentName } from "./definition.js";
+import type { DaemonInit } from "./execution-protocol.js";
+import { loadExecutionAgent } from "./execution-loader.js";
+import { inRunScope, runScope, type RunScope } from "./run-scope.js";
+
+export interface RunOrder {
+  readonly signalName: string;
+  /** JSON, as the queue has it. */
+  readonly input: string;
+  /** What Station tells the process of a run in its environment. */
+  readonly env: Readonly<Record<string, string>>;
+}
+
+/** What a run reports: what its process would send, print, and exit with. */
+export type RunReport =
+  | { readonly type: "message"; readonly message: { readonly type: string; readonly data?: Record<string, unknown> } }
+  | { readonly type: "output"; readonly level: "stdout" | "stderr"; readonly text: string }
+  | { readonly type: "exit"; readonly code: number };
+
+export interface RunHostOptions {
+  readonly rootDir: string;
+  readonly agents: DaemonInit["agents"];
+  /** What Foundry tells every run in its environment. */
+  readonly env: Readonly<Record<string, string>>;
+  /** The application and the loaded definitions, when the host shares the runtime's thread. */
+  readonly application?: unknown;
+  readonly signals?: ReadonlyMap<string, AnySignal>;
+}
+
+/** Code that is told to stop has this long, as a process has between SIGTERM and SIGKILL. */
+const STOP_GRACE_MS = 5_000;
+
+interface HostedRun {
+  readonly scope: RunScope;
+  readonly controller: AbortController;
+  readonly report: (report: RunReport) => void;
+}
+
+export class RunHost {
+  private readonly runs = new Map<string, HostedRun>();
+  private readonly loaded = new Map<string, Promise<AnySignal>>();
+  private readonly release = shareProcess();
+
+  /** `lingers` hears of code that goes on although its run is over and it was told to stop. */
+  constructor(private readonly options: RunHostOptions, private readonly lingers: () => void = () => {}) {}
+
+  start(id: string, order: RunOrder, report: (report: RunReport) => void): void {
+    const controller = new AbortController();
+    let result: "none" | "reported" = "none";
+    let ended = false;
+    const tell = (type: string, data?: Record<string, unknown>): void => {
+      if (this.runs.has(id)) report({ type: "message", message: { type, ...(data ? { data } : {}) } });
+    };
+    /** The one result a run has. What happens to it afterwards changes nothing. */
+    const end = (type: "run:completed" | "run:failed", data: Record<string, unknown>): void => {
+      if (result === "reported") return;
+      result = "reported";
+      tell(type, data);
+    };
+    /** The run is over, as if its process were gone, though its code may take a moment to notice. */
+    const leave = (code: number): void => {
+      this.stop(id);
+      if (!this.runs.delete(id)) return;
+      report({ type: "exit", code });
+      setTimeout(() => { if (!ended) this.lingers(); }, STOP_GRACE_MS).unref();
+    };
+    const scope: RunScope = {
+      env: { ...this.options.env, ...order.env },
+      signal: controller.signal,
+      startedAt: Date.now(),
+      directory: this.options.rootDir,
+      ...(this.options.application !== undefined ? { application: this.options.application } : {}),
+      write: (level, text) => {
+        if (this.runs.has(id)) report({ type: "output", level, text });
+      },
+      crash: (cause) => {
+        scope.write("stderr", `Uncaught ${inspect(cause)}\n`);
+        end("run:failed", { error: `Uncaught error outside of the run: ${messageOf(cause)}` });
+        leave(1);
+      },
+      exit: (code) => {
+        end("run:failed", { error: `The run called process.exit(${code}).` });
+        leave(code);
+      },
+    };
+    this.runs.set(id, { scope, controller, report });
+    void inRunScope(scope, async () => {
+      let code = 0;
+      try {
+        const signal = await this.signal(order.signalName);
+        const input = signal.inputSchema.safeParse(JSON.parse(order.input));
+        if (!input.success) {
+          end("run:failed", { error: input.error.message, retryable: false });
+        } else {
+          tell("run:started");
+          let output: unknown = await signal.handler!(input.data);
+          if (signal.outputSchema && output !== undefined) output = signal.outputSchema.parse(output);
+          end("run:completed", { output: output === undefined ? undefined : JSON.stringify(output) });
+        }
+      } catch (cause) {
+        code = 1;
+        if (!(cause instanceof RunExit)) scope.write("stderr", `${inspect(cause)}\n`);
+        end("run:failed", { error: messageOf(cause) });
+      }
+      ended = true;
+      // What the run still has to say in this turn of the loop goes with it.
+      setImmediate(() => {
+        if (this.runs.delete(id)) report({ type: "exit", code });
+      });
+    });
+  }
+
+  /** Ask a run to stop, as SIGTERM would. */
+  stop(id: string): void {
+    const run = this.runs.get(id);
+    // Whoever listens in the run is still the run.
+    if (run) inRunScope(run.scope, () => run.controller.abort());
+  }
+
+  /** Stop hearing from a run. False when it is already over. Its code goes on for as long as it ignores that it was stopped. */
+  drop(id: string): boolean {
+    this.stop(id);
+    return this.runs.delete(id);
+  }
+
+  close(): void {
+    for (const [id, { report }] of [...this.runs]) if (this.drop(id)) report({ type: "exit", code: 1 });
+    this.release();
+  }
+
+  private signal(name: string): Promise<AnySignal> {
+    const own = this.options.signals?.get(name);
+    if (own) return Promise.resolve(own);
+    let loading = this.loaded.get(name);
+    if (!loading) {
+      const agent = this.options.agents.find(({ route }) => internalAgentName(route) === name);
+      if (!agent) return Promise.reject(new Error(`No agent definition is registered for "${name}".`));
+      loading = loadExecutionAgent(agent.route, agent.filePath, agent.agentsDir);
+      this.loaded.set(name, loading);
+      // The next run tries again, as a process of its own would.
+      loading.catch(() => { this.loaded.delete(name); });
+    }
+    return loading;
+  }
+}
+
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+class RunExit extends Error {}
+
+let sharing = 0;
+let unshare: (() => void) | undefined;
+
+/**
+ * Give each run in this thread its own standard output, uncaught errors,
+ * `process.exit()` and the part of the environment that is about the run.
+ * Code outside of a run finds all of them as they were.
+ */
+function shareProcess(): () => void {
+  if (sharing++ === 0) unshare = divertProcess();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--sharing === 0) unshare?.();
+  };
+}
+
+function divertProcess(): () => void {
+  const undo: Array<() => void> = [];
+  for (const level of ["stdout", "stderr"] as const) {
+    const stream = process[level];
+    const write = stream.write;
+    const diverted = function (this: unknown, chunk: string | Uint8Array, ...rest: unknown[]): boolean {
+      const scope = runScope();
+      if (!scope) return Reflect.apply(write, stream, [chunk, ...rest]) as boolean;
+      scope.write(level, typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+      const done = rest.find((value) => typeof value === "function") as (() => void) | undefined;
+      if (done) queueMicrotask(done);
+      return true;
+    };
+    stream.write = diverted as typeof stream.write;
+    undo.push(() => { if (stream.write === diverted as unknown) stream.write = write; });
+  }
+
+  const env = process.env;
+  const own = (name: string | symbol): string | undefined => typeof name === "string" ? runScope()?.env[name] : undefined;
+  // What is about the run is the run's to change. The rest is everyone's: a
+  // module that loads an .env file does so once, for every run after it too.
+  const holder = (name: string | symbol): object => {
+    const scope = runScope();
+    return scope && typeof name === "string" && Object.hasOwn(scope.env, name) ? scope.env : env;
+  };
+  const envOfRun = new Proxy(env, {
+    get: (target, name) => own(name) ?? Reflect.get(target, name),
+    // Node takes nothing but plain assignments here, which a proxy doesn't make by itself.
+    set: (_target, name, value) => Reflect.set(holder(name), name, String(value)),
+    defineProperty: (_target, name, descriptor) => Reflect.defineProperty(holder(name), name, descriptor),
+    deleteProperty: (_target, name) => Reflect.deleteProperty(holder(name), name),
+    has: (target, name) => own(name) !== undefined || Reflect.has(target, name),
+    ownKeys: (target) => [...new Set([...Reflect.ownKeys(target), ...Object.keys(runScope()?.env ?? {})])],
+    getOwnPropertyDescriptor: (target, name) => {
+      const value = own(name);
+      return value === undefined ? Reflect.getOwnPropertyDescriptor(target, name) : { value, writable: true, enumerable: true, configurable: true };
+    },
+  });
+  process.env = envOfRun;
+  undo.push(() => { if (process.env === envOfRun) process.env = env; });
+
+  const exit = process.exit;
+  const exitRun = (code?: number | string | null): never => {
+    const scope = runScope();
+    if (!scope) return Reflect.apply(exit, process, [code]) as never;
+    scope.exit(Number(code ?? process.exitCode ?? 0));
+    throw new RunExit("The run called process.exit().");
+  };
+  process.exit = exitRun as typeof process.exit;
+  undo.push(() => { if (process.exit === exitRun) process.exit = exit; });
+
+  const uncaught = (cause: unknown): void => {
+    const scope = runScope();
+    if (scope) {
+      if (!(cause instanceof RunExit)) scope.crash(cause);
+      return;
+    }
+    // Not a run's: it does what it would have done without this.
+    if (process.listenerCount("uncaughtException") > 0) {
+      process.emit("uncaughtException", cause as Error, "uncaughtException");
+      return;
+    }
+    process.setUncaughtExceptionCaptureCallback(null);
+    setImmediate(() => { throw cause; });
+  };
+  if (!process.hasUncaughtExceptionCaptureCallback()) {
+    process.setUncaughtExceptionCaptureCallback(uncaught);
+    undo.push(() => process.setUncaughtExceptionCaptureCallback(null));
+  }
+  return () => { for (const step of undo) step(); };
+}

@@ -1,148 +1,73 @@
 /** A separate process owns Station's daemon, queue, schedules and child runners. */
-import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createStation, MemoryKeyStorage, MemoryLogStorage, type StationInstance } from "station-daemon/server";
-import { resolveConfig } from "station-daemon";
-import { StationClient, StationApiError } from "station-client";
-import { MemoryAdapter, configure, notifyLocalEnqueue, type AnySignal, type SignalSubscriber } from "station-signal";
-import { ScheduleMemoryAdapter } from "station-schedules";
-import { MemoryEnvStorage } from "station-env";
+import type { Run } from "station-signal";
 import type { FoundryApplication } from "./application.js";
-import type { FoundryStationResources } from "./station.js";
-import { FOUNDRY_APPLICATION_ENV, internalAgentName } from "./definition.js";
-import { executionEvents, type DaemonRequest, type DaemonResponse } from "./execution-protocol.js";
+import { FOUNDRY_APPLICATION_ENV } from "./definition.js";
+import { ExecutionCore } from "./execution-core.js";
+import type { DaemonRequest, DaemonResponse, ExecutionEvent } from "./execution-protocol.js";
+import { requestOnly } from "./live-queue.js";
 
-let station: StationInstance | undefined;
-let client: StationClient | undefined;
-const queue = new MemoryAdapter();
-// Far enough out that Station never finds a parked run due on its own.
-const PARKED_UNTIL = new Date("9999-12-31T00:00:00.000Z");
-// Foundry's controller owns schedules (durably, through its data adapter);
-// Station's own scheduler stays empty.
-const schedules = new ScheduleMemoryAdapter();
-const definitions = new Map<string, AnySignal>();
-let stopping: Promise<void> | undefined;
-let resources: FoundryStationResources | undefined;
+let core: Promise<ExecutionCore> | undefined;
+
 /** `then` runs once the message is written, so closing the channel after it can't drop it (#208). */
 function send(message: DaemonResponse, then?: () => void) {
   if (!process.connected || !process.send) { then?.(); return; }
   process.send(message, undefined, {}, () => then?.());
 }
+
+/** Runs as the events of their output name them. Station has one object for a run for as long as its process lives. */
+const speaking = new WeakMap<Run, Run>();
+
+/**
+ * An event as the runtime gets it. All of it is copied on its way there, and a
+ * run says something for each piece of a reply that streams. So who the run is
+ * for goes with it, and what the run was given doesn't. Only the end of a run
+ * comes with its whole request.
+ */
+function forRuntime(event: ExecutionEvent, value: unknown): unknown {
+  const run = (value as { run?: Run }).run;
+  if (!run) return value;
+  if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") {
+    return { ...(value as object), run: { ...run, input: requestOnly(run.input) } };
+  }
+  let speaker = speaking.get(run);
+  if (!speaker) {
+    speaker = { ...run, input: requestOnly(run.input, ({ message: _message, payload: _payload, context: _context, ...request }) => request) };
+    speaking.set(run, speaker);
+  }
+  return { ...(value as object), run: { ...speaker, status: run.status } };
+}
+
 async function stop() {
-  return stopping ??= (async () => { if (station) await station.stop();
-    else await Promise.allSettled([resources?.browser?.close(), resources?.sandbox?.close()]); })();
+  await (await core?.catch(() => undefined))?.stop();
 }
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("No daemon port available.");
-  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return address.port;
-}
-process.on("message", (message: DaemonRequest) => {
+
+process.on("message", ({ id, command }: DaemonRequest) => {
   void (async () => {
-    const command = message.command;
     let value: unknown;
-    switch (command.method) {
-      case "init": {
-        if (station) throw new Error("Execution daemon is already initialized.");
-        const options = command.options;
-        const signals = join(options.directory, "signals");
-        await mkdir(signals, { recursive: true, mode: 0o700 });
-        await writeFile(join(signals, "package.json"), '{"type":"module"}', { mode: 0o600 });
-        for (const [index, agent] of options.agents.entries()) {
-          const entry = join(signals, `${index}.js`);
-          await writeFile(entry,
-            `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(options.loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent.route)}, ${JSON.stringify(agent.filePath)}${agent.agentsDir ? `, ${JSON.stringify(agent.agentsDir)}` : ""});\n`, { mode: 0o600 });
-          const signal = (await import(pathToFileURL(entry).href)).default as AnySignal;
-          definitions.set(signal.name, signal);
-        }
-        const subscribers = Object.fromEntries(executionEvents.map(event => [event, (value: unknown) => send({ event, value })])) as SignalSubscriber;
-        const applicationFile = process.env[FOUNDRY_APPLICATION_ENV];
+    if (command.method === "init") {
+      if (core) throw new Error("Execution daemon is already initialized.");
+      const applicationFile = process.env[FOUNDRY_APPLICATION_ENV];
+      const starting = core = (async () => {
         const application = applicationFile ? (await import(pathToFileURL(applicationFile).href)).default as FoundryApplication : undefined;
-        const daemon = application?.daemon;
-        if (daemon && daemon.kind !== "station") throw new Error("Unsupported daemon adapter.");
-        const settings = daemon?.options;
-        resources = await settings?.resources?.();
-        const port = settings?.port ?? await freePort();
-        station = await createStation(resolveConfig({
-          host: "127.0.0.1", port, stationDir: join(options.directory, "station"),
-          signalsDir: signals, adapter: queue, scheduleAdapter: schedules,
-          ...(settings ? { network: { stationId: settings.stationId, name: settings.name ?? settings.stationId } } : {}),
-          ...(resources ? { execution: { ...resources, token: randomBytes(32).toString("hex") } } : {}),
-          envStorage: new MemoryEnvStorage(), logStorage: new MemoryLogStorage(),
-          auth: { username: "foundry", password: randomBytes(32).toString("hex"), keyStorage: new MemoryKeyStorage() },
-          subscribers: { signal: [subscribers] }, runner: options.runner,
-        }), options.rootDir);
-        const key = await station.keyStore!.create("foundry-execution", ["trigger", "read", "cancel"]);
-        client = new StationClient({ url: `http://127.0.0.1:${port}`, token: key.key });
-        await station.start();
-        await client.connect();
-        for (const agent of options.agents) {
-          const name = internalAgentName(agent.route);
-          await client.request("GET", `/signals/${encodeURIComponent(name)}`);
-        }
-        if (settings?.onReady) {
-          // Station 3 requires operator/admin scope for its local resource gateway.
-          // Expose this only to the trusted application callback, never model context.
-          const resourceKey = await station.keyStore!.create("foundry-resources", ["admin"]);
-          await settings.onReady({ url: `http://127.0.0.1:${port}`, stationId: settings.stationId, token: resourceKey.key });
-        }
-        configure({ adapter: queue });
-        value = { pid: process.pid };
-        break;
-      }
-      case "trigger": {
-        const definition = definitions.get(command.name);
-        if (!definition) throw new Error("Unknown agent definition.");
-        if (command.parked) {
-          // A parked run waits for its conversation: it exists (so callers can
-          // wait on it) but is not due until "release" makes it due.
-          const input = definition.inputSchema.parse(command.input);
-          const id = queue.generateId();
-          await queue.addRun({
-            id, signalName: definition.name, kind: "trigger", input: JSON.stringify(input),
-            status: "pending", attempts: 0, maxAttempts: definition.maxAttempts,
-            timeout: definition.timeout, createdAt: new Date(), nextRunAt: PARKED_UNTIL,
-          });
-          value = id;
-          break;
-        }
-        // Native enqueue preserves schema validation, local wakeups and large
-        // multimodal envelopes without the public HTTP API's 5 MiB body cap.
-        value = await definition.trigger(command.input);
-        break;
-      }
-      case "release": {
-        const run = await queue.getRun(command.id);
-        if (!run || run.status !== "pending") { value = false; break; }
-        const definition = definitions.get(run.signalName);
-        if (!definition) throw new Error("Unknown agent definition.");
-        await queue.updateRun(command.id, {
-          input: JSON.stringify(definition.inputSchema.parse(command.input)),
-          nextRunAt: undefined,
+        return ExecutionCore.start({
+          init: command.options, station: true, daemon: application?.daemon,
+          emit: (event, detail) => send({ event, value: forRuntime(event, detail) }),
         });
-        notifyLocalEnqueue();
-        value = true;
-        break;
-      }
-      case "get": value = await queue.getRun(command.id); break;
-      case "list": value = await queue.listAllRuns({ signalName: command.signalName }); break;
-      case "cancel":
-        try { await client!.request("POST", `/runs/${encodeURIComponent(command.id)}/cancel`, {}); value = true; }
-        catch (error) { if (error instanceof StationApiError && ["cannot_cancel", "not_found"].includes(error.code)) value = false; else throw error; }
-        break;
-      case "ping": value = Boolean(client && (await client.health()).ok); break;
-      case "stop": await stop(); value = null; break;
+      })();
+      await starting;
+      value = { pid: process.pid };
+    } else if (command.method === "stop") {
+      await stop();
+      value = null;
+    } else {
+      if (!core) throw new Error("Execution daemon is not initialized.");
+      value = await (await core).handle(command);
     }
-    send({ id: message.id, value }, command.method === "stop" ? () => { if (process.connected) process.disconnect?.(); } : undefined);
+    send({ id, value }, command.method === "stop" ? () => { if (process.connected) process.disconnect?.(); } : undefined);
   })().catch(() => {
     // Do not serialize arbitrary SDK/config errors (they may include credentials).
-    send({ id: message.id, error: `Execution daemon ${message.command.method} failed. Inspect daemon health before repeating mutations.` });
+    send({ id, error: `Execution daemon ${command.method} failed. Inspect daemon health before repeating mutations.` });
   });
 });
 process.once("disconnect", () => { void stop().finally(() => process.exit(0)); });
