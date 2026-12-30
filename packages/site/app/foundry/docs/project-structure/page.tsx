@@ -309,7 +309,10 @@ export default defineApplication({
           <tr><td><code>server.host</code></td><td><code>&quot;127.0.0.1&quot;</code></td><td>Non-loopback requires <code>requestAuthorization</code></td></tr>
           <tr><td><code>server.port</code></td><td><code>4141</code></td><td>HTTP API, inspector and WebChat</td></tr>
           <tr><td><code>server.messageBodyBytes</code></td><td>1 MB (1048576)</td><td>JSON limit for message-bearing endpoints; integer from 1048576 to 134217728</td></tr>
-          <tr><td><code>execution.maxConcurrent</code></td><td><code>5</code></td><td>Runs executing at once</td></tr>
+          <tr><td><code>execution.mode</code></td><td><code>&quot;process-per-run&quot;</code></td><td>Or <code>&quot;single-process&quot;</code>: see <Link href="/foundry/docs/deploy#one-process">Everything in one process</Link></td></tr>
+          <tr><td><code>execution.threads</code></td><td>cores − 1</td><td>In one process: the most threads runs share</td></tr>
+          <tr><td><code>execution.ownProcess</code></td><td><code>[]</code></td><td>In one process: agents whose runs still get a process each</td></tr>
+          <tr><td><code>execution.maxConcurrent</code></td><td><code>5</code> (<code>100</code> in one process)</td><td>Runs executing at once</td></tr>
           <tr><td><code>execution.maxAttempts</code></td><td><code>1</code></td><td>Attempts per run</td></tr>
           <tr><td><code>execution.retryBackoffMs</code></td><td><code>1000</code></td><td>Delay between attempts</td></tr>
           <tr><td><code>execution.pollIntervalMs</code></td><td><code>100</code></td><td>Execution polling interval</td></tr>

@@ -18,11 +18,12 @@ Docs: https://glove.dterminal.net/foundry/docs · Tutorial: https://glove.dtermi
 | **Definition** | code: `agents/<route>/agent.ts` | What an agent of this kind *can* assemble: model, prompt, tools, catalogue, memory, schedules. The file path is the id. |
 | **Instance** | data: `FoundryDataAdapter` | One persisted agent: `{ id, definitionId, workspaceId, name?, description?, context, installations, playbooks }`. Created by your app, the API, a seed, or a subscription when an event arrives. |
 | **Conversation** | data | A durable thread owned by one instance. An instance can own many. One run at a time: later runs wait their turn, and inbound events or delegation updates join the running turn. |
-| **Run** | a fresh child process | One message processed by a Glove assembled **from scratch** out of the definition, the instance and the message. Instance edits apply on the next message without a deploy. |
+| **Run** | a fresh child process (or, with `execution.mode: "single-process"`, a shared thread) | One message processed by a Glove assembled **from scratch** out of the definition, the instance and the message. Instance edits apply on the next message without a deploy. |
 
 Consequences you must design for:
 
 - **Anything held only in memory dies with the run.** `new MemoryStore(...)` as a `store`, in-memory memory adapters, module-level variables and `MemoryFoundryDataAdapter` writes made by tools do not survive to the next message. Persist the four boundaries below.
+- **Where runs execute is a setting, not a design.** By default each run gets a new process. `execution: { mode: "single-process" }` in `foundry.config.ts` runs everything in one process on a few shared threads: runs start in milliseconds and hundreds fit in the memory of a few. Choose it for many runs that mostly wait. There, code that computes for long without awaiting holds up its neighbours (name such agents in `execution.ownProcess`), and module variables outlive the run, so write definitions that keep no state in modules and they work in both. Details: `packages/glove-foundry/docs/execution.md`.
 - **Code identity comes from filenames; runtime identity is data.** Never add an `id` to a file-routed definition and never repeat string ids for code relationships; pass imported values (`install(helpdesk)`). String ids belong to instances, conversations, runs, accounts, routes, bindings and HTTP/database boundaries.
 - **Composition makes things available; installation mounts them.** `composeAgent(...)` lists shared tools, apps and MCP servers an instance *may* install. Tools every instance needs go in `defineAgent`'s `tools`.
 

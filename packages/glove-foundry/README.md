@@ -659,10 +659,24 @@ The `/v1/chat/completions` endpoint accepts an agent instance id as `model`, sup
 
 See [Building with Foundry](./docs/building-with-foundry.md), [Architecture](./docs/architecture.md), the compact [`examples/foundry-agent`](../../examples/foundry-agent), and the [Braind Storm workforce](../../examples/foundry-braind-storm).
 
+## Where runs execute
+
+Each run gets a process of its own, started by a separate managed Station 3 daemon.
+When runs mostly wait for models and tools, or there are many of them, they can share
+Foundry's own process and use several cores through a few threads:
+
+```ts
+// foundry.config.ts
+export default defineConfig({ execution: { mode: "single-process" } });
+```
+
+Runs then start in milliseconds, and hundreds fit where a handful did. An agent named in
+`execution.ownProcess` still gets a process for each run. See
+[what stays the same and what to know first](docs/execution.md#everything-in-one-process).
+
 ## Browser, sandbox and daemon execution
 
-Foundry runs agent jobs in a separate managed Station 3 daemon. Applications can
-opt into `glove-execution` and call `mountBrowser` / `mountSandbox` in `configure`,
+Applications can opt into `glove-execution` and call `mountBrowser` / `mountSandbox` in `configure`,
 using the same mount approach as other capabilities. Browser workflows run as
 scripts through `execute_browser`, with native screenshot observations. See the
 [execution guide](docs/execution.md) for setup, ownership and lifecycle limits.

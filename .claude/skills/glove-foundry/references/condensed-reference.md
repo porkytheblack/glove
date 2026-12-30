@@ -90,7 +90,10 @@ foundry.config.ts                    defineConfig (from glove-foundry/config) �
 - Run: one message processed by a freshly assembled agent. Every run reloads the
   instance + conversation and resolves every definition field again, so instance
   edits apply on the next message without a deploy.
-- Every run executes in a fresh child process of the managed execution daemon.
+- Every run executes in a fresh child process of the managed execution daemon,
+  or on a shared thread of Foundry's own process with
+  execution.mode: "single-process" (section 17). Write for the first: don't
+  count on module-level variables, and don't let them leak between runs either.
   Anything held only in memory — new MemoryStore(...), in-memory memory adapters,
   MemoryFoundryDataAdapter writes made by agent tools, module-level variables —
   does not survive to the next message. Durable state must live outside the process.
@@ -598,9 +601,16 @@ defineApplication({ name, data, conversationStore, accounts, routes, bindings,
 requestAuthorization, provisioner, approvals, mesh, owner, sender, shownAs,
 terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
-execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
+execution: { mode, threads, ownProcess, pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
-rejected. Environment files: .env is loaded before .env.local and an already-set
+rejected. execution.mode is "process-per-run" (default: a process for each run,
+maxConcurrent 5) or "single-process" (runs share up to `threads` threads of
+Foundry's process, default cores - 1, maxConcurrent 100; threads: 0 = Foundry's
+own thread; ownProcess: ["route"] = agents that still get a process per run).
+In one process an uncaught error or process.exit() still ends only its run, but
+long computing without await holds up runs on the same thread, module state
+stays between runs, and process.chdir()/signal handlers don't work in a run.
+Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
 host unless requestAuthorization ({ identifier, challenge, authorize(request) =>
