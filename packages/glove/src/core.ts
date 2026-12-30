@@ -3161,6 +3161,11 @@ export class Agent {
     return result;
   }
 
+  /** Hold a deferred call that has passed its checks until the running turn ends. */
+  queueDeferredCall(call: ToolCall): void {
+    this.deferredCalls.push(call);
+  }
+
   private async runDeferredCalls(handOver?: HandOverFunction, signal?: AbortSignal): Promise<void> {
     if (!this.deferredCalls.length) return;
     if (this.framework?.beforeDeferredCalls) {

@@ -57,6 +57,7 @@ jobs:
           --filter "glove-env-secret..."
           --filter "glove-env-motion..."
           --filter "glove-image..."
+          --filter "glove-claude-agent..."
           --filter "glove-classifier^..."
           --filter "glove-analyst-desk..."
           build
@@ -131,6 +132,7 @@ jobs:
           --filter glove-env-secret
           --filter glove-env-motion
           --filter glove-image
+          --filter glove-claude-agent
           --filter glove-classifier
           --filter glove-execution
           --filter glove-analyst-desk
@@ -185,6 +187,7 @@ jobs:
           --filter glove-env-secret
           --filter glove-env-motion
           --filter glove-image
+          --filter glove-claude-agent
           --filter glove-classifier
           --filter glove-execution
           test

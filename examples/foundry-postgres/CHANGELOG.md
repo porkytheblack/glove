@@ -1,5 +1,13 @@
 # glove-foundry-postgres-example
 
+## 0.0.8
+
+### Patch Changes
+
+- Updated dependencies [[`c3bc244`](https://github.com/porkytheblack/glove/commit/c3bc2441d9a19327193577585470969640518290)]:
+  - glove-core@4.14.0
+  - glove-foundry@0.17.1
+
 ## 0.0.7
 
 ### Patch Changes

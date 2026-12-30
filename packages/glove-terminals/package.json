@@ -1,6 +1,6 @@
 {
   "name": "glove-terminals",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Interactive screens an agent describes as plain data: read from YAML, JSON, TOML or XML, streamed inside a reply or opened with a tool, reachable by a link, and answered once.",
   "type": "module",
   "license": "MIT",
