@@ -89,11 +89,12 @@ export default function FoundryFaqPage() {
 
       <h3 id="forgets-history">My agent forgets earlier messages, and WebChat shows no history</h3>
       <p>
-        Every run executes in its own worker process. A <code>store</code> that returns{" "}
-        <code>new MemoryStore(...)</code> — what the starters do — is empty at the start of each
+        Every run creates its store again, by default in a process of its own. A{" "}
+        <code>store</code> that returns <code>new MemoryStore(...)</code> is empty at the start of each
         run, so each turn sees only the current message and the transcript endpoint returns
         nothing (with <code>persisted: true</code>). Caching stores in a module-level{" "}
-        <code>Map</code> does not help either. Return a store backed by something outside the
+        <code>Map</code> does not help either: the next run may be in another process or on another
+        thread. Return a store backed by something outside the
         process: the small <code>FileStore</code> from the{" "}
         <Link href="/foundry/docs/tutorial#step-2-agent">tutorial</Link> for one host, or a
         database-backed <code>StoreAdapter</code>. A definition’s <code>store</code> takes

@@ -76,7 +76,7 @@ export default function DurabilityPage() {
           <tr><td>Agent files (VFS)</td><td>Environment persistence</td><td>The last saved snapshot; work since then is lost.</td><td>Owner scope</td></tr>
           <tr><td>Runs: those that wait, and how each ended</td><td>The application&apos;s <Link href="/foundry/docs/persistence#run-queue"><code>runQueue</code></Link>; memory by default</td><td>In memory, lost: work that a journal holds is delivered again, and a direct API request must be sent again by its caller. In a queue that lasts, waiting runs go on, in order.</td><td>Run id, in a queue that lasts</td></tr>
           <tr><td>Work an agent starts now with <code>glove_foundry_spawn</code> or <code>glove_foundry_background</code></td><td>The run queue alone</td><td>As any other run: waiting work goes on when the queue lasts, and is lost with a queue in memory. For work that must survive either way, use a schedule, a sleep or a delegated task.</td><td>Run id, in a queue that lasts</td></tr>
-          <tr><td>A turn in progress</td><td>The run&apos;s own process</td><td>Lost. Its run has failed, or is tried again when <code>execution.maxAttempts</code> allows it; work that a journal holds is delivered again.</td><td>None</td></tr>
+          <tr><td>A turn in progress</td><td>The memory of the run&apos;s process, or of the thread it is on in <Link href="/foundry/docs/deploy#one-process">single-process mode</Link></td><td>Lost. Its run has failed, or is tried again when <code>execution.maxAttempts</code> allows it; work that a journal holds is delivered again.</td><td>None</td></tr>
           <tr><td>Event history (<code>/api/events</code>)</td><td>Memory (or your observability adapter)</td><td>Lost by default.</td><td>None</td></tr>
         </tbody>
       </table>
@@ -301,8 +301,8 @@ return 1`} />
       <h2 id="processes">Processes and connections</h2>
       <ul>
         <li>
-          Every run executes in its own process, which loads <code>foundry.application.ts</code> and
-          the agent module again. Build the database client there, from configuration (an
+          By default every run executes in its own process, which loads{" "}
+          <code>foundry.application.ts</code> and the agent module again. Build the database client there, from configuration (an
           environment variable). Never pass a live connection or pool from the controller: each
           process opens its own.
         </li>
@@ -310,6 +310,13 @@ return 1`} />
           Size the database for it: the controller plus up to <code>execution.maxConcurrent</code>{" "}
           run processes, each with its own pool. Keep per-process pools small, and let idle
           connections close (<code>pg</code>&apos;s <code>allowExitOnIdle</code>) so a finished run&apos;s process can exit.
+        </li>
+        <li>
+          In <Link href="/foundry/docs/deploy#one-process">single-process mode</Link>{" "}
+          there are fewer pools: the controller&apos;s, and one for each thread that runs share.
+          Many runs use the same one, so give it more connections. With <code>threads: 0</code>{" "}
+          the runs use the controller&apos;s pool. An agent in <code>ownProcess</code> still opens
+          one for each run.
         </li>
         <li>
           Run one Foundry controller per data store. Two controllers on one store would each re-arm

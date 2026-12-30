@@ -402,7 +402,7 @@ export default defineConfig({
       <h2 id="scaling">Scaling by operational role</h2>
       <ul>
         <li>
-          <strong>Scale the runtime up, not out.</strong> Every executing turn is a Node process;
+          <strong>Scale the runtime up, not out.</strong> By default every executing turn is a Node process;
           size the machine and <code>execution.maxConcurrent</code> together. In{" "}
           <a href="#one-process">one process</a> the same machine carries many more.
         </li>
@@ -464,8 +464,8 @@ docker run --init -p 4141:4141 \\
           memory does not support network filesystems.
         </li>
         <li>
-          <code>--init</code> forwards signals and reaps child processes; Foundry starts a daemon
-          and one process per run. Leave <code>/tmp</code> writable for the per-runtime approval
+          <code>--init</code> forwards signals and reaps child processes; by default Foundry
+          starts a daemon and one process per run. Leave <code>/tmp</code> writable for the per-runtime approval
           files.
         </li>
         <li>Exclude <code>node_modules</code>, <code>.data</code> and <code>.env*</code> in <code>.dockerignore</code>; pass secrets as environment variables.</li>

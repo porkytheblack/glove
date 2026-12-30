@@ -169,9 +169,11 @@ export default defineAgent({
         <li><code>input</code> and <code>output</code> keys are rejected: requests and results use Foundry&apos;s fixed contracts. Use <code>request.payload</code> or <code>defineCall</code> for typed data.</li>
       </ul>
       <div className="docs-note"><span className="docs-note-icon">!</span><p>
-        Each run executes in its own agent job subprocess. A <code>MemoryStore</code>,
-        an in-memory memory adapter or a module-level variable therefore does not carry
-        over to the next run. Return a durable <code>StoreAdapter</code> from{" "}
+        By default each run executes in its own agent job subprocess. A{" "}
+        <code>MemoryStore</code>, an in-memory memory adapter or a module-level variable
+        therefore does not carry over to the next run. In{" "}
+        <Link href="/foundry/docs/deploy#one-process">single-process mode</Link>{" "}
+        a module-level variable can, on the same thread; don&apos;t count on it. Return a durable <code>StoreAdapter</code> from{" "}
         <code>store</code> when history must survive between turns; see{" "}
         <Link href="/foundry/docs/persistence">Persistence</Link>.
       </p></div>

@@ -53,7 +53,7 @@ export default defineAgent({
   systemPrompt: (_agent, ctx) =>
     \`You help the \${String(ctx.agentInstance.context.team)} team ship releases. Use tools for facts.\`,
 
-  // One durable store per conversation (step 4): each run is a fresh process.
+  // One durable store per conversation (step 4): every run opens it again.
   store: ({ conversationId }) => FileStore.open(conversationId),
 
   // Always-on tools. On the server, tag_release drops its pushAndWait confirm and
@@ -97,8 +97,8 @@ const done = await run.wait({ timeoutMs: 120_000 });`}
         An instance is data: its id, its context, the capabilities installed on it,
         its playbooks. Each has any number of conversations. Every run reloads the
         instance and assembles a fresh harness from the definition, the instance and
-        the message, in its own process. That is also why the store in step 4 had to
-        be durable: a <code>MemoryStore</code> would start every message empty.
+        the message, by default in its own process. That is also why the store in
+        step 4 had to be durable: a <code>MemoryStore</code> would start every message empty.
       </p>
 
       <h2 id="time">Time: schedules, sleep, spawn</h2>

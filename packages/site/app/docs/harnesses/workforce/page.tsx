@@ -179,7 +179,8 @@ export default defineAgent({
       <div className="docs-note">
         <span className="docs-note-icon">◆</span>
         <p>
-          Each Foundry run is its own process, so an in-memory mesh cannot connect two runs.
+          By default each Foundry run is its own process, so an in-memory mesh cannot connect two
+          runs. Runs that share one process may still be on different threads.
           When peers must talk while both are running, give the <code>mesh</code> field a
           transport-backed adapter, or build the whole team inside one run as{" "}
           <a href="https://github.com/porkytheblack/glove/tree/main/examples/foundry-braind-storm">

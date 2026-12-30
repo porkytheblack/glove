@@ -84,8 +84,9 @@ If installation fails, your generated project remains available with retry steps
 
 ### Before deploying
 
-Every run executes in its own process, so nothing the next message needs can live
-only in memory. Persist **four separate things**: Foundry runtime data
+By default every run executes in its own process, and in
+[single-process mode](#where-runs-execute) the next run may be on another thread. So
+nothing the next message needs can live only in memory. Persist **four separate things**: Foundry runtime data
 (instances, conversations, activations, workspace), Glove conversation
 transcripts, structured memory, and working-environment files. Persisting one does
 not persist the others. The starters keep all of them on disk under `.data/` with

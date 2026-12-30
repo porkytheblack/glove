@@ -780,8 +780,8 @@ email: confirmation — Confirm the unverified evidence before completion.; valu
           produce it in an executor and say so in the field&apos;s <code>ask</code>.
         </li>
         <li>
-          <strong>In-memory state disappears in Foundry.</strong> Each run executes
-          in its own job process, so a <code>MemoryStore</code> transcript and
+          <strong>In-memory state disappears in Foundry.</strong> By default each run
+          executes in its own job process, so a <code>MemoryStore</code> transcript and
           in-memory goal, form and fact adapters start empty every run. See{" "}
           <Link href="/foundry/docs/persistence">Persistence</Link>.
         </li>

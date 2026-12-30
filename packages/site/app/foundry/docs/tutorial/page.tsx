@@ -68,8 +68,8 @@ pnpm dev`} />
           and schedule each time.
         </li>
         <li>
-          Every run executes in its own worker process. A <code>store</code> that returned{" "}
-          <code>new MemoryStore(...)</code> would start each turn with an empty history, and the
+          Every run creates its store again, by default in a process of its own. A{" "}
+          <code>store</code> that returned <code>new MemoryStore(...)</code> would start each turn with an empty history, and the
           WebChat would have nothing to show.
         </li>
       </ul>
@@ -97,7 +97,7 @@ import { MemoryStore, type Message } from "glove-core";
 
 /**
  * A MemoryStore that saves the transcript to a JSON file after every append.
- * Each Foundry run executes in its own process, so a plain MemoryStore starts
+ * Every Foundry run creates its store again, so a plain MemoryStore starts
  * empty on every message; this one reloads the conversation first.
  * The starter's version also saves turn and token counters, tasks and inbox items.
  */
