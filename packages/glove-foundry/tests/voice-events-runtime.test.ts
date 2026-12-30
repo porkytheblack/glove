@@ -338,8 +338,9 @@ test("onEvent: only ack() consumes, in a mixed batch and from a handler call sti
   await withHarness(async (harness) => {
     const controller = await harness.boot();
     await controller.call({ method: "setup", ...HANDLER });
-    await controller.call(handlerEvent("e1", "ack one"));
-    await controller.call(handlerEvent("e2", "keep two"));
+    // Only the last one starts a run. If each did, a slow machine would split the batch in two.
+    await controller.call(handlerEvent("e1", "ack one", { whenIdle: "defer", deferTimeoutMs: 60_000 }));
+    await controller.call(handlerEvent("e2", "keep two", { whenIdle: "defer", deferTimeoutMs: 60_000 }));
     await controller.call(handlerEvent("e3", "slow-ack three"));
     await eventually(async () => (await harness.log()).filter((entry) => entry.type === "handled").length === 3, "three handled events");
     const status = async (id: string) => (await harness.event(id, HANDLER.conversationId, HANDLER.agentId))?.status;
