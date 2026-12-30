@@ -661,7 +661,7 @@ the CLI uses the in-memory adapter.
    FileFoundryDataAdapter({ file, agents?, conversations?, subscriptions? }) for
    development and one small host — one JSON file, advisory lock + atomic rename.
 2. Conversation transcripts: the agent store / application conversationStore.
-   A plain MemoryStore starts empty on every run (each run is a new process), and
+   A plain MemoryStore starts empty on every run (each run creates it again), and
    GET /api/conversations/:id/messages then reports persisted: true with no
    messages — persisted only means a store factory exists. Minimal durable store
    for one host:

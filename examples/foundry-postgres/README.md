@@ -43,6 +43,6 @@ What they check:
 1. **Copy the files.** Take `src/` and `lib/db.ts`, and adjust the table names if you like.
 2. **Create the tables at deploy time,** not in `foundry.application.ts`: run `migrate(pool)` from `src/postgres-data.ts`, or apply `src/schema.sql` with your migration tool.
 3. **Give every Foundry process its own pool.** Set `DATABASE_URL` for the controller and for run processes; they inherit its environment. Each process builds its own pool from it.
-4. **Size the database for those pools.** Allow `(1 + execution.maxConcurrent) × DATABASE_POOL_MAX` connections, plus anything else that connects.
+4. **Size the database for those pools.** Allow `(1 + execution.maxConcurrent) × DATABASE_POOL_MAX` connections, plus anything else that connects. With `execution.mode: "single-process"` runs share a pool per thread, so it is `(1 + execution.threads) × DATABASE_POOL_MAX`; raise `DATABASE_POOL_MAX`, because many runs share each pool. With `threads: 0` there is one pool.
 
 Records are stored whole in `json` columns, exactly as Foundry wrote them, with the queried fields projected into columns beside them. Use `json` rather than `jsonb` for the document column: `jsonb` reorders keys. Foundry compares documents by value, but your own code shouldn't have to care.

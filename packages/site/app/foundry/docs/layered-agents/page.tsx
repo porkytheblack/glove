@@ -242,7 +242,7 @@ If you already know the answer, reply with glove_foundry_reply. Otherwise ask th
       <table>
         <thead><tr><th>You want…</th><th>Use</th><th>Why</th></tr></thead>
         <tbody>
-          <tr><td>A fast agent that hands off slow work and hears back</td><td><code>delegates</code></td><td>Separate process, instance and conversation per task. Results and questions come back.</td></tr>
+          <tr><td>A fast agent that hands off slow work and hears back</td><td><code>delegates</code></td><td>A run, instance and conversation of its own per task. Results and questions come back.</td></tr>
           <tr><td>A bounded sub-task answered inside this turn</td><td><Link href="/foundry/docs/multi-agent#subagents"><code>defineSubagent</code></Link></td><td>Runs inside the parent&apos;s tool call; the parent waits for it.</td></tr>
           <tr><td>Start separate work and never hear back</td><td><Link href="/foundry/docs/multi-agent#spawn"><code>glove_foundry_spawn</code></Link></td><td>Fire and forget, with a run id in the trace.</td></tr>
           <tr><td>Workers it owns that keep their memory and files across tasks</td><td><Link href="/foundry/docs/durable-subagents"><code>durableSubagents</code></Link></td><td>One persisted worker per instance and slot, created on first use. The same delegate tools reach it.</td></tr>

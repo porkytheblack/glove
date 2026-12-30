@@ -8,7 +8,7 @@
 
 Foundry separates immutable code definitions from mutable runtime data.
 
-- `agents/<route>/agent.ts` defines reusable behavior and lazy assembly. It is not a running agent and never declares request input or result output.
+- `agents/<route>/agent.ts`, or a `factory.yaml` with the same fields, defines reusable behavior and lazy assembly. It is not a running agent and never declares request input or result output.
 - Agent instances are persisted data with their own ids, workspace, name, description, context, installations, and playbooks. They can be provisioned, updated, removed, and reconstructed without changing the definition.
 - Conversations are first-class instance-owned records. One instance may own many conversations.
 - Applications, transmissions, predicates, actions, shared tools, MCP definitions, memory profiles, layers, subscribers, and schedules are composable code values colocated with the owning agent.
@@ -72,6 +72,21 @@ Use `composeAgent(...)` to assemble the agent-local catalogue. Composition makes
 
 Prefer the definition helper that owns the contract (`defineAgent`, `defineApp`, `defineTransmission`, `defineSharedTool`, `defineMcp`, `defineMemory`, `defineLayer`, `defineSchedule`, and related helpers). Let the definition's Zod or Effect schema carry config types through installation and runtime decoding. Do not add parallel handwritten config types or cast away inference.
 
+## Agents in YAML: factories
+
+`agents/<folder>/factory.yaml` is `defineAgent` written in YAML, for one agent or several. Take it when a person wants to read and change their agents as configuration, or when several agents belong together. Take `agent.ts` when most of an agent is logic. Both can be in one folder.
+
+Write one in this order:
+
+1. **The parts in code first.** Tools, apps, transmissions, memory profiles and subscribers are the same convention files as for `agent.ts`, beside the factory. A factory names them by file name (`tools: [find-ticket]` is `tools/find-ticket.tool.ts`). It never describes how an app works, what it receives or how it signs in.
+2. **The agents.** `agents: { desk: { description, model, systemPrompt, tools } }` gives the route `support/desk`. An agent with the folder's name gets the folder's route. What all of them share goes in `defaults`, and names for models in `models`.
+3. **What differs per agent instance** is a place in a text, `{{context.company}}`, with `{{context.tone ?? friendly}}` where it may be missing. Without a fallback, a missing one fails the run. Never write a customer's name or key into the file.
+4. **What needs a function** comes from code: `{ from: ./hours.ts, export: turns }`. Don't look for conditions or loops in the YAML, there are none.
+5. **Stages** when an agent has to get to know somebody before its everyday work: the first stage has `goals` and `until`, the last one is `{}`. A stage adds its tools, schedules and playbooks to the agent's, and replaces its model, `maxTurns`, goals and `builtins`.
+6. **Run `npx glove-foundry check`** after every change. It lists all mistakes with their lines and ends with exit code 1, so it fits in CI.
+
+Every field, with what it becomes: https://glove.dterminal.net/foundry/docs/factories/spec. A project from an empty folder: https://glove.dterminal.net/foundry/docs/factories/tutorial.
+
 ## Resolve behavior lazily
 
 Agent assembly is contextual. Use a direct value for fixed behavior and a resolver when the result can depend on the instance, conversation, workspace, installation state, current Glove message, prior messages, or request.
@@ -110,7 +125,7 @@ For an agent that does errands on the web (a personal agent like Muse), mount a 
 
 - A Kuiper session belongs to the project, not the process. Keep the person's session and profile IDs on the instance's context and grant them to the next run with `sessionIds`. Never let the model choose an ID: sessions are project-wide.
 - `session` is host configuration: `{ profileId, persistProfile: true }` keeps the person's logins, and `inactivityTimeout` with `kuiper: { onInactive: "hibernate", record: true }` makes an idle browser hibernate and records it. Use `cleanup: "keep"` for a browser that waits on the person between runs.
-- `guard` sees every request the browser makes while the run is connected, before it leaves. Put a guard there whose inputs are the request, the person's own words for the run and their allowed sites, never the agent's conversation or the pages it read, so a page cannot talk it round. Decide page loads and anything that writes; give a page's own files quick checks only. A small model can decide through `glove-classifier`'s `llmClassifier` with one `choice` question.
+- `guard` sees every HTTP request the browser makes while the run is connected (redirects, popups and workers included) and its pages' WebSockets, before they leave. It can't see a worker's WebSocket, speculative prefetches, WebRTC or WebTransport, so limit the browser's network too when a host must stay out of reach. A browser it can't be put in place for fails with `unguarded`. Put a guard there whose inputs are the request, the person's own words for the run and their allowed sites, never the agent's conversation or the pages it read, so a page cannot talk it round. Decide page loads and anything that writes; give a page's own files quick checks only. A small model can decide through `glove-classifier`'s `llmClassifier` with one `choice` question.
 - A blocked load fails with `blocked`, and a blocked form post shows in the click's `blocked` list, never with the reason. So give the agent a tool that reads the guard's decision for the run and, only when it said "ask", waits for the person's approval (`requiresPermission` as a function). Their yes is a write to the instance.
 - Signing in is the person's: `onHandOff` gets Kuiper's interactive live view and sends it to them from host code, so the link never enters the agent's context. With `persistProfile`, their profile keeps the login.
 - Card numbers and other secrets go into the page from host code, through its own CDP connection, in a tab it closes. The agent never sees them.
@@ -135,7 +150,8 @@ Schedules are agent-local definition values that reconcile into persisted activa
 - Agents create future or recurring work with Foundry's schedule tool.
 - Agents must be able to list, update, and cancel their own scheduled triggers.
 - Sleep suspends the logical run and wakes the same instance and conversation later with a resolution message.
-- Pending and recurring activations must reconstruct from a durable `FoundryDataAdapter` on restart.
+- Pending and recurring activations must reconstruct from a durable `FoundryDataAdapter` on restart, from their stored `nextOccurrenceAt`. A database adapter should implement the optional schedule occurrence methods (`claimScheduleOccurrence` as an atomic insert-if-absent, plus put/get/list) so a due occurrence survives a crash before its run finishes.
+- Scheduled runs are delivered at least once. Key side effects (reminders, payments) on `request.source.occurrenceId`, which stays the same across retries; read history with `client.scheduleOccurrences()`.
 
 Do not expose the private execution backend as the authoring model for schedules or sleep.
 
@@ -202,8 +218,16 @@ keep, how long does it run. Then give each agent only the access its job needs.
   slot name; `glove_foundry_message({ to, message })` sends without a task, and
   the worker answers with `to: "parent"`. Nothing is inherited unless `inherit`
   selects it. Read `packages/glove-foundry/docs/durable-subagents.md`.
+- Product events on a call: `voiceCall({ events: { accept, prepare?, afterCall?,
+  resolveUncertain? } })` tells addressed events at a pause, from facts read at
+  that pause, as `system` context, with durable delivery receipts (never told
+  twice; an uncertain dispatch is held, never replayed or sent to chat). Database
+  adapters add `claimEventReceipt`/`putEventReceipt`/`getEventReceipt`/
+  `listEventReceipts`. Elsewhere use `context.onEvent` (only `ack()` consumes) and
+  `defineAgent({ prepareEvent })` for fresh facts in text turns. Never use
+  `call.say` for notices: it is caller input.
 - Voice: `run: voiceCall({ room, greeting?, idleMs?, maxDurationMs?, openDelayMs?,
-  realtime?, announce?, offCall? })` from `glove-foundry/voice`. It hosts
+  realtime?, announce?, offCall?, events? })` from `glove-foundry/voice`. It hosts
   `RealtimeAgent` over the assembled agent, saves both sides to the store, speaks
   delegation updates and mesh messages at the next pause (8 s max hold), and keeps Foundry's
   bookkeeping tools and every `requiresPermission` tool off the call (the
@@ -245,6 +269,43 @@ For agents that already exist as peers, each its own instance in one workspace
   `mesh.thread.started|replied|failed|cancelled`, `mesh.message.sent`,
   `mesh.delivered`, `mesh.refused`.
 
+## Screens, tables and secrets
+
+Build none of these yourself: a form page, a table of open questions, a key store. Terminals and caches are the successors to the display manager, whose screens end with the run's process: in Foundry take a terminal for a question. Permission for a tool call stays `requiresPermission`.
+
+**Terminals.** `defineApplication({ terminals: { url: ({ token }) => … } })` and `terminals: true`.
+
+- Serve the links from the web server that knows who is signed in: `createTerminalHandler({ foundry, access })` from `glove-foundry/terminals`, where `foundry` is the runtime or a client. `access` returns `full`, `reduced`, `sign_in` or `none`, and `by: { id, name, outside }`. Leave `outside: false` to people you know to be the owner (compare with `terminal.ownerId`): their answer is their word, everybody else's is information.
+- Opening a link must change nothing. Chat apps open links to preview them.
+- For a screen you know in advance, give the agent a template (`terminals: { templates: [...] }`). It then fills in data, and can't get the layout wrong.
+- `scope: "conversation"` when one instance talks with several people, so that its tools reach only the terminals of the conversation it is in.
+- A button's `action` names one of the agent's tools. The runtime makes the call at most once and tells the agent how it ended. A press counts from the moment it is stored: cancelling or steering the run doesn't take it back, and the conversation's next run makes the calls that hadn't begun. Make such tools safe to be called with what the button says, let them stop when their `AbortSignal` aborts, and give `requiresPermission` to those an outsider mustn't press.
+- A run's output has the link where a terminal stands. `request.source.kind` is `"terminal"` in a run that an answer started. Handle it in a custom `run` as you do `"delegation"`.
+- Test without a browser: open one with a scripted model, answer with `runtime.terminals.act(id, { key, revision, acts }, reader)`.
+
+**Caches.** `defineApplication({ caches: new FileCacheStore({ directory }) })` and `caches: true`.
+
+- They are for records the agent keeps and shows: invoices, bookings, tasks. What it should remember about a person is memory, and what your product already stores stays in your database behind a tool.
+- The agent designs its cache in a turn, or your code does with `runtime.caches.define(agentId, design)`. A new design is the next `version` with `steps`, and is refused when an open terminal would lose what it shows.
+- Put a write that needs no judgement on the playbook: `caches: [{ cache, write: [...] }]`, filled from `{{$event.…}}`. With no `directives` the agent isn't started unless the write was refused.
+- `cacheTransmission` with `cacheChangePredicate` makes a playbook follow changes. A playbook runs once in a chain, so two can't set each other off for ever.
+
+**The vault.** `defineApplication({ vault: { store: new FileVaultStore(folder), executor: { folder } }, owner })` and `vault: true`.
+
+- Give the executor a folder that no agent's shell, sandbox or file tool can read. `keyService: true` lets it work with nobody around, for uses the owner allowed for good.
+- Tools of yours that take a secret are declared with `vaultTool`, or marked with `markTool` when they come from an app. The handler is the path of a JavaScript module and runs in the executor. List tools that a resolver picks in `vault.tools` too.
+- The owner's side is `runtime.vault(owner)`, `client.vault(owner)`, or `createVaultHandler` from `glove-vault/http` behind your sign-in. Over HTTP Foundry serves it only with `requestAuthorization`.
+- A use waits `waitMs` (20 s), then the agent goes on. When the owner decides later, the conversation is told, in a run whose `request.source.kind` is `"vault"`.
+- For an agent that signs in to websites, take the `sign_in` tool from the README of `glove-vault` (it types the password over CDP and marks the field with `data-vault`), put it in `vault.tools`, and set `hideWhile: "[data-vault]"` on `cdpBrowser` or `kuiperBrowser`. Cover the field in your own recordings and live views.
+
+**Who wrote.** `owner(agent)` and `sender(arrival)` return ids of your own. An arrival is from outside unless `sender` returns the owner's id. For a direct message of somebody else, pass `{ sender }` to `send`. The mark goes along through runs, delegations, messages between agents and schedules, and wherever it is set, what the owner allowed for good is asked again.
+
+More: `packages/glove-foundry/docs/terminals.md`, `packages/glove-foundry/docs/vault.md`, and https://glove.dterminal.net/foundry/docs/terminals · https://glove.dterminal.net/foundry/docs/vault.
+
+## Acting among other people
+
+An agent that acts for its owner among other people is a parent that sends out a child: `runtime.spawnChild(parentId, { access })`. The child is data (same definition, grants fixed before it talks), so never write a second definition for the "public" version of an agent. Give each tool a grant by name or by app id; write tools declare `access: "write"`; tools that list records filter with `redact`; tools that create records list them in `result.records` with `action: "created"` (Foundry claims each for the acting instance in `defineApplication({ recordOwners })`; use `FileRecordOwnerStore` or your own store so claims survive a restart); tools that change records check `await recordOwnershipOf(call, [{ app, id }])` with `canWrite` and throw `ToolCallRefused`. Anything under a child (its own child, a durable worker it owns) is held to the narrowest grants along the chain, read at each run. The child reports what it cannot do; it never asks the other party, or its parent's standing grants, for more. The parent's owner acts on reports, and approvals are asked again while reports are pending. Limit mesh peers with `mesh.link`. Keep a `ledger` on the application to audit every call. Host apps drive it with `client.spawnChild`, `client.setChildAccess`, `client.reports` and `client.ledger` (or the REST routes under `/api/agent-instances/:id/…` and `/api/ledger`). See `packages/glove-foundry/docs/multiplayer.md`.
+
 ## Multi-agent systems
 
 Choose the smallest correct composition surface:
@@ -266,10 +327,10 @@ Foundry already provides these surfaces; do not rebuild them in application code
 - Typed client: `createFoundryClient<FoundryRoutes>({ baseUrl })` from `glove-foundry/client` — `agent(route).create`, `createConversation`, `send` → `FoundryRunHandle` (`wait`, `cancel`, `steer`, `events`), `conversationTranscript`, `install`/`uninstall`, workspace/inbox/tasks, approvals.
 - Native REST under `/api/*` (instances, conversations, messages, runs, events with SSE, installations, approvals, workspaces, playbook subscriptions, activations, transmissions, topology) and an automation API under `/v1/runs`.
 - OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions` and `POST /v1/responses`. `model` is an instance id, or a definition route with exactly one instance; instances are never created implicitly. Reuse `user`, `conversation_id`, or the returned `x-foundry-conversation-id` header to continue a durable conversation.
-- Approvals: a tool with `requiresPermission` (or an outbound transmission with `requiresPermission`) waits on a stored approval record (fail-closed). The run waits `approvals.waitMs` (60 s), then suspends; the approval stays open `approvals.expiresAfterMs` (7 days) through restarts, and deciding it resumes the conversation at the waiting call. Give each approval a link with `defineApplication({ approvals: { url } })`; read one with `client.approval(id)`; decide with `client.resolveApproval(id, "approve" | "deny")` or the inspector (`/approvals/:id`).
+- Approvals: a tool with `requiresPermission` (or an outbound transmission with `requiresPermission`) waits on a stored approval record (fail-closed). The run waits `approvals.waitMs` (60 s), then suspends; the approval stays open `approvals.expiresAfterMs` (7 days) through restarts, and deciding it resumes the conversation at the waiting call. Give each approval a link with `defineApplication({ approvals: { url } })`; read one with `client.approval(id)`; decide with `client.resolveApproval(id, "approve" | "deny")` or the inspector (`/approvals/:id`). The approval carries `toolCallUid`, the uid of the waiting call (issued by `toolCallIds` on `defineAgent`, else on `defineApplication`, else a conversation store with `newToolCallUid`, else random); the tool gets the same value as `call.uid` (sixth argument of `do`), so anything your app stores with a decision can be checked against the call it was made for.
 - Steering is interrupt-and-restart: `handle.steer(message)` cancels the active run, waits (at most 10 s) for its process to finish `unAbortable` tools and cleanup, then starts a replacement run in the same conversation, so the replacement never reads history the old process is still writing.
-- Built-in agent tools on every Foundry agent: `glove_foundry_spawn`, `glove_foundry_schedule`, `glove_foundry_schedules`, `glove_foundry_sleep`, `glove_foundry_background`, `glove_foundry_transmit`, `glove_foundry_conversations`, `glove_foundry_workspace`, `glove_foundry_shared_inbox`, `glove_foundry_tasks`, `glove_foundry_environment`.
-- Every run executes in a fresh child process. `new MemoryStore(...)`, in-memory memory adapters and `MemoryFoundryDataAdapter` writes made inside a run do not survive to the next message, so an agent whose `store` returns a plain `MemoryStore` forgets earlier turns. The starter templates keep everything under `.data/` (`FileFoundryDataAdapter`, `lib/file-store.ts`; the concierge also `lib/file-context.ts` and VFS persistence). Persistence has four independent boundaries: `FoundryDataAdapter` (`FileFoundryDataAdapter` for one host), a durable conversation `store`/`conversationStore`, native memory adapters, and working-environment VFS persistence.
+- Built-in agent tools on every Foundry agent: `glove_foundry_spawn`, `glove_foundry_schedule`, `glove_foundry_schedules`, `glove_foundry_sleep`, `glove_foundry_background`, `glove_foundry_transmit`, `glove_foundry_conversations`, `glove_foundry_workspace`, `glove_foundry_shared_inbox`, `glove_foundry_tasks`, `glove_foundry_environment`. With `terminals`, `caches` and `vault` come `glove_terminal_*`, `glove_cache_*`, `glove_vault_*` and `glove_http_request`.
+- Every run executes in a fresh child process, unless `execution.mode` is `"single-process"`. In a process of its own, `new MemoryStore(...)`, in-memory memory adapters, module variables and `MemoryFoundryDataAdapter` writes made inside a run do not survive to the next message; on a shared thread, what a module or the application keeps may still be there for a later run, but is neither durable nor private to it. In both, an agent whose `store` returns a plain `MemoryStore` forgets earlier turns. The starter templates keep everything under `.data/` (`FileFoundryDataAdapter`, `lib/file-store.ts`; the concierge also `lib/file-context.ts` and VFS persistence). Persistence has four independent boundaries: `FoundryDataAdapter` (`FileFoundryDataAdapter` for one host), a durable conversation `store`/`conversationStore`, native memory adapters, and working-environment VFS persistence.
 - Install capabilities with `install(...)` on the instance, `client.install`, or `PUT /api/installations` (`{ agentId, kind, id, accountId?, config? }`; `accountId` selects a persisted account and must not go inside `config`); the inspector displays installations but cannot change them. Outbound delivery needs an enabled `defineBinding` for the instance.
 - Health: `GET /health` (and `/health/detailed`) answer 200 when `ok` is true and 503 with the same body when a subsystem is down; `client.health()` returns the body either way.
 - One runtime per data store: every runtime arms the schedules it finds, so replicas sharing a store would each fire them.

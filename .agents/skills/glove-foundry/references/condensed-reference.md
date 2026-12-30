@@ -1,6 +1,6 @@
 # Glove Foundry — condensed reference
 
-> Read for exact field names, endpoints, CLI flags and built-in tool inputs. This is the same text served at https://glove.dterminal.net/foundry/llms-full.txt.
+> Read for exact field names, endpoints, CLI flags and built-in tool inputs. A shorter version of the text served at https://glove.dterminal.net/foundry/llms-full.txt, which also has a worked example.
 >
 > Part of the `glove-foundry` skill. Start from [SKILL.md](../SKILL.md).
 
@@ -29,7 +29,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
   convention) and minimal (one agent, one tool; needs OPENROUTER_API_KEY in .env.local).
 - --target standalone|nextjs (Next.js apps are detected), --package-manager
   pnpm|npm|yarn|bun, --yes/--no-interactive, --interactive, --install/--no-install, --help.
-- Inside a project: glove foundry dev | start | help; run options --root, --port,
+- Inside a project: glove foundry dev | start | check | help; run options --root, --port,
   --host, --no-watch. dev watches agents/config and regenerates .foundry/routes.d.ts.
 - The wizard never asks for API keys. Starter storage is in-memory and resets.
 
@@ -37,6 +37,7 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
 
 ```text
 agents/<route>/agent.ts              defineAgent — the route id is the folder path
+agents/<folder>/factory.yaml         one or more agents in YAML, in place of agent.ts
 agents/<route>/composition.ts        composeAgent(...) catalogue (ordinary module)
 agents/<route>/tools/*.tool.ts       defineSharedTool
 agents/<route>/apps/*.app.ts         defineApp
@@ -89,10 +90,14 @@ foundry.config.ts                    defineConfig (from glove-foundry/config) �
 - Run: one message processed by a freshly assembled agent. Every run reloads the
   instance + conversation and resolves every definition field again, so instance
   edits apply on the next message without a deploy.
-- Every run executes in a fresh child process of the managed execution daemon.
+- Every run executes in a fresh child process of the managed execution daemon,
+  or on a shared thread of Foundry's own process with
+  execution.mode: "single-process" (section 17). Write for the first: don't
+  count on module-level variables, and don't let them leak between runs either.
   Anything held only in memory — new MemoryStore(...), in-memory memory adapters,
   MemoryFoundryDataAdapter writes made by agent tools, module-level variables —
-  does not survive to the next message. Durable state must live outside the process.
+  does not survive to the next message in a process per run, and on a shared
+  thread only by chance. Durable state must live outside the process.
 - There is no API to delete an instance.
 
 ## 4. defineAgent
@@ -120,27 +125,35 @@ export default defineAgent({
 Every assembly field is a literal or a resolver (agent, ctx) => value | Promise.
 Fields: description, tags, components, store, model, systemPrompt, displayManager,
 serverMode, maxRetries, maxConsecutiveErrors, compactionLimit,
-compactionInstructions, maxTurns, enableToolResultSummary, tools, hooks, skills,
+compactionInstructions, maxTurns, enableToolResultSummary, filterTools, tools, hooks, skills,
 subagents, memory, goals, facts, forms, contextProviders, inboxes (always a
-function), subscribers, layers, calls, schedules, playbooks, mesh,
-workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
+function), subscribers, layers, calls, schedules, playbooks, mesh, terminals,
+caches, vault, workingEnvironment, repl, configure(agent, ctx), build(agent, ctx),
 spawn(agent, ctx, message), run(agent, ctx), delegates, durableSubagents,
-answerWaitMs, eventDelivery, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
+answerWaitMs, eventDelivery, eventFormatter, runTimeoutMs, maxConcurrentRuns, mcpAdapter,
 accountSessions.
+Resolvers run once per run; resolve model / maxTurns / compactionLimit /
+compactionInstructions to a sync function to decide per model request
+(model: () => () => pick()). Subagents without a model follow the parent's.
+filterTools: (tools, ctx, run) => kept, one or a list, over every request's tools. include /
+filter also on defineMcp, app mcp, memory surfaces, defineFacts, goals, forms, mesh.
 An agent definition never declares request input/output — Foundry owns
 FoundryRequest/FoundryResult.
 
 AgentAssemblyContext: definitionId, agentId (instance id), conversationId,
 workspaceId, runId, request, agentInstance, conversation, activations, data,
 message (native Glove Message), messageInput, messageText, history, messages,
-installations, store, subscriber, controls { signal, emit, commands }.
+installations, store, onCleanup(fn) (closes what a resolver opened when the run ends),
+subscriber, controls { signal, emit, commands }.
 configure, run, spawn and call handlers get a different execution context:
 identity ids, request, message, history, glove, emit, signal, installations,
-onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
-goals/facts/forms handles — but not agentInstance, conversation, data, store or
-controls (use ctx.emit instead of controls.emit there). A run handler executes
+agentInstance, conversation, data, events, delegations, onEvent(handler, match?),
+eventTurn, onCleanup, invoke(callName, input), workingEnvironment, vfs, repl and
+goals/facts/forms handles — but not activations, store or controls (use ctx.emit
+instead of controls.emit there). A run handler executes
 after assembly and receives the assembled runnable; call ctx.defaultRun() for the
-normal loop.
+normal loop. ctx.defaultRun(note, { from: "host" }) sends the agent back with a note
+of your own, such as failing checks: it is not taken for the person's words.
 
 ## 5. Catalogue vs installation (most common mistake)
 
@@ -241,9 +254,11 @@ exposeToAgent? }) (exposed as a tool by default; callable via ctx.invoke).
 composePlaybook({ name, transmission, match: { event, routes, predicate: {
 definition, parameters } }, directives: [{ action, instruction, parameters? }],
 applications, outbound?: [{ route, application, account, event, instruction }],
-serialization? }) is called at runtime (usually returned from the agent's playbooks
-resolver) and persisted on the instance as id-based data. A playbook can bind only
-transmissions owned by installed apps.
+serialization?, caches?: [{ cache, write }] }) is called at runtime (usually
+returned from the agent's playbooks resolver) and persisted on the instance as
+id-based data. A playbook can bind only transmissions owned by installed apps, or
+Foundry's own cacheTransmission. caches makes writes from the event ({{$event.id}})
+before any run; without directives, the agent starts only when a write was refused.
 Playbook subscriptions (runtime.putPlaybookSubscription / client.putPlaybookSubscription /
 PUT /api/playbook-subscriptions) are evaluated even when no instance exists and can
 provision agents: singleton, per-thread, per-event, existing, or custom (the
@@ -259,13 +274,21 @@ it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
 | glove_foundry_schedule | Create a future/recurring activation; timing { kind: "at", at } / { kind: "after", duration } / { kind: "every", interval } / { kind: "cron", expression, timezone? } |
 | glove_foundry_schedules | list / update / pause / resume / cancel this instance's activations |
 | glove_foundry_sleep | Record a wake-up for the same instance + conversation ({ kind: "for", duration } or { kind: "until", at } in UTC ISO with Z); the current run ends and a new run starts at wake time |
-| glove_foundry_background | Queue a run on the same instance + conversation; with reconvene (default true) it waits up to 60 s and posts a resolved background.reconvene item to the shared inbox (it does not wake the conversation) |
+| glove_foundry_background | Queue a run on the same instance + conversation; with reconvene (default true) a resolved background.reconvene item is posted to the shared inbox when the run ends, however long it takes (it does not wake the conversation) |
 | glove_foundry_transmit | Deliver an outbound event through a route declared by this instance's playbook; asks when the route's transmission asks |
 | glove_foundry_conversations | List this instance's conversations |
 | glove_foundry_workspace | Read or write a shared workspace value |
 | glove_foundry_shared_inbox | List or post shared inbox items |
 | glove_foundry_tasks | List or create shared tasks |
 | glove_foundry_environment | List non-secret environment metadata |
+
+With terminals: glove_terminal_open, glove_terminal_update ({ terminal, change }),
+glove_terminal_check ({ terminal?, close? }), glove_terminal_answer ({ terminal,
+tab?, button, inputs? }), one glove_terminal_<template> per template, and
+glove_terminal_save / glove_terminal_icons when the application has savedTemplates /
+icons. With caches: glove_cache_define, glove_cache_write, glove_cache_query. With
+vault: glove_vault_list, glove_vault_save, glove_http_request (unless http: false)
+and glove_vault_sign (with sign: true). See sections 18 and 19.
 
 Durations: "30s", "20m", "2h", or Effect forms like "20 minutes".
 defineSchedule({ name, description?, timing, message, payload?, enabled? }) values
@@ -294,7 +317,10 @@ programmaticTools? }) — one REPL per run. programmaticTools.select({ tools, ap
 projects exact live tools into the sandbox (maxCalls default 50); permission-gated
 tools are refused there. apps: [{ id, description, accountId?, tools: [{ name,
 readOnly }] }], each a group in code (gmail.search_threads(...)). keepDirect: false
-removes selected code-only tools from the direct tool list. Add document/spreadsheet/slide/image/media/fetch/secret adapters from
+removes selected code-only tools from the direct tool list. Selected tools follow the
+agent's tool selection per request (tool include, group filter, filterTools), code-only
+ones too: out of selection, a call fails "… is not available in this request". If any
+could be narrowed, discovery "full" is refused. Add document/spreadsheet/slide/image/media/fetch/secret adapters from
 glove-env-* packages. Browsers and sandboxes: mountBrowser / mountSandbox from
 glove-execution inside configure, with ctx.onCleanup.
 
@@ -403,6 +429,32 @@ glove_foundry_spawn (separate run, no result back), glove_foundry_background
 (reconvene via inbox), playbook subscriptions (provision
 a workforce), workspace/inbox/tasks for coordination.
 
+### Multiplayer: child instances, reports, actor, ledger
+
+```ts
+const child = await runtime.spawnChild("maya", {
+  access: { create_event: "mine", list_events: { read: "all" }, "google-drive": { read: "mine" } },
+  memory: ["public-profile"],            // the child's whole memory; none by default
+  instructions: "Book at most 30 minutes.",
+});                                      // id "maya.<8 hex>", same definition, parent's installations
+await runtime.setChildAccess(child.id, { access: { ...access, share_deck: "all" } }); // from its next run
+await runtime.listReports("maya");      // shared inbox items, topic "report", payload { kind: "report" | "refused", summary, quote?, call? }
+await runtime.listLedger({ instanceId: child.id, limit: 50 }); // needs defineApplication({ ledger })
+```
+
+- Ungranted tools hidden; write never wider than read; a child asks no one (a permission-gated call with no saved decision is denied).
+- Under a child: its own child or a durable worker it owns runs with its own grants and every child ancestor's (`envelope.limits`), narrowest wins, re-read at each run (so `setChildAccess` on a child lowers everything under it); memory = intersection of the memory lists; `actor.parents` is the whole chain, nearest first.
+- The child keeps `glove_foundry_report`, `glove_foundry_reply`, `glove_mesh_send_message`, `glove_mesh_acknowledge`.
+- Refused calls are reported with reason `permission | access | unavailable | tool`.
+- A parent run with pending reports: authority `{ kind: "report" }`, standing grants do not apply.
+- An approval reviewer (`glove-classifier/approvals`) acts only in a turn on the person's own words. Reports, outside words, other agents' messages and events, and every schedule, wake, spawn or background run still ask the person. A definition's own `run` passes a message on with `ctx.defaultRun(text)`, which keeps who sent it; text given to `agent.processRequest()` counts as the person's.
+- Tools: `call.actor = { instanceId, parents, authority: { kind, id?, outside? }, thread?, access? }`; `access: "read" | "write"`; `redact(result, { input, call })`; `throw new ToolCallRefused(msg)`; `recordOwnershipOf`, `canRead`, `canWrite` from glove-core; results may list `records: [{ app?, id, action? }]`.
+- Record owners: records a successful call lists with `action: "created"` are claimed for the acting instance before `redact` (first claim wins; scoped by workspace). `defineApplication({ recordOwners })` defaults to `MemoryRecordOwnerStore`; `new FileRecordOwnerStore({ file })` from `glove-foundry` keeps claims on disk. `await recordOwnershipOf(call, [{ app, id }], stamps?)` → `"mine" | "others" | "undetermined"` (stamps from `recordStamp(call)` are the fallback for unclaimed records; a failed claim leaves the record undetermined).
+- MCP: `mcp: { entry, redact: { search_mail: (result, { call }) => … } }`; bridged tools are `read` with `readOnlyHint`, else `write`.
+- Mesh: `defineAgent({ mesh: { link: (self, peer) => undefined | { access } } })`; `{ access: {} }` is talk only.
+- Client: `client.spawnChild(parentId, options)`, `client.setChildAccess(childId, { access?, memory?, instructions? })`, `client.reports(agentId, status = "pending")`, `client.ledger({ instanceId?, uid?, limit? })`.
+- HTTP (also under `/v1`): `POST /api/agent-instances/:id/children`, `PUT /api/agent-instances/:id/child-access`, `GET /api/agent-instances/:id/reports?status=pending|resolved|dismissed|all`, `GET /api/ledger?instance=&uid=&limit=` (404 without a ledger). Errors map to the `RequestError` status, else 400.
+
 ## 12. Client and HTTP API
 
 ```ts
@@ -430,12 +482,19 @@ POST /api/approvals/:id, /api/workspaces/:id/entries|inbox|tasks|environment,
 /api/playbook-subscriptions, /api/activations, /api/transmissions,
 POST /api/transmissions/:routeId/fire, /api/accounts, /api/routes, /api/bindings,
 /api/application-connections, /api/capabilities, /api/surfaces.
+Terminals, caches and vaults: GET /api/terminals (?agentId, ?conversationId, ?status),
+POST /api/terminals/find ({ token }), GET /api/terminals/:id, POST …/:id/{read,acts,
+files,close,withdraw}, GET …/:id/{stream,files/:file}; GET|POST /api/caches/:agentId,
+GET|DELETE …/:cache, POST …/:cache/{query,write}; POST /api/vaults/:owner/:method and
+GET …/events (403 without requestAuthorization). Client: foundry.terminals,
+foundry.caches, foundry.vault(owner). send(…, { sender }) says who wrote a direct message.
 Automation API: POST /v1/runs, GET /v1/runs/:id, GET /v1/runs/:id/events,
 POST /v1/runs/:id/stop, POST /v1/runs/:id/steer, GET /v1/capabilities,
 GET /v1/approvals, POST /v1/approvals/:id.
 JSON bodies are limited to 1 MB by default (413 when exceeded); raise
-server.messageBodyBytes for media. Runs, events and pending approvals are held in
-the Foundry process's memory and are lost on restart; /health and /health/detailed
+server.messageBodyBytes for media. Runs (without a runQueue that lasts), events and
+approvals the data adapter doesn't keep are held in the Foundry process's memory and
+are lost on restart; /health and /health/detailed
 return 200 when ok is true and 503 with the same body when it is false
 (client.health() returns the body either way). Activations are read-only over HTTP.
 Installing an unknown id returns 400.
@@ -459,17 +518,24 @@ role is rejected.
 A Glove tool with requiresPermission: true (or a function of its input), or an
 outbound transmission with requiresPermission, pauses the run on an approval
 record: status pending | approved | denied | expired | cancelled; identity = instance
-+ conversation + run + tool + serialized input; expires after 5 minutes; fails
-closed (deny) on expiry, cancellation or channel loss. Approval records live in a
-private temp directory of the Foundry process: they do not survive a restart, and
-the mechanism does not engage if defineAgent supplies its own displayManager. Resolve with
++ conversation + run + tool + serialized input; fails closed (deny) on expiry,
+cancellation or channel loss. A decision is saved for that tool and input; with
+rememberPermission: false on the tool it counts for one call, and the same call
+made again asks again. With a data adapter that stores approvals and
+events (FileFoundryDataAdapter and MemoryFoundryDataAdapter do), approvals are
+durable: the run waits defineApplication({ approvals: { waitMs } }) (default 60 s)
+and then suspends, the approval stays open expiresAfterMs (default 7 days), and a
+later decision resumes the run at the tool call that asked. Without one they are
+held 5 minutes in a temp directory of the Foundry process and do not survive a
+restart. The mechanism does not engage if defineAgent supplies its own displayManager. Resolve with
 client.approvals({ runId, status: "pending" }) and client.resolveApproval(id,
 "approve" | "deny"), the /api/approvals or /v1/approvals routes, or the inspector.
 Steering (handle.steer(message), /api/runs/:id/steer, /v1/runs/:id/steer, WebChat
 Redirect) is interrupt-and-restart: cooperative cancel, a wait (at most 10 s) for
 the cancelled run's process to finish unAbortable tools and cleanup, then a
 replacement run in the same conversation with lineage. It never injects text mid
-side effect.
+side effect. A press on a terminal still counts: calls that a cancelled or
+steered run hadn't begun are made by the conversation's next run.
 
 ## 15. Inspector and observability
 
@@ -491,11 +557,13 @@ the CLI uses the in-memory adapter.
 
 ## 16. Persistence — four separate boundaries
 
-1. Foundry runtime data: FoundryDataAdapter (MemoryFoundryDataAdapter in dev;
-   FileFoundryDataAdapter({ file, agents?, conversations?, subscriptions? }) for one
-   host — advisory lock + atomic rename; a transactional adapter for many hosts).
+1. Foundry runtime data: bring your own FoundryDataAdapter over your database
+   (PostgreSQL reference: examples/foundry-postgres). The bundled ones are simple
+   defaults, not the production choice: MemoryFoundryDataAdapter in dev and tests;
+   FileFoundryDataAdapter({ file, agents?, conversations?, subscriptions? }) for
+   development and one small host — one JSON file, advisory lock + atomic rename.
 2. Conversation transcripts: the agent store / application conversationStore.
-   A plain MemoryStore starts empty on every run (each run is a new process), and
+   A plain MemoryStore starts empty on every run (each run creates it again), and
    GET /api/conversations/:id/messages then reports persisted: true with no
    messages — persisted only means a store factory exists. Minimal durable store
    for one host:
@@ -526,23 +594,170 @@ export class FileStore extends MemoryStore {
 3. Structured memory: glove-memory adapters, e.g. createSqliteMemoryAdapters({ file,
    namespace, schema }) from glove-memory/sqlite (Node 22.13+).
 4. Working-environment files: foundryDataEnvironmentPersistence or a persistent Vfs.
-Persisting one does not persist the others. The execution queue is in-memory;
-activations are reconstructed on startup but interrupted live runs are not resumed.
+Persisting one does not persist the others. The run queue is in memory unless
+defineApplication has runQueue: () => new SqliteAdapter({ dbPath }) (any
+SignalQueueAdapter of Station's; station-adapter-sqlite). Then waiting runs go on after
+a restart, in order and under their own ids. A run that was at work has failed, or is
+tried again under its id when execution.maxAttempts allows it: look at its status
+before sending the work again. Only the execution daemon opens it (the runtime
+itself in single-process mode); one runtime per queue. Activations are
+reconstructed on startup; interrupted live runs are never resumed.
 
 ## 17. Application, config and security
 
-defineApplication({ name, data, conversationStore, accounts, routes, bindings,
-requestAuthorization, provisioner, services, daemon }).
+defineApplication({ name, data, conversationStore, runQueue, accounts, routes, bindings,
+requestAuthorization, provisioner, approvals, mesh, owner, sender, shownAs,
+terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
-execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
+execution: { mode, threads, ownProcess, pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
-rejected. Environment files: .env is loaded before .env.local and an already-set
+rejected. execution.mode is "process-per-run" (default: a process for each run,
+maxConcurrent 5) or "single-process" (runs share up to `threads` threads of
+Foundry's process, default cores - 1, maxConcurrent 100; threads: 0 = Foundry's
+own thread; ownProcess: ["route"] = agents that still get a process per run).
+In one process an uncaught error or process.exit() still ends only its run, but
+long computing without await holds up runs on the same thread, module state
+stays between runs, and process.chdir()/signal handlers don't work in a run.
+Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
 host unless requestAuthorization ({ identifier, challenge, authorize(request) =>
 Effect<boolean> }) is supplied; the typed client sends matching headers via
 authorization: { identifier, headers }. Put TLS and rate limits in front.
 glove foundry start runs without watching.
+
+## 18. Terminals and caches
+
+```ts
+// foundry.application.ts
+export default defineApplication({
+  data: new FileFoundryDataAdapter({ file: ".data/foundry.json" }), // keeps the terminals too
+  terminals: { url: ({ token }) => `https://app.example.com/t/${token}` },
+  caches: new FileCacheStore({ directory: ".data/caches" }),        // glove-caches/file
+  owner: (agent) => agent.workspaceId,                               // this is the default
+});
+// agents/<route>/agent.ts
+export default defineAgent({ /* … */ terminals: true, caches: true });
+// the route the links lead to, e.g. app/t/[token]/[[...path]]/route.ts
+const handler = createTerminalHandler({                              // glove-foundry/terminals
+  foundry, // the runtime or a client
+  access: async ({ request, terminal }) => {
+    const user = await currentUser(request);                         // yours
+    if (!user) return { access: "sign_in", signInUrl: "/sign-in" };
+    // Only outside: false makes somebody the person the agent works for.
+    return { access: "full", by: { id: user.id, name: user.name, outside: user.id !== terminal.ownerId } };
+  },
+});
+```
+
+An agent writes <terminal> … </terminal> (YAML) in a reply, or calls
+glove_terminal_open. One screen has inputs and buttons, in one tab or several, and
+rows from the agent's caches. It is answered once, whenever somebody gets to it; the
+answer wakes the conversation that opened it. An answer by the owner is their word.
+An answer by anybody else is information, never permission: standing approvals and
+grants are asked again in all the work it starts. Expiry wakes nobody.
+A run's text has the link where a terminal stands. terminals also takes
+{ templates, inReplies, describe, speaker, scope: "agent" | "conversation" }; use
+"conversation" when one instance talks with several people. Files, secret inputs,
+saved templates, icons and backgrounds need files, keepSecret, savedTemplates,
+icons and backgrounds in the application.
+A cache is defined by the agent (or runtime.caches.define) with tables, a key and
+saved queries; writes are conditional and all-or-nothing; open terminals show a
+change at once. Changing the design means the next version with steps.
+A playbook on cacheTransmission follows changes: match: { event: cacheChangedEvent,
+predicate: { definition: cacheChangePredicate, parameters: { cache, table, op, field
+} } }, every parameter optional. A playbook runs at most once in a chain of events, so
+two can't set each other off for ever.
+Details: https://glove.dterminal.net/foundry/docs/terminals and https://glove.dterminal.net/docs/terminals.
+
+## 19. Vault
+
+```ts
+export default defineApplication({
+  data,                                                             // one that every process shares
+  requestAuthorization,                                             // without it no vault is served over HTTP
+  vault: {
+    store: new FileVaultStore(".data/vault"),                       // glove-vault/file
+    executor: { folder: ".data/executor", keyService: true },       // a process of its own
+    tools: [payInvoice],                                            // vaultTool / markTool
+  },
+});
+export default defineAgent({ /* … */ vault: true });                // or { http, sign, waitMs, tools }
+```
+
+The agent sees titles, never values. It passes { "$vault": "vlt_…", "field": "…" }
+in a tool call; the executor puts the value in, checks the destination and takes it
+out of the result. Each use is asked of the owner: once, for this task, or always.
+A standing yes covers only work the owner started, scheduled work included unless
+something from outside had a part in setting the schedule up; work begun by an event,
+an outsider's answer or another person's message asks again. A prompt answered after
+the run has ended is told to the conversation as an event.
+The owner's side is foundry.vault(owner), or createVaultHandler + createVaultClient
+from glove-vault/http in a browser. A typed "yes" to the agent releases nothing.
+Websites: a tool in vault.tools types the password into the page (/docs/vault#browser), and hideWhile: "[data-vault]" on the browser hides the page from the agent meanwhile.
+Details: https://glove.dterminal.net/foundry/docs/vault and https://glove.dterminal.net/docs/vault.
+
+## 20. Who wrote
+
+owner(agent) is whom an agent works for (default: the workspace id). An event that
+arrives counts as from outside, unless sender({ route, account, agent, eventId,
+eventName, threadKey, event }) returns the owner's id: then its text is the owner's
+own words. Answers on a terminal say who answered through access. send(…, { sender })
+does the same for a direct message; left out, it is the owner. What came from outside
+stays marked in every run, delegation, message and schedule that follows from it.
+Details: https://glove.dterminal.net/foundry/docs/approvals#who-wrote.
+
+## 21. Factories: agents in YAML
+
+```yaml
+# agents/support/factory.yaml -> definitions support/desk and support/bug-writer
+models:                                  # names for createAdapter options, or { from }
+  balanced: { provider: anthropic, model: claude-sonnet-5-6 }
+defaults: { model: balanced }            # for agents that don't have the field themselves
+agents:
+  desk:
+    description: A support agent for one company
+    systemPrompt: You are support for {{context.company}}.
+    tools: [find-ticket]                 # always-on, tools/find-ticket.tool.ts
+    components: [gmail]                  # can be installed, apps/gmail.app.ts
+    installations:                       # what a new agent starts with
+      - { app: helpdesk, config: { queue: billing } }
+    playbooks:
+      - name: new-tickets
+        transmission: tickets            # belongs to the app helpdesk
+        match: { event: ticket-created }
+        directives: [{ action: answer, instruction: Draft an answer. }]
+    schedules:
+      - { name: morning, cron: 30 8 * * 1-5, message: Say which tickets matter today. }
+    durableSubagents: { bug-writer: { agent: bug-writer } }
+    stages:                              # in order; context.stage is the current one
+      welcome:
+        systemPrompt: Find out how this company does support.
+        until: You know who their customers are.   # gives the agent the tool next_stage
+        goals: { program: { goals: [{ key: company, title: Know the company, objective: Learn enough to answer its customers, items: [{ key: customers, label: Who the customers are }] }] } }
+      everyday: {}
+  bug-writer:
+    description: Files one clear issue for each bug
+    systemPrompt: Check that nobody has reported it yet, then file it.
+    tools: [find-ticket, file-issue]
+```
+
+- Names are ids in the factory's folder; a path (./ or ../) names a file elsewhere.
+- { from: ./prompt.md } is a text; { from: ./hours.ts, export: turns } is an export.
+  A function is the field's resolver, (agent, context) => value.
+- Places in texts: {{context.x}}, {{agent.name}}, {{conversation.context.x}},
+  {{installations.<id>.config.x}}, {{workspaceId}}, with {{context.x ?? fallback}}.
+  A missing one without a fallback fails the run.
+- A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
+  to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
+  refused until the stage's goals are settled. configureAgent can set context.stage.
+- defineAgent has installations: [install(app, config)] too. createAgent without
+  installations gives a new agent those; installations: [] gives it none.
+- Without foundry.application.ts, glove foundry dev keeps agents and conversations in
+  .foundry/data. fileConversations({ directory }) is that conversation store.
+- loadFactory(path) and FactoryError are exported from glove-foundry/factories.
+
+Details: https://glove.dterminal.net/foundry/docs/factories and https://glove.dterminal.net/foundry/docs/factories/spec
 
 ## Goals, facts, and form preparation
 
@@ -626,6 +841,8 @@ telemetry or frontend code. Programmatic setup with a daemon adapter supplies
 applicationFilePath so the managed process can load the resource factory.
 Factories release partially acquired resources if they throw before returning;
 Foundry owns successfully returned providers through shutdown and startup failure.
+runtime.stop() lets runs finish for about 5 s, then waits up to 5 s for the data adapter
+to store what they left (else a runtime.stop.write-timeout event): await it before exiting.
 Omit daemon for jobs only, or return only browser or sandbox. Each runtime owns
 one local Station. Memory defaults to the agent conversation; cross-scope recall,
 checkpoint policy and eager/lazy resource acquisition belong to the application.

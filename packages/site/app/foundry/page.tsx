@@ -178,7 +178,7 @@ export default defineAgent({
     model: "openai/gpt-4.1-mini",
     stream: true,
   }),
-  // Each run is its own process: keep the transcript somewhere durable.
+  // Every run opens it again: keep the transcript somewhere durable.
   store: ({ conversationId }) => FileStore.open(conversationId),
   // Resolved per run, from the instance's own data.
   systemPrompt: (_agent, ctx) =>
