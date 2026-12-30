@@ -43,6 +43,8 @@ export default function FoundryProjectStructurePage() {
     subscribers/audit.subscriber.ts       subscriber "audit"              (discovered)
     schedules/follow-up.ts                defineSchedule value            (plain module)
     topology.ts                           accounts and routes             (plain module)
+factory.yaml                              agents in YAML, "desk" for its agent desk  (discovered)
+host/                                     for every factory: host/tools/look-up.tool.ts is host:look-up  (discovered)
 lib/                                      your helpers (stores, clients, models)
 src/client.ts                             scripts that call the runtime
 foundry.application.ts                    runtime infrastructure: data, stores, auth
@@ -104,13 +106,18 @@ eslint.config.js  tsconfig.json  package.json`} />
           <tr><td><code>agents/support.agent.ts</code></td><td><code>support</code> (single-file form; prefer a folder)</td></tr>
           <tr><td><code>agents/agent.ts</code></td><td><code>default</code></td></tr>
           <tr><td><code>agents/support/factory.yaml</code></td><td><code>support/desk</code> for its agent <code>desk</code>, and <code>support</code> for one called <code>support</code></td></tr>
+          <tr><td><code>factory.yaml</code> at the root of the project</td><td><code>desk</code> for its agent <code>desk</code></td></tr>
         </tbody>
       </table>
       <p>
         An agent file default-exports <code>defineAgent(...)</code>. Two files resolving to the
         same id fail discovery with <code>Duplicate Foundry agent id</code>. A{" "}
         <code>factory.yaml</code> or <code>factory.yml</code> defines one or more agents in
-        YAML instead: see <Link href="/foundry/docs/factories">Factories</Link>.
+        YAML instead: see <Link href="/foundry/docs/factories">Factories</Link>. The{" "}
+        <code>host</code> folder at the root has tools, apps, transmissions and other definitions
+        that belong to no agent, with the suffixes below. Factories name them as{" "}
+        <code>host:look-up</code>. See{" "}
+        <Link href="/foundry/docs/factories#registries">Registries</Link>.
       </p>
       <p>
         <strong>Agent-local definitions.</strong> For each agent file and factory, Foundry recursively scans

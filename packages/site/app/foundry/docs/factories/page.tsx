@@ -64,7 +64,7 @@ agents:
       <ul>
         <li><strong>Most of an agent is description.</strong> Who it is, what it can use, when it acts. In YAML, somebody who doesn&apos;t write TypeScript can read that and change it.</li>
         <li><strong>Agents that belong together are in one place.</strong> A desk and the worker it hands bugs to are one file, and share their models and defaults.</li>
-        <li><strong>A program can write it.</strong> An agent or a form in your product can produce a factory, and <code>glove foundry check</code> says what is wrong with it.</li>
+        <li><strong>A program can write it.</strong> An agent or a form in your product can produce a factory, and <code>npx glove-foundry check</code> says what is wrong with it.</li>
       </ul>
       <p>
         Use an <code>agent.ts</code> for an agent that is mostly logic. A project can have both,
@@ -150,8 +150,10 @@ export default defineConfig({
   },
 });`} />
       <p>
-        A factory that misses one can&apos;t be used, and <code>glove foundry check</code> says
-        which. The others go on. Models that a factory names by provider use Foundry&apos;s own
+        The factory at the root of a project is called <code>&quot;.&quot;</code> there. A factory
+        that misses a variable can&apos;t be used, and <code>npx glove-foundry check</code> says
+        which. It also warns when a tool of the factory reads a variable that isn&apos;t in{" "}
+        <code>env</code>. The other factories go on. Models that a factory names by provider use Foundry&apos;s own
         key, so there is none to give. What differs from one agent to the next is no variable but
         data of the agent, such as <code>{"{{context.company}}"}</code>. The{" "}
         <Link href="/foundry/docs/factories/spec#environment">factory format</Link> has the rest.
@@ -198,6 +200,7 @@ export default defineConfig({
     installations: [{ app: acme:github, config: { repo: acme/shop } }]`} />
       <ul>
         <li>The agents of a factory at the root have their names alone, here <code>desk</code> and <code>reviewer</code>. A project can have an <code>agents</code> folder as well, and all of its factories use the same registries.</li>
+        <li><code>tools/look-up.tool.ts</code> at the root belongs to the factory there, and finds the variables that this factory is given. <code>host/tools/look-up.tool.ts</code> belongs to the project: every factory can name it, as <code>host:look-up</code>, and it finds the variables that Foundry has.</li>
         <li>A folder of the project has Foundry&apos;s environment. A package has the variables that you give it and no others. The factory has neither their code nor their keys.</li>
         <li>A factory can only be used where the registries have what it names, and otherwise says what is missing.</li>
         <li>Whose account an app uses belongs to the <em>agent</em>, as for any installation, so one factory works for many people: see <Link href="/foundry/docs/applications">Applications</Link> for accounts.</li>
@@ -209,10 +212,11 @@ export default defineConfig({
       </p>
       <CodeBlock filename="package.json" language="json" code={`{
   "name": "@acme/registry",
+  "version": "1.0.0",
   "type": "module",
   "files": ["dist"],
   "foundry": { "registry": "./dist" },
-  "peerDependencies": { "glove-foundry": ">=0.18.0" }
+  "peerDependencies": { "glove-foundry": ">=0.19.0" }
 }`} />
 
       <h2 id="add">Add a factory while Foundry runs</h2>
@@ -220,15 +224,30 @@ export default defineConfig({
         Say in <code>foundry.application.ts</code> where Foundry keeps the factories that are
         added to it:
       </p>
-      <CodeBlock filename="foundry.application.ts" language="typescript" code={`import { defineApplication } from "glove-foundry";
+      <CodeBlock filename="foundry.application.ts" language="typescript" code={`import { defineApplication, FileFoundryDataAdapter, fileConversations } from "glove-foundry";
 
 export default defineApplication({
   name: "support",
+  data: new FileFoundryDataAdapter({ file: ".foundry/data/foundry.json" }),
+  conversationStore: fileConversations({ directory: ".foundry/data/conversations" }),
   factories: { folder: ".foundry/factories" },
 });`} />
+      <p>
+        <code>data</code> and <code>conversationStore</code> keep agents and conversations where
+        a project without this file keeps them. Without the two, they are in memory and gone
+        when Foundry stops.
+      </p>
       <p>Then add one from the command line, or from your code:</p>
-      <CodeBlock filename="terminal" language="bash" code={`npx glove-foundry add ./reviewer --env TEAM=web --env HELPDESK_KEY
+      <CodeBlock filename="terminal" language="bash" code={`npx glove-foundry add ./reviewer --check --env TEAM=web    # what is wrong with it, and add nothing
+npx glove-foundry add ./reviewer --env TEAM=web --env HELPDESK_KEY
+npx glove-foundry list                                     # the factories that are there, and their agents
 npx glove-foundry remove reviewer`} />
+      <p>
+        In a project&apos;s folder, these find Foundry by the <code>server</code> of its{" "}
+        <code>foundry.config.ts</code>. <code>--env HELPDESK_KEY</code> without a value passes on
+        what your terminal or <code>.env.local</code> has. For a Foundry that runs elsewhere, use{" "}
+        <code>--url</code> and <code>--token</code>.
+      </p>
       <CodeBlock filename="app/factories.ts" language="typescript" code={`import { createFoundryClient } from "glove-foundry/client";
 
 const foundry = createFoundryClient({ baseUrl: "http://127.0.0.1:4141" });
@@ -237,7 +256,7 @@ export const addReviewer = (yaml: string) =>
   foundry.addFactory({ name: "reviewer", files: { "factory.yaml": yaml }, env: { TEAM: "web" } });`} />
       <ul>
         <li>It is read and checked first. When something is wrong, you get all of it, and nothing changes.</li>
-        <li>One with the name of an earlier one replaces that. Runs that have begun finish as they were, and the next ones use the new version.</li>
+        <li>One with the name of an earlier one replaces that. It keeps the variables that you leave out, and an empty value takes one away. Runs that have begun finish as they were, and the next ones use the new version.</li>
         <li>The agents of a factory that is removed stay in the data and rest, until one with its name is added again. So do those of a factory that can&apos;t be used when Foundry starts. With a <Link href="/foundry/docs/persistence#run-queue"><code>runQueue</code></Link> that lasts, messages that already waited for them wait on until then.</li>
         <li>It is there again after a restart. The folder also has the values of its variables, so it needs to last and to be private.</li>
         <li>It brings YAML and texts, and uses the code that is in registries. <code>factories: {"{ folder, code: true }"}</code> lets it bring code too, which then runs as the user that Foundry runs as.</li>
@@ -275,10 +294,19 @@ export const addReviewer = (yaml: string) =>
 npx glove-foundry dev      # run the project, and again after each change
 npx glove-foundry start    # run it in production`} />
       <p>
-        A project needs no <code>foundry.application.ts</code> to run. Without one, agents and
-        conversations are kept in files under <code>.foundry/data</code>, which suits one
-        machine. Add the file for a database, accounts, routes, and to decide who may call the
-        API: see <Link href="/foundry/docs/applications">Applications</Link>.
+        The project&apos;s <code>package.json</code> needs{" "}
+        <code>&quot;type&quot;: &quot;module&quot;</code>. It needs no{" "}
+        <code>foundry.application.ts</code> to run: without one, agents and conversations are
+        kept in files under <code>.foundry/data</code>, which suits one machine. Add the file for
+        a database, accounts, routes, and to decide who may call the API: see{" "}
+        <Link href="/foundry/docs/applications">Applications</Link>. From then on they are kept
+        where its <code>data</code> and <code>conversationStore</code> say.
+      </p>
+      <p>
+        A factory that can&apos;t be used doesn&apos;t stop the others. When no agent is left,
+        Foundry doesn&apos;t start and says why. Agents whose name in the file you changed, or
+        whose factory you deleted, rest: Foundry lists them when it starts, and they go on when
+        there is an agent with that name again.
       </p>
       <p>
         In production, a change to a factory of the project counts after a restart, as a change

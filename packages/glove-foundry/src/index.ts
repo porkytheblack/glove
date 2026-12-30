@@ -307,6 +307,7 @@ export {
   FoundryRuntimeError,
   type FoundryConversationTranscript,
   type FoundryFactory,
+  type FoundryMissingDefinition,
   type FoundryRun,
   type FoundrySteerResult,
   type FoundryRuntimeOptions,

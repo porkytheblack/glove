@@ -232,8 +232,17 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
    * When something is wrong with it, this throws a `FactoryError` with all of
    * it, and everything stays as it was.
    */
-  async addFactory({ name, ...upload }: FoundryFactoryUpload): Promise<FoundryFactory> {
-    const response = await this.fetcher(`${this.baseUrl}/api/factories/${encodeURIComponent(name)}`, { ...posted(upload), method: "PUT" });
+  addFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.putFactory(upload);
+  }
+
+  /** Check a factory as `addFactory` does, with the registries that are there, and change nothing. */
+  checkFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.putFactory(upload, "?check=true");
+  }
+
+  private async putFactory({ name, ...upload }: FoundryFactoryUpload, query = ""): Promise<FoundryFactory> {
+    const response = await this.fetcher(`${this.baseUrl}/api/factories/${encodeURIComponent(name)}${query}`, { ...posted(upload), method: "PUT" });
     if (response.status !== 422) return readResponse(response);
     const { file, problems } = await response.json() as { readonly file: string; readonly problems: ReadonlyArray<FactoryProblem> };
     throw new FactoryError(file, problems);

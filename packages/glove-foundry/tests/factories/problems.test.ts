@@ -50,7 +50,7 @@ schedules:
   - { name: a, message: Hello }`));
   assert.equal(problems.length, 3, problems.join("\n"));
   assert.match(problems[0]!, /^8 agents\.one\.toolz: There is no field "toolz" here/);
-  assert.match(problems[1]!, /^9 agents\.one\.maxTurns/);
+  assert.match(problems[1]!, /^9 agents\.one\.maxTurns: Write a whole number above 0, or \{ from: \.\/file\.ts \} for one from code\.$/);
   assert.match(problems[2]!, /^11 agents\.one\.schedules\[0\]: Say when/);
 });
 
@@ -74,6 +74,51 @@ test("one agent's mistake doesn't hide another's", async () => {
 test("YAML that can't be read, and a factory without agents", async () => {
   assert.match((await problemsOf("agents:\n  one: { description: [ }"))[0]!, /^2 /);
   assert.match((await problemsOf("agents: {}"))[0]!, /A factory has at least one agent/);
+  for (const nothing of ["", "# To do\n"]) assert.deepEqual(await problemsOf(nothing), ["undefined : This file is empty. A factory has at least one agent, below agents."]);
+});
+
+test("what doesn't fit is said in words, with what was meant", async () => {
+  assert.deepEqual(await problemsOf(agent(`installations: [host:github]
+tools: look
+serverMode: "yes"
+caches: "yes"
+schedulse: []
+frobnicate: 1`).replace("description: One agent", "descripton: One agent")), [
+    "5 agents.one.description: This is missing.",
+    '5 agents.one.descripton: There is no field "descripton" here. Did you mean "description"?',
+    "8 agents.one.installations[0]: Say what is installed by its kind, as { app: host:github }, { tool: … } or { mcp: … }.",
+    "9 agents.one.tools: Write a list, also when there is one thing in it.",
+    "10 agents.one.serverMode: This has to be true or false, and is a text.",
+    "11 agents.one.caches: This has to be true or false, or fields with their values, and is a text.",
+    '12 agents.one.schedulse: There is no field "schedulse" here. Did you mean "schedules"?',
+    '13 agents.one.frobnicate: There is no field "frobnicate" here.',
+  ]);
+  // YAML reads both as something else.
+  for (const prompt of ["{{context.company}} is nice", "{{context.company}}"]) {
+    assert.deepEqual((await problemsOf(agent("").replace("You are one.", prompt))).map((one) => one.replace(/ (agents\S+)?: /, ": ")), ['7: Put quotes around a text that begins with a place, such as "{{context.company}} is nice".']);
+  }
+});
+
+test("check warns of what a factory's code reads and the factory isn't given", async () => {
+  const file = await written(`env: { GIVEN: x }${agent("tools: [{ from: ./look.ts }]")}`);
+  const root = resolve(dirname(file), "../..");
+  await mkdir(join(root, "lib"));
+  await mkdir(join(root, "host/tools"), { recursive: true });
+  await writeFile(join(dirname(file), "look.ts"), `import { where } from "../../lib/where.js";
+import "../../host/tools/theirs.js";
+// process.env.IN_A_COMMENT
+export default { name: "look", description: "Looks", inputSchema: {}, do: async () => [where, process.env.GIVEN, process.env.HOME, process.env.LACKING] };`);
+  await writeFile(join(root, "lib/where.ts"), `const { LACKING, PLACE: place = "there" } = process.env;
+process.env.IS_SET = "1";
+export const where = \`https://example.com/\${process.env["CITY"]}/\${place}/\${LACKING}\`;`);
+  await writeFile(join(root, "host/tools/theirs.ts"), "export const key = process.env.OF_THE_HOST;");
+  const { ok, lines } = await checkFactories({ agentsDir: join(root, "agents"), rootDir: root });
+  assert.equal(ok, true, lines.join("\n"));
+  assert.deepEqual(lines.filter((line) => line.includes("warning")), [
+    "  warning: agents/team/look.ts, line 4, reads LACKING, and this factory isn't given it. Add LACKING to its env.",
+    "  warning: lib/where.ts, line 1, reads PLACE, and this factory isn't given it. Add PLACE to its env.",
+    "  warning: lib/where.ts, line 3, reads CITY, and this factory isn't given it. Add CITY to its env.",
+  ]);
 });
 
 test("an agent needs a model and a prompt, and can't be made of itself", async () => {

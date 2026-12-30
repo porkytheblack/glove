@@ -225,10 +225,11 @@ added, replaced and removed while Foundry runs:
 
 ```bash
 npx glove-foundry add ./reviewer --env TEAM=web
+npx glove-foundry list
 npx glove-foundry remove reviewer
 ```
 
-`glove foundry check` lists what is wrong with a factory, with the lines. See
+`npx glove-foundry check` lists what is wrong with a factory, with the lines. See
 [Factories](./docs/factories.md) for every field, and
 [Build a factory](https://glove.dterminal.net/foundry/docs/factories/tutorial) to make one
 from an empty folder.

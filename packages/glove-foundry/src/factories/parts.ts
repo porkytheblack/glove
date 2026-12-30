@@ -3,8 +3,8 @@
 
 import { readFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { FoundryFileDefinitionKind } from "../identity.js";
+import { importFile } from "../es-modules.js";
 import { bindAgentLocalDefinitions, CONVENTION_FOLDERS, isFactoryFile, type LocalDefinition } from "../discovery.js";
 import { asFactory, belongs, type GivenVariables } from "./process-env.js";
 import { Registries } from "./registries.js";
@@ -29,6 +29,8 @@ export interface Shelf {
   readonly within?: string;
   /** What it uses of registries, as it is written. */
   readonly taken: Set<string>;
+  /** The files of its own code that it uses. */
+  readonly code: Set<string>;
   readonly factoryAt: (filePath: string, name: string) => Promise<unknown>;
 }
 
@@ -55,7 +57,10 @@ export class Parts {
     const [found, another] = matching;
     const what = kinds.length > 1 ? "definition" : called(kinds[0]!);
     if (another) throw new Error(`"${ref}" is ${matching.map(({ kind }) => `a${kind === "application" ? "n" : ""} ${called(kind)}`).join(" and ")} here. Write the path to the file of the one you mean.`);
-    if (found) return found;
+    if (found) {
+      this.shelf.code.add(found.filePath);
+      return found;
+    }
     if (isPath) throw new Error(`There is no ${what} in ${ref}.`);
     throw new Error(`There is no ${what} "${ref}" in this folder. ${among.length ? `There ${among.length > 1 ? "are" : "is"} ${among.map(({ id }) => `"${id}"`).join(", ")}.` : `A definition is in a file named after it, such as ${ref}${FILES[kinds[0]!]}.`}`);
   }
@@ -71,10 +76,11 @@ export class Parts {
     }
     // What the code refers to by a file's name has to know that name.
     await this.here();
-    const module = await asFactory(this.shelf.given, () => import(pathToFileURL(path).href) as Promise<unknown>).catch((error: NodeJS.ErrnoException) => {
+    const module = await asFactory(this.shelf.given, () => importFile<Record<string, unknown>>(path)).catch((error: NodeJS.ErrnoException) => {
       throw new Error(error.code === "ERR_MODULE_NOT_FOUND" && error.message.includes(path) ? `There is no file ${from}.` : `${from} can't be loaded: ${error.message}`);
-    }) as Record<string, unknown>;
+    });
     const value = module[name ?? "default"];
+    this.shelf.code.add(path);
     if (value === undefined) throw new Error(name ? `${from} exports no "${name}".` : `${from} has no default export. Say which export it is, with export.`);
     return value;
   }

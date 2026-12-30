@@ -79,7 +79,9 @@ export class Variables {
       const given = isSet(env[name]) ? env[name] : undefined;
       const isDefault = given === undefined && fallback !== undefined && fallback !== null;
       if (given === undefined && !isDefault && optional !== true) {
-        problems.add(["env", name], `Nobody has given this factory ${name}. ${how(name)}, or a default here.`);
+        problems.add(["env", name], Object.hasOwn(env, name)
+          ? `This factory is given ${name}, but the value is empty. When it comes from process.env, set that variable where Foundry runs, such as in .env.local.`
+          : `Nobody has given this factory ${name}. ${how(name)}, or a default here.`);
         continue;
       }
       const value = isDefault ? fallback as VariableValue : given === undefined ? null : readAs(given, fallback);

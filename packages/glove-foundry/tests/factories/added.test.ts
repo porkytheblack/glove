@@ -109,7 +109,7 @@ test("a factory is added, replaced and removed while Foundry runs, and is there 
 
   // What is wrong comes back with its lines, and leaves nothing behind.
   await assert.rejects(client.addFactory({ name: "watcher", files: files(), env: { TOEN: "x" } }), refused(
-    /^3 env\.REPO: Nobody has given this factory REPO\. Give it one with env: \{ REPO: "…" \} where you add it, or a default here\.\n3 env\.TOEN: .*doesn't take it/,
+    /^3 env\.REPO: Nobody has given this factory REPO\. Give it one where you add it, with --env REPO=… or env: \{ REPO: "…" \}, or a default here\.\n3 env\.TOEN: .*doesn't take it/,
   ));
   await assert.rejects(client.addFactory({ name: "watcher", files: files({ tools: "[host:nothing]" }), env: { REPO: "x" } }), refused(/^11 agents\.one\.tools\[0\]: The registry "host" has no tool "nothing"\. It has "host:search-web"\.$/));
   assert.deepEqual((await client.factories()).factories, []);
@@ -140,9 +140,17 @@ test("a factory is added, replaced and removed while Foundry runs, and is there 
   const alone = { ...files(), "factory.yaml": watcher().replace("    installations: [{ app: host:github }]\n", "").split("    playbooks:")[0]! };
   await assert.rejects(client.addFactory({ name: "watcher", files: alone }), refused(/Agent instance "w1" doesn't go with its definition "watcher\/one"\..*github/));
   assert.match((await say(started, agent.id, "hello")).system, /^Watch acme\/api\./);
-  // The next one keeps what this one was given.
-  await client.addFactory({ name: "watcher", files: files({ says: "Look after {{env.REPO}}.", every: "1h" }) });
-  assert.match((await say(started, agent.id, "hello")).system, /^Look after acme\/api\./);
+  // To check one changes nothing, whatever comes of it.
+  const next = { name: "watcher", files: files({ says: "Look after {{env.REPO}}, {{env.TONE}} as ever.", every: "1h" }) };
+  assert.deepEqual((await client.checkFactory(next)).agents, ["watcher/one"]);
+  await assert.rejects(client.checkFactory({ ...next, files: alone }), refused(/Agent instance "w1" doesn't go with/));
+  assert.equal((await readdir(join(directory, "texts/added/watcher"))).length, 2);
+  assert.match((await say(started, agent.id, "hello")).system, /^Watch acme\/api\./);
+  // The next one keeps what this one was given, but for what comes with it.
+  await client.addFactory({ ...next, env: { TONE: "dry" } });
+  assert.match((await say(started, agent.id, "hello")).system, /^Look after acme\/api, dry as ever\./);
+  await client.addFactory({ ...next, env: { TONE: "" } });
+  assert.match((await say(started, agent.id, "hello")).system, /^Look after acme\/api, kind as ever\./);
   const schedules = async () => (await started.runtime.listActivations()).map(({ timing, status }) => [(timing as { intervalMs?: number }).intervalMs, status]);
   assert.deepEqual(await schedules(), [[3_600_000, "active"]]);
   // A schedule that a version doesn't have any more ends, and one that has it again begins it again.
@@ -288,8 +296,17 @@ test("the command line adds a folder and removes it again", async (t) => {
   const folder = join(directory, "watcher");
   await mkdir(folder);
   for (const [path, text] of Object.entries({ ...files(), ".env": "SECRET=stays-here" })) await writeFile(join(folder, path), text);
+  // In a project of its own, which says where Foundry runs.
+  const here = join(directory, "elsewhere");
+  await mkdir(here);
+  const { hostname, port } = new URL(started.url);
+  for (const [path, text] of Object.entries({
+    "package.json": JSON.stringify({ type: "module" }),
+    "foundry.config.ts": `export default { server: { host: "${hostname}", port: ${port} as number } };`,
+    ".env.local": "TONE=a=b",
+  })) await writeFile(join(here, path), text);
   const cli = async (...args: string[]) => {
-    const child = spawn(process.execPath, ["--import", "tsx", resolve(project, "../../../src/cli.ts"), ...args, "--url", started.url], { env: { ...process.env, REPO: "acme/api" } });
+    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), resolve(project, "../../../src/cli.ts"), ...args], { cwd: here, env: { ...process.env, REPO: "acme/api" } });
     let said = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => { said += String(chunk); });
     const [code] = await once(child, "close") as [number];
@@ -298,12 +315,21 @@ test("the command line adds a folder and removes it again", async (t) => {
   const [lacking, unset] = await Promise.all([cli("add", folder), cli("add", folder, "--env", "NOT_SET")]);
   assert.equal(lacking.code, 1);
   assert.match(lacking.said, /watcher\/factory\.yaml can't be used:\n {2}line 3, env\.REPO: Nobody has given this factory REPO/);
-  assert.match(unset.said, /NOT_SET isn't set here\. Write --env NOT_SET=… to give it a value\./);
-  const added = await cli("add", folder, "--env", "REPO", "--env", "TONE=a=b");
+  assert.match(unset.said, /NOT_SET isn't set here, nor in \.env or \.env\.local of this folder\. Write --env NOT_SET=… to give it a value\./);
+  const about = "  agents: watcher/one\n  env: REPO, TONE\n  from registries: host:github, host:is-urgent, host:pulls, host:review, host:search-web\n";
+  assert.equal((await cli("add", "--check", folder, "--env", "REPO", "--env", "TONE")).said, `watcher can be added. Nothing has changed yet.\n${about}`);
+  assert.match((await cli("list")).said, /^There are no factories\.\nhost \(.*\) offers:\n/);
+  const added = await cli("add", folder, "--env", "REPO", "--env", "TONE");
   assert.equal(added.code, 0, added.said);
-  assert.equal(added.said, "watcher is running.\n  agents: watcher/one\n  env: REPO, TONE\n  from registries: host:github, host:is-urgent, host:pulls, host:review, host:search-web\n");
+  assert.equal(added.said, `watcher is added, and runs.\n${about}`);
   assert.deepEqual(JSON.parse(await readFile(join(directory, "cli/added/watcher/current.json"), "utf8")).env, { REPO: "acme/api", TONE: "a=b" });
   assert.doesNotMatch(added.said, /acme\/api|stays-here/);
+  assert.equal((await cli("add", folder)).said, `watcher is replaced, and runs with its new files.\n${about}`);
+  assert.ok((await cli("list")).said.startsWith(`watcher (added)\n${about}host (`));
   assert.match((await cli("remove", "watcher")).said, /^watcher is removed\./);
   assert.equal((await cli("remove", "watcher")).said, '\n  Foundry factory "watcher" was not found.\n\n');
+  // Port 9 is for throwing things away, and nobody listens there.
+  const nobody = await cli("list", "--url", "http://127.0.0.1:9");
+  assert.equal(nobody.code, 1);
+  assert.match(nobody.said, /^\nNo Foundry answers at http:\/\/127\.0\.0\.1:9\. Start it with npx glove-foundry dev, or say where it runs with --url\. \(.*\)\n\n$/);
 });

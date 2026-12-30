@@ -2,7 +2,6 @@ import { composeDurableAgent, durableRoute, DURABLE_SEGMENT } from "./durable-su
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   defineAgentFromModule,
   internalAgentName,
@@ -31,6 +30,7 @@ import {
   type FoundryFileDefinitionKind,
 } from "./identity.js";
 import { addTransmissions, composedToolDefinition } from "./composition.js";
+import { importFile } from "./es-modules.js";
 import { environmentOf, type FactoryVariable, type FoundryFactoriesConfig } from "./factories/environment.js";
 import type { FactorySurroundings } from "./factories/load.js";
 import type { FoundryRegistriesConfig } from "./factories/registries.js";
@@ -80,6 +80,8 @@ export interface DiscoveredFactory {
   readonly variables: ReadonlyArray<FactoryVariable>;
   /** What it uses of registries, such as `host:github`. */
   readonly uses: ReadonlyArray<string>;
+  /** The files of its own code that it points to. */
+  readonly code: ReadonlyArray<string>;
   readonly agents: ReadonlyArray<DiscoveredAgent>;
 }
 
@@ -213,8 +215,7 @@ export async function bindAgentLocalDefinitions(
     );
     if (!matched) continue;
     const filePath = resolve(agentDirectory, entry);
-    const url = pathToFileURL(filePath);
-    const imported = (await import(url.href)) as Record<string, unknown>;
+    const imported = await importFile<Record<string, unknown>>(filePath);
     const value = matched.kind === "tool"
       ? (
           (imported.default && typeof imported.default === "object" &&
@@ -349,9 +350,7 @@ export async function discoverProject(given: DiscoverOptions): Promise<Discovere
   for (const filePath of await findAgentFiles(agentsDir, options.mayBeMissing)) {
     const route = routeFromAgentFile(agentsDir, filePath);
     if (!route) continue;
-    const url = pathToFileURL(filePath);
-    if (options.cacheBust) url.searchParams.set("t", String(Date.now()));
-    const imported = (await import(url.href)) as FoundryAgentConventionModule;
+    const imported = await importFile<FoundryAgentConventionModule>(filePath, options.cacheBust ? { t: String(Date.now()) } : {});
     if (
       imported.id &&
       (options.strictFileRoutes ?? true) &&
@@ -411,6 +410,7 @@ export async function discoverFactory(filePath: string, surroundings: FactorySur
     ...(factory.description ? { description: factory.description } : {}),
     variables: factory.variables,
     uses: factory.uses(),
+    code: factory.code(),
     agents: withWorkers(agents),
   };
 }

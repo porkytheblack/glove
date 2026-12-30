@@ -17,6 +17,8 @@ export const FOUNDRY_FACTORIES_ENV = "GLOVE_FOUNDRY_FACTORIES";
 /** What any program needs to start others and to reach the network, and Foundry's own. */
 const EVERYBODYS = /^(?!GLOVE_FOUNDRY_FACTORIES$)(PATH|PATHEXT|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_\w+|TZ|TMPDIR|TMP|TEMP|PWD|HOSTNAME|TERM|COLORTERM|NO_COLOR|FORCE_COLOR|XDG_\w+|NODE_ENV|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|GLOVE_FOUNDRY_\w+|(__)?STATION_(SIGNAL_\w+|RUN_\w+|TSX))$/i;
 
+export const everybodyHas = (name: string): boolean => EVERYBODYS.test(name);
+
 /** The process's own environment, once `process.env` shows whichever is meant. */
 let own: Environment | undefined;
 /** The host's, in a process that is a factory's. Everywhere else the process's own is the host's. */
@@ -50,7 +52,7 @@ function environmentWith(given: GivenVariables): Environment {
   const known = environments.get(given);
   if (known) return known;
   const all = hosts ?? separate();
-  const made = Object.assign(Object.fromEntries(Object.entries(all).filter(([name]) => EVERYBODYS.test(name))), given) as Environment;
+  const made = Object.assign(Object.fromEntries(Object.entries(all).filter(([name]) => everybodyHas(name))), given) as Environment;
   environments.set(given, made);
   return made;
 }

@@ -364,7 +364,7 @@ const clientMethods: ReadonlyArray<readonly [string, string]> = [
   ["playbookSubscriptions · putPlaybookSubscription · deletePlaybookSubscription · activations · scheduleOccurrences(filter?)", "/api/playbook-subscriptions · /api/activations · /api/schedule-occurrences"],
   ["applicationConnections() · reconnectApplicationConnection(id)", "/api/application-connections[/:id/reconnect]"],
   ["manifest() · capabilities(definitionId) · surfaces(definitionId)", "GET /api/manifest · /api/capabilities · /api/surfaces"],
-  ["factories() · addFactory({ name, files, env? }) · removeFactory(name)", "GET /api/factories · PUT · DELETE /api/factories/:name. What is wrong with a factory comes back with 422 and `problems`."],
+  ["factories() · addFactory({ name, files, env? }) · checkFactory(…) · removeFactory(name)", "GET /api/factories · PUT · PUT …?check=true · DELETE /api/factories/:name. What is wrong with a factory comes back with 422 and `problems`."],
   ["accounts · routes · putRoute · removeRoute · bindings · putBinding · removeBinding · resolveGrant", "/api/accounts · /api/routes · /api/bindings · /api/grants/resolve"],
 ];
 
@@ -397,7 +397,7 @@ const envVars: ReadonlyArray<readonly [string, string]> = [
   ["STATION_SIGNAL_RUN_ID", "Set by Station in each job process; becomes `ctx.runId` (\"unknown\" if absent)."],
   ["npm_config_user_agent", "Read by `init` to detect the package manager when there is no lockfile."],
   ["NODE_OPTIONS, LD_PRELOAD, LD_LIBRARY_PATH, DYLD_INSERT_LIBRARIES", "Removed from the environment of the execution daemon."],
-  ["FOUNDRY_URL, FOUNDRY_TOKEN", "Read by `glove foundry add` and `remove`. The generated Next.js `lib/foundry.ts` uses `FOUNDRY_URL` as the client `baseUrl`."],
+  ["FOUNDRY_URL, FOUNDRY_TOKEN", "Read by `glove foundry add`, `list` and `remove`. The generated Next.js `lib/foundry.ts` uses `FOUNDRY_URL` as the client `baseUrl`."],
 ];
 
 /** In a narrow column a name goes on in the next line between two of its words, and not in the middle of one. */
@@ -594,9 +594,10 @@ export default [
         <tbody>
           <tr><td><code>glove foundry init [directory]</code></td><td>Create a project (interactive in a terminal). <code>glove foundry my-app</code> is the same. Non-interactive default directory: <code>glove-foundry-app</code>.</td></tr>
           <tr><td><code>glove foundry check [directory]</code></td><td>Read every <Link href="/foundry/docs/factories">factory</Link> and list what its agents have, or what is wrong, with the lines, and what each registry has. Exits with 1 when something is wrong.</td></tr>
-          <tr><td><code>glove foundry add &lt;folder&gt;</code></td><td><Link href="/foundry/docs/factories#add">Add a factory</Link> to a Foundry that is running, or replace it.</td></tr>
+          <tr><td><code>glove foundry add &lt;folder&gt;</code></td><td><Link href="/foundry/docs/factories#add">Add a factory</Link> to a Foundry that is running, or replace it. With <code>--check</code>, only say what is wrong with it.</td></tr>
+          <tr><td><code>glove foundry list</code></td><td>List the factories of a Foundry that is running, with their agents, and what its registries offer.</td></tr>
           <tr><td><code>glove foundry remove &lt;name&gt;</code></td><td>Remove a factory that was added.</td></tr>
-          <tr><td><code>glove foundry dev</code></td><td>Run the runtime and inspector, restarting on changes to the agents directory, <code>host/</code>, <code>.env</code>, <code>.env.local</code>, <code>foundry.application.*</code>, <code>foundry.config.*</code> and root <code>tools/</code>, <code>applications/</code>, <code>mcp/</code>, <code>memory/</code>, <code>inboxes/</code>.</td></tr>
+          <tr><td><code>glove foundry dev</code></td><td>Run the runtime and inspector, restarting on changes to the agents directory, <code>host/</code>, <code>.env</code>, <code>.env.local</code>, <code>package.json</code>, the lockfile, <code>foundry.application.*</code>, <code>foundry.config.*</code> and root <code>tools/</code>, <code>applications/</code>, <code>mcp/</code>, <code>memory/</code>, <code>inboxes/</code>.</td></tr>
           <tr><td><code>glove foundry start</code></td><td>Run without file watching.</td></tr>
           <tr><td><code>glove foundry help</code></td><td>Print usage (also <code>--help</code>, <code>-h</code>).</td></tr>
         </tbody>

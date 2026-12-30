@@ -60,15 +60,17 @@ npx glove-foundry check    # what is wrong, with the lines, or what the agents h
 npx glove-foundry dev      # run the project, and again after each change
 ```
 
-A project needs no `foundry.application.ts` to run. Without one, agents and conversations
-are kept in files under `.foundry/data`, which suits one machine.
+The project's `package.json` needs `"type": "module"`, because Foundry takes only ES modules.
+It needs no `foundry.application.ts` to run. Without one, agents and conversations are kept
+in files under `.foundry/data`, which suits one machine. With one, they are kept where its
+`data` and `conversationStore` say, and only in memory when it has none.
 
 [Build a factory](https://glove.dterminal.net/foundry/docs/factories/tutorial) makes one
 step by step, from an empty folder. The rest of this document is the reference.
 
 ## The file
 
-A factory is a file called `factory.yaml` or `factory.yml` in a folder under `agents/`. These are its keys.
+A factory is a file called `factory.yaml` or `factory.yml`, in a folder under `agents/` or at the root of the project. These are its keys.
 
 | Field | Holds | Means |
 | --- | --- | --- |
@@ -79,6 +81,7 @@ A factory is a file called `factory.yaml` or `factory.yml` in a folder under `ag
 | `description` | text | What the agents of this file are for. For whoever reads it. |
 
 - The route of an agent is the folder, then its name: `desk` in `agents/support/factory.yaml` is `support/desk`. An agent that is called what the folder is has the folder's own route: `support` in that file is `support`.
+- The agents of the factory at the root of the project have no folder in front: `desk` in `factory.yaml` is `desk`.
 - An `agent.ts` and a factory can't define the same route. They can stand next to each other in one project, and in one folder.
 
 ```yaml
@@ -213,7 +216,8 @@ The variables that a factory takes, by name, as a container takes them from whoe
 | `description` | text | What it is for. For whoever sets it. |
 | `optional` | `true` or `false` | Whether the factory can do without it. Without this and without a default, the factory can't be used until it is given one. |
 
-- A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: "…" } } }` in `foundry.config.ts`, by the folder of the factory, or `"."` for the one at the root of the project. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.
+- A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: "…" } } }` in `foundry.config.ts`, by the folder of the factory, or `"."` for the one at the root of the project. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set, and `check` says so.
+- `npx glove-foundry check` warns of a variable that the factory's code reads by name, as in `process.env.HELPDESK_KEY`, and that isn't in `env`.
 - `{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.
 - The code of the factory finds the same values in `process.env`, and so do SDKs and the programs that it starts. It finds none of Foundry's, except for what any program needs, such as `PATH`, `HOME` and `HTTPS_PROXY`. A worker from another factory has what that factory was given as well.
 - What isn't the factory's keeps its own environment, also in a run of this factory. `foundry.application.ts` and the registries of the project have the host's, and a registry that is a package has what it was given. A `model: { provider, model }` uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.
@@ -511,7 +515,8 @@ agents:
     installations: [{ app: acme:github, config: { repo: acme/shop } }]
 ```
 
-- A factory at the root of the project makes agents that are called by their names alone, such as `desk`. The project needs no `agents` folder then, and can have both. Of the root's own files, those in `tools`, `apps`, `transmissions` and so on are definitions of this factory, without a prefix.
+- A factory at the root of the project makes agents that are called by their names alone, such as `desk`. The project needs no `agents` folder then, and can have both. Of the root's own files, those in `tools`, `apps`, `transmissions` and so on are definitions of this factory, without a prefix. `foundry.config.ts` calls it `"."`: `factories: { ".": { env: { … } } }`.
+- `tools/look-up.tool.ts` at the root belongs to the factory there, and finds what that factory is given. `host/tools/look-up.tool.ts` belongs to the project, works for every factory as `host:look-up`, and finds what Foundry has. Put what needs a key of the project's in `host`.
 - A path, such as `./registry`, is a folder of the project. Its code has the environment of Foundry, unless you give it an `env`.
 - Anything else is the name of a package that is installed. Its code gets what `env` gives it and nothing else, apart from what any program needs, such as `PATH`. As with a factory, this keeps environments apart and is no sandbox.
 - A factory never gets the code or the keys of a registry.
@@ -529,10 +534,11 @@ It has the same files in the same folders, compiled to JavaScript: `tools/transl
 ```json
 {
   "name": "@acme/registry",
+  "version": "1.0.0",
   "type": "module",
   "files": ["dist"],
   "foundry": { "registry": "./dist" },
-  "peerDependencies": { "glove-foundry": ">=0.18.0" }
+  "peerDependencies": { "glove-foundry": ">=0.19.0" }
 }
 ```
 
@@ -545,18 +551,27 @@ Foundry takes factories while it runs when the application says where to keep th
 
 ```ts
 // foundry.application.ts
-import { defineApplication } from "glove-foundry";
+import { defineApplication, FileFoundryDataAdapter, fileConversations } from "glove-foundry";
 
 export default defineApplication({
   name: "support",
+  data: new FileFoundryDataAdapter({ file: ".foundry/data/foundry.json" }),
+  conversationStore: fileConversations({ directory: ".foundry/data/conversations" }),
   factories: { folder: ".foundry/factories" },
 });
 ```
 
 ```bash
+npx glove-foundry add ./reviewer --check --env TEAM=web    # what is wrong with it, and add nothing
 npx glove-foundry add ./reviewer --env TEAM=web --env HELPDESK_KEY
+npx glove-foundry list                                     # the factories that are there, and their agents
 npx glove-foundry remove reviewer
 ```
+
+In a project's folder, these find Foundry by the `server` of its `foundry.config.ts`, and
+read `.env` and `.env.local`. `--env HELPDESK_KEY` without a value passes on what it has here.
+For a Foundry that runs elsewhere, use `--url` and `--token`, or `FOUNDRY_URL` and
+`FOUNDRY_TOKEN`.
 
 ```ts
 import { createFoundryClient } from "glove-foundry/client";
@@ -570,20 +585,21 @@ await foundry.addFactory({
 const agent = await foundry.agent("reviewer").create({ context: { company: "Acme" } });
 ```
 
-- It is read and checked in full first. When something is wrong, `addFactory` throws a `FactoryError` with all of it, and nothing changes.
-- Adding one with the name of an earlier one replaces that. Its files are all there is, so a file that is left out is gone. It keeps the `env` that it had when you leave `env` out. Runs that have begun finish with the version that they began with, and the next ones use the new one.
+- It is read and checked in full first. When something is wrong, `addFactory` throws a `FactoryError` with all of it, and nothing changes. `checkFactory` takes the same and only checks.
+- Adding one with the name of an earlier one replaces that. Its files are all there is, so a file that is left out is gone. Of `env`, it keeps what you leave out, and an empty value takes one away. Runs that have begun finish with the version that they began with, and the next ones use the new one.
 - `removeFactory` deletes its files and what it was given. The agents that it made stay in the data and rest. They go on when a factory with that name is added again.
 - They are there again after a restart. The folder has the values of their variables in plain text, for the user that Foundry runs as, so it needs to last and to be private.
 - A factory that is added brings `.yaml`, `.yml`, `.md` and `.txt` files, and everything that it does goes through registries. With `factories: { folder, code: true }` it may bring code as well. Whoever may add one can then run any code as the user that Foundry runs as.
-- Without `requestAuthorization`, factories are added and removed only from this computer. With it, your adapter decides: the requests are `PUT` and `DELETE /api/factories/:name`.
+- Without `requestAuthorization`, factories are added and removed only from this computer. With it, your adapter decides: the requests are `PUT` and `DELETE /api/factories/:name`, and `PUT /api/factories/:name?check=true` only checks.
 - The factories of the project aren't replaced or removed this way. Change their files.
 
 ## Checking
 
-`glove foundry check [directory]` reads every factory of a project. It lists each agent
+`npx glove-foundry check [directory]` reads every factory of a project. It lists each agent
 with its route, tools, installations, schedules and playbooks, the names of the variables
-that each factory takes, and what it uses of registries. When something is wrong, it lists all of it with the
-lines, and exits with 1:
+that each factory takes, and what it uses of registries. When something is wrong, it says so with
+the lines, and exits with 1. First comes how the file is written, and then, once that is
+right, what it points to:
 
 ```text
 agents/support/factory.yaml can't be used:
@@ -592,10 +608,16 @@ agents/support/factory.yaml can't be used:
 
 A variable without a default has to be given for a check too, also where it runs in CI.
 
-When Foundry starts, a factory that can't be used stops nothing else. Foundry says why on
-its error output, the agents of that factory rest, and a message to one of them says the
-same. With a [`runQueue`](execution.md) that lasts, messages that already waited for them wait on,
-and go on when the factory can be used again. `check` is what stops it before.
+When Foundry starts, a factory that can't be used stops nothing else, as long as there is
+another agent. Foundry says why on its error output, the agents of that factory rest, and a
+message to one of them says the same. With a [`runQueue`](execution.md) that lasts, messages
+that already waited for them wait on, and go on when the factory can be used again. When no
+agent is left, Foundry doesn't start and says why. `check` is what finds it before.
+
+Agents also rest when nothing makes them any more, because their agent in the file has
+another name now, or the factory's folder is gone. Foundry lists them when it starts. They
+stay in the data, and go on when there is an agent with that name again. An agent can't move
+to another name, so give the old name back, or create new agents for the new one.
 
 In code, `loadFactory` from `glove-foundry/factories` does the same. `agents()` gives the
 definitions by name, and throws a `FactoryError` whose `problems` have a `path`, a `line` and
@@ -609,3 +631,26 @@ import { loadFactory, FactoryError } from "glove-foundry/factories";
 const factory = await loadFactory("agents/support/factory.yaml");
 const desk = (await factory.agents()).get("desk");
 ```
+
+## Upgrade from 0.18
+
+The code of a factory finds only the factory's own variables in `process.env`. Before, it
+found all that Foundry has. List what the code reads in `env`, and pass it on:
+
+```yaml
+# agents/support/factory.yaml
+env:
+  HELPDESK_KEY:
+```
+
+```ts
+// foundry.config.ts
+export default defineConfig({
+  factories: { support: { env: { HELPDESK_KEY: process.env.HELPDESK_KEY } } },
+});
+```
+
+`npx glove-foundry check` names those that are missing. It reads the code as text, so it
+can't see a variable that an SDK reads by itself, or one whose name is put together. Agents
+in code, `foundry.application.ts` and models that are named by provider find Foundry's
+environment as before.

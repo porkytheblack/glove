@@ -100,7 +100,7 @@ agents:
     "3 env.TURNS: TURNS has to be a number, as its default is.",
     '8 agents.one.model.model: There is no variable "MODLE" in env. There are "MODEL", "TURNS", "WHO".',
     "9 agents.one.systemPrompt: Nobody has set WHO, which is optional. Give the text something to say without it: {{env.WHO ?? …}}.",
-    '11 agents.one.toolz: There is no field "toolz" here.',
+    '11 agents.one.toolz: There is no field "toolz" here. Did you mean "tools"?',
   ]);
 });
 
@@ -109,7 +109,10 @@ test("the names in env, and how they are written", async () => {
   assert.match((await problemsOf(`env: { MODEL: x, STATION_ID: a }${agent}`)).join("\n"), /STATION_ID: Names that begin with .* are Foundry's own/);
   assert.match((await problemsOf(`env: { MODEL: { defualt: x } }${agent}`, { MODEL: "y" })).join("\n"), /env\.MODEL\.defualt: There is no field "defualt" here/);
   assert.match((await problemsOf(agent))[0]!, /There is no variable "MODEL" in env\. List it in the file's env first\.$/);
-  assert.match((await problemsOf(`env: { MODEL: [x] }${agent}`)).join("\n"), /^1 env\.MODEL: This isn't one of the ways to write it\.$/);
+  assert.match((await problemsOf(`env: { MODEL: [x] }${agent}`)).join("\n"), /^1 env\.MODEL: Write its default, or nothing, or \{ default, description, optional \}\.$/);
+  assert.match((await problemsOf(`env: [MODEL]${agent}`)).join("\n"), /^1 env: Write each variable by its name with its default after it, as in TONE: friendly\. This is not a list\.\n/);
+  // Passed on from a process that hasn't got it.
+  assert.match((await problemsOf(`env: { MODEL: }${agent}`, { MODEL: process.env.NOBODY_HAS_THIS })).join("\n"), /^1 env\.MODEL: This factory is given MODEL, but the value is empty\. When it comes from process\.env, set that variable where Foundry runs, such as in \.env\.local\.$/);
   assert.match((await problemsOf(`env: { MODEL: x }${agent.replace('"{{env.MODEL}}"', "{{env.MODEL}}")}`))[0]!, /^5 agents\.one\.model\.model: Put quotes around/);
 });
 

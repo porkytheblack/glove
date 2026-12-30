@@ -19,7 +19,7 @@ export const SECTIONS: ReadonlyArray<Section> = [
   {
     id: "file",
     title: "The file",
-    intro: "A factory is a file called `factory.yaml` or `factory.yml` in a folder under `agents/`. These are its keys.",
+    intro: "A factory is a file called `factory.yaml` or `factory.yml`, in a folder under `agents/` or at the root of the project. These are its keys.",
     fields: [
       ["agents", "agents by name", "Required. Each one becomes a definition. A name has lowercase letters, digits and hyphens, and begins with a letter."],
       ["models", "models by name", "What `model` can name: options of `createAdapter`, `{ from }`, or the name of another model."],
@@ -29,6 +29,7 @@ export const SECTIONS: ReadonlyArray<Section> = [
     ],
     notes: [
       "The route of an agent is the folder, then its name: `desk` in `agents/support/factory.yaml` is `support/desk`. An agent that is called what the folder is has the folder's own route: `support` in that file is `support`.",
+      "The agents of the factory at the root of the project have no folder in front: `desk` in `factory.yaml` is `desk`.",
       "An `agent.ts` and a factory can't define the same route. They can stand next to each other in one project, and in one folder.",
     ],
     example: `models:

@@ -39,7 +39,8 @@ export async function serveFactories(runtime: FoundryRuntime, hosts: ReadonlyArr
   const body = upload.safeParse(await readJson(request, 3 * MAX_BYTES));
   if (!body.success) throw new RequestError(400, `A factory is { files: { "factory.yaml": "…" }, env?: { NAME: "…" } }. ${body.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`).join(" ")}`);
   try {
-    json(response, 200, await runtime.addFactory({ name, ...body.data }));
+    const sent = { name, ...body.data };
+    json(response, 200, await (url.searchParams.get("check") === "true" ? runtime.checkFactory(sent) : runtime.addFactory(sent)));
   } catch (error) {
     if (!(error instanceof FactoryError)) throw error;
     json(response, 422, { error: error.message, file: error.filePath, problems: error.problems });

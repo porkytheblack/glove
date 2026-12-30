@@ -50,6 +50,7 @@ import {
   FOUNDRY_RUN_PROCESS_EVENT,
   hostedMeshOptions,
   internalAgentName,
+  isAgentRoute,
   resolveResolvable,
   type AgentAssemblyContext,
   type Resolvable,
@@ -71,7 +72,7 @@ import {
 } from "./discovery.js";
 import { schedulesOf, playbooksOf } from "./definition-sync.js";
 import { REGISTRIES, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
-import { AddedFactories, type FoundryFactoryUpload } from "./factories/added.js";
+import { AddedFactories, type FoundryFactoryUpload, type PreparedFactory } from "./factories/added.js";
 import type { FactoryVariable } from "./factories/environment.js";
 import { asFactory, asOwnerOf, lenderOf } from "./factories/process-env.js";
 import { placesOf, Registries, type FoundryRegistryListing, type RegistryPlace } from "./factories/registries.js";
@@ -310,6 +311,14 @@ export class FoundryRuntimeError extends Schema.TaggedError<FoundryRuntimeError>
   message: Schema.String,
 }) {}
 
+/** An agent definition that nothing makes any more, and what was made for it. */
+export interface FoundryMissingDefinition {
+  readonly definitionId: string;
+  readonly agentIds: ReadonlyArray<string>;
+  /** The subscriptions that would make agents of it. */
+  readonly subscriptionIds: ReadonlyArray<string>;
+}
+
 export interface FoundryRuntimeOptions {
   readonly rootDir: string;
   readonly agents: ReadonlyArray<DiscoveredAgent>;
@@ -513,6 +522,20 @@ const RUN_PROCESS_RETENTION_MS = 60_000;
 const isOfFactory = (name: string, definitionId: string): boolean => name === "." || definitionId === name || definitionId.startsWith(`${name}/`);
 
 const problemsOf = (error: Error): ReadonlyArray<FactoryProblem> => error instanceof FactoryError ? error.problems : [{ path: "", message: error.message }];
+
+/** Why a factory that somebody adds isn't taken. */
+const refusal = (name: string, cause: unknown): FactoryError => cause instanceof FactoryError ? cause : new FactoryError(name, [{ path: "", message: cause instanceof Error ? cause.message : String(cause) }]);
+
+const shownFactory = (name: string, { origin, factory, error }: FactoryRecord): FoundryFactory => ({
+  name,
+  origin,
+  status: factory && !error ? "ready" : "refused",
+  ...(factory?.description ? { description: factory.description } : {}),
+  agents: (factory?.agents ?? []).flatMap(({ route }) => route.includes("/workers/") ? [] : [route]),
+  variables: factory?.variables ?? [],
+  uses: factory?.uses ?? [],
+  ...(error ? { problems: problemsOf(error) } : {}),
+});
 
 /** The run that made an activation. One that began with its agent has none, and says the agent's id. */
 const runThatMade = ({ createdByRunId, agentId }: FoundryActivationRecord): { readonly runId?: string } => createdByRunId === agentId ? {} : { runId: createdByRunId };
@@ -933,7 +956,7 @@ export class FoundryRuntime {
     if (threads !== undefined && (!Number.isInteger(threads) || threads < 0)) throw new Error("execution.threads must be a whole number, 0 or more.");
     for (const route of ownProcess) {
       // One of a factory that is refused, or that is still to be added, can be there later.
-      if (!this.byRoute.has(route) && !this.away(route) && !this.added) throw new Error(`execution.ownProcess names "${route}", and there is no such agent.`);
+      if (!this.byRoute.has(route) && !["refused", "removed"].includes(this.whyAway(route)!.because) && !this.added) throw new Error(`execution.ownProcess names "${route}", and there is no such agent.`);
     }
     return mode === "single-process" ? { threads: threads ?? defaultThreads(), ownProcess: new Set(ownProcess) } : undefined;
   }
@@ -984,16 +1007,7 @@ export class FoundryRuntime {
 
   /** The factories that there are, those of the project and those that were added. */
   factories(): ReadonlyArray<FoundryFactory> {
-    return [...this.factoryRecords].flatMap(([name, { origin, factory, error }]) => factory || error ? [{
-      name,
-      origin,
-      status: factory && !error ? "ready" as const : "refused" as const,
-      ...(factory?.description ? { description: factory.description } : {}),
-      agents: (factory?.agents ?? []).flatMap(({ route }) => route.includes("/workers/") ? [] : [route]),
-      variables: factory?.variables ?? [],
-      uses: factory?.uses ?? [],
-      ...(error ? { problems: problemsOf(error) } : {}),
-    }] : []);
+    return [...this.factoryRecords].flatMap(([name, record]) => record.factory || record.error ? [shownFactory(name, record)] : []);
   }
 
   /** The registries that factories can point to, with everything that each has. */
@@ -1015,21 +1029,13 @@ export class FoundryRuntime {
   async addFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
     return this.changeFactories(async (added) => {
       const { name } = upload;
-      const before = this.factoryRecords.get(name);
-      const refuse = (message: string) => new FactoryError(name, [{ path: "", message }]);
-      if (before?.origin === "project") throw refuse("The project has a factory with this name. Change its files, or give this one another name.");
-      const next = await added.prepare(upload);
+      const { next, catalog } = await this.tryFactory(added, upload);
       const { factory } = next;
       // The agents of one that was refused rested, as those of a new one.
+      const before = this.factoryRecords.get(name);
       const old = before?.error ? undefined : before?.factory;
       let isDefined = false;
       try {
-        const catalog = catalogOf([...this.agentsWithout(name), ...factory.agents], this.application);
-        this.assertKnownVaultTools(catalog);
-        for (const instance of await this.instancesOf(name)) if (catalog.byRoute.has(instance.definitionId) && !instance.durableSubagent) this.assertFits(instance, catalog);
-        for (const subscription of await this.listPlaybookSubscriptions()) {
-          for (const target of subscription.targets) if (isOfFactory(name, target.definitionId) && catalog.byRoute.has(target.definitionId)) await this.validateSubscriptionTarget(subscription, target, catalog);
-        }
         await this.signalRunner.define(factory.agents.map((agent) => this.executionAgent(agent)), { [next.agentsDir]: { [name]: next.env } });
         isDefined = true;
         await next.keep();
@@ -1037,7 +1043,7 @@ export class FoundryRuntime {
       } catch (cause) {
         if (isDefined && old) await this.signalRunner.define(old.agents.map((agent) => this.executionAgent(agent)), {}).catch(() => undefined);
         await next.discard();
-        throw cause instanceof FactoryError ? cause : refuse(cause instanceof Error ? cause.message : String(cause));
+        throw refusal(name, cause);
       }
       this.factoryRecords.set(name, { origin: "added", factory });
       for (const { route, executionName } of factory.agents) this.routeBySignalName.set(executionName, route);
@@ -1055,6 +1061,34 @@ export class FoundryRuntime {
       await this.reconcileApplicationConnections();
       return this.factories().find((one) => one.name === name)!;
     });
+  }
+
+  /** Check a factory as `addFactory` does, and change nothing. Throws a `FactoryError` with everything that is wrong. */
+  async checkFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.changeFactories(async (added) => {
+      const { next } = await this.tryFactory(added, upload);
+      await next.discard();
+      return shownFactory(upload.name, { origin: "added", factory: next.factory });
+    });
+  }
+
+  /** Read a factory, and see that it goes with everything that there is. Nobody relies on it yet. */
+  private async tryFactory(added: AddedFactories, upload: FoundryFactoryUpload): Promise<{ readonly next: PreparedFactory; readonly catalog: Catalog }> {
+    const { name } = upload;
+    if (this.factoryRecords.get(name)?.origin === "project") throw refusal(name, "The project has a factory with this name. Change its files, or give this one another name.");
+    const next = await added.prepare(upload);
+    try {
+      const catalog = catalogOf([...this.agentsWithout(name), ...next.factory.agents], this.application);
+      this.assertKnownVaultTools(catalog);
+      for (const instance of await this.instancesOf(name)) if (catalog.byRoute.has(instance.definitionId) && !instance.durableSubagent) this.assertFits(instance, catalog);
+      for (const subscription of await this.listPlaybookSubscriptions()) {
+        for (const target of subscription.targets) if (isOfFactory(name, target.definitionId) && catalog.byRoute.has(target.definitionId)) await this.validateSubscriptionTarget(subscription, target, catalog);
+      }
+      return { next, catalog };
+    } catch (cause) {
+      await next.discard();
+      throw refusal(name, cause);
+    }
   }
 
   /**
@@ -1130,23 +1164,47 @@ export class FoundryRuntime {
     this.observability.append({ type: "factory.refused", category: "system", data: { name, problems: problemsOf(error) } });
   }
 
-  /** Why there is no such definition right now, when a factory is why. */
-  private away(definitionId: string): string | undefined {
+  /** Why there is no such definition right now. `gone` is all there is to say when no factory is why. */
+  private whyAway(definitionId: string): { readonly because: "refused" | "removed" | "changed" | "gone"; readonly message: string } | undefined {
     if (this.byRoute.has(definitionId)) return undefined;
     // Any agent could be of the one at the project's root, so it comes last.
     for (const [name, { factory, error }] of [...this.factoryRecords].sort(([one], [other]) => Number(one === ".") - Number(other === "."))) {
       if (!isOfFactory(name, definitionId)) continue;
-      if (error) return `${name === "." ? "The project's factory" : `Factory "${name}"`} can't be used right now: ${problemsOf(error)[0]!.message}`;
-      if (!factory) return `Factory "${name}" was removed.`;
-      if (name !== ".") return `Factory "${name}" makes no such agent any more.`;
+      if (error) return { because: "refused", message: `${name === "." ? "The project's factory" : `Factory "${name}"`} can't be used right now: ${problemsOf(error)[0]!.message}` };
+      if (!factory) return { because: "removed", message: `Factory "${name}" was removed.` };
+      if (name !== ".") return { because: "changed", message: `Factory "${name}" makes no such agent any more.` };
     }
-    return undefined;
+    return { because: "gone", message: `Nothing in this project makes "${definitionId}" any more.` };
+  }
+
+  /** Why an agent that somebody made rests: there is no such definition right now. */
+  private away(definitionId: string): string | undefined {
+    return this.whyAway(definitionId)?.message;
   }
 
   /** What to say when a definition isn't there. */
   private notFound(definitionId: string): string {
-    const reason = this.away(definitionId);
-    return `Foundry agent definition "${definitionId}" was not found.${reason ? ` ${reason}` : ""}`;
+    const why = this.whyAway(definitionId);
+    return `Foundry agent definition "${definitionId}" was not found.${why && why.because !== "gone" ? ` ${why.message}` : ""}`;
+  }
+
+  /**
+   * The definitions that nothing makes any more, because they were renamed or
+   * deleted, and what was made for them. That stays in the data and rests, and
+   * goes on when there is a definition with that name again.
+   */
+  async missingDefinitions(): Promise<ReadonlyArray<FoundryMissingDefinition>> {
+    const missing = new Map<string, { readonly definitionId: string; readonly agentIds: string[]; readonly subscriptionIds: string[] }>();
+    const noted = (definitionId: string) => {
+      if (this.byRoute.has(definitionId)) return undefined;
+      if (!missing.has(definitionId)) missing.set(definitionId, { definitionId, agentIds: [], subscriptionIds: [] });
+      return missing.get(definitionId);
+    };
+    for (const { id, definitionId, durableSubagent } of await this.listAgentInstances()) if (!durableSubagent) noted(definitionId)?.agentIds.push(id);
+    for (const { id, targets } of await this.listPlaybookSubscriptions()) {
+      for (const definitionId of new Set(targets.map((target) => target.definitionId))) noted(definitionId)?.subscriptionIds.push(id);
+    }
+    return [...missing.values()].filter(({ definitionId }) => ["changed", "gone"].includes(this.whyAway(definitionId)!.because));
   }
 
   /** Throws when an agent has something that its definition doesn't know. */
@@ -1272,12 +1330,7 @@ export class FoundryRuntime {
         await this.seedTopology();
         for (const instance of await this.listAgentInstances()) {
           if (instance.durableSubagent) continue;
-          if (!this.byRoute.has(instance.definitionId)) {
-            if (this.away(instance.definitionId)) continue;
-            throw new Error(
-              `Agent instance "${instance.id}" references unknown definition "${instance.definitionId}".`,
-            );
-          }
+          if (!this.byRoute.has(instance.definitionId)) continue;
           await this.orRefuse(instance.definitionId, () => this.assertFits(instance));
         }
         for (const subscription of await this.listPlaybookSubscriptions()) {
@@ -1287,6 +1340,9 @@ export class FoundryRuntime {
           }
         }
         for (const [name, { error }] of this.factoryRecords) if (error) this.reportRefused(name, error);
+        for (const { definitionId, agentIds, subscriptionIds } of await this.missingDefinitions()) {
+          this.observability.append({ type: "definition.missing", category: "system", data: { definitionId, agents: agentIds.length, subscriptions: subscriptionIds.length } });
+        }
         for (const { route, executionName } of this.agents) this.routeBySignalName.set(executionName, route);
         await this.vaultHost?.start();
         await this.takeOverRuns(await this.signalRunner.initialize(this.agents.map((agent) => this.executionAgent(agent)), given));
@@ -1403,8 +1459,9 @@ export class FoundryRuntime {
     return promiseEffect("agent.request", async () => {
       if (!this.started) throw new Error("Foundry runtime is not started.");
       const discovered = this.byRoute.get(route);
-      if (!discovered) throw new Error(this.away(route) ? this.notFound(route) : `Foundry agent "${route}" was not found.`);
       const agent = await Effect.runPromise(this.data.getAgent(request.agentId));
+      // An agent of it is why it was there once. Any other name was never one.
+      if (!discovered) throw new Error(agent?.definitionId === route ? `Foundry agent "${route}" was not found. ${this.away(route)}` : this.notFound(route));
       if (!agent) throw new Error(`Foundry agent instance "${request.agentId}" was not found.`);
       await this.assertDurableActive(agent);
       if (agent.definitionId !== route) {
@@ -2021,9 +2078,6 @@ export class FoundryRuntime {
       throw new Error("The agent instance and conversation must share a workspace.");
     }
     const discovered = this.byRoute.get(agent.definitionId);
-    if (!discovered && !this.away(agent.definitionId)) {
-      throw new Error(this.notFound(agent.definitionId));
-    }
     const storeFactory = discovered?.definition.store ?? this.application.conversationStore;
     const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 100)));
     if (!storeFactory) {
@@ -2172,9 +2226,9 @@ export class FoundryRuntime {
   }
 
   private async runsOf(route: string | undefined, which: { readonly live?: boolean }): Promise<FoundryRun[]> {
-    // Also those of an agent whose factory isn't there.
-    const signalName = route ? this.byRoute.get(route)?.executionName ?? (this.away(route) && internalAgentName(route)) : undefined;
-    if (route && !signalName) return [];
+    // Also those of an agent whose definition isn't there any more.
+    if (route !== undefined && !isAgentRoute(route)) return [];
+    const signalName = route ? internalAgentName(route) : undefined;
     const runs = await this.signalRunner.listAllRuns({ signalName, ...which });
     return runs.map((run) => this.toFoundryRun(run));
   }

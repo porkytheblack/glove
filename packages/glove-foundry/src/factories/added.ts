@@ -30,7 +30,7 @@ export interface FoundryFactoryUpload {
   readonly name: string;
   /** Its files by their paths, such as `factory.yaml` and `prompts/desk.md`. They are all there is: a file that is left out is gone. */
   readonly files: Readonly<Record<string, string>>;
-  /** What it is given for the names in its `env`. One that was added before keeps what it has when this is left out. */
+  /** What it is given for the names in its `env`. One that was added before keeps what it has for the names that are left out. An empty text takes a value away. */
   readonly env?: FoundryEnvironment;
 }
 
@@ -107,7 +107,7 @@ export class AddedFactories {
     this.assertCanBeWritten(name, files);
     // What can't be read is as good as gone.
     const before = await this.kept(name).catch(() => undefined);
-    const values = env ?? (before && "env" in before ? stillTaken(before.env, files) : {});
+    const values = Object.fromEntries(Object.entries({ ...(before && "env" in before ? stillTaken(before.env, files) : {}), ...env }).filter(([, value]) => value !== ""));
     const version = randomUUID().slice(0, 8);
     const agentsDir = join(this.folder, name, version);
     const discard = () => rm(agentsDir, { recursive: true, force: true });
@@ -140,7 +140,7 @@ export class AddedFactories {
         agentsDir,
         registries: this.registries,
         contained: true,
-        giving: (folder) => ({ env: folder === name ? env : {}, how: (variable) => `Give it one with env: { ${variable}: "…" } where you add it` }),
+        giving: (folder) => ({ env: folder === name ? env : {}, how: (variable) => `Give it one where you add it, with --env ${variable}=… or env: { ${variable}: "…" }` }),
       });
     } catch (cause) {
       // Whoever adds one doesn't need to know where it is kept.

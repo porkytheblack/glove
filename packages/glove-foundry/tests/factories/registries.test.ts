@@ -112,6 +112,9 @@ test("a factory at the root of a project makes agents of the project's definitio
     "    tools: greet, look_up, translate",
     "    starts with: tracker",
     "    playbooks: while their apps are installed",
+    // It looks for them to show that it doesn't find them.
+    "  warning: tools/greet.tool.ts, line 3, reads SEARCH_KEY, and this factory isn't given it. Add SEARCH_KEY to its env.",
+    "  warning: tools/greet.tool.ts, line 3, reads ACME_KEY, and this factory isn't given it. Add ACME_KEY to its env.",
     "host (./registry) offers:",
     "  tool: host:look-up",
     "acme (@acme/registry) offers:",

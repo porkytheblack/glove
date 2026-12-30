@@ -862,7 +862,8 @@ agents:
   value of the file (in quotes when the value begins with it). Never put a key in a prompt
   or in an installation's config. model: { provider, model } uses Foundry's own key.
   In single-process mode too, but a file that two factories load is loaded once there: read
-  process.env in functions, not at the top of the file.
+  process.env in functions, not at the top of the file. check warns of a variable that a
+  factory's code reads and that isn't in its env.
 - Registries have apps, tools, MCP servers, transmissions, events, predicates and actions
   that belong to no agent: host:github is host/apps/github.app.ts of the project. Others go
   into foundry.config.ts by name, registries: { host: "./registry", acme: { from:
@@ -873,21 +874,25 @@ agents:
   Accounts stay on the agent. Where a registry lacks what it names, a factory can't be used.
 - factory.yaml at the project's root needs no agents directory. Its agents are desk, not
   support/desk, its variables are factories: { ".": { env } }, and tools/, apps/ … at the
-  root are its own.
-- A factory that can't be used stops nothing else: its agents rest and say why.
+  root are its own. A file in host/tools is the project's: every factory can name it.
+- A factory that can't be used stops nothing else: its agents rest and say why. With no
+  agent left, Foundry doesn't start. Agents whose definition was renamed or deleted rest
+  too, and go on when there is one with that name again.
   With a runQueue that lasts, messages that already waited for them go on once it is back.
 - While Foundry runs: defineApplication({ factories: { folder, code? } }), then
-  glove-foundry add <folder> [--env NAME[=value]] / remove <name>, client.addFactory({ name,
-  files, env? }) / removeFactory(name) / factories(), or PUT / DELETE / GET
-  /api/factories[/:name]. Checked in full first; the same name replaces; env is kept when
-  left out. Without code: true it brings YAML and texts only.
+  glove-foundry add <folder> [--check] [--env NAME[=value]] / list / remove <name>,
+  client.addFactory({ name, files, env? }) / checkFactory(…) / removeFactory(name) /
+  factories(), or PUT [?check=true] / DELETE / GET /api/factories[/:name]. Checked in full
+  first; the same name replaces, and keeps the variables that are left out. Without code: true it brings YAML and texts only.
 - A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
   to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
   refused until the stage's goals are settled. configureAgent can set context.stage.
 - defineAgent has installations: [install(app, config)] too. createAgent without
   installations gives a new agent those; installations: [] gives it none.
 - Without foundry.application.ts, glove foundry dev keeps agents and conversations in
-  .foundry/data. fileConversations({ directory }) is that conversation store.
+  .foundry/data. With one, give it data: new FileFoundryDataAdapter({ file }) and
+  conversationStore: fileConversations({ directory }), or a database: without data they are
+  in memory. package.json needs "type": "module".
 - loadFactory(path) and FactoryError are exported from glove-foundry/factories.
 
 Details: ${SITE_URL}/foundry/docs/factories and ${SITE_URL}/foundry/docs/factories/spec.

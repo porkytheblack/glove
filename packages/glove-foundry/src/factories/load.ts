@@ -8,9 +8,11 @@ import { folderOfFactory, homeOf, routeInFactory } from "../discovery.js";
 import { assembleAgent } from "./assemble.js";
 import { givenInConfig, Variables, withEnvironment, type FactoryVariable, type FoundryEnvironment, type FoundryFactoriesConfig, type Giving } from "./environment.js";
 import { Parts } from "./parts.js";
-import { FactoryError, issuesOf, Problems, type Path } from "./problems.js";
+import { FactoryError, inWords, issuesOf, Problems, type Path } from "./problems.js";
 import { placesOf, Registries, type FoundryRegistriesConfig } from "./registries.js";
 import { factory as schema } from "./schema.js";
+
+const QUOTES = 'Put quotes around a text that begins with a place, such as "{{context.company}} is nice".';
 
 /** A factory file, read. Its agents are assembled when they are asked for. */
 export interface Factory {
@@ -23,6 +25,8 @@ export interface Factory {
   readonly env: Readonly<Record<string, string>>;
   /** What the agents that were assembled use of registries, such as `host:github`. */
   readonly uses: () => ReadonlyArray<string>;
+  /** The files of its own code that the agents that were assembled point to. */
+  readonly code: () => ReadonlyArray<string>;
   /** One agent as a definition, like the default export of an `agent.ts`. */
   readonly agent: (name: string) => Promise<FoundryAgentDefinition>;
   /** All of them by name. Throws a `FactoryError` with everything that is wrong. */
@@ -75,15 +79,22 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
   const lines = new LineCounter();
   const source = await readFile(filePath, "utf8");
   const parsed = parseDocument(source, { lineCounter: lines, merge: true });
-  if (parsed.errors.length) throw new FactoryError(filePath, parsed.errors.map(({ message, linePos }) => ({ path: "", ...(linePos ? { line: linePos[0].line } : {}), message: message.split("\n")[0]!.replace(/ at line \d+, column \d+:?$/, "") })));
+  if (parsed.errors.length) {
+    const written = source.split("\n");
+    throw new FactoryError(filePath, parsed.errors.map(({ message, linePos }) => {
+      const line = linePos?.[0].line;
+      return { path: "", ...(line ? { line } : {}), message: line && /(?:^|[:-])\s*\{\{/.test(written[line - 1]!) ? QUOTES : message.split("\n")[0]!.replace(/ at line \d+, column \d+:?$/, "") };
+    }));
+  }
+  if (parsed.contents === null) throw new FactoryError(filePath, [{ path: "", message: "This file is empty. A factory has at least one agent, below agents." }]);
   const problems = new Problems(filePath, parsed, lines);
-  for (const path of unquotedPlaces(parsed.contents)) problems.add(path, 'Put quotes around a text that begins with a place, such as "{{context.company}}".');
+  for (const path of unquotedPlaces(parsed.contents)) problems.add(path, QUOTES);
   problems.throwAny();
   await registries.loadThoseIn(source);
   const written = parsed.toJS() as { env?: unknown } | null;
   const variables = new Variables(written?.env, giving(folderOfFactory(home, filePath)), problems);
   const filled = variables.fill(written);
-  const checked = schema.safeParse(filled.document);
+  const checked = schema.safeParse(filled.document, { error: inWords });
   if (!checked.success) {
     // Where a variable is missing, that is what is wrong.
     const isOpen = (path: Path) => filled.open.some((one) => one.every((step, index) => path[index] === step));
@@ -94,6 +105,7 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
   const names = Object.keys(document.agents);
   const made = new Map<string, Promise<FoundryAgentDefinition>>();
   const taken = new Set<string>();
+  const code = new Set<string>();
 
   const agentWithin = (name: string, among: ReadonlyArray<string>): Promise<FoundryAgentDefinition> => {
     const id = `${filePath}#${name}`;
@@ -110,6 +122,7 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
         isAtRoot: dirname(filePath) === rootDir,
         ...(contained ? { within: agentsDir } : {}),
         taken,
+        code,
         factoryAt: async (path, other) => {
           const elsewhere = await load(path, surroundings, inside);
           const agent = await elsewhere.agent(other);
@@ -130,6 +143,7 @@ async function load(filePath: string, surroundings: FactorySurroundings, within:
     variables: variables.list,
     env: variables.env,
     uses: () => [...taken].sort(),
+    code: () => [...code],
     agent: (name) => agentWithin(name, within),
     agents: async () => {
       const agents = new Map<string, FoundryAgentDefinition>();
