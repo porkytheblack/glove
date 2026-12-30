@@ -109,6 +109,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@types/node": "^25.2.3",
     "@types/ws": "8.18.1",
+    "station-adapter-sqlite": "^3.0.0",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3"
   },

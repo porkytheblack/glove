@@ -13,8 +13,12 @@ export type DaemonCommand =
   | { method: "trigger"; name: string; input: unknown; parked?: boolean }
   | { method: "release"; id: string; input: unknown }
   | { method: "get"; id: string }
-  | { method: "list"; signalName?: string }
+  | { method: "list"; signalName?: string; live?: boolean }
   | { method: "cancel"; id: string }
+  /** Settles a waiting run that something else stands in for, without a word to who follows runs. */
+  | { method: "drop"; id: string; reason: string }
+  /** Removes an agent's ended runs, with the messages and results they hold. */
+  | { method: "forget"; signalName?: string; agentId: string }
   | { method: "ping" }
   | { method: "stop" };
 export interface DaemonRequest { id: number; command: DaemonCommand }

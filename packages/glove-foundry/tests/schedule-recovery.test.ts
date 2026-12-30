@@ -48,7 +48,7 @@ interface Harness {
   readonly file: string;
   readonly seed: (timing: FoundryScheduleTiming, nextOccurrenceAt: string, options?: SeedOptions) => Promise<FoundryActivationRecord>;
   /** Start a controller; with a checkpoint, resolves once it has killed its process group. */
-  readonly boot: (crashAt?: string, options?: { readonly jsonb?: boolean }) => Promise<Controller>;
+  readonly boot: (crashAt?: string, options?: { readonly jsonb?: boolean; readonly queue?: boolean }) => Promise<Controller>;
   readonly reminders: () => Promise<Reminder[]>;
   /** A fresh adapter each time, as a restarted host would have. */
   readonly data: () => FileFoundryDataAdapter;
@@ -126,6 +126,7 @@ async function withHarness(work: (harness: Harness) => Promise<void>): Promise<v
             FOUNDRY_SCHEDULE_REMINDER_LOG: log,
             FOUNDRY_SCHEDULE_CRASH_AT: crashAt ?? "",
             FOUNDRY_SCHEDULE_JSONB: options.jsonb ? "1" : "",
+            FOUNDRY_SCHEDULE_QUEUE: options.queue ? join(directory, "runs.sqlite") : "",
           },
         });
         live.push(child);
@@ -290,6 +291,35 @@ for (const [checkpoint, expected] of checkpoints) {
         "every retry carries the same occurrence identity");
       // Recorded handoffs: a second only when the first was recorded and its outcome was not.
       assert.equal(occurrences[0]!.attempts, checkpoint === "after-receipt" || checkpoint === "before-ack" ? 2 : 1);
+    });
+  });
+}
+
+// The same with runs kept on disk, where the restarted runtime finds the first handoff's run.
+const onDisk: ReadonlyArray<readonly [string, ReadonlyArray<number>]> = [
+  ["before-receipt", [1, 2]],
+  ["after-receipt", [1, 2]],
+  // That the run finished is known from the queue, so it isn't done again.
+  ["before-ack", [1]],
+];
+
+for (const [checkpoint, expected] of onDisk) {
+  test(`with runs kept on disk, a crash ${checkpoint} delivers the occurrence and doesn't repeat what was done`, { timeout: 180_000 }, async () => {
+    await withHarness(async (harness) => {
+      const { timing, owed } = dailyNairobi();
+      await harness.seed(timing, owed);
+      await harness.boot(checkpoint, { queue: true });
+      const restarted = await harness.boot(undefined, { queue: true });
+      const delivered = await completedOccurrence(harness);
+      await settle();
+      await restarted.kill();
+
+      assert.equal((await harness.occurrences()).length, 1);
+      assert.equal(delivered.scheduledFor, owed);
+      const reminders = await harness.reminders();
+      assert.ok(expected.includes(reminders.length), `${reminders.length} reminders after ${checkpoint}`);
+      assert.ok(reminders.every((item) => item.occurrenceId === delivered.id));
+      assert.equal(new Set(reminders.map((item) => item.runId)).size, reminders.length, "no run was begun twice");
     });
   });
 }
