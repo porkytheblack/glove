@@ -593,8 +593,9 @@ export class FileStore extends MemoryStore {
 Persisting one does not persist the others. The run queue is in memory unless
 defineApplication has runQueue: () => new SqliteAdapter({ dbPath }) (any
 SignalQueueAdapter of Station's; station-adapter-sqlite). Then waiting runs go on after
-a restart, in order and under their own ids, and runs that were at work have failed.
-Only the execution daemon opens it; one runtime per queue. Activations are
+a restart, in order and under their own ids. A run that was at work has failed, or is
+tried again under its id when execution.maxAttempts allows it: look at its status
+before sending the work again. Only the execution daemon opens it; one runtime per queue. Activations are
 reconstructed on startup; interrupted live runs are never resumed.
 
 ## 17. Application, config and security

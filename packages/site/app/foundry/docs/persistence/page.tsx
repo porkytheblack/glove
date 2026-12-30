@@ -706,8 +706,9 @@ export default defineApplication({
           conversation.
         </li>
         <li>
-          A run that was at work has failed, with the reason in its <code>error</code>. It is tried
-          again only when <code>execution.maxAttempts</code> is more than 1.
+          A run that was at work has failed, with the reason in its <code>error</code>. While it has
+          attempts left (<code>execution.maxAttempts</code> is more than 1), it is tried again under
+          the same id instead, so look at its status before you send the work again.
         </li>
         <li>
           Events and schedule occurrences come from the data adapter&apos;s journal, as they do
@@ -739,7 +740,7 @@ export default defineApplication({
           <tr><td>Instances, conversation records, subscriptions, workspace, inbox, tasks, VFS snapshots</td><td>Kept with a durable data adapter; lost with <code>MemoryFoundryDataAdapter</code>.</td></tr>
           <tr><td>Schedules and sleeps</td><td>Re-armed from each activation&apos;s stored <code>nextOccurrenceAt</code> at startup. Paused, completed and cancelled ones stay disarmed. Occurrences that came due but whose run had not finished are delivered again under the same occurrence id (with the bundled adapters, or yours if it has the occurrence methods).</td></tr>
           <tr><td>Transcripts and memory</td><td>Kept only with durable stores and memory adapters.</td></tr>
-          <tr><td>Runs that were executing</td><td>Not resumed. The live job process is gone; send the work again.</td></tr>
+          <tr><td>Runs that were executing</td><td>Not resumed: the live job process is gone. Send the work again, unless a <a href="#run-queue">run queue</a> that lasts says the run is being tried again.</td></tr>
           <tr><td>Runs that were waiting</td><td>Go on with a <a href="#run-queue">run queue</a> that lasts. Lost otherwise, except for work the data adapter has a record of.</td></tr>
           <tr><td>Inbound events no run had finished with</td><td>Delivered again at startup, in arrival order, with a data adapter that keeps pending inbound events (<code>FileFoundryDataAdapter</code> does; a custom adapter implements the optional <code>putPendingInbound</code>, <code>deletePendingInbound</code> and <code>listPendingInbound</code>). Lost otherwise. The delivery claim still stops a retried webhook from running the event twice.</td></tr>
           <tr><td>Run list and status (<code>/api/runs</code>)</td><td>Kept with a <a href="#run-queue">run queue</a> that lasts; lost otherwise.</td></tr>

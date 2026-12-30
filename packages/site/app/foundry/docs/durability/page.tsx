@@ -120,7 +120,7 @@ export default function DurabilityPage() {
           <tr><td>an approval was waiting</td><td>Still open; the decision resumes the conversation.</td></tr>
           <tr><td>a button&apos;s call on a <Link href="/foundry/docs/terminals#answers">terminal</Link> was being made</td><td>Never made again; the agent is told that nobody knows how it ended. Calls that hadn&apos;t begun are made.</td></tr>
           <tr><td>a voice notice had been handed to the provider</td><td>Never told again; a missing transcript line is written once.</td></tr>
-          <tr><td>a direct request (<code>runtime.request</code>, the API, WebChat) was running</td><td>Lost: the caller sends it again. With a <Link href="/foundry/docs/persistence#run-queue">queue that lasts</Link>, its run says that it failed.</td></tr>
+          <tr><td>a direct request (<code>runtime.request</code>, the API, WebChat) was running</td><td>Lost: the caller sends it again. With a <Link href="/foundry/docs/persistence#run-queue">queue that lasts</Link>, look at its run first: it has failed, or it is being tried again because <code>execution.maxAttempts</code> allows it.</td></tr>
           <tr><td>a direct request waited for its turn</td><td>With a queue that lasts, it goes on under the same run id. Lost otherwise.</td></tr>
         </tbody>
       </table>
