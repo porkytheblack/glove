@@ -129,8 +129,8 @@ while (true) {
         assemble, and every field may be a function of the instance, the conversation
         and the incoming message. An instance is a persisted record: its id, its
         context, the capabilities installed on it, its playbooks. Every run reloads
-        the instance and assembles a fresh Glove harness from the definition, in its
-        own process. So a customer&apos;s agent can gain a tool by installing it, with
+        the instance and assembles a fresh Glove harness from the definition, by
+        default in its own process. So a customer&apos;s agent can gain a tool by installing it, with
         no deploy.
       </p>
       <SystemDiagram />

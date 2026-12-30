@@ -41,11 +41,13 @@ export default function ConversationsPage() {
       <div className="docs-note">
         <span className="docs-note-icon">!</span>
         <p>
-          Every run executes in its own child process, and that process builds its data
+          By default every run executes in its own child process, and that process builds its data
           adapter from <code>foundry.application.ts</code>. With no <code>data</code>{" "}
           configured, each process gets a private <code>MemoryFoundryDataAdapter</code>, so
           what an agent writes with the built-in tools is invisible to the host and to the
-          next run. Configure a shared adapter such as <code>FileFoundryDataAdapter</code>{" "}
+          next run. The threads that runs share in{" "}
+          <Link href="/foundry/docs/deploy#one-process">single-process mode</Link> have an
+          adapter each, too. Configure a shared adapter such as <code>FileFoundryDataAdapter</code>{" "}
           (single host) or your own database adapter. See{" "}
           <Link href="/foundry/docs/persistence">Persistence</Link>.
         </p>

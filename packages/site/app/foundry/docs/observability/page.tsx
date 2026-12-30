@@ -76,9 +76,8 @@ export default function ObservabilityPage() {
         <span className="docs-note-icon">!</span>
         <p>
           With no store configured, the page says “This agent has no conversation store” and shows
-          no history. With a <code>new MemoryStore(...)</code> store (the templates’ default) the
-          history is empty too, because each run executes in its own process. Configure a durable
-          store first: <Link href="/foundry/docs/persistence#transcripts">Persistence</Link>.
+          no history. With a <code>new MemoryStore(...)</code> store the history is empty too,
+          because every run creates a new one. Configure a durable store first: <Link href="/foundry/docs/persistence#transcripts">Persistence</Link>.
         </p>
       </div>
 

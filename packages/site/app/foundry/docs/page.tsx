@@ -120,7 +120,7 @@ export default function FoundryOverviewPage() {
       <h2 id="lifecycle">What happens when a message arrives</h2>
       <ol>
         <li>A message reaches an instance and conversation — from the typed client, <code>/api</code>, <code>/v1/chat/completions</code>, a schedule, or an inbound transmission.</li>
-        <li>Foundry persists the run and queues it on its managed execution daemon, which executes it in a fresh child process.</li>
+        <li>Foundry queues the run and executes it: in a fresh child process by default, or on a shared thread in <Link href="/foundry/docs/deploy#one-process">single-process mode</Link>.</li>
         <li>The job reloads the instance and conversation from the data adapter and loads the definition from its file.</li>
         <li>Each definition field is resolved for this run — literals as-is, functions called with the assembly context (instance, conversation, message, history, installations).</li>
         <li>Built-in Foundry tools, the definition&apos;s own tools, and the apps, shared tools and MCP servers <em>this instance installed</em> are mounted, along with memory, layers, subscribers, the working environment and REPL.</li>
@@ -153,10 +153,12 @@ export default defineAgent({
 });`}
       />
       <div className="docs-note"><span className="docs-note-icon">!</span><p>
-        <strong>Every run is a separate process.</strong> Foundry executes each message
-        in a fresh child process, so anything held only in memory —{" "}
-        <code>new MemoryStore(...)</code>, in-memory memory adapters, module-level
-        variables — starts empty on the next message. Use a store that reads and writes
+        <strong>By default, every run is a separate process.</strong> Anything held only
+        in memory — <code>new MemoryStore(...)</code>, in-memory memory adapters,
+        module-level variables — starts empty on the next message. In{" "}
+        <Link href="/foundry/docs/deploy#one-process">single-process mode</Link>{" "}
+        runs share threads, so a module-level variable may still be there; don&apos;t
+        count on it. Use a store that reads and writes
         outside the process (both starter templates already do): the 25-line{" "}
         <code>FileStore</code> from the <Link href="/foundry/docs/tutorial#step-2-agent">tutorial</Link>,
         the fuller <code>FileConversationStore</code> on the{" "}

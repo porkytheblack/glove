@@ -66,8 +66,9 @@ npx glove-foundry init . --target nextjs`} />
           runs should not restart when a React component hot-reloads.
         </li>
         <li>
-          It starts its own execution daemon and one Node process per agent run, which does not
-          fit a route handler’s lifecycle.
+          It starts an execution daemon and one Node process per agent run, or keeps threads of
+          its own in <Link href="/foundry/docs/deploy#one-process">single-process mode</Link>.
+          Neither fits a route handler’s lifecycle.
         </li>
         <li>
           The app only talks HTTP. <code>glove-foundry/client</code> has no runtime imports

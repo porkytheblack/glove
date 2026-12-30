@@ -16,7 +16,7 @@ export default function PersistencePage() {
         A Foundry app keeps state in four separate places, and each one has its own
         adapter. Persisting one does not persist the others: a durable data adapter
         does not make an in-memory transcript store durable, and neither saves an
-        agent&apos;s files. The starter templates persist none of the four.
+        agent&apos;s files. The starter templates keep theirs in files on one machine.
       </p>
       <div className="docs-note"><span className="docs-note-icon">◆</span><p>
         <strong>Bring your own data adapter.</strong> Foundry does not own your storage: it talks
@@ -81,7 +81,7 @@ export default function PersistencePage() {
 
       <h2 id="process-model">Why in-memory state disappears between runs</h2>
       <p>
-        Every run executes in its own job process under the managed execution daemon (see{" "}
+        By default every run executes in its own job process under the managed execution daemon (see{" "}
         <Link href="/foundry/docs/deploy#execution-daemon">Deploy &amp; security</Link>). That
         process imports <code>foundry.application.ts</code> and the agent module again, so
         anything held in memory exists once per process:
@@ -104,6 +104,13 @@ export default function PersistencePage() {
           in every job process, so they do not carry anything from one run to the next.
         </li>
       </ul>
+      <p>
+        In <Link href="/foundry/docs/deploy#one-process">single-process mode</Link>{" "}
+        memory exists once per thread. A <code>MemoryStore</code> still starts empty, because every
+        run creates a new one. What a module keeps in a variable stays for later runs on the same
+        thread, but the next run may get another one. The same{" "}
+        <a href="#four-boundaries">four boundaries</a> apply.
+      </p>
       <div className="docs-note">
         <span className="docs-note-icon">!</span>
         <p>
@@ -127,8 +134,8 @@ export default function PersistencePage() {
       <CodeBlock filename="lib/db.ts" language="typescript" code={`import pg from "pg";
 
 /**
- * One pool per process, built from configuration. Foundry runs each agent run
- * in its own process, which loads this module and opens its own pool.
+ * One pool per process, built from configuration. By default each agent run is
+ * a process of its own, which loads this module and opens its own pool.
  */
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,

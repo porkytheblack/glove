@@ -354,8 +354,8 @@ const unpaid = await client.caches.query("ann-shop", { cache: "shop", query: "un
           has a store for Postgres.
         </li>
         <li>
-          Stores that keep things in memory are refused for both. Every run is a process of its
-          own and would never see them.
+          Stores that keep things in memory are refused for both. A run is usually in another
+          process or on another thread, and would never see them.
         </li>
       </ul>
 
