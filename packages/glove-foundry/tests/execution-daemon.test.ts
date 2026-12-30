@@ -13,7 +13,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
 function backend(filePath: string, env: Record<string, string> = {}) {
   return new FoundryExecutionBackend({ rootDir, agents: [{ route: "assistant", filePath }],
     runner: { pollIntervalMs: 25, maxConcurrent: 1, maxAttempts: 1, retryBackoffMs: 100 }, env,
-    observer: new FoundryObserver(new MemoryObservabilityAdapter(), name => name),
+    observer: new FoundryObserver(new MemoryObservabilityAdapter(), name => name), uncaught: () => {},
   });
 }
 function alive(pid: number) { try { process.kill(pid, 0); return true; } catch { return false; } }

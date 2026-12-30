@@ -153,6 +153,7 @@ import {
   type FoundryApproval,
 } from "./approval.js";
 import { onRunStop, runEnv, runScope } from "./run-scope.js";
+import { onItsOwn } from "./uncaught.js";
 import { runWaitDeadline, waitWithin } from "./run-deadline.js";
 import {
   FOUNDRY_CONVERSATION_LEASE_EVENT,
@@ -368,7 +369,8 @@ async function loadRuntimeApplication(): Promise<FoundryApplication> {
   if (isFoundryApplication(own)) return own;
   const path = runEnv()[FOUNDRY_APPLICATION_ENV];
   if (!path) return EMPTY_FOUNDRY_APPLICATION;
-  const imported = (await import(pathToFileURL(path).href)) as {
+  // What it keeps is there for every run in this thread, not the first one's.
+  const imported = (await onItsOwn(() => import(pathToFileURL(path).href))) as {
     default?: unknown;
   };
   if (!isFoundryApplication(imported.default)) {

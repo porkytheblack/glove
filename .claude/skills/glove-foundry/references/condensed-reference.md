@@ -608,14 +608,21 @@ reconstructed on startup; interrupted live runs are never resumed.
 defineApplication({ name, data, conversationStore, runQueue, accounts, routes, bindings,
 requestAuthorization, provisioner, approvals, mesh, owner, sender, shownAs,
 terminals, caches, vault, services, daemon }).
-defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
+defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes, onUncaughtError },
 execution: { mode, threads, ownProcess, pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents }, branding, strictFileRoutes }) — unknown keys are
 rejected. execution.mode is "process-per-run" (default: a process for each run,
 maxConcurrent 5) or "single-process" (runs share up to `threads` threads of
 Foundry's process, default cores - 1, maxConcurrent 100; threads: 0 = Foundry's
 own thread; ownProcess: ["route"] = agents that still get a process per run).
-In one process an uncaught error or process.exit() still ends only its run, but
+An error that nobody catches (a timer, an unawaited promise, a socket without an
+"error" listener) fails only its run, reopens only its connection, and otherwise
+(module-level timers and shared clients) is logged while the server goes on: event
+runtime.uncaught-error, uncaughtErrors { count, lastAt } in /health.
+server.onUncaughtError: "exit" ends the server instead of "continue" (default). A
+native crash, running out of memory or, with threads: 0, an endless loop still ends or
+blocks everything: use ownProcess for such agents.
+With "single-process", process.exit() still ends only its run, but
 long computing without await holds up runs on the same thread, module state
 stays between runs, and process.chdir()/signal handlers don't work in a run.
 Environment files: .env is loaded before .env.local and an already-set

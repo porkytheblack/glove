@@ -10,6 +10,7 @@ import { internalAgentName } from "./definition.js";
 import type { DaemonInit } from "./execution-protocol.js";
 import { loadExecutionAgent } from "./execution-loader.js";
 import { inRunScope, runScope, type RunScope } from "./run-scope.js";
+import { isStopping, onItsOwn } from "./uncaught.js";
 
 export interface RunOrder {
   readonly signalName: string;
@@ -48,12 +49,21 @@ export class RunHost {
   private readonly runs = new Map<string, HostedRun>();
   private readonly loaded = new Map<string, Promise<AnySignal>>();
 
-  /** `lingers` hears of code that goes on although its run is over and it was told to stop. */
-  constructor(private readonly options: RunHostOptions, private readonly lingers: () => void = () => {}) {
+  /**
+   * `lingers` hears of code that goes on although its run is over and it was
+   * told to stop. `left` hears of an uncaught error in what a run left behind.
+   */
+  constructor(
+    private readonly options: RunHostOptions,
+    private readonly lingers: () => void = () => {},
+    private readonly left: (cause: unknown, runId?: string) => void = () => {},
+  ) {
     shareProcess();
   }
 
-  start(id: string, order: RunOrder, report: (report: RunReport) => void): void {
+  start(id: string, order: RunOrder, hear: (report: RunReport) => void): void {
+    // Whoever hears of a run goes on with work of their own, which isn't the run's.
+    const report = (said: RunReport): void => onItsOwn(() => hear(said));
     const controller = new AbortController();
     let result: "none" | "reported" = "none";
     let ended = false;
@@ -83,6 +93,11 @@ export class RunHost {
         if (this.runs.has(id)) report({ type: "output", level, text });
       },
       crash: (cause) => {
+        if (cause instanceof RunExit) return;
+        if (!this.runs.has(id)) {
+          if (!isStopping(cause, controller.signal)) onItsOwn(() => this.left(cause, order.env.STATION_SIGNAL_RUN_ID));
+          return;
+        }
         scope.write("stderr", `Uncaught ${inspect(cause)}\n`);
         end("run:failed", { error: `Uncaught error outside of the run: ${messageOf(cause)}` });
         leave(1);
@@ -146,7 +161,8 @@ export class RunHost {
     if (!loading) {
       const agent = this.options.agents.find(({ route }) => internalAgentName(route) === name);
       if (!agent) return Promise.reject(new Error(`No agent definition is registered for "${name}".`));
-      loading = loadExecutionAgent(agent.route, agent.filePath, agent.agentsDir);
+      // What a module keeps, such as a connection for everyone, isn't the first run's.
+      loading = onItsOwn(() => loadExecutionAgent(agent.route, agent.filePath, agent.agentsDir));
       this.loaded.set(name, loading);
       // The next run tries again, as a process of its own would.
       loading.catch(() => { this.loaded.delete(name); });
@@ -235,7 +251,7 @@ function envOfRuns(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 function uncaught(cause: unknown): void {
   const scope = runScope();
   if (scope) {
-    if (!(cause instanceof RunExit)) scope.crash(cause);
+    scope.crash(cause);
     return;
   }
   // Not a run's: it does what it would have done without this.

@@ -97,6 +97,8 @@ export interface FoundryHealth {
   readonly agents: number;
   readonly capabilities: number;
   readonly surfaces: number;
+  /** Errors that nobody caught, which the server outlived. */
+  readonly uncaughtErrors: { readonly count: number; readonly lastAt?: string };
 }
 
 function routePath(route: string): string {

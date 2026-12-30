@@ -5,6 +5,14 @@ import { defineAgent } from "../../../../src/index.js";
 
 let runsHere = 0;
 
+// What a library does for everyone who uses it, such as a check of its connections.
+let failing = "";
+setInterval(() => {
+  const message = failing;
+  failing = "";
+  if (message) throw new Error(message);
+}, 10).unref();
+
 /** Does what the first word of its message says. */
 export default defineAgent({
   description: "Misbehaves on request",
@@ -30,6 +38,11 @@ export default defineAgent({
       setTimeout(() => { throw new Error("nobody catches this"); }, 10);
       await delay(60_000);
     }
+    if (does === "break-shared") {
+      failing = `shared ${detail}`;
+      await delay(200);
+    }
+    if (does === "leave") setTimeout(() => { throw new Error(`left by ${detail}`); }, 50);
     if (does === "exit") process.exit(3);
     if (does === "ignore-stop") await delay(60_000);
     if (does === "spin") for (;;);

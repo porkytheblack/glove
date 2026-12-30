@@ -6,6 +6,7 @@ import { FOUNDRY_APPLICATION_ENV } from "./definition.js";
 import { ExecutionCore, Told } from "./execution-core.js";
 import type { DaemonRequest, DaemonResponse, ExecutionEvent } from "./execution-protocol.js";
 import { requestOnly } from "./live-queue.js";
+import { sparingly, surviveUncaught } from "./uncaught.js";
 
 let core: Promise<ExecutionCore> | undefined;
 
@@ -56,6 +57,10 @@ process.on("message", ({ id, command }: DaemonRequest) => {
         });
       })();
       value = (await starting).left;
+      // It has loaded every agent's module. What one of them left running must
+      // not end the process that starts the runs of all.
+      const uncaught = sparingly((error) => send({ uncaught: error }));
+      surviveUncaught((cause) => uncaught(cause, "daemon"));
     } else if (command.method === "stop") {
       await stop();
       value = null;

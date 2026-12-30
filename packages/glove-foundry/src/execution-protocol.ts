@@ -1,5 +1,6 @@
 import type { SignalSubscriber } from "station-signal";
 import type { OpenWork } from "./run-queue.js";
+import type { UncaughtError } from "./uncaught.js";
 export const executionEvents = ["onSignalDiscovered", "onRunDispatched", "onRunStarted", "onRunCompleted", "onRunTimeout", "onRunRetry", "onRunFailed", "onRunCancelled", "onRunSkipped", "onRunRescheduled", "onCompleteError", "onLogOutput"] as const satisfies readonly (keyof SignalSubscriber)[];
 export type ExecutionEvent = typeof executionEvents[number];
 export interface DaemonInit {
@@ -24,4 +25,4 @@ export type DaemonCommand =
   | { method: "ping" }
   | { method: "stop" };
 export interface DaemonRequest { id: number; command: DaemonCommand }
-export type DaemonResponse = { id: number; value?: unknown; error?: string } | { event: ExecutionEvent; value: unknown };
+export type DaemonResponse = { id: number; value?: unknown; error?: string } | { event: ExecutionEvent; value: unknown } | { uncaught: UncaughtError };

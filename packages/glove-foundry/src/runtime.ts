@@ -18,7 +18,9 @@ import {
 } from "effect";
 import type { Message, TokenConsumptionCounter } from "glove-core";
 import type { Run } from "station-signal";
-import { FoundryExecutionBackend, type ExecutionBackend, type ExecutionBackendOptions } from "./execution-backend.js";
+import { FoundryExecutionBackend, redactor, type ExecutionBackend, type ExecutionBackendOptions } from "./execution-backend.js";
+import { settledWithin } from "./settled.js";
+import { sparingly, surviveUncaught, type UncaughtError } from "./uncaught.js";
 import { KeyedLock } from "./keyed-lock.js";
 import { isOver } from "./live-queue.js";
 import { defaultThreads } from "./run-threads.js";
@@ -463,19 +465,6 @@ const RUN_PROCESS_REPORT_GRACE_MS = 1_000;
 const RUN_CATCH_UP_MS = 1_000;
 const RUN_PROCESS_RETENTION_MS = 60_000;
 
-/** Whether all of it settled before the time was up. */
-async function settledWithin(work: Iterable<Promise<unknown>>, timeoutMs: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const settled = await Promise.race([
-    Promise.allSettled(work).then(() => true),
-    new Promise<boolean>((resolveTimeout) => {
-      timer = setTimeout(() => resolveTimeout(false), timeoutMs);
-    }),
-  ]);
-  clearTimeout(timer);
-  return settled;
-}
-
 export class FoundryRuntime {
   readonly rootDir: string;
   readonly agents: readonly DiscoveredAgent[];
@@ -603,12 +592,20 @@ export class FoundryRuntime {
   private started = false;
   private stopping = false;
   private disposed = false;
+  private readonly onUncaughtError: "continue" | "exit" | undefined;
+  private readonly uncaught = sparingly((error) => this.tellUncaught(error));
+  private readonly uncaughtErrors: { count: number; lastAt?: string } = { count: 0 };
+  private stopSurviving?: () => void;
 
   constructor(options: FoundryRuntimeOptions) {
     this.rootDir = options.rootDir;
     this.agents = Object.freeze([...options.agents]);
     this.application = options.application ?? EMPTY_FOUNDRY_APPLICATION;
     this.applicationFilePath = options.applicationFilePath;
+    this.onUncaughtError = options.config?.server?.onUncaughtError;
+    if (this.onUncaughtError !== undefined && this.onUncaughtError !== "continue" && this.onUncaughtError !== "exit") {
+      throw new Error(`server.onUncaughtError must be "continue" or "exit", not ${JSON.stringify(this.onUncaughtError)}.`);
+    }
     for (const route of this.application.routes ?? []) {
       this.topologyRoutes.set(route.id, route);
     }
@@ -862,6 +859,7 @@ export class FoundryRuntime {
           data: event.data,
         });
       },
+      uncaught: (cause, connectionId) => this.uncaught(cause, "connection", connectionId),
     });
 
     const configured = options.config?.execution;
@@ -888,6 +886,7 @@ export class FoundryRuntime {
       agents: this.agents.map(agent => ({ route: agent.route, filePath: agent.filePath, ...(agent.agentsDir ? { agentsDir: agent.agentsDir } : {}) })),
       runner: this.execution,
       observer: this.observer,
+      uncaught: (error) => this.tellUncaught(error),
       env: {
         [FOUNDRY_APPROVAL_DIRECTORY_ENV]: this.approvalDirectory,
         [FOUNDRY_APPROVAL_POLICY_ENV]: JSON.stringify(this.approvalPolicy),
@@ -1009,6 +1008,8 @@ export class FoundryRuntime {
         for (const host of [this.cacheHost, this.terminalHost, this.vaultHost]) {
           this.inBackground(redelivered.catch(() => {}).then(() => host?.resume()), (cause) => this.reportDeliveryFailure("startup", cause));
         }
+        // Until here an error that nobody catches ends the process: it hasn't started.
+        if (this.onUncaughtError === "continue") this.stopSurviving = surviveUncaught((cause) => this.uncaught(cause, "server"));
       } catch (cause) {
         try {
           await this.stop();
@@ -1063,6 +1064,7 @@ export class FoundryRuntime {
         rm(this.coreCommandDirectory, { recursive: true, force: true }),
         rm(this.mailboxDirectory, { recursive: true, force: true }),
       ]);
+      this.stopSurviving?.();
       this.started = false;
       this.disposed = true;
       this.observability.append({ type: "runtime.stopped", category: "system", data: {} });
@@ -2897,6 +2899,7 @@ export class FoundryRuntime {
       environment,
       activations,
       agents: this.agents.length,
+      uncaughtErrors: { ...this.uncaughtErrors },
       capabilities:
         this.registry.capabilities.tools.length +
         this.registry.capabilities.applications.length +
@@ -4113,6 +4116,28 @@ export class FoundryRuntime {
           })),
         );
       }
+    }
+  }
+
+  /** Tell of an error that nobody caught, here or in the processes and threads that work for this one. */
+  private tellUncaught({ where, id, error, detail, times }: UncaughtError): void {
+    const from = {
+      server: "in the server",
+      daemon: "in the process that starts runs",
+      thread: "on a thread that runs share",
+      run: `in what run ${id} left behind`,
+      connection: `in connection ${id}, which is opened again`,
+    }[where];
+    const ends = this.onUncaughtError === "exit" && (where === "daemon" || where === "thread");
+    const redact = redactor(process.env);
+    process.stderr.write(`[foundry] Uncaught error ${from}${times > 1 ? ` (${times} times since it was last told)` : ""}. ${ends ? "Foundry ends, as onUncaughtError says" : "Foundry goes on"}.\n${redact(detail)}\n`);
+    if (ends) process.exit(1);
+    this.uncaughtErrors.count += times;
+    this.uncaughtErrors.lastAt = new Date().toISOString();
+    try {
+      this.observability.append({ type: "runtime.uncaught-error", category: "system", data: { where, ...(id ? { id } : {}), error: redact(error), times } });
+    } catch {
+      // It has been told above, and there is nobody left to catch this one.
     }
   }
 

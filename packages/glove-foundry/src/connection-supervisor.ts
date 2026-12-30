@@ -5,6 +5,8 @@ import type {
   FoundryApplicationConnection,
 } from "./connection.js";
 import type { AccountReference, InboundRoute } from "./domain.js";
+import { settledWithin } from "./settled.js";
+import { answeringFor, isStopping, onItsOwn } from "./uncaught.js";
 
 export interface DesiredApplicationConnection {
   readonly id: string;
@@ -38,7 +40,12 @@ export interface ApplicationConnectionSupervisorOptions {
     readonly type: string;
     readonly data: unknown;
   }) => void;
+  /** Hears of an uncaught error in the code of a connection, or in what it left behind when it ended. */
+  readonly uncaught?: (cause: unknown, connectionId: string) => void;
 }
+
+/** How long a connection that broke may take to let go of what it holds before the next one opens. */
+const LET_GO_MS = 5_000;
 
 function safeError(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -105,7 +112,8 @@ export class ApplicationConnectionSupervisor {
   private start(desired: DesiredApplicationConnection): void {
     if (this.closed) return;
     const controller = new AbortController();
-    const task = this.run(desired, controller.signal).finally(() => {
+    // Whatever set it off, the connection goes on when that is over.
+    const task = onItsOwn(() => this.run(desired, controller.signal)).finally(() => {
       const current = this.running.get(desired.id);
       if (current?.controller === controller) this.running.delete(desired.id);
     });
@@ -136,7 +144,16 @@ export class ApplicationConnectionSupervisor {
         attempts,
       });
       let ready = false;
-      try {
+      let over = false;
+      // An uncaught error in its code, as from a socket whose "error" event
+      // nobody listens for, is the end of this connection, not of the process.
+      const broken = new AbortController();
+      let breaks!: (cause: unknown) => void;
+      const uncaught = new Promise<never>((_resolve, reject) => { breaks = reject; });
+      uncaught.catch(() => undefined);
+      const attempt = AbortSignal.any([signal, broken.signal]);
+      let work: Promise<void> | undefined;
+      const open = (): Promise<void> => {
         const program = desired.connection.connect({
           applicationId: desired.application.id,
           connectionId: desired.connection.id,
@@ -144,9 +161,9 @@ export class ApplicationConnectionSupervisor {
           workspaceId: desired.workspaceId,
           ...(desired.account ? { account: desired.account } : {}),
           routes: desired.routes,
-          signal,
+          signal: attempt,
           ready: () => Effect.sync(() => {
-            if (ready) return;
+            if (ready || over) return;
             ready = true;
             this.update(desired, {
               status: "connected",
@@ -162,20 +179,20 @@ export class ApplicationConnectionSupervisor {
                   `Connection "${desired.id}" emitted through inactive route "${input.route.id}".`,
                 );
               }
-              this.update(desired, {
+              if (!over) this.update(desired, {
                 status: ready ? "connected" : "connecting",
                 attempts,
                 lastEventAt: new Date().toISOString(),
               });
-              await this.options.receive({
+              await onItsOwn(() => this.options.receive({
                 routeId: input.route.id,
                 eventId: input.eventId,
                 threadKey: input.threadKey,
                 ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
                 ...(input.conversationScope ? { conversationScope: input.conversationScope } : {}),
-                ...(input.awaitCompletion ? { awaitCompletion: true, signal } : {}),
+                ...(input.awaitCompletion ? { awaitCompletion: true, signal: attempt } : {}),
                 raw: input.raw,
-              });
+              }));
             },
             catch: (cause) => cause,
           }).pipe(Effect.orDie),
@@ -194,7 +211,15 @@ export class ApplicationConnectionSupervisor {
               }
             : {}),
         });
-        await Effect.runPromise(program as Effect.Effect<void, unknown>, { signal });
+        return Effect.runPromise(program as Effect.Effect<void, unknown>, { signal: attempt });
+      };
+      try {
+        work = answeringFor((cause) => {
+          if (isStopping(cause, attempt)) return;
+          this.options.uncaught?.(cause, desired.id);
+          breaks(cause);
+        }, open);
+        await Promise.race([work, uncaught]);
         if (signal.aborted) break;
         throw new Error("Provider connection ended.");
       } catch (cause) {
@@ -205,6 +230,10 @@ export class ApplicationConnectionSupervisor {
           disconnectedAt: new Date().toISOString(),
           error: safeError(cause),
         });
+      } finally {
+        over = true;
+        broken.abort();
+        if (work) await settledWithin([work], LET_GO_MS);
       }
       const backoffMs = Math.min(30_000, 250 * 2 ** Math.min(attempts - 1, 7));
       await new Promise<void>((resolve) => {
@@ -246,9 +275,9 @@ export class ApplicationConnectionSupervisor {
         : prior?.error ? { error: prior.error } : {}),
     });
     this.states.set(desired.id, state);
-    this.options.emit({
+    onItsOwn(() => this.options.emit({
       type: `application.connection.${state.status}`,
       data: state,
-    });
+    }));
   }
 }

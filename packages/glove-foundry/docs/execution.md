@@ -53,7 +53,7 @@ A run mostly waits, for its model and its tools, and while it waits its thread i
 
 **Threads and cores.** Foundry starts one thread and adds another when every thread has 16 runs or is busy for more than 70% of the time, up to `threads`. Each uses a core of its own. A thread that nobody needed for a minute ends. With `threads: 0` runs share Foundry's own thread. That takes the least memory, and suits a small machine and agents that never compute for long: whatever holds up a run holds up the API too, and nothing can stop it by force. A loop that never ends there takes a restart of the process. What a run left behind, such as a timer, goes on after `runtime.stop()`, and still can't end the process or print into its output.
 
-**What a run keeps to itself.** Each run on a shared thread has its own output (`console.log` still lands in that run's log), its own `STATION_SIGNAL_RUN_ID`, and its own cancellation. An error that nobody catches, such as one thrown in a timer, fails the run that caused it and no other. `process.exit()` in a run ends that run.
+**What a run keeps to itself.** Each run on a shared thread has its own output (`console.log` still lands in that run's log), its own `STATION_SIGNAL_RUN_ID`, and its own cancellation. An [error that nobody catches](#errors-that-nobody-catches), such as one thrown in a timer, fails the run that caused it and no other. `process.exit()` in a run ends that run.
 
 **Runs that don't stop.** A cancelled or timed-out run is asked to stop first, through its abort signal. One that ignores it for 5 seconds is given up. JavaScript can't be stopped from outside while it shares a thread, so its thread takes no more runs and ends when the others on it are done. A run that keeps its thread from doing anything at all is ended together with that thread. The other runs on it fail with a message that says so, and are tried again when `maxAttempts` allows it.
 
@@ -66,6 +66,32 @@ A run mostly waits, for its model and its tools, and while it waits its thread i
 - A thread that runs out of JavaScript heap ends, and the runs on it fail; Foundry and the other threads go on. With `threads: 0`, or when a native module crashes or the machine itself runs out of memory, everything ends. Under `"process-per-run"` it is one run each time. Give the process enough memory for `maxConcurrent` runs, and let whatever starts it start it again. With a `runQueue`, the runs that waited go on then.
 
 The vault keeps its executor and its keys in separate processes in both modes. An application with a `daemon` works in both: in one process, Station serves its resources from there.
+
+## Errors that nobody catches
+
+Most errors in an agent reach somebody: a tool that throws tells the model, and a run that throws fails. Some reach nobody, such as one thrown in a timer, in a promise that nobody awaits, or by a socket whose `"error"` event nobody listens for. Node ends a process for one of those, and a web framework doesn't change that. Foundry gives each to whom it belongs:
+
+| The error comes from | What becomes of it |
+| --- | --- |
+| A run | That run fails, in both modes. |
+| An application's connection | The connection is marked `failed` and opened again, with the same growing pause as after any other failure. |
+| Something nobody in particular owns: a timer at the top of `agent.ts` or `foundry.application.ts`, a client that a module opened for everyone, what a finished run left behind | It is told, and Foundry goes on. |
+
+To tell an error means its stack on the server's standard error, with the values of secret-looking environment variables masked, a `runtime.uncaught-error` event in the category `system`, and one more in `uncaughtErrors` of `GET /health`. `ok` stays true. The event's `data` has `where` (`server`, `daemon`, `thread`, `run` or `connection`), the `id` of the run or connection, the `error`, and `times`. An error that keeps coming back is told and counted once a minute at most, with how often it came meanwhile. A listener of your own for `uncaughtException` hears of these errors too, and what it does about one still happens.
+
+After such an error, what it interrupted may be half done. To have the server end instead, for whatever runs it to start it again, set:
+
+```ts
+// foundry.config.ts
+export default defineConfig({ server: { onUncaughtError: "exit" } });
+```
+
+A run's own errors still fail only that run then. An error while Foundry starts always ends it.
+
+- On a shared thread, a client that a run opened is that run's, although later runs use it as well. While the run goes on, its uncaught error fails the run. Open what is for everyone at the top of a module, and listen for its `"error"` event.
+- With a process for each run, a module's timer is in the run's process too, and fails the run there.
+- If you start a `FoundryRuntime` in a process of your own, that process does what it does unless you set `server.onUncaughtError`.
+- No handler helps against a crash in a native module, a process that runs out of memory, or, with `threads: 0`, a loop that never ends. Give the runs of an agent that may cause one a process each: `ownProcess`, or `"process-per-run"`.
 
 ## Lifecycle and current boundary
 

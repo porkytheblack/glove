@@ -239,7 +239,9 @@ export const foundry = createFoundryClient({
               <code>ok</code> (all of the next three are true); <code>execution</code>,{" "}
               <code>environment</code>, <code>activations</code> (each true when the execution
               daemon answers its ping; today all three probe the same daemon); counts{" "}
-              <code>agents</code>, <code>capabilities</code>, <code>surfaces</code>
+              <code>agents</code>, <code>capabilities</code>, <code>surfaces</code>; and{" "}
+              <code>uncaughtErrors</code>, the <a href="#uncaught-errors">errors that nobody
+              caught</a> and the server outlived
             </td>
           </tr>
           <tr>
@@ -329,6 +331,7 @@ export default defineConfig({
         <tbody>
           <tr><td><code>server.host</code> / <code>server.port</code></td><td><code>127.0.0.1</code> / <code>4141</code></td><td>Overridden by <code>--host</code> / <code>--port</code>.</td></tr>
           <tr><td><code>server.messageBodyBytes</code></td><td>1,048,576</td><td>JSON limit for message-bearing endpoints; an integer from 1,048,576 to 134,217,728. Other endpoints stay at 1 MB.</td></tr>
+          <tr><td><code>server.onUncaughtError</code></td><td><code>&quot;continue&quot;</code></td><td><code>&quot;exit&quot;</code> ends the server after an <a href="#uncaught-errors">error that nobody catches</a>.</td></tr>
           <tr><td><code>execution.mode</code></td><td><code>&quot;process-per-run&quot;</code></td><td><code>&quot;single-process&quot;</code> runs everything in <a href="#one-process">one process</a>.</td></tr>
           <tr><td><code>execution.threads</code></td><td>cores − 1</td><td>With <code>&quot;single-process&quot;</code>: the most threads runs share. <code>0</code> puts them on Foundry&apos;s own thread.</td></tr>
           <tr><td><code>execution.ownProcess</code></td><td><code>[]</code></td><td>With <code>&quot;single-process&quot;</code>: agent routes whose runs still get a process each.</td></tr>
@@ -393,6 +396,37 @@ export default defineConfig({
           <code>process.pid</code> is the same for all of them.
         </li>
       </ul>
+
+      <h2 id="uncaught-errors">Errors that nobody catches</h2>
+      <p>
+        An error thrown in a timer, in a promise nobody awaits, or by a socket whose{" "}
+        <code>&quot;error&quot;</code> event nobody listens for reaches no <code>catch</code>. Node
+        ends the process for one of those, whatever web framework runs in it. Foundry gives each to
+        whom it belongs:
+      </p>
+      <table>
+        <thead><tr><th>The error comes from</th><th>What becomes of it</th></tr></thead>
+        <tbody>
+          <tr><td>A run</td><td>That run fails, and no other.</td></tr>
+          <tr><td>An app&apos;s <Link href="/foundry/docs/applications#connections">connection</Link></td><td>The connection is marked <code>failed</code> and opened again.</td></tr>
+          <tr><td>Code nobody in particular owns: a timer at the top of <code>agent.ts</code>, a client that a module opened for everyone, what a finished run left behind</td><td>It is logged, and the server goes on.</td></tr>
+        </tbody>
+      </table>
+      <p>
+        The last two are printed with their stack, sent as a <code>runtime.uncaught-error</code>{" "}
+        event, and counted in <code>uncaughtErrors</code> of <code>GET /health</code>; watch that
+        number. After such an error, what it interrupted may be half done. To have the server end
+        instead, for whatever runs it to start it again, set{" "}
+        <code>server: {"{ onUncaughtError: \"exit\" }"}</code>. An error while Foundry starts always
+        ends it.
+      </p>
+      <p>
+        No handler helps against a crash in a native module, a process that runs out of memory, or,
+        with <code>threads: 0</code>, a loop that never ends. Give an agent that may cause one a
+        process for each run: that is the default, and <code>execution.ownProcess</code> in one
+        process. A <code>FoundryRuntime</code> that you start in a process of your own leaves that
+        process&apos;s handling alone unless you set <code>onUncaughtError</code>.
+      </p>
 
       <h2 id="scaling">Scaling by operational role</h2>
       <ul>

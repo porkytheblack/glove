@@ -14,6 +14,7 @@ import { RunHost, type RunHostOptions, type RunOrder, type RunReport } from "./r
 import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { RunThreads, type PlacedRun, type RunPlace } from "./run-threads.js";
 import { RunWaits } from "./run-waits.js";
+import { sparingly } from "./uncaught.js";
 
 export interface SingleProcessOptions extends ExecutionBackendOptions {
   readonly application: FoundryApplication;
@@ -69,9 +70,9 @@ export class SingleProcessBackend implements ExecutionBackend {
   }
 
   private runtime(signals: ReadonlyMap<string, AnySignal>): ProcessRuntime {
-    const { rootDir, agents, env, threads, application, ownProcess } = this.options;
+    const { rootDir, agents, env, threads, application, ownProcess, uncaught } = this.options;
     const host: RunHostOptions = { rootDir, agents, env };
-    this.place = threads > 0 ? new RunThreads(host, threads) : new OwnThread({ ...host, application, signals });
+    this.place = threads > 0 ? new RunThreads(host, threads, uncaught) : new OwnThread({ ...host, application, signals }, uncaught);
     const own = new Set([...ownProcess].map(internalAgentName));
     return {
       name: "foundry-shared",
@@ -140,8 +141,9 @@ export class SingleProcessBackend implements ExecutionBackend {
 class OwnThread implements RunPlace {
   private readonly host: RunHost;
 
-  constructor(options: RunHostOptions) {
-    this.host = new RunHost(options);
+  constructor(options: RunHostOptions, uncaught: SingleProcessOptions["uncaught"]) {
+    const tell = sparingly(uncaught);
+    this.host = new RunHost(options, () => {}, (cause, id) => tell(cause, "run", id));
   }
 
   run(id: string, order: RunOrder, report: (report: RunReport) => void): PlacedRun {

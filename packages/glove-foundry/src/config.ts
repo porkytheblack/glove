@@ -55,6 +55,21 @@ export interface FoundryConfig {
     readonly port?: number;
     /** JSON request limit for message-bearing multimodal endpoints. */
     readonly messageBodyBytes?: number;
+    /**
+     * What becomes of the server after an error that nobody catches and that
+     * isn't a run's own, such as one thrown in a timer that a module started.
+     *
+     * - `"continue"` (the default of `glove foundry dev` and `start`): it is
+     *   logged, told as a `runtime.uncaught-error` event and counted in the
+     *   health check, and the server goes on. An application connection that
+     *   caused it is opened again. Errors while Foundry starts still end it.
+     * - `"exit"`: the server ends, as Node does by itself, for whatever runs
+     *   it to start it again.
+     *
+     * A process of yours that starts a `FoundryRuntime` itself keeps doing
+     * what it does unless this is set.
+     */
+    readonly onUncaughtError?: "continue" | "exit";
   };
   readonly execution?: FoundryExecutionConfig;
   readonly observability?: {
@@ -97,7 +112,7 @@ export function defineConfig<const TConfig extends FoundryConfig>(
 export const DEFAULT_FOUNDRY_CONFIG = Object.freeze({
   agentsDir: "agents",
   applicationFile: "foundry.application.ts",
-  server: { host: "127.0.0.1", port: 4141 },
+  server: { host: "127.0.0.1", port: 4141, onUncaughtError: "continue" },
   execution: {
     pollIntervalMs: 100,
     idlePollIntervalMs: 1_000,

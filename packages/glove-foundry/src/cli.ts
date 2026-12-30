@@ -184,7 +184,8 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
     agentsDir,
     application,
     applicationFilePath,
-    config,
+    // This process is Foundry's own, so it is Foundry's to say.
+    config: { ...config, server: { onUncaughtError: DEFAULT_FOUNDRY_CONFIG.server.onUncaughtError, ...config.server } },
   });
   await writeGeneratedTypes({
     rootDir,
@@ -204,7 +205,12 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
     branding: config.branding,
     messageBodyBytes: config.server?.messageBodyBytes,
   });
-  const listening = await server.listen();
+  const listening = await server.listen().catch(async (cause: unknown) => {
+    // Without its port, as when another process has it, nothing reaches the
+    // runtime, which would go on by itself.
+    await runtime.stop();
+    throw cause;
+  });
   await runtime.health();
   process.stdout.write(`\n  Glove Foundry\n\n`);
   process.stdout.write(`  Local:    ${listening.url}\n`);

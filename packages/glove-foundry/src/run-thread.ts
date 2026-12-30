@@ -2,6 +2,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { RunHost, type RunHostOptions } from "./run-host.js";
 import type { ThreadCommand, ThreadReport } from "./run-threads.js";
+import { sparingly, surviveUncaught } from "./uncaught.js";
 
 const port = parentPort;
 if (!port) throw new Error("A run thread is started by Foundry's runtime.");
@@ -12,7 +13,11 @@ const options = workerData as RunHostOptions;
 process.cwd = () => options.rootDir;
 
 const tell = (message: ThreadReport): void => port.postMessage(message);
-const host = new RunHost(options, () => tell({ type: "lingers" }));
+const uncaught = sparingly((error) => tell({ type: "uncaught", error }));
+const host = new RunHost(options, () => tell({ type: "lingers" }), (cause, id) => uncaught(cause, "run", id));
+// One that no run answers for, as from a connection that all of them use, is no
+// reason to end the runs on this thread.
+surviveUncaught((cause) => uncaught(cause, "thread"));
 
 port.on("message", (command: ThreadCommand) => {
   if (command.type === "run") host.start(command.id, command.order, (report) => tell({ type: "report", id: command.id, report }));

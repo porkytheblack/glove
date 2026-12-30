@@ -351,9 +351,13 @@ data: {"id":"…","sequence":412,"timestamp":"…","type":"agent.text_delta","ca
       <h3 id="health">Health checks</h3>
       <p>
         <code>GET /health</code> returns <code>FoundryHealth</code>:{" "}
-        <code>{"{ ok, execution, environment, activations, agents, capabilities, surfaces }"}</code>.{" "}
+        <code>{"{ ok, execution, environment, activations, agents, capabilities, surfaces, uncaughtErrors }"}</code>.{" "}
         <code>ok</code> is true when the execution daemon, its environment and the activation
-        scheduler all answer a ping; the last three fields are counts.{" "}
+        scheduler all answer a ping; <code>agents</code>, <code>capabilities</code> and{" "}
+        <code>surfaces</code> are counts. <code>uncaughtErrors</code> is{" "}
+        <code>{"{ count, lastAt? }"}</code>: the{" "}
+        <Link href="/foundry/docs/deploy#uncaught-errors">errors that nobody caught</Link> and the
+        server outlived, which leave <code>ok</code> true.{" "}
         <code>GET /health/detailed</code> adds <code>connections</code> and the full retained{" "}
         <code>runs</code> list, so keep it off public load-balancer probes. Both answer{" "}
         <code>200</code> when <code>ok</code> is true and <code>503</code> with the same body when it

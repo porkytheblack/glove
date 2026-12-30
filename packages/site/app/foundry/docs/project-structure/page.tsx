@@ -310,6 +310,7 @@ export default defineApplication({
           <tr><td><code>server.host</code></td><td><code>&quot;127.0.0.1&quot;</code></td><td>Non-loopback requires <code>requestAuthorization</code></td></tr>
           <tr><td><code>server.port</code></td><td><code>4141</code></td><td>HTTP API, inspector and WebChat</td></tr>
           <tr><td><code>server.messageBodyBytes</code></td><td>1 MB (1048576)</td><td>JSON limit for message-bearing endpoints; integer from 1048576 to 134217728</td></tr>
+          <tr><td><code>server.onUncaughtError</code></td><td><code>&quot;continue&quot;</code></td><td>Or <code>&quot;exit&quot;</code>: what the server does after an <Link href="/foundry/docs/deploy#uncaught-errors">error that nobody catches</Link></td></tr>
           <tr><td><code>execution.mode</code></td><td><code>&quot;process-per-run&quot;</code></td><td>Or <code>&quot;single-process&quot;</code>: see <Link href="/foundry/docs/deploy#one-process">Everything in one process</Link></td></tr>
           <tr><td><code>execution.threads</code></td><td>cores − 1</td><td>In one process: the most threads runs share</td></tr>
           <tr><td><code>execution.ownProcess</code></td><td><code>[]</code></td><td>In one process: agents whose runs still get a process each</td></tr>

@@ -76,7 +76,7 @@ for (const threads of [1, 0]) test(`a run can change its environment, and what t
 });
 
 for (const threads of [1, 0]) test(`what goes wrong in a run stays in that run (${threads} threads)`, async () => {
-  await shared({ threads }, async ({ directory, start, end }) => {
+  await shared({ threads }, async ({ runtime, directory, start, end }) => {
     const bystander = await start(`wait ${join(directory, "go")}`);
     const thrown = await end(await start("throw-later"));
     assert.equal(thrown?.status, "failed");
@@ -86,6 +86,7 @@ for (const threads of [1, 0]) test(`what goes wrong in a run stays in that run (
     assert.match(String(exited.error), /process\.exit\(3\)/);
     await writeFile(join(directory, "go"), "");
     assert.equal((await end(bystander))?.status, "completed", "it never noticed");
+    assert.deepEqual(runtime.observability.list().filter(({ type }) => type === "runtime.uncaught-error"), [], "the run answered for it");
   });
 });
 

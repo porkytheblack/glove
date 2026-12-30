@@ -127,12 +127,14 @@ export class ExecutionCore {
       this.tell("onSignalDiscovered", { signalName: name, filePath: file });
     }
     const handlers = stationSignalHandlers();
-    const loop = runner.start();
+    // A loop that ended by itself starts no more runs, and the health check says so.
+    let broken = false;
+    const loop = runner.start().catch((cause: unknown) => { broken = true; throw cause; });
     await new Promise((resolve) => setImmediate(resolve));
     handlers.remove();
     return {
       cancel: (id) => runner.cancel(id),
-      ping: async () => true,
+      ping: async () => !broken,
       stop: async () => { await runner.stop({ graceful: true, timeoutMs: STOP_GRACE_MS }); await loop; },
     };
   }

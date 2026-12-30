@@ -8,6 +8,7 @@ import type { Run } from "station-signal";
 import type { FoundryObserver } from "./observability.js";
 import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { RunWaits } from "./run-waits.js";
+import type { UncaughtError } from "./uncaught.js";
 import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse } from "./execution-protocol.js";
 
 /** The daemon went away (disconnected or exited) with requests still pending. */
@@ -30,7 +31,7 @@ const STDERR_TAIL_BYTES = 4096;
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i;
 
 /** Mask the values of secret-looking variables (keys, tokens, passwords) before keeping the daemon's output. */
-function redactor(env: Record<string, string | undefined>): (text: string) => string {
+export function redactor(env: Record<string, string | undefined>): (text: string) => string {
   const values = Object.entries(env)
     .filter(([name, value]) => typeof value === "string" && value.length >= 8 && SECRET_NAME.test(name))
     .map(([, value]) => value as string)
@@ -66,6 +67,8 @@ export type ExecutionBackendOptions = Omit<DaemonInit, "directory" | "loader"> &
   /** What every run finds in its environment. */
   readonly env: Record<string, string>;
   readonly observer: FoundryObserver;
+  /** Hears of errors that nobody caught in the processes and threads of the backend, which go on. */
+  readonly uncaught: (error: UncaughtError) => void;
 };
 
 /** The environment for a process of Foundry's own: without what would load code into it. */
@@ -122,6 +125,10 @@ export class FoundryExecutionBackend implements ExecutionBackend {
           handler.call(this.options.observer, message.value);
           if (message.event === "onRunCompleted" || message.event === "onRunFailed" || message.event === "onRunCancelled") this.waits.over((message.value as { run: Run }).run.id);
         }
+        return;
+      }
+      if ("uncaught" in message) {
+        this.options.uncaught(message.uncaught);
         return;
       }
       const request = this.pending.get(message.id);

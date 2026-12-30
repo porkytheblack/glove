@@ -23,7 +23,7 @@ export interface RunScope {
   exit(code: number): void;
 }
 
-const scopes = new AsyncLocalStorage<RunScope>();
+const scopes = new AsyncLocalStorage<RunScope | undefined>();
 
 /** The scope of the run this code belongs to, or undefined when the run has the process to itself. */
 export function runScope(): RunScope | undefined {
@@ -32,6 +32,11 @@ export function runScope(): RunScope | undefined {
 
 export function inRunScope<T>(scope: RunScope, work: () => T): T {
   return scopes.run(scope, work);
+}
+
+/** Work that is nobody's in particular, although a run set it off. */
+export function outsideOfRuns<T>(work: () => T): T {
+  return scopes.run(undefined, work);
 }
 
 /** Where the run this code belongs to finds what Foundry and Station tell it. */
