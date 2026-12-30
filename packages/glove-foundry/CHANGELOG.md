@@ -1,5 +1,43 @@
 # glove-foundry
 
+## 0.18.0
+
+### Minor Changes
+
+- [#265](https://github.com/porkytheblack/glove/pull/265) [`4c2890b`](https://github.com/porkytheblack/glove/commit/4c2890b09f9d10862e38072146d9639bc617d1ec) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Less work around each run, in every mode:
+
+  - `waitForRun` hears that a run is over instead of asking ten times a second. It also resolves only once what the run asked for, such as a delegated task, has been taken in.
+  - A run that waits for room starts when another one ends, not at the next poll, and the queue no longer goes through finished runs to find what is due.
+  - Schedules of different conversations that are due at the same time start side by side, not one after another. Those of one conversation keep their order.
+  - The daemon no longer sends a run's whole input along with every line of output, which is every piece of a reply that streams.
+  - `FileFoundryDataAdapter` parses its file again only when it changed, and commits writes that wait at the same time together.
+  - `listEvents` of a data adapter gets an optional filter (`ids`, `agentId`, `conversationId`, `status`), so that Foundry needn't read the whole event journal for each run. Adapters that ignore it keep working.
+  - `glove foundry start` no longer keeps a second process around only to watch the first.
+
+  Fixed: cancelling a run could start another one, when somebody had pressed a button of a terminal while that run was still busy with an earlier one. What was pressed now waits for the conversation's next run, like everything else a cancelled run was given, and a message sent after the cancel no longer overtakes it.
+
+  Fixed: an event that a run had handled could be delivered again after a restart, when the run ended at the very moment its unread mail was taken back.
+
+- [#264](https://github.com/porkytheblack/glove/pull/264) [`7b7b977`](https://github.com/porkytheblack/glove/commit/7b7b977cfb6021871196f9233133b8cb2b9c3a65) Thanks [@porkytheblack](https://github.com/porkytheblack)! - An application can say where its runs are kept. `runQueue` on `defineApplication` is a function that opens a queue adapter of Station's, such as `() => new SqliteAdapter({ dbPath: ".data/runs.sqlite" })` from `station-adapter-sqlite`. Runs stay in memory when it is left out.
+
+  With a queue that lasts, runs that waited go on after a restart under their own ids, in order and one at a time per conversation. A run that was at work has failed, with the reason in its `error`, or is tried again when `execution.maxAttempts` is more than 1. Events and schedule occurrences still come from the data adapter's journal, and the runs that waited for them are cancelled, so nothing is done twice. A run that finished just as Foundry stopped counts as finished: its result still reaches whoever handed it the work, and an occurrence isn't delivered again.
+
+  `runtime.listRuns` and `GET /api/runs` return every run that waits or is at work and the newest 1,000 that ended. Ended runs are deleted after 30 days.
+
+  Purging a durable worker also removes its runs, with the messages and results in them.
+
+- [#265](https://github.com/porkytheblack/glove/pull/265) [`4c2890b`](https://github.com/porkytheblack/glove/commit/4c2890b09f9d10862e38072146d9639bc617d1ec) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Foundry can run everything in one process: `execution: { mode: "single-process" }` in `foundry.config.ts`. Runs share a few threads instead of getting a process each, so they start in milliseconds and hundreds of them fit in the memory of a few. Threads start as they are needed, up to `execution.threads` (one less than the machine's cores by default), and the API keeps its own. `threads: 0` puts runs on Foundry's own thread. Agents listed in `execution.ownProcess` still get a process for each run. An uncaught error or `process.exit()` in a run ends only that run, its output stays its own, and a run that never lets go of its thread is ended with that thread. A process for each run stays the default. See `docs/execution.md`.
+
+### Patch Changes
+
+- [#264](https://github.com/porkytheblack/glove/pull/264) [`7b7b977`](https://github.com/porkytheblack/glove/commit/7b7b977cfb6021871196f9233133b8cb2b9c3a65) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A `glove_foundry_background` task with `reconvene` reports to the shared inbox when it ends, however long it takes. Foundry used to wait for 60 seconds and then post the unfinished run, and the result never followed. With a `runQueue` that lasts, a task is also reported when Foundry restarts before it ends.
+
+- [#264](https://github.com/porkytheblack/glove/pull/264) [`fc237ea`](https://github.com/porkytheblack/glove/commit/fc237ea06ba14e22306599ca9195cbd51ca45ce6) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Foundry starts again after a crash in the middle of a write to `FileFoundryDataAdapter`'s file. A lock that a dead process left is given up after `staleLockMs` (30 seconds), but a write waited only 10 seconds for it, so a restart in between failed. `lockTimeoutMs` is now 10 seconds longer than `staleLockMs` unless you set it.
+
+- [#265](https://github.com/porkytheblack/glove/pull/265) [`2586b58`](https://github.com/porkytheblack/glove/commit/2586b58bcb0ddeb1f4361a2b0965ef5c21eef706) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Starting a run no longer reads every conversation of every agent. Foundry reads the open delegations once and keeps track of them, so a run starts as fast with a thousand agents as with ten, and many schedules due at the same time start sooner.
+
+- [#264](https://github.com/porkytheblack/glove/pull/264) [`7b7b977`](https://github.com/porkytheblack/glove/commit/7b7b977cfb6021871196f9233133b8cb2b9c3a65) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A run survives the computer going to sleep. Foundry's runner took a pause of more than about 15 seconds for a lease that had run out, and on waking it stopped every run in progress with "Station lease expired and all attempts were exhausted". Runs now go on where they were, and the time the process was held up doesn't count towards `runTimeoutMs`.
+
 ## 0.17.1
 
 ### Patch Changes

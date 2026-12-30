@@ -1,5 +1,12 @@
 # glove-foundry-calendar-delegate
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [[`7b7b977`](https://github.com/porkytheblack/glove/commit/7b7b977cfb6021871196f9233133b8cb2b9c3a65), [`4c2890b`](https://github.com/porkytheblack/glove/commit/4c2890b09f9d10862e38072146d9639bc617d1ec), [`fc237ea`](https://github.com/porkytheblack/glove/commit/fc237ea06ba14e22306599ca9195cbd51ca45ce6), [`2586b58`](https://github.com/porkytheblack/glove/commit/2586b58bcb0ddeb1f4361a2b0965ef5c21eef706), [`7b7b977`](https://github.com/porkytheblack/glove/commit/7b7b977cfb6021871196f9233133b8cb2b9c3a65), [`4c2890b`](https://github.com/porkytheblack/glove/commit/4c2890b09f9d10862e38072146d9639bc617d1ec), [`7b7b977`](https://github.com/porkytheblack/glove/commit/7b7b977cfb6021871196f9233133b8cb2b9c3a65)]:
+  - glove-foundry@0.18.0
+
 ## 0.0.3
 
 ### Patch Changes
