@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { createFoundryClient } from "../../src/client.js";
 import { FactoryError, type FactoryProblem } from "../../src/factories/index.js";
+import type { FoundryCoreCommand } from "../../src/core-tools.js";
 import type { FoundryRun } from "../../src/index.js";
 import { FoundryRuntime } from "../../src/runtime.js";
 import { FoundryServer } from "../../src/server.js";
@@ -28,7 +29,7 @@ before(async () => {
 });
 after(async () => {
   model.close();
-  for (const name of ["SEARCH_KEY", "MIMO_API_KEY", "MIMO_BASE_URL", "FACTORY_HOST_TEST_CODE"]) delete process.env[name];
+  for (const name of ["SEARCH_KEY", "MIMO_API_KEY", "MIMO_BASE_URL", "FACTORY_HOST_TEST_CODE", "FACTORY_HOST_TEST_QUEUE"]) delete process.env[name];
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -55,9 +56,9 @@ ${extra}`;
 const files = (...args: Parameters<typeof watcher>) => ({ "factory.yaml": watcher(...args), "manners.md": "Be {{env.TONE}}." });
 
 /** Foundry with nothing in the project, and a folder for factories. */
-async function start(folder: string, code = false) {
+async function start(folder: string, { code = false, queue = false, host = join(project, "host") } = {}) {
   const root = join(directory, folder);
-  Object.assign(process.env, { FACTORY_HOST_TEST_DIRECTORY: root, FACTORY_HOST_TEST_ADDED: join(root, "added"), FACTORY_HOST_TEST_CODE: code ? "1" : "" });
+  Object.assign(process.env, { FACTORY_HOST_TEST_DIRECTORY: root, FACTORY_HOST_TEST_ADDED: join(root, "added"), FACTORY_HOST_TEST_CODE: code ? "1" : "", FACTORY_HOST_TEST_QUEUE: queue ? join(root, "runs.sqlite") : "" });
   // Each start reads it again, as a new process does.
   const { default: application } = await import(`../fixtures/factory-host/foundry.application.js?start=${++starts}`) as typeof import("../fixtures/factory-host/foundry.application.js");
   const runtime = await FoundryRuntime.discover({
@@ -65,7 +66,7 @@ async function start(folder: string, code = false) {
     agentsDir: join(root, "agents"),
     application,
     applicationFilePath: join(project, "foundry.application.ts"),
-    config: { registries: { host: join(project, "host") }, execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
+    config: { registries: { host }, execution: { pollIntervalMs: 25, idlePollIntervalMs: 25 } },
   });
   const server = new FoundryServer(runtime, { port: 0 });
   await runtime.start();
@@ -171,6 +172,51 @@ test("a factory is added, replaced and removed while Foundry runs, and is there 
   assert.doesNotMatch(JSON.stringify([started.runtime.manifest, started.runtime.observability.list()]), /key-of-the-host"/);
 });
 
+test("work that waited for a factory's agents goes on once the factory can be used again", async (t) => {
+  await mkdir(join(directory, "waits/empty"), { recursive: true });
+  let started = await start("waits", { queue: true });
+  t.after(() => started.stop());
+  const plain = (tools: string) => ({
+    name: "watcher", env: { REPO: "acme/api" },
+    files: { ...files(), "factory.yaml": watcher({ tools }).replace("    installations: [{ app: host:github }]\n", "").split("    schedules:")[0]! },
+  });
+  await started.client.addFactory(plain("[host:search-web]"));
+  await started.client.addFactory({ name: "other", files: { "factory.yaml": "agents: { one: { description: d, model: { provider: mimo, model: mirror, stream: false }, systemPrompt: Hi. } }" } });
+  const { runtime } = started;
+  // Nothing in these conversations begins before Foundry stops.
+  const wait = (conversationId: string) => (runtime as unknown as { gate: { hold(id: string): void } }).gate.hold(conversationId);
+  const send = async (route: string) => {
+    const agent = await started.client.agent(route).create();
+    const { id } = await runtime.createConversation(agent.id);
+    wait(id);
+    return { agent, runs: [await runtime.send(agent.id, id, "first"), await runtime.send(agent.id, id, "second")].map((run) => run.id) };
+  };
+  const [ours, other] = [await send("watcher/one"), await send("other/one")];
+  const asleep = await runtime.createConversation(ours.agent.id);
+  wait(asleep.id);
+  await (runtime as unknown as { executeCoreCommand(command: FoundryCoreCommand, parentRunId: string): Promise<void> }).executeCoreCommand(
+    { id: "wake", type: "sleep", wakeAt: new Date().toISOString(), message: "Wake up.", definitionId: "watcher/one", agentId: ours.agent.id, conversationId: asleep.id, workspaceId: ours.agent.workspaceId }, "parent");
+  const woken = async () => (await started.runtime.listScheduleOccurrences({ activationId: "wake" }))[0]?.status;
+  await until("the sleep to end", async () => await woken() === "accepted" || undefined);
+  await started.stop();
+
+  // The registry is empty now, so one of the factories can't be used.
+  started = await start("waits", { queue: true, host: join(directory, "waits/empty") });
+  assert.deepEqual((await started.client.factories()).factories.map(({ name, status }) => [name, status]).sort(), [["other", "ready"], ["watcher", "refused"]]);
+  for (const id of other.runs) assert.match(answerOf(await started.runtime.waitForRun(id, { timeoutMs: 30_000 })).last, /first|second/);
+  await assert.rejects(say(started, ours.agent.id, "hello"), /Factory "watcher" can't be used right now/);
+  const waiting = (await started.runtime.listRuns("watcher/one")).filter(({ status }) => status === "pending");
+  assert.deepEqual(waiting.map(({ id, agent }) => [id, agent]).reverse(), ours.runs.map((id) => [id, "watcher/one"]));
+  assert.equal(await started.runtime.cancel(ours.runs[1]!), true);
+
+  // A version that the registry has everything for.
+  await started.client.addFactory(plain("[]"));
+  assert.match(answerOf(await started.runtime.waitForRun(ours.runs[0]!, { timeoutMs: 30_000 })).last, /first/);
+  assert.equal((await started.runtime.getRun(ours.runs[1]!))?.status, "cancelled");
+  await until("the sleep to be handled", async () => await woken() === "completed" || undefined);
+  assert.equal((await started.runtime.listRuns("watcher/one")).filter((run) => run.status === "completed" && JSON.stringify(run.input).includes("Wake up.")).length, 1);
+});
+
 test("who may add one, and what it may bring", async (t) => {
   const started = await start("rules");
   t.after(started.stop);
@@ -196,7 +242,7 @@ test("who may add one, and what it may bring", async (t) => {
 });
 
 test("one that brings code runs it with what it was given", async (t) => {
-  const started = await start("code", true);
+  const started = await start("code", { code: true });
   t.after(started.stop);
   assert.equal((await started.client.factories()).adds, "code");
   const tool = await readFile(join(project, "agents/reviewer/tools/peek.tool.ts"), "utf8");

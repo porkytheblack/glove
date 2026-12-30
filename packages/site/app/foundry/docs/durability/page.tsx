@@ -52,7 +52,8 @@ export default function DurabilityPage() {
         <li>
           <strong>Recover on startup.</strong> A starting controller reads the journal and finishes what
           was left: pending inbound events, delegated tasks, the event journal, approvals,
-          schedule occurrences, then activations from their stored cursors.
+          schedule occurrences, then activations from their stored cursors. With a run queue that
+          lasts, waiting runs come first.
         </li>
       </ol>
 
@@ -73,7 +74,9 @@ export default function DurabilityPage() {
           <tr><td>Transcripts</td><td>Your <code>StoreAdapter</code></td><td>Kept. A run that is replayed appends its turn again after what the interrupted attempt wrote.</td><td>Message ids where Foundry sets them</td></tr>
           <tr><td>Structured memory, goals, facts, forms</td><td>Memory adapters</td><td>Kept.</td><td>Your keys</td></tr>
           <tr><td>Agent files (VFS)</td><td>Environment persistence</td><td>The last saved snapshot; work since then is lost.</td><td>Owner scope</td></tr>
-          <tr><td>The run queue, run status, live turns</td><td>Memory in the execution daemon</td><td>Lost. Work that a journal holds is delivered again; a direct API request must be sent again by its caller.</td><td>None</td></tr>
+          <tr><td>Runs: those that wait, and how each ended</td><td>The application&apos;s <Link href="/foundry/docs/persistence#run-queue"><code>runQueue</code></Link>; memory by default</td><td>In memory, lost: work that a journal holds is delivered again, and a direct API request must be sent again by its caller. In a queue that lasts, waiting runs go on, in order.</td><td>Run id, in a queue that lasts</td></tr>
+          <tr><td>Work an agent starts now with <code>glove_foundry_spawn</code> or <code>glove_foundry_background</code></td><td>The run queue alone</td><td>As any other run: waiting work goes on when the queue lasts, and is lost with a queue in memory. For work that must survive either way, use a schedule, a sleep or a delegated task.</td><td>Run id, in a queue that lasts</td></tr>
+          <tr><td>A turn in progress</td><td>The run&apos;s own process</td><td>Lost. Its run has failed, or is tried again when <code>execution.maxAttempts</code> allows it; work that a journal holds is delivered again.</td><td>None</td></tr>
           <tr><td>Event history (<code>/api/events</code>)</td><td>Memory (or your observability adapter)</td><td>Lost by default.</td><td>None</td></tr>
         </tbody>
       </table>
@@ -113,10 +116,12 @@ export default function DurabilityPage() {
           <tr><td>a schedule had come due but its occurrence was not stored yet</td><td>The cursor did not move, so it comes due again: same id, same <code>scheduledFor</code>.</td></tr>
           <tr><td>an occurrence was stored but not yet handed to a run</td><td>Delivered at startup under its id.</td></tr>
           <tr><td>a run finished its side effect but its result was not recorded</td><td>Delivered again: the effect repeats unless it was idempotent.</td></tr>
+          <tr><td>a run was ending, and it finished after the controller was gone</td><td>With a queue that lasts, its result still goes to whoever is owed it, and the work is not repeated. Otherwise it is delivered again.</td></tr>
           <tr><td>an approval was waiting</td><td>Still open; the decision resumes the conversation.</td></tr>
           <tr><td>a button&apos;s call on a <Link href="/foundry/docs/terminals#answers">terminal</Link> was being made</td><td>Never made again; the agent is told that nobody knows how it ended. Calls that hadn&apos;t begun are made.</td></tr>
           <tr><td>a voice notice had been handed to the provider</td><td>Never told again; a missing transcript line is written once.</td></tr>
-          <tr><td>a direct request (<code>runtime.request</code>, the API, WebChat) was running</td><td>Lost: the caller sends it again.</td></tr>
+          <tr><td>a direct request (<code>runtime.request</code>, the API, WebChat) was running</td><td>Lost: the caller sends it again. With a <Link href="/foundry/docs/persistence#run-queue">queue that lasts</Link>, look at its run first: it has failed, or it is being tried again because <code>execution.maxAttempts</code> allows it.</td></tr>
+          <tr><td>a direct request waited for its turn</td><td>With a queue that lasts, it goes on under the same run id. Lost otherwise.</td></tr>
         </tbody>
       </table>
       <p>
@@ -317,6 +322,7 @@ return 1`} />
       <ul>
         <li>A database-backed data adapter with all the optional durability methods: event journal, pending inbound, approvals, schedule occurrences, delivery receipts, purge.</li>
         <li>A database-backed transcript <code>StoreAdapter</code>, with permissions if you use approvals.</li>
+        <li>A <Link href="/foundry/docs/persistence#run-queue"><code>runQueue</code></Link> in your database, if your application sends messages itself or your agents spawn work.</li>
         <li>Durable memory adapters and VFS persistence if your agents use them.</li>
         <li>The database configured for durable acknowledged writes and read from the primary.</li>
         <li>Side effects keyed on the ids above.</li>

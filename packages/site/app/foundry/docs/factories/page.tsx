@@ -238,7 +238,7 @@ export const addReviewer = (yaml: string) =>
       <ul>
         <li>It is read and checked first. When something is wrong, you get all of it, and nothing changes.</li>
         <li>One with the name of an earlier one replaces that. Runs that have begun finish as they were, and the next ones use the new version.</li>
-        <li>The agents of a factory that is removed stay in the data and rest, until one with its name is added again.</li>
+        <li>The agents of a factory that is removed stay in the data and rest, until one with its name is added again. So do those of a factory that can&apos;t be used when Foundry starts. With a <Link href="/foundry/docs/persistence#run-queue"><code>runQueue</code></Link> that lasts, messages that already waited for them wait on until then.</li>
         <li>It is there again after a restart. The folder also has the values of its variables, so it needs to last and to be private.</li>
         <li>It brings YAML and texts, and uses the code that is in registries. <code>factories: {"{ folder, code: true }"}</code> lets it bring code too, which then runs as the user that Foundry runs as.</li>
         <li>Without <Link href="/foundry/docs/deploy"><code>requestAuthorization</code></Link>, this works from the same computer only.</li>

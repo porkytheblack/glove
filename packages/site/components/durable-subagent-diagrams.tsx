@@ -182,7 +182,7 @@ export function DurableLifecycleDiagram() {
         <div className={styles.cleanup}>Purge: archived + no running work + descendants purged + successful application cleanup</div>
         <div className={styles.retention}>
           <div><strong>Remove owned data</strong><span>Application hook: private memory, transcripts and external files.</span><span>Bundled adapter: conversations, events, receipts and owned runtime records.</span></div>
-          <div><strong>Keep shared data</strong><span>Parent memory, workspace entries and app accounts remain.</span><span>Received copies, execution logs and third-party records have their own retention.</span></div>
+          <div><strong>Keep shared data</strong><span>Parent memory, workspace entries and app accounts remain.</span><span>Received copies, observability and third-party records have their own retention.</span></div>
         </div>
       </div>
       <figcaption id="durable-lifecycle-caption">Archive and resume preserve the worker&apos;s identity. Purge is a separate cleanup operation. A cleanup failure leaves archived Foundry records available for retry; a replacement uses a new slot name.</figcaption>

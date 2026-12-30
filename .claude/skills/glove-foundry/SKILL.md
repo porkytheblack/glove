@@ -45,7 +45,7 @@ Docs: https://glove.dterminal.net/foundry/docs/agents-are-data
 | Part | Question | Foundry's answer |
 | --- | --- | --- |
 | **Identity** | Whose agent is this? | One definition in code, many instances in data, each with its own conversations, context, installed capabilities and workspace. |
-| **Time** | When does it act? | Schedules, sleep, spawn and background work are built-in agent tools backed by durable activations. |
+| **Time** | When does it act? | Schedules, sleep, spawn and background work are built-in agent tools. Schedules and sleeps are durable activations; spawned and background work is a run, which outlasts a restart only with a `runQueue` that lasts. |
 | **Arrival** | What wakes it up? | Transmissions turn Slack, email, tickets or webhooks into typed events; playbooks route them; subscriptions create the instance if none exists. |
 | **Oversight** | Who keeps it in check? | Permission-gated tools become stored approvals a person decides from a link (a late decision resumes the run), running work can be steered, the inspector shows every run, model call and tool call. |
 | **Access** | How does other software call it? | A typed client, REST, an async run API and OpenAI-compatible endpoints, all writing into durable conversations. |
@@ -163,7 +163,7 @@ A definition never declares request input/output (Foundry owns them) and is neve
 
 Terminals are part of the runtime data, so an adapter of your own needs `claimTerminal`, `getTerminal`, `listTerminals` and `replaceTerminal` (the PostgreSQL reference has them). Caches and vaults have stores of their own: `FileCacheStore`, `FileVaultStore`.
 
-Persisting one does not persist the others. Run **one runtime per data store** (every runtime arms the schedules it finds). The run queue, run status and event history live in the Foundry process and are lost on restart; with a data adapter that has the optional durability methods, inbound events, the event journal, delegated tasks, approvals, schedule occurrences and voice delivery receipts survive and are delivered again under the same ids, and activations resume from their stored cursors.
+Persisting one does not persist the others. Run **one runtime per data store** (every runtime arms the schedules it finds). The event history lives in the Foundry process and is lost on restart. So are the run queue and run status, unless `defineApplication({ runQueue: () => new SqliteAdapter({ dbPath }) })` keeps them in a queue adapter of Station's (`station-adapter-sqlite`): then waiting runs go on after a restart, and a run that was at work has failed, or waits under the same id to be tried again when `execution.maxAttempts` allows it (look at a run's status before you send its work again). It is a function because only the execution daemon opens it; one runtime per queue. In either case, with a data adapter that has the optional durability methods, inbound events, the event journal, delegated tasks, approvals, schedule occurrences and voice delivery receipts survive and are delivered again under the same ids, and activations resume from their stored cursors.
 
 ## Calling and operating
 

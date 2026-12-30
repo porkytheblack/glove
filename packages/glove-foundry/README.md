@@ -91,7 +91,9 @@ transcripts, structured memory, and working-environment files. Persisting one do
 not persist the others. The starters keep all of them on disk under `.data/` with
 single-host adapters (`FileFoundryDataAdapter`, a file-backed transcript store in
 `lib/file-store.ts`, and — in the concierge — file-backed memory and VFS
-persistence). Multi-host deployments need shared, transactional adapters. See
+persistence). Multi-host deployments need shared, transactional adapters. Runs that
+wait are in memory too, unless `runQueue` gives them one of Station's queue adapters,
+such as `SqliteAdapter` from `station-adapter-sqlite`. See
 [Persistence](https://glove.dterminal.net/foundry/docs/persistence).
 
 **Troubleshooting:** check `node --version` for engine errors, add a provider key

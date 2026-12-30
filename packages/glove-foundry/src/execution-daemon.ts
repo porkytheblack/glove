@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createStation, MemoryKeyStorage, MemoryLogStorage, type StationInstance } from "station-daemon/server";
 import { resolveConfig } from "station-daemon";
 import { StationClient, StationApiError } from "station-client";
-import { MemoryAdapter, SignalRunner, configure, notifyLocalEnqueue, type AnySignal, type SignalSubscriber } from "station-signal";
+import { SignalRunner, configure, notifyLocalEnqueue, type AnySignal, type SignalQueueAdapter, type SignalSubscriber } from "station-signal";
 import { ScheduleMemoryAdapter } from "station-schedules";
 import { MemoryEnvStorage } from "station-env";
 import type { FoundryApplication } from "./application.js";
@@ -15,12 +15,12 @@ import type { FoundryStationResources } from "./station.js";
 import { FOUNDRY_APPLICATION_ENV, internalAgentName } from "./definition.js";
 import { executionEvents, type DaemonInit, type DaemonRequest, type DaemonResponse, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 import { FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
+import { PARKED_UNTIL, forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, takeOver } from "./run-queue.js";
 
 let station: StationInstance | undefined;
 let client: StationClient | undefined;
-const queue = new MemoryAdapter();
-// Far enough out that Station never finds a parked run due on its own.
-const PARKED_UNTIL = new Date("9999-12-31T00:00:00.000Z");
+let queue: SignalQueueAdapter;
+const DAY_MS = 24 * 3_600_000;
 // Foundry's controller owns schedules (durably, through its data adapter);
 // Station's own scheduler stays empty.
 const schedules = new ScheduleMemoryAdapter();
@@ -43,6 +43,17 @@ async function define(agent: ExecutionAgent): Promise<{ signal: AnySignal; entry
 function give(given: GivenToFactories) {
   const before = JSON.parse(process.env[FOUNDRY_FACTORIES_ENV] || "{}") as GivenToFactories;
   process.env[FOUNDRY_FACTORIES_ENV] = JSON.stringify({ ...before, ...given });
+}
+/** An error in words of Foundry's own, which can be passed on. Any other may hold a credential. */
+class Told extends Error {}
+/** The application's queue. Why it can't be opened is told by its code alone. */
+async function openQueue(application: FoundryApplication | undefined): Promise<SignalQueueAdapter> {
+  try {
+    return await openRunQueue(application?.runQueue);
+  } catch (cause) {
+    const code = (cause as { code?: unknown } | null)?.code;
+    throw new Told(`The application's runQueue can't be opened${typeof code === "string" && /^\w+$/.test(code) ? ` (${code})` : ""}.`);
+  }
 }
 /** `then` runs once the message is written, so closing the channel after it can't drop it (#208). */
 function send(message: DaemonResponse, then?: () => void) {
@@ -84,6 +95,11 @@ process.on("message", (message: DaemonRequest) => {
         const daemon = application?.daemon;
         if (daemon && daemon.kind !== "station") throw new Error("Unsupported daemon adapter.");
         const settings = daemon?.options;
+        queue = await openQueue(application);
+        const left = await takeOver(queue);
+        await forgetOldRuns(queue);
+        // One that fails is made up for by the next.
+        setInterval(() => void forgetOldRuns(queue).catch(() => {}), DAY_MS).unref();
         resources = await settings?.resources?.();
         const port = settings?.port ?? await freePort();
         station = await createStation(resolveConfig({
@@ -112,7 +128,7 @@ process.on("message", (message: DaemonRequest) => {
           await settings.onReady({ url: `http://127.0.0.1:${port}`, stationId: settings.stationId, token: resourceKey.key });
         }
         configure({ adapter: queue });
-        value = { pid: process.pid };
+        value = left;
         break;
       }
       case "define": {
@@ -163,7 +179,13 @@ process.on("message", (message: DaemonRequest) => {
         break;
       }
       case "get": value = await queue.getRun(command.id); break;
-      case "list": value = await queue.listAllRuns({ signalName: command.signalName }); break;
+      case "list": value = await listRuns(queue, command); break;
+      case "owed": value = await owedRuns(queue, command.open); break;
+      case "drop":
+        await queue.updateRun(command.id, { status: "cancelled", completedAt: new Date(), nextRunAt: undefined, error: command.reason });
+        value = null;
+        break;
+      case "forget": await forgetRunsOf(queue, command); value = null; break;
       case "cancel":
         try { await client!.request("POST", `/runs/${encodeURIComponent(command.id)}/cancel`, {}); value = true; }
         catch (error) { if (error instanceof StationApiError && ["cannot_cancel", "not_found"].includes(error.code)) value = false; else throw error; }
@@ -172,9 +194,9 @@ process.on("message", (message: DaemonRequest) => {
       case "stop": await stop(); value = null; break;
     }
     send({ id: message.id, value }, command.method === "stop" ? () => { if (process.connected) process.disconnect?.(); } : undefined);
-  })().catch(() => {
+  })().catch((cause: unknown) => {
     // Do not serialize arbitrary SDK/config errors (they may include credentials).
-    send({ id: message.id, error: `Execution daemon ${message.command.method} failed. Inspect daemon health before repeating mutations.` });
+    send({ id: message.id, error: cause instanceof Told ? cause.message : `Execution daemon ${message.command.method} failed. Inspect daemon health before repeating mutations.` });
   });
 });
 process.once("disconnect", () => { void stop().finally(() => process.exit(0)); });

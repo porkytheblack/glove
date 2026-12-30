@@ -593,7 +593,8 @@ A variable without a default has to be given for a check too, also where it runs
 
 When Foundry starts, a factory that can't be used stops nothing else. Foundry says why on
 its error output, the agents of that factory rest, and a message to one of them says the
-same. `check` is what stops it before.
+same. With a [`runQueue`](execution.md) that lasts, messages that already waited for them wait on,
+and go on when the factory can be used again. `check` is what stops it before.
 
 In code, `loadFactory` from `glove-foundry/factories` does the same. `agents()` gives the
 definitions by name, and throws a `FactoryError` whose `problems` have a `path`, a `line` and
