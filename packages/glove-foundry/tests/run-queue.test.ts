@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SqliteAdapter } from "station-adapter-sqlite";
 import { MemoryAdapter, isSerializableAdapter, type Run, type SignalQueueAdapter } from "station-signal";
-import { CUT_OFF, PARKED_UNTIL, forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, takeOver } from "../src/run-queue.js";
+import { CUT_OFF, PARKED_UNTIL, forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, takeOver } from "../src/run-queue.js";
 
 const LEASE_MS = 15_000;
 const HOUR = 3_600_000;
@@ -46,7 +46,8 @@ onEach("a run whose computer slept past its lease goes on, and its time limit do
 
   const now = (await queue.getRun("run"))!;
   assert.equal(now.status, "running");
-  assert.equal(now.timeout, 9 * HOUR);
+  assert.equal((await queue.getRunsRunning())[0]!.timeout, 9 * HOUR);
+  assert.equal(now.timeout, HOUR, "another attempt has the time it is allowed, and no more");
   assert.deepEqual(now.startedAt, at(0));
   assert.deepEqual(now.leaseExpiresAt, at(awake + LEASE_MS));
 });
@@ -111,4 +112,17 @@ onEach("an agent's ended runs can be removed, and nobody else's", async (queue) 
   await queue.addRun(run("old", { status: "completed", completedAt: at(4) }));
   await forgetRunsOf(queue, { signalName: "assistant", agentId: "ann" });
   assert.deepEqual((await listRuns(queue, {})).map(({ id }) => id).sort(), ["ann-3", "bob-1", "old"]);
+});
+
+onEach("what is still owed for is found among all the runs that are kept, however many ended since", async (queue) => {
+  const asked = (source: object) => ({ input: JSON.stringify({ request: { source } }) });
+  const handled = (...consumedEventIds: string[]) => ({ output: JSON.stringify({ status: "completed", consumedEventIds }) });
+  await queue.addRun(run("task", { ...asked({ kind: "background", reconvene: true }), status: "failed", completedAt: at(1) }));
+  await queue.addRun(run("news", { ...handled("closed", "open"), status: "completed", completedAt: at(1), createdAt: at(1) }));
+  await queue.addRun(run("woken", { status: "completed", completedAt: at(1), createdAt: at(2) }));
+  await queue.addRun(run("known", { ...asked({ kind: "background" }), ...handled("closed"), status: "completed", completedAt: at(1), createdAt: at(3) }));
+  await queue.addRun(run("cut off", { status: "failed", completedAt: at(1), createdAt: at(4) }));
+  for (let index = 0; index < 1_100; index++) await queue.addRun(run(`later-${index}`, { status: "completed", completedAt: at(10), createdAt: at(10 + index) }));
+  const { unheard, background } = await owedRuns(queue, { events: ["open"], runs: ["woken", "cut off"] });
+  assert.deepEqual([unheard, background].map((runs) => runs.map(({ id }) => id)), [["news", "woken"], ["task"]]);
 });

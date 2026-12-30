@@ -1,4 +1,5 @@
 import type { SignalSubscriber } from "station-signal";
+import type { OpenWork } from "./run-queue.js";
 export const executionEvents = ["onSignalDiscovered", "onRunDispatched", "onRunStarted", "onRunCompleted", "onRunTimeout", "onRunRetry", "onRunFailed", "onRunCancelled", "onRunSkipped", "onRunRescheduled", "onCompleteError", "onLogOutput"] as const satisfies readonly (keyof SignalSubscriber)[];
 export type ExecutionEvent = typeof executionEvents[number];
 export interface DaemonInit {
@@ -14,6 +15,7 @@ export type DaemonCommand =
   | { method: "release"; id: string; input: unknown }
   | { method: "get"; id: string }
   | { method: "list"; signalName?: string; live?: boolean }
+  | { method: "owed"; open: OpenWork }
   | { method: "cancel"; id: string }
   /** Settles a waiting run that something else stands in for, without a word to who follows runs. */
   | { method: "drop"; id: string; reason: string }

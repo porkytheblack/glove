@@ -86,7 +86,7 @@ import {
 import { transmissionPredicate, type AnyFoundryTransmission, type IngressContext } from "./integration.js";
 import { serializeInboundTransmissionXml } from "./transmission.js";
 import { ConversationGate } from "./conversation-gate.js";
-import { CUT_OFF, type LeftRuns } from "./run-queue.js";
+import { CUT_OFF, type LeftRuns, type OpenWork } from "./run-queue.js";
 import type { CacheChanged } from "glove-caches";
 import { assertHasCaches, FOUNDRY_CACHE_CHANGED_EVENT, type FoundryCacheChange, type FoundryCaches } from "./caches.js";
 import { CacheHost, renderPlaybookWrites, type PlaybookWritten } from "./cache-host.js";
@@ -961,12 +961,12 @@ export class FoundryRuntime {
           await this.validatePlaybookSubscription(subscription);
         }
         await this.vaultHost?.start();
-        const unheard = await this.takeOverRuns(await this.signalRunner.initialize());
+        await this.takeOverRuns(await this.signalRunner.initialize());
         await this.reconstructActivations();
         this.runInBackground("signal", this.signalRunner.start());
         await this.reconcileApplicationConnections();
         // Restore queued deliveries before repairing tasks that have no delivery record.
-        const redelivered = this.settleUnheard(unheard).then(() => this.redeliverInbound()).then(() => this.redeliverDelegations()).then(() => this.redeliverThreads()).then(() => this.redeliverEvents())
+        const redelivered = this.redeliverInbound().then(() => this.redeliverDelegations()).then(() => this.redeliverThreads()).then(() => this.redeliverEvents())
           .then(() => this.reconcileApprovals());
         this.inBackground(redelivered, (cause) => this.reportDeliveryFailure("startup", cause));
         // What terminals, caches and vaults left untold comes last: some of it is in those deliveries already.
@@ -5116,15 +5116,6 @@ export class FoundryRuntime {
     this.runLedgers.delete(event.run.id);
     this.recentlySettledRuns.set(event.run.id, event.status);
     if (this.recentlySettledRuns.size > 1_000) this.recentlySettledRuns.delete(this.recentlySettledRuns.keys().next().value!);
-    this.inBackground(this.settleOccurrence(event.run.id, event.status), (cause) => {
-      this.observability.append({
-        type: "activation.persistence.error",
-        category: "activation",
-        agent: event.route,
-        runId: event.run.id,
-        data: { error: cause instanceof Error ? cause.message : String(cause) },
-      });
-    });
     if (this.terminalHost) this.inBackground(this.terminalHost.settled(event.run.id), (cause) => this.reportDeliveryFailure("terminals", cause));
     this.releaseConversationRun(event.run.id);
     const steered = this.steeredRuns.delete(event.run.id);
@@ -5136,9 +5127,19 @@ export class FoundryRuntime {
     // The conversation's next run starts once this one's process has let go, and
     // once the calls it was making can't be taken for those of the next one.
     void Promise.allSettled([released, left]).then(() => this.gate.settled(event.run.id));
+    // What the run was given is done with once what follows from it is written down: until then, a restart goes on with it.
     const finishDelivery = async (): Promise<void> => {
       this.settledRuns.add(event.run.id);
       if (this.settledRuns.size > 1_000) this.settledRuns.delete(this.settledRuns.values().next().value!);
+      this.inBackground(this.settleOccurrence(event.run.id, event.status), (cause) => {
+        this.observability.append({
+          type: "activation.persistence.error",
+          category: "activation",
+          agent: event.route,
+          runId: event.run.id,
+          data: { error: cause instanceof Error ? cause.message : String(cause) },
+        });
+      });
       if (event.status === "completed") {
         const result = parseJson(event.output) as FoundryResult | undefined;
         await this.finishEvents(this.toFoundryRun(event.run), result?.consumedEventIds ?? []);
@@ -5265,46 +5266,51 @@ export class FoundryRuntime {
    * After a restart: what a queue that outlasts its process still held. Runs
    * that waited go on under their own ids, in the order they came, except
    * those that the journals deliver again as runs of their own. This comes
-   * before anything is delivered, so that nothing is done twice. Returns the
-   * runs that finished unheard.
+   * before anything is delivered, so that nothing is done twice.
    */
-  private async takeOverRuns({ waiting, cutOff }: LeftRuns): Promise<Run[]> {
-    const ended = (await this.signalRunner.listAllRuns()).filter(({ status }) => status !== "pending" && status !== "running");
+  private async takeOverRuns({ waiting, cutOff }: LeftRuns): Promise<void> {
     for (const run of cutOff) this.tellLeftRun(run, "run.failed", CUT_OFF);
-    await this.reconveneLeftRuns(ended);
-    for (const run of waiting) {
-      const { request, eventTurn } = parseJson(run.input) as { readonly request: FoundryRequest; readonly eventTurn?: boolean };
-      if (this.isDeliveredAgain(request, eventTurn)) {
-        await this.signalRunner.dropRun(run.id, DELIVERED_AGAIN);
-        this.tellLeftRun(run, "run.cancelled", DELIVERED_AGAIN);
-        continue;
+    const left = waiting.map((run) => ({ run, ...parseJson(run.input) as { readonly request: FoundryRequest; readonly eventTurn?: boolean } }));
+    // None of them begins before the runs that ended are settled: it would be given events that those have handled.
+    const holds = left.map(({ request }) => this.gate.hold(request.conversationId));
+    try {
+      const { unheard, background } = await this.signalRunner.owedRuns(await this.openWork());
+      await this.reconveneLeftRuns(background);
+      await this.settleUnheard(unheard);
+      for (const { run, request, eventTurn } of left) {
+        if (this.isDeliveredAgain(request, eventTurn)) {
+          await this.signalRunner.dropRun(run.id, DELIVERED_AGAIN);
+          this.tellLeftRun(run, "run.cancelled", DELIVERED_AGAIN);
+          continue;
+        }
+        await this.gate.admit(request.conversationId, async () => run.id, (runId) => this.releaseRun(runId, request, { eventTurn }));
       }
-      const start = (runId: string) => this.releaseRun(runId, request, { eventTurn });
-      await this.gate.admit(request.conversationId, async (parked) => {
-        if (!parked && !(await start(run.id))) throw new Error("The run no longer waits.");
-        return run.id;
-      }, start).catch((cause: unknown) => this.runNotStarted(run.id, cause, request.conversationId));
+    } finally {
+      for (const release of holds) release();
     }
-    return this.unheardOf(ended);
+  }
+
+  private async openWork(): Promise<OpenWork> {
+    const events = this.data.listEvents ? await Effect.runPromise(this.data.listEvents()) : [];
+    const occurrences = await this.listScheduleOccurrences({ status: ["pending", "accepted"] });
+    return {
+      events: events.flatMap(({ id, status }) => status === "pending" ? [id] : []),
+      runs: occurrences.flatMap(({ runId }) => runId ? [runId] : []),
+    };
   }
 
   /**
    * Runs that finished with nobody there to hear of it, as when Foundry died
-   * while its last runs were ending. The run tells what it handled, for the
-   * journal may not have been told which run that is. Oldest first.
+   * while its last runs were ending. Everything that follows from them is
+   * still owed: a result to whoever handed out the work, and the events and
+   * the occurrence they took.
    */
-  private async unheardOf(ended: readonly Run[]): Promise<Run[]> {
-    const events = this.data.listEvents ? await Effect.runPromise(this.data.listEvents()) : [];
-    const open = new Set(events.flatMap(({ id, status }) => status === "pending" ? [id] : []));
-    const occurring = new Set((await this.listScheduleOccurrences({ status: ["pending", "accepted"] })).map(({ runId }) => runId));
-    return ended.filter((run) => run.status === "completed" && (occurring.has(run.id)
-      || (parseJson(run.output) as FoundryResult | undefined)?.consumedEventIds?.some((id) => open.has(id)))).reverse();
-  }
-
-  /** Everything that follows from such a run is still owed: its result to whoever handed it the work, and the events it took. */
   private async settleUnheard(runs: readonly Run[]): Promise<void> {
     for (const run of runs) {
-      await this.handleRunSettled({ route: this.toFoundryRun(run).agent, run, status: "completed", output: run.output })
+      const { agent, input } = this.toFoundryRun(run);
+      const { source } = input as FoundryRequest;
+      if (source?.occurrenceId) this.occurrenceRuns.set(run.id, source.occurrenceId);
+      await this.handleRunSettled({ route: agent, run, status: "completed", output: run.output })
         .catch((cause) => this.reportDeliveryFailure(run.id, cause));
     }
   }
@@ -6118,7 +6124,7 @@ export class FoundryRuntime {
         },
       });
       // The run may have finished before it was recorded as handling this occurrence.
-      const settled = this.recentlySettledRuns.get(runId);
+      const settled = this.settledRuns.has(runId) ? this.recentlySettledRuns.get(runId) : undefined;
       if (settled) await this.settleOccurrence(runId, settled, { locked: true });
     } catch (cause) {
       this.occurrencesInHand.delete(occurrence.id);
@@ -6171,13 +6177,8 @@ export class FoundryRuntime {
     for (const occurrence of await this.listScheduleOccurrences({ status: ["pending", "accepted"] })) {
       if (this.occurrencesInHand.has(occurrence.id)) continue;
       const run = occurrence.runId ? await this.signalRunner.getRun(occurrence.runId) : null;
-      if (run?.status === "pending" || run?.status === "running") continue;
-      if (run?.status === "completed") {
-        // It was done, and the process went away before that was written down here.
-        this.occurrenceRuns.set(run.id, occurrence.id);
-        await this.settleOccurrence(run.id, "completed", { locked: true });
-        continue;
-      }
+      // It is being handled, or it was done and is being settled.
+      if (run && run.status !== "failed" && run.status !== "cancelled") continue;
       const activation = await Effect.runPromise(this.data.getActivation(occurrence.activationId));
       const reason = !activation || activation.status === "cancelled" || activation.status === "completed"
         ? "cancelled"

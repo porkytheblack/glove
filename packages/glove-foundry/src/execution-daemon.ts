@@ -14,7 +14,7 @@ import type { FoundryApplication } from "./application.js";
 import type { FoundryStationResources } from "./station.js";
 import { FOUNDRY_APPLICATION_ENV, internalAgentName } from "./definition.js";
 import { executionEvents, type DaemonRequest, type DaemonResponse } from "./execution-protocol.js";
-import { PARKED_UNTIL, forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, takeOver } from "./run-queue.js";
+import { PARKED_UNTIL, forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, takeOver } from "./run-queue.js";
 
 let station: StationInstance | undefined;
 let client: StationClient | undefined;
@@ -148,6 +148,7 @@ process.on("message", (message: DaemonRequest) => {
       }
       case "get": value = await queue.getRun(command.id); break;
       case "list": value = await listRuns(queue, command); break;
+      case "owed": value = await owedRuns(queue, command.open); break;
       case "drop":
         await queue.updateRun(command.id, { status: "cancelled", completedAt: new Date(), nextRunAt: undefined, error: command.reason });
         value = null;

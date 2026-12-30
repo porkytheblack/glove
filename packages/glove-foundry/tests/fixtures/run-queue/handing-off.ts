@@ -5,8 +5,7 @@
  * FOUNDRY_TEST_CODER_SLEEPS the other agent sleeps first, and is at work once
  * it has woken.
  */
-import { once } from "node:events";
-import { startQueueRuntime } from "./runtime.js";
+import { dieAlone, startQueueRuntime } from "./runtime.js";
 
 const [agents, message] = process.argv.slice(2) as [string, string];
 const runtime = await startQueueRuntime(agents);
@@ -21,8 +20,4 @@ const atWork = async () => {
   return running.some((run) => !isWoken || isWoken.has(run.id));
 };
 while (!(await atWork())) await new Promise((resolve) => setTimeout(resolve, 10));
-
-const { processId } = (runtime as unknown as { signalRunner: { processId: number } }).signalRunner;
-process.stdout.write(`${JSON.stringify({ daemon: processId })}\n`);
-await once(process, "message");
-process.kill(process.pid, "SIGKILL");
+await dieAlone(runtime);
