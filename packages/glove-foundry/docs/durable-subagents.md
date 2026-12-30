@@ -312,9 +312,10 @@ The bundled adapters atomically remove owned conversations, pending deliveries, 
 activations, VFS snapshots, tasks, inbox items and scoped environment data. Shared
 workspace entries, parent memory and app accounts are never purged. A minimal instance
 tombstone retains ownership and provisioning identity, preventing an old message or
-retry from silently recreating the worker. Use a new name for a replacement. Execution
-history and observability have their own retention; purge does not erase those logs
-or third-party records.
+retry from silently recreating the worker. Use a new name for a replacement. The
+worker's runs, with the messages and results in them, are removed from the run queue.
+Observability has its own retention; purge does not erase its logs or third-party
+records.
 
 The REST equivalents live under
 `/api/agent-instances/:parent/subagents`: `GET` lists workers;

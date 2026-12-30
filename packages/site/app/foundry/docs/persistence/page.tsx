@@ -71,7 +71,8 @@ export default function PersistencePage() {
       </table>
 
       <p>
-        Two optional parts bring a store of their own. The records of{" "}
+        The queue of runs is in memory too, and can be <a href="#run-queue">kept as well</a>. Two
+        optional parts bring a store of their own. The records of{" "}
         <Link href="/foundry/docs/terminals#storage">caches</Link> are in the application&apos;s{" "}
         <code>CacheStore</code>, and what people save for their agents to use is in the{" "}
         <code>store</code> of its <Link href="/foundry/docs/vault">vault</Link>, next to the
@@ -393,7 +394,7 @@ export default defineAgent({
           <tr><td><code>file</code></td><td>required</td><td>Path of the JSON state file. Its directory is created if missing.</td></tr>
           <tr><td><code>identifier</code></td><td><code>foundry-file:&lt;file&gt;</code></td><td>Adapter identity.</td></tr>
           <tr><td><code>agents</code>, <code>conversations</code>, <code>subscriptions</code>, <code>activations</code>, <code>environment</code></td><td><code>[]</code></td><td>Seed records. A seed is inserted only when no record with that id (or, for environment values, scope + key) exists, so edits made at runtime are never overwritten.</td></tr>
-          <tr><td><code>lockTimeoutMs</code></td><td><code>10_000</code></td><td>How long a write waits for another process holding <code>&lt;file&gt;.lock</code>.</td></tr>
+          <tr><td><code>lockTimeoutMs</code></td><td><code>staleLockMs + 10_000</code></td><td>How long a write waits for another process holding <code>&lt;file&gt;.lock</code>. Keep it longer than <code>staleLockMs</code>, or a restart after a crash in the middle of a write fails until the lock is that old.</td></tr>
           <tr><td><code>staleLockMs</code></td><td><code>30_000</code></td><td>Age after which a dead process’s lock file is removed.</td></tr>
         </tbody>
       </table>
@@ -424,7 +425,7 @@ export default defineApplication({
     // Seeds are inserted only when no record with that id exists yet.
     agents: [supportInstance],
     conversations: [createConversation(supportInstance, { id: "support-main-chat" })],
-    lockTimeoutMs: 10_000,
+    lockTimeoutMs: 40_000,
     staleLockMs: 30_000,
   }),
 });`} />
@@ -659,6 +660,78 @@ export function claimTicket(ctx: AgentAssemblyContext): GloveFoldArgs<z.infer<ty
         </li>
       </ul>
 
+      <h2 id="run-queue">The run queue</h2>
+      <p>
+        Every message, schedule and event becomes a run in a queue, which the execution daemon
+        works. The queue is in memory by default. That is enough for work the data adapter keeps a
+        record of, since it is delivered again after a restart. Messages your application sends
+        itself, and work an agent starts with <code>glove_foundry_spawn</code> or{" "}
+        <code>glove_foundry_background</code>, have no such record: those that wait for their turn
+        are lost with the process, and so is how earlier runs ended.
+      </p>
+      <p>
+        To keep them, give the application a queue adapter of Station&apos;s. On one host, that is a
+        SQLite file:
+      </p>
+      <CodeBlock filename="terminal" language="bash" code={`pnpm add station-adapter-sqlite`} />
+      <CodeBlock filename="foundry.application.ts" language="typescript" code={`import { join } from "node:path";
+import { FileFoundryDataAdapter, defineApplication } from "glove-foundry";
+import { SqliteAdapter } from "station-adapter-sqlite";
+import { dataDir } from "./lib/data-dir.js";
+
+export default defineApplication({
+  name: "Support",
+  data: new FileFoundryDataAdapter({ file: join(dataDir, "foundry.json") }),
+  runQueue: () => new SqliteAdapter({ dbPath: join(dataDir, "runs.sqlite") }),
+});`} />
+      <p>
+        The adapter uses <code>better-sqlite3</code>, a native module: with pnpm, allow its build
+        with <code>pnpm approve-builds</code>.
+      </p>
+      <p>
+        <code>runQueue</code> is a function, which may be async: every process loads the
+        application, and only the daemon opens the queue.
+      </p>
+      <p>
+        In production, keep the queue in a database, like the rest. Station also has adapters for
+        PostgreSQL, MySQL and Redis, and you can write your own by implementing its{" "}
+        <code>SignalQueueAdapter</code>. As for every store Foundry relies on, a write it has
+        confirmed must survive a crash: see{" "}
+        <Link href="/foundry/docs/durability#database-requirements">what the database must provide</Link>.
+      </p>
+      <p>After a restart:</p>
+      <ul>
+        <li>
+          Runs that waited go on under their own ids, in the order they came, one at a time per
+          conversation.
+        </li>
+        <li>
+          A run that was at work has failed, with the reason in its <code>error</code>. It is tried
+          again only when <code>execution.maxAttempts</code> is more than 1.
+        </li>
+        <li>
+          Events and schedule occurrences come from the data adapter&apos;s journal, as they do
+          without a lasting queue. Runs that waited for them are cancelled, so that nothing is done
+          twice.
+        </li>
+        <li>
+          A run that finished just as Foundry stopped counts as finished. What it owes is
+          delivered: the result of a delegated task, or a reply to another agent.
+        </li>
+        <li>
+          A <code>glove_foundry_background</code> task with <code>reconvene</code> still reports to
+          the shared inbox when it ends, also when the restart cut it off.
+        </li>
+      </ul>
+      <p>
+        Use it with a data adapter that lasts: a waiting run whose agent or conversation is gone is
+        cancelled. Give each runtime a queue of its own, because a runtime that starts takes
+        whatever is in it for what its predecessor left. The queue holds the messages and results of
+        runs, so protect it like your transcripts. Runs that ended are deleted after 30 days, and those of a{" "}
+        <Link href="/foundry/docs/durable-subagents#lifecycle">durable worker</Link> when it is
+        purged.
+      </p>
+
       <h2 id="restart">What survives a restart</h2>
       <table>
         <thead><tr><th>State</th><th>After restart</th></tr></thead>
@@ -667,8 +740,9 @@ export function claimTicket(ctx: AgentAssemblyContext): GloveFoldArgs<z.infer<ty
           <tr><td>Schedules and sleeps</td><td>Re-armed from each activation&apos;s stored <code>nextOccurrenceAt</code> at startup. Paused, completed and cancelled ones stay disarmed. Occurrences that came due but whose run had not finished are delivered again under the same occurrence id (with the bundled adapters, or yours if it has the occurrence methods).</td></tr>
           <tr><td>Transcripts and memory</td><td>Kept only with durable stores and memory adapters.</td></tr>
           <tr><td>Runs that were executing</td><td>Not resumed. The live job process is gone; send the work again.</td></tr>
+          <tr><td>Runs that were waiting</td><td>Go on with a <a href="#run-queue">run queue</a> that lasts. Lost otherwise, except for work the data adapter has a record of.</td></tr>
           <tr><td>Inbound events no run had finished with</td><td>Delivered again at startup, in arrival order, with a data adapter that keeps pending inbound events (<code>FileFoundryDataAdapter</code> does; a custom adapter implements the optional <code>putPendingInbound</code>, <code>deletePendingInbound</code> and <code>listPendingInbound</code>). Lost otherwise. The delivery claim still stops a retried webhook from running the event twice.</td></tr>
-          <tr><td>Run list and status (<code>/api/runs</code>)</td><td>Lost. The execution queue lives in memory in the managed daemon.</td></tr>
+          <tr><td>Run list and status (<code>/api/runs</code>)</td><td>Kept with a <a href="#run-queue">run queue</a> that lasts; lost otherwise.</td></tr>
           <tr><td>Event history (<code>/api/events</code>)</td><td>Lost by default: the built-in buffer keeps the last <code>observability.maxEvents</code> (10,000) in memory.</td></tr>
           <tr><td>Pending approvals</td><td>Kept with a data adapter that stores approvals and the event journal (<code>FileFoundryDataAdapter</code> does). A run that was waiting on one is not resumed then; the decision, whenever it comes, resumes the conversation at the waiting call. See <Link href="/foundry/docs/approvals#durable">Durable approvals</Link>. Lost otherwise.</td></tr>
           <tr><td>Terminals, and answers no conversation has heard of</td><td>Kept with a data adapter that stores terminals (<code>FileFoundryDataAdapter</code> does). Links go on working once your application is back, and answers are told at startup. A button&apos;s tool call that was interrupted isn&apos;t made twice: the agent is told that nobody knows how it ended.</td></tr>

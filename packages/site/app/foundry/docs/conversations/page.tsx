@@ -471,14 +471,20 @@ inboxes: async (_agent, ctx) => {
         conversation</strong> (<code>source.kind: &quot;background&quot;</code>).
       </p>
       <p>
-        With <code>reconvene</code> on, Foundry waits for that run (up to 60 seconds) and
-        then posts a shared inbox item to the calling conversation:{" "}
+        With <code>reconvene</code> on, Foundry posts a shared inbox item to the calling
+        conversation when that run ends, however long it takes:{" "}
         <code>topic: &quot;background.reconvene&quot;</code>,{" "}
         <code>status: &quot;resolved&quot;</code>,{" "}
-        <code>payload: {"{ commandId, run }"}</code>. If the run is still going after 60
-        seconds the item records its unfinished status. Nothing wakes the conversation:
+        <code>payload: {"{ commandId, run }"}</code>. A run that failed or was cancelled is
+        reported too, so check <code>run.status</code>. Nothing wakes the conversation:
         the result reaches the model on its next turn only if you load it, for example
         with the <a href="#inboxes"><code>inboxes</code> resolver</a> above.
+      </p>
+      <p>
+        A task that waits too long for an approval ends its run with the output status{" "}
+        <code>suspended</code>, and that is what the item says. With a{" "}
+        <Link href="/foundry/docs/persistence#run-queue">run queue that lasts</Link>, a task is
+        also reported when Foundry restarts before it ends.
       </p>
       <div className="docs-note">
         <span className="docs-note-icon">◆</span>
