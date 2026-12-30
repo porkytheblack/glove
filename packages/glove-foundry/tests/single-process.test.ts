@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { SqliteAdapter } from "station-adapter-sqlite";
+import { MemoryAdapter } from "station-signal";
 import { defineApplication } from "../src/application.js";
 import type { FoundryExecutionConfig } from "../src/config.js";
 import { FileFoundryDataAdapter } from "../src/file-data.js";
@@ -214,4 +215,28 @@ test("a queue that can't be opened is named in single-process mode too, and noth
   });
   await assert.rejects(runtime.start(), (error: Error) => /runQueue can't be opened \(EACCES\)/.test(error.message) && !/hunter2/.test(error.message));
   await runtime.stop();
+});
+
+for (const threads of [1, 0]) test(`a runtime that is stopped while it starts leaves nothing running (${threads} threads)`, async () => {
+  let asked!: () => void;
+  const opening = new Promise<void>((done) => { asked = done; });
+  let open!: () => void;
+  const opened = new Promise<void>((done) => { open = done; });
+  let closed = 0;
+  class Closable extends MemoryAdapter { async close(): Promise<void> { closed++; } }
+  const runtime = await FoundryRuntime.discover({
+    rootDir,
+    agentsDir: resolve(rootDir, "shared-agents"),
+    application: defineApplication({ name: "Slow queue", runQueue: async () => { asked(); await opened; return new Closable(); } }),
+    config: { execution: { mode: "single-process", threads } },
+  });
+  const started = assert.rejects(runtime.start(), /stopped while it started/);
+  await opening;
+  let over = false;
+  const stopped = runtime.stop().then(() => { over = true; });
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(over, false, "it isn't over while the queue is still being opened");
+  open();
+  await Promise.all([started, stopped]);
+  assert.equal(closed, 1, "what was opened is closed again");
 });

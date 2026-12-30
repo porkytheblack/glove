@@ -643,7 +643,7 @@ export class MemoryFoundryDataAdapter implements FoundryDataAdapter {
     if (this.agents.get(record.target.agentId)?.durableSubagent?.status !== "purged") this.events.set(record.id, structuredClone(record));
   }); }
   listEvents(filter?: import("./event-delivery.js").FoundryEventFilter) { return Effect.sync(() => {
-    const records = filter?.ids ? filter.ids.flatMap((id) => this.events.get(id) ?? []) : [...this.events.values()];
+    const records = filter?.ids ? [...new Set(filter.ids)].flatMap((id) => this.events.get(id) ?? []) : [...this.events.values()];
     return records.filter((record) => matchesEventFilter(record, filter)).map((record) => structuredClone(record));
   }); }
 

@@ -68,6 +68,13 @@ test("a daemon that goes away while stopping has stopped, and says how when it g
   assert.ok(failedRequest === undefined || failedRequest instanceof DaemonDisconnectedError);
   await crashing.stop();
 });
+test("a daemon that is stopped before it is there never starts", async () => {
+  const daemon = backend(resolve(rootDir, "agents/assistant/agent.ts"));
+  const starting = assert.rejects(daemon.initialize(), /stopped while it started/);
+  await daemon.stop();
+  await starting;
+  assert.equal(daemon.processId, undefined);
+});
 test("failed definition discovery fails startup and reaps the daemon", async () => {
   const daemon = backend(resolve(rootDir, "missing-agent.ts"));
   await assert.rejects(daemon.initialize(), /init failed/);
@@ -103,6 +110,11 @@ test("one managed Station owns resource adapters and agent execution", async () 
       conversation: { id: "conversation", agentId: "agent", workspaceId: "test", context: {}, createdAt: now, updatedAt: now },
     });
     assert.equal((await daemon.waitForRun(run, { timeoutMs: 15000 }))?.status, "completed");
+    // Who runs Station can run it again, from what the queue kept of it.
+    const { key } = await client.request<{ key: string }>("POST", "/keys", { name: "rerun", scopes: ["trigger"] });
+    const again = await new StationClient({ url: connection.url, token: key }).request<{ id: string }>("POST", `/runs/${run}/rerun`, {});
+    const rerun = await daemon.waitForRun(again.id, { timeoutMs: 15000 });
+    assert.deepEqual([rerun?.status, rerun?.error], ["completed", undefined]);
     assert.equal(await readFile(events, "utf8"), `setup:${daemon.processId}\n`);
     await daemon.stop();
     assert.equal(await readFile(events, "utf8"), `setup:${daemon.processId}\nclosed\n`);

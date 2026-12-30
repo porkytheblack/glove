@@ -14,7 +14,7 @@ export function buildFoundryLlmsTxt(): string {
     "- composeAgent(...) only makes shared tools, apps and MCP servers available; an instance must install() them. Always-on tools go in defineAgent's tools field.",
     "- Agents are data. A definition (defineAgent) is everything a kind of agent can be, like a server-rendered page; each agent is an instance whose name, description, context, installations and workspaceId are data. Never write one definition per agent or put a name, job or per-user setting in code: a new agent is createAgent, a rename is configureAgent or a tool that writes the instance, and neither needs a deploy. Branch on instance data (context.routines, context.kind), not on ids. Split definitions only by what an agent can do or must load. Seed known agents with defineAgentInstance(importedDefinition, data) in the data adapter; create the rest with createAgent(route, data) at runtime.",
     "- Instances are data (FoundryDataAdapter); every run reloads the instance and conversation and re-resolves the definition against the new message.",
-    "- Each run executes in a fresh child process: a plain MemoryStore and other in-memory state reset on every message. Persist four things separately: runtime data, transcripts (store), memory, and working-environment files.",
+    "- Each run executes in a fresh child process (or, with execution.mode: \"single-process\", on a shared thread): a plain MemoryStore starts empty on every message, and nothing else held only in memory is sure to be there for the next. Persist four things separately: runtime data, transcripts (store), memory, and working-environment files.",
     "- Install capabilities with install() at creation, client.install, or PUT /api/installations; the inspector only displays installations.",
     "- Foundry never acquires, stores or refreshes credentials; accounts carry an opaque accessRef resolved by your adapter.",
     "- A non-loopback bind requires a requestAuthorization adapter.",
@@ -137,10 +137,13 @@ foundry.config.ts                    defineConfig (from glove-foundry/config) �
 - Run: one message processed by a freshly assembled agent. Every run reloads the
   instance + conversation and resolves every definition field again, so instance
   edits apply on the next message without a deploy.
-- Every run executes in a fresh child process of the managed execution daemon.
+- Every run executes in a fresh child process of the managed execution daemon,
+  or on a shared thread of Foundry's own process with
+  execution.mode: "single-process" (section 17). Write for the first.
   Anything held only in memory — new MemoryStore(...), in-memory memory adapters,
   MemoryFoundryDataAdapter writes made by agent tools, module-level variables —
-  does not survive to the next message. Durable state must live outside the process.
+  does not survive to the next message in a process per run, and on a shared
+  thread only by chance. Durable state must live outside the process.
 - There is no API to delete an instance.
 
 ## 4. defineAgent
@@ -718,9 +721,16 @@ defineApplication({ name, data, conversationStore, runQueue, toolCallIds, accoun
 bindings, requestAuthorization, provisioner, approvals, mesh, owner, sender,
 shownAs, terminals, caches, vault, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes },
-execution: { pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
+execution: { mode, threads, ownProcess, pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
 observability: { maxEvents, modelRequests }, branding, strictFileRoutes }) — unknown keys are
-rejected. Environment files: .env is loaded before .env.local and an already-set
+rejected. execution.mode is "process-per-run" (default: a process for each run,
+maxConcurrent 5) or "single-process" (runs share up to "threads" threads of
+Foundry's process, default cores - 1, maxConcurrent 100; threads: 0 = Foundry's
+own thread; ownProcess: ["route"] = agents that still get a process per run).
+In one process an uncaught error or process.exit() still ends only its run, but
+long computing without await holds up runs on the same thread, module state
+stays between runs, and process.chdir()/signal handlers don't work in a run.
+Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback
 host unless requestAuthorization ({ identifier, challenge, authorize(request) =>

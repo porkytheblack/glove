@@ -47,10 +47,11 @@ interface HostedRun {
 export class RunHost {
   private readonly runs = new Map<string, HostedRun>();
   private readonly loaded = new Map<string, Promise<AnySignal>>();
-  private readonly release = shareProcess();
 
   /** `lingers` hears of code that goes on although its run is over and it was told to stop. */
-  constructor(private readonly options: RunHostOptions, private readonly lingers: () => void = () => {}) {}
+  constructor(private readonly options: RunHostOptions, private readonly lingers: () => void = () => {}) {
+    shareProcess();
+  }
 
   start(id: string, order: RunOrder, report: (report: RunReport) => void): void {
     const controller = new AbortController();
@@ -97,7 +98,10 @@ export class RunHost {
       try {
         const signal = await this.signal(order.signalName);
         const input = signal.inputSchema.safeParse(JSON.parse(order.input));
-        if (!input.success) {
+        if (controller.signal.aborted) {
+          code = 1;
+          end("run:failed", { error: "The run was stopped before it began." });
+        } else if (!input.success) {
           end("run:failed", { error: input.error.message, retryable: false });
         } else {
           tell("run:started");
@@ -133,7 +137,6 @@ export class RunHost {
 
   close(): void {
     for (const [id, { report }] of [...this.runs]) if (this.drop(id)) report({ type: "exit", code: 1 });
-    this.release();
   }
 
   private signal(name: string): Promise<AnySignal> {
@@ -158,30 +161,22 @@ function messageOf(cause: unknown): string {
 
 class RunExit extends Error {}
 
-let sharing = 0;
-let unshare: (() => void) | undefined;
+/** What is in place of the process's own here. */
+const shared = new WeakSet<object>();
 
 /**
  * Give each run in this thread its own standard output, uncaught errors,
  * `process.exit()` and the part of the environment that is about the run.
- * Code outside of a run finds all of them as they were.
+ * Code outside of a run finds all of them as they were. They stay when the last
+ * run is over: a timer it left behind is still the run's, and must not end the
+ * process either.
  */
-function shareProcess(): () => void {
-  if (sharing++ === 0) unshare = divertProcess();
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    if (--sharing === 0) unshare?.();
-  };
-}
-
-function divertProcess(): () => void {
-  const undo: Array<() => void> = [];
+function shareProcess(): void {
   for (const level of ["stdout", "stderr"] as const) {
     const stream = process[level];
     const write = stream.write;
-    const diverted = function (this: unknown, chunk: string | Uint8Array, ...rest: unknown[]): boolean {
+    if (shared.has(write)) continue;
+    const writeOfRun = function (this: unknown, chunk: string | Uint8Array, ...rest: unknown[]): boolean {
       const scope = runScope();
       if (!scope) return Reflect.apply(write, stream, [chunk, ...rest]) as boolean;
       scope.write(level, typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
@@ -189,11 +184,32 @@ function divertProcess(): () => void {
       if (done) queueMicrotask(done);
       return true;
     };
-    stream.write = diverted as typeof stream.write;
-    undo.push(() => { if (stream.write === diverted as unknown) stream.write = write; });
+    shared.add(writeOfRun);
+    stream.write = writeOfRun as typeof stream.write;
   }
 
-  const env = process.env;
+  if (!shared.has(process.env)) {
+    process.env = envOfRuns(process.env);
+    shared.add(process.env);
+  }
+
+  const exit = process.exit;
+  if (!shared.has(exit)) {
+    const exitOfRun = (code?: number | string | null): never => {
+      const scope = runScope();
+      if (!scope) return Reflect.apply(exit, process, [code]) as never;
+      scope.exit(Number(code ?? process.exitCode ?? 0));
+      throw new RunExit("The run called process.exit().");
+    };
+    shared.add(exitOfRun);
+    process.exit = exitOfRun as typeof process.exit;
+  }
+
+  if (!process.hasUncaughtExceptionCaptureCallback()) process.setUncaughtExceptionCaptureCallback(uncaught);
+}
+
+/** `env`, with what each run finds in its own in front of it. */
+function envOfRuns(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const own = (name: string | symbol): string | undefined => typeof name === "string" ? runScope()?.env[name] : undefined;
   // What is about the run is the run's to change. The rest is everyone's: a
   // module that loads an .env file does so once, for every run after it too.
@@ -201,7 +217,7 @@ function divertProcess(): () => void {
     const scope = runScope();
     return scope && typeof name === "string" && Object.hasOwn(scope.env, name) ? scope.env : env;
   };
-  const envOfRun = new Proxy(env, {
+  return new Proxy(env, {
     get: (target, name) => own(name) ?? Reflect.get(target, name),
     // Node takes nothing but plain assignments here, which a proxy doesn't make by itself.
     set: (_target, name, value) => Reflect.set(holder(name), name, String(value)),
@@ -214,36 +230,19 @@ function divertProcess(): () => void {
       return value === undefined ? Reflect.getOwnPropertyDescriptor(target, name) : { value, writable: true, enumerable: true, configurable: true };
     },
   });
-  process.env = envOfRun;
-  undo.push(() => { if (process.env === envOfRun) process.env = env; });
+}
 
-  const exit = process.exit;
-  const exitRun = (code?: number | string | null): never => {
-    const scope = runScope();
-    if (!scope) return Reflect.apply(exit, process, [code]) as never;
-    scope.exit(Number(code ?? process.exitCode ?? 0));
-    throw new RunExit("The run called process.exit().");
-  };
-  process.exit = exitRun as typeof process.exit;
-  undo.push(() => { if (process.exit === exitRun) process.exit = exit; });
-
-  const uncaught = (cause: unknown): void => {
-    const scope = runScope();
-    if (scope) {
-      if (!(cause instanceof RunExit)) scope.crash(cause);
-      return;
-    }
-    // Not a run's: it does what it would have done without this.
-    if (process.listenerCount("uncaughtException") > 0) {
-      process.emit("uncaughtException", cause as Error, "uncaughtException");
-      return;
-    }
-    process.setUncaughtExceptionCaptureCallback(null);
-    setImmediate(() => { throw cause; });
-  };
-  if (!process.hasUncaughtExceptionCaptureCallback()) {
-    process.setUncaughtExceptionCaptureCallback(uncaught);
-    undo.push(() => process.setUncaughtExceptionCaptureCallback(null));
+function uncaught(cause: unknown): void {
+  const scope = runScope();
+  if (scope) {
+    if (!(cause instanceof RunExit)) scope.crash(cause);
+    return;
   }
-  return () => { for (const step of undo) step(); };
+  // Not a run's: it does what it would have done without this.
+  if (process.listenerCount("uncaughtException") > 0) {
+    process.emit("uncaughtException", cause as Error, "uncaughtException");
+    return;
+  }
+  process.setUncaughtExceptionCaptureCallback(null);
+  setImmediate(() => { throw cause; });
 }

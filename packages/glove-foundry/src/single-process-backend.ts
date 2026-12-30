@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { AnySignal, ProcessRuntime, ProcessSpawnOptions, Run } from "station-signal";
 import type { FoundryApplication } from "./application.js";
 import { internalAgentName } from "./definition.js";
@@ -26,6 +27,7 @@ export class SingleProcessBackend implements ExecutionBackend {
   private core?: ExecutionCore;
   private place?: RunPlace;
   private directory?: string;
+  private opening?: Promise<LeftRuns>;
   private stopping?: Promise<void>;
   private readonly waits = new RunWaits();
   private readonly processes = new Set<ChildProcess>();
@@ -37,23 +39,33 @@ export class SingleProcessBackend implements ExecutionBackend {
   get processId(): number { return process.pid; }
 
   async initialize(): Promise<LeftRuns> {
-    if (this.directory || this.stopping) throw new Error("Execution backend cannot be initialized twice.");
-    this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-runs-"));
+    if (this.opening || this.stopping) throw new Error("Execution backend cannot be initialized twice.");
+    this.opening = this.open();
     try {
-      this.core = await ExecutionCore.start({
-        init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents: this.options.agents, runner: this.options.runner },
-        application: this.options.application,
-        processRuntime: (signals) => this.runtime(signals),
-        emit: (event, value) => {
-          (this.options.observer[event] as (value: unknown) => void).call(this.options.observer, value);
-          if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") this.waits.over((value as { run: Run }).run.id);
-        },
-      });
-      return this.core.left;
+      return await this.opening;
     } catch (error) {
       await this.stop();
       throw error;
     }
+  }
+
+  private async open(): Promise<LeftRuns> {
+    this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-runs-"));
+    this.core = await ExecutionCore.start({
+      init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents: this.options.agents, runner: this.options.runner },
+      application: this.options.application,
+      processRuntime: (signals) => this.runtime(signals),
+      emit: (event, value) => {
+        (this.options.observer[event] as (value: unknown) => void).call(this.options.observer, value);
+        if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") this.waits.over((value as { run: Run }).run.id);
+      },
+    });
+    if (this.stopping) {
+      // Whoever stopped it may have given up waiting for this.
+      await this.close();
+      throw new Error("The runtime was stopped while it started.");
+    }
+    return this.core.left;
   }
 
   private runtime(signals: ReadonlyMap<string, AnySignal>): ProcessRuntime {
@@ -88,17 +100,26 @@ export class SingleProcessBackend implements ExecutionBackend {
 
   start(): Promise<void> { return this.core ? this.loop : Promise.reject(new Error("Execution backend is not initialized.")); }
 
-  stop(): Promise<void> {
+  stop({ timeoutMs = 10_000 }: { timeoutMs?: number } = {}): Promise<void> {
     return this.stopping ??= (async () => {
       try {
-        await this.core?.stop();
+        // What is still starting is closed once it has.
+        if (this.opening) await Promise.race([this.opening.catch(() => {}), sleep(timeoutMs, undefined, { ref: false })]);
+        await this.close();
       } finally {
-        for (const child of this.processes) child.kill("SIGKILL");
-        await this.place?.close();
-        if (this.directory) await rm(this.directory, { recursive: true, force: true });
         this.finish();
       }
     })();
+  }
+
+  private async close(): Promise<void> {
+    try {
+      await this.core?.stop();
+    } finally {
+      for (const child of this.processes) child.kill("SIGKILL");
+      await this.place?.close();
+      if (this.directory) await rm(this.directory, { recursive: true, force: true });
+    }
   }
 
   async triggerSignal(name: string, input: unknown, { parked }: { parked?: boolean } = {}): Promise<string> {

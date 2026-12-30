@@ -379,8 +379,10 @@ export default defineConfig({
         <li>
           An uncaught error or <code>process.exit()</code> still ends only its own run. A run that
           never lets go of its thread is ended with that thread after a cancel or a timeout, and
-          the other runs on it fail. So does a thread that runs out of heap. A crash in a native
-          module ends the whole process.
+          the other runs on it fail. So does a thread that runs out of heap. With{" "}
+          <code>threads: 0</code> neither has a thread of its own to end: a loop that never ends
+          holds up the API and its cancels too, until you restart the process. A crash in a
+          native module ends the whole process.
         </li>
         <li>
           Modules are loaded once in each thread, so what they keep in variables stays between

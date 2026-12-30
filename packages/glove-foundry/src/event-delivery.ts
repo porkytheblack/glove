@@ -67,9 +67,9 @@ export interface FoundryEventFilter {
 
 export function matchesEventFilter(record: FoundryEventRecord, filter: FoundryEventFilter = {}): boolean {
   return (!filter.ids || filter.ids.includes(record.id))
-    && (!filter.agentId || record.target.agentId === filter.agentId)
-    && (!filter.conversationId || record.target.conversationId === filter.conversationId)
-    && (!filter.status || record.status === filter.status);
+    && (filter.agentId === undefined || record.target.agentId === filter.agentId)
+    && (filter.conversationId === undefined || record.target.conversationId === filter.conversationId)
+    && (filter.status === undefined || record.status === filter.status);
 }
 
 export function eventRecordId(target: FoundryEventTarget, eventId: string): string {

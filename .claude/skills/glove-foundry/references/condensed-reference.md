@@ -96,7 +96,8 @@ foundry.config.ts                    defineConfig (from glove-foundry/config) �
   count on module-level variables, and don't let them leak between runs either.
   Anything held only in memory — new MemoryStore(...), in-memory memory adapters,
   MemoryFoundryDataAdapter writes made by agent tools, module-level variables —
-  does not survive to the next message. Durable state must live outside the process.
+  does not survive to the next message in a process per run, and on a shared
+  thread only by chance. Durable state must live outside the process.
 - There is no API to delete an instance.
 
 ## 4. defineAgent

@@ -24,11 +24,11 @@ export function requestOnly(input: string, pick: (request: Record<string, unknow
  * Station's memory queue for a process that lives long. The runner looks for
  * work many times a second, and Station's own queue goes through every run it
  * remembers each time, up to 10,000. This one only goes through those that
- * aren't over, and lets go of the envelopes of those that are.
+ * aren't over.
  */
 export class LiveQueue extends MemoryAdapter {
   /** Pending and running runs, the oldest first. */
-  private readonly live = new Map<string, Run>();
+  private live = new Map<string, Run>();
 
   override async addRun(run: Run): Promise<void> {
     await super.addRun(run);
@@ -52,19 +52,20 @@ export class LiveQueue extends MemoryAdapter {
 
   override async updateRun(id: string, patch: RunPatch): Promise<void> {
     await super.updateRun(id, patch);
-    this.settle(id);
+    const run = await super.getRun(id);
+    if (!run || isOver(run.status)) this.live.delete(id);
+    // Somebody tries a run again that was over. It is as old as it was.
+    else if (!this.live.has(id)) this.live = new Map([...this.live, [id, run] as const].sort(([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime()));
   }
 
   override async cancelRun(id: string, completedAt: Date): Promise<boolean> {
     const cancelled = await super.cancelRun(id, completedAt);
-    this.settle(id);
+    if (cancelled) this.live.delete(id);
     return cancelled;
   }
 
-  private settle(id: string): void {
-    const run = this.live.get(id);
-    if (!run || !isOver(run.status)) return;
+  override async removeRun(id: string): Promise<void> {
     this.live.delete(id);
-    run.input = requestOnly(run.input);
+    await super.removeRun(id);
   }
 }

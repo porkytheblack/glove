@@ -26,7 +26,7 @@ test("the queue hands out what is due, the oldest first, and knows what is going
   assert.ok((await queue.getRunsDue()).some(({ id }) => id === "a"));
 });
 
-test("a run that is over is remembered by what it was asked", async () => {
+test("a run that is over is kept with all it started from", async () => {
   const queue = new LiveQueue();
   for (const id of ["done", "gone"]) await queue.addRun(pending(id));
   await queue.updateRun("done", { status: "running" });
@@ -35,8 +35,26 @@ test("a run that is over is remembered by what it was asked", async () => {
   assert.deepEqual([await queue.getRunsDue(), await queue.getRunsRunning()], [[], []]);
   const done = await queue.getRun("done");
   assert.equal(done?.output, '"yes"');
-  assert.deepEqual(JSON.parse(done!.input), { [FOUNDRY_EXECUTION_MARKER]: true, request: { agentId: "ann", conversationId: "chat", message: "done" } });
+  assert.equal(done?.input, envelope("done"), "Station runs it again from what it finds here");
   assert.equal((await queue.listAllRuns()).length, 2);
+});
+
+test("a run that is over is due again when somebody tries it again, in its old place", async () => {
+  const queue = new LiveQueue();
+  for (const [index, id] of ["old", "young"].entries()) await queue.addRun(pending(id, { createdAt: new Date(1_000 + index) }));
+  await queue.updateRun("old", { status: "running" });
+  await queue.updateRun("old", { status: "failed", completedAt: new Date() });
+  assert.deepEqual((await queue.getRunsDue()).map(({ id }) => id), ["young"]);
+
+  // As POST /runs/:id/retry of Station does it.
+  await queue.updateRun("old", { status: "pending", attempts: 0, completedAt: undefined });
+  assert.deepEqual((await queue.getRunsDue()).map(({ id }) => id), ["old", "young"]);
+  await queue.removeRun("old");
+  assert.deepEqual((await queue.getRunsDue()).map(({ id }) => id), ["young"]);
+});
+
+test("what a run is spoken of with is what it was asked", () => {
+  assert.deepEqual(JSON.parse(requestOnly(envelope("hi"))), { [FOUNDRY_EXECUTION_MARKER]: true, request: { agentId: "ann", conversationId: "chat", message: "hi" } });
 });
 
 test("input that isn't an envelope stays as it is", () => {

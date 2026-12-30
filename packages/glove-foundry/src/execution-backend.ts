@@ -97,6 +97,10 @@ export class FoundryExecutionBackend implements ExecutionBackend {
   async initialize(): Promise<LeftRuns> {
     if (this.child || this.stopped) throw new Error("Execution backend cannot be initialized twice.");
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-daemon-"));
+    if (this.stopped) {
+      await rm(this.directory, { recursive: true, force: true });
+      throw new Error("The runtime was stopped while it started.");
+    }
     const env = processEnvironment({ ...process.env, ...this.options.env });
     const child = this.child = fork(executionEntry("execution-daemon"), [], {
       cwd: this.options.rootDir, env, serialization: "advanced",
