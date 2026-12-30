@@ -1,5 +1,16 @@
 # glovebox-pdf-extractor
 
+## 0.0.18
+
+### Patch Changes
+
+- Updated dependencies [[`c3bc244`](https://github.com/porkytheblack/glove/commit/c3bc2441d9a19327193577585470969640518290)]:
+  - glove-core@4.14.0
+  - glove-sqlite@3.0.19
+  - glovebox-core@0.6.17
+  - glovebox-kit@0.5.18
+  - glovebox-client@0.5.18
+
 ## 0.0.17
 
 ### Patch Changes

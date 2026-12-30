@@ -1,6 +1,6 @@
 {
   "name": "glove-vault",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lets an agent use a person's passwords, API keys and signing keys without seeing them. A separate process puts in the real value, after the person allowed it, and only where it was saved for.",
   "type": "module",
   "license": "MIT",

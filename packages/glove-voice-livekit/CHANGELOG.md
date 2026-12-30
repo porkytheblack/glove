@@ -1,5 +1,13 @@
 # glove-voice-livekit
 
+## 0.1.20
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-voice-s2s@0.8.1
+  - glove-voice-avatar@0.1.20
+
 ## 0.1.19
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # glove-avatar-rooms-web
 
+## 1.0.18
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-voice@3.7.4
+
 ## 1.0.17
 
 ### Patch Changes

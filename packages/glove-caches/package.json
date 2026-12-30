@@ -1,6 +1,6 @@
 {
   "name": "glove-caches",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Typed tables an agent designs for itself and keeps: records checked against their table, writes that happen whole and once, saved read-only queries, change events, and design changes that can't lose a record by accident.",
   "type": "module",
   "license": "MIT",

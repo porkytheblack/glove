@@ -1,5 +1,18 @@
 # glove-foundry-personal-agent
 
+## 1.0.13
+
+### Patch Changes
+
+- Updated dependencies [[`c3bc244`](https://github.com/porkytheblack/glove/commit/c3bc2441d9a19327193577585470969640518290)]:
+  - glove-core@4.14.0
+  - glove-classifier@1.1.2
+  - glove-execution@0.6.1
+  - glove-foundry@0.17.1
+  - glove-js@0.6.5
+  - glove-memory@2.5.1
+  - glove-foundry-web-kit@1.0.13
+
 ## 1.0.12
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # glove-voice-native
 
+## 0.3.17
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-voice@3.7.4
+
 ## 0.3.16
 
 ### Patch Changes

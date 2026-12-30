@@ -1,5 +1,12 @@
 # glove-foundry-web-kit
 
+## 1.0.13
+
+### Patch Changes
+
+- Updated dependencies []:
+  - glove-foundry@0.17.1
+
 ## 1.0.12
 
 ### Patch Changes
