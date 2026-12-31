@@ -192,6 +192,13 @@ function approvalRail(approvals,heading){
     +approvals.map(item=>'<article class="approval-item" data-approval="'+attr(item.id)+'"><div class="approval-context"><span class="approval-tool">'+esc(item.toolName)+'</span><a class="approval-run" href="/approvals/'+attr(item.id)+'" data-link>Approval '+esc(short(item.id))+'</a><a class="approval-run" href="/runs/'+attr(item.runId)+'" data-link>Run '+esc(short(item.runId))+'</a></div><pre class="approval-input">'+esc(jsonText(item.toolInput))+'</pre><div class="approval-foot"><span>Requested '+relCell(item.requestedAt)+' · expires '+relCell(item.expiresAt)+'</span><div class="approval-actions"><button class="button" type="button" data-approval-id="'+attr(item.id)+'" data-approval-decision="deny">Deny</button><button class="button approve" type="button" data-approval-id="'+attr(item.id)+'" data-approval-decision="approve">Approve this input</button></div></div></article>').join("")
     +'</div></section>';
 }
+const UNCAUGHT_IN={server:"in the server",daemon:"in the process that starts runs",thread:"on a thread that runs share",run:"in what a run left running",connection:"in a connection, which is opened again"};
+function uncaughtErrors(){
+  const total=state.health?.uncaughtErrors?.count||0;if(!total)return"";
+  const latest=state.events.filter(event=>event.type==="runtime.uncaught-error").slice(-3).reverse();
+  return'<div class="alert danger" style="margin-bottom:16px"><span class="symbol">'+icon("warning")+'</span><div><b>'+esc(count(total,"error"))+' that nobody caught</b><p>Foundry goes on. Look for a promise that nobody awaits, or an "error" event that nobody listens for. The server\'s log has the stacks.</p>'
+    +latest.map(event=>'<p><code>'+esc(String(event.data.error).slice(0,200))+'</code> '+esc(UNCAUGHT_IN[event.data.where]||"")+(event.runId?' · <a class="link" href="/runs/'+attr(event.runId)+'" data-link>run</a>':"")+' · '+relCell(event.timestamp)+'</p>').join("")+'</div></div>';
+}
 function explainRun(run){
   if(run.status==="failed")return run.error||"The runtime could not complete this run.";
   const source=run.input?.source?.kind;
@@ -215,6 +222,7 @@ function renderOverview(){
   const recentRuns=recent(state.runs).slice(0,6);const definitions=state.manifest?.agents?.agents||[];const live=activeRuns();const waiting=pendingApprovals();const attention=failureRuns().length+waiting.length;
   let html=pageHead("Runtime at a glance","What is happening now","Start here. Foundry separates code-defined agents from their runtime instances, then records every invocation as a run.",'<a class="button" href="/agents" data-link>Browse agents</a><button class="button primary" data-new-run>Start a run</button>');
   html+=approvalRail(waiting,"Agents are waiting for a decision");
+  html+=uncaughtErrors();
   html+='<div class="grid cols-4">'+metric("Agent definitions",definitions.length,"Discovered from the agents folder",true)+metric("Runtime instances",state.instances.length,"Persisted agent identities")+metric("Active work",live.length,live.length?"Runs currently pending or running":"No work in flight")+metric("Attention needed",attention,waiting.length?count(waiting.length,"effect")+" waiting for approval":"Failed runs in retained history")+'</div>';
   html+='<div class="grid cols-2" style="margin-top:16px">';
   const activity=recentRuns.map(run=>'<tr class="clickable'+(run.status==="failed"?" row-failed":"")+(isLiveRun(run)?" row-live":"")+'" data-go="/runs/'+attr(run.id)+'"><td><span class="primary-cell">'+esc(run.agent)+'</span><span class="secondary">'+esc(explainRun(run))+'</span></td><td>'+status(run.status)+'</td><td>'+idCell(run.id)+'</td><td>'+durCell(run)+'</td><td>'+relCell(run.createdAt)+'</td></tr>').join("");

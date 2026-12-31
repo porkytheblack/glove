@@ -351,9 +351,14 @@ data: {"id":"…","sequence":412,"timestamp":"…","type":"agent.text_delta","ca
       <h3 id="health">Health checks</h3>
       <p>
         <code>GET /health</code> returns <code>FoundryHealth</code>:{" "}
-        <code>{"{ ok, execution, environment, activations, agents, capabilities, surfaces }"}</code>.{" "}
+        <code>{"{ ok, execution, environment, activations, agents, capabilities, surfaces, runs, uncaughtErrors }"}</code>.{" "}
         <code>ok</code> is true when the execution daemon, its environment and the activation
-        scheduler all answer a ping; the last three fields are counts.{" "}
+        scheduler all answer a ping; <code>agents</code>, <code>capabilities</code> and{" "}
+        <code>surfaces</code> are counts. <code>runs</code> says where runs execute:{" "}
+        <code>{"{ mode, threads?, ownProcess? }"}</code>. <code>uncaughtErrors</code> is{" "}
+        <code>{"{ count, lastAt? }"}</code>: the{" "}
+        <Link href="/foundry/docs/deploy#uncaught-errors">errors that nobody caught</Link> and the
+        server outlived, which leave <code>ok</code> true.{" "}
         <code>GET /health/detailed</code> adds <code>connections</code> and the full retained{" "}
         <code>runs</code> list, so keep it off public load-balancer probes. Both answer{" "}
         <code>200</code> when <code>ok</code> is true and <code>503</code> with the same body when it
@@ -550,7 +555,8 @@ const runtime = await FoundryRuntime.discover({
   application,
   // Lets agent processes load the application's conversationStore and data adapter.
   applicationFilePath: resolve(rootDir, "foundry.application.ts"),
-  config,
+  // Without this, an error that nobody catches ends this process, as in any Node program.
+  config: { ...config, server: { ...config.server, onUncaughtError: "continue" } },
 });
 await runtime.start();
 
@@ -582,8 +588,15 @@ await runtime.stop();`} />
         before the process exits: it resolves once what finished runs left to record is stored. Agent
         turns run in a separate managed execution daemon, not in this process, unless{" "}
         <code>config.execution.mode</code> is <code>&quot;single-process&quot;</code>; see{" "}
-        <Link href="/foundry/docs/browser-and-sandbox">Browser &amp; sandbox</Link> for the
-        execution model.
+        <Link href="/foundry/docs/deploy#one-process">Everything in one process</Link>.
+      </p>
+      <p>
+        <code>glove foundry</code> goes on after an{" "}
+        <Link href="/foundry/docs/deploy#uncaught-errors">error that nobody catches</Link>. A runtime
+        in a process of yours changes nothing about how that process handles one until you set{" "}
+        <code>server.onUncaughtError</code>, as above. It then listens from the end of{" "}
+        <code>start()</code> until the end of <code>stop()</code>, for the errors of your own code in
+        that process too.
       </p>
       <p>
         To mount Foundry inside an HTTP server you already run, skip <code>listen()</code> and

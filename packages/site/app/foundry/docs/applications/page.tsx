@@ -635,12 +635,13 @@ export default defineConnection({
           <tr><td><code>receive(input)</code></td><td>Dispatch one event. <code>input</code>: <code>route</code>, <code>eventId</code>, <code>threadKey</code>, <code>raw</code>, optional <code>conversationKey</code>, <code>conversationScope</code>, and <code>awaitCompletion</code> (wait until every started run finishes, to keep a chat transcript ordered).</td></tr>
           <tr><td><code>routes</code></td><td>The enabled inbound routes this connection serves. Emitting through any other route fails.</td></tr>
           <tr><td><code>account?</code>, <code>withAccountSession?</code></td><td>The routes’ account and its session boundary (present when the agent defines <code>accountSessions</code>).</td></tr>
-          <tr><td><code>signal</code></td><td>Aborted when Foundry stops the connection.</td></tr>
+          <tr><td><code>signal</code></td><td>Aborted when Foundry stops the connection, and before it opens it again. Close your socket then.</td></tr>
           <tr><td><code>applicationId</code>, <code>connectionId</code>, <code>definitionId</code>, <code>workspaceId</code></td><td>Where this connection belongs.</td></tr>
         </tbody>
       </table>
       <p>
-        If <code>connect</code> fails or simply returns, Foundry reconnects with
+        If <code>connect</code> fails or simply returns, or its code throws where nobody catches
+        it (a socket without an <code>&quot;error&quot;</code> listener does), Foundry reconnects with
         exponential backoff starting at 250 ms and capped at 30 s. Status
         (<code>connecting</code>, <code>connected</code>, <code>reconnecting</code>,{" "}
         <code>disconnected</code>, <code>failed</code>), attempts and the last error are

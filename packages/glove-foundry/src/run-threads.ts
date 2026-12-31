@@ -10,6 +10,7 @@ import { Worker, type WorkerOptions } from "node:worker_threads";
 import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
 import { environmentOfHost } from "./factories/process-env.js";
 import type { RunHostOptions, RunOrder, RunReport } from "./run-host.js";
+import type { UncaughtError } from "./uncaught.js";
 
 export type ThreadCommand =
   | { readonly type: "run"; readonly id: string; readonly order: RunOrder }
@@ -20,6 +21,7 @@ export type ThreadCommand =
 export type ThreadReport =
   | { readonly type: "ready" }
   | { readonly type: "lingers" }
+  | { readonly type: "uncaught"; readonly error: UncaughtError }
   | { readonly type: "report"; readonly id: string; readonly report: RunReport }
   | { readonly type: "dropped"; readonly id: string; readonly ignored: boolean };
 
@@ -64,7 +66,7 @@ class RunThread {
   private measured: { readonly at: number; readonly elu: ReturnType<Worker["performance"]["eventLoopUtilization"]>; busy: number };
   private readonly dropping = new Map<string, ReturnType<typeof setTimeout>>();
 
-  constructor(host: RunHostOptions, private readonly ended: (thread: RunThread, why?: unknown) => void) {
+  constructor(host: RunHostOptions, private readonly uncaught: (error: UncaughtError) => void, private readonly ended: (thread: RunThread, why?: unknown) => void) {
     // tsx takes no effect in a thread that only inherits it, so it is registered there.
     const start = [
       `import { register } from ${JSON.stringify(import.meta.resolve("tsx/esm/api"))};`,
@@ -105,7 +107,8 @@ class RunThread {
       drop: () => {
         if (!this.runs.has(id) || this.dropping.has(id)) return;
         this.dropping.set(id, setTimeout(() => {
-          this.end(new Error("A run on this thread didn't stop when it was told to, and kept the thread from doing anything else."));
+          // The id also says which start of the run it is.
+          this.end(new Error(`Run ${id.split("#")[0]} didn't stop when it was told to, and kept the thread from doing anything else.`), true);
         }, STUCK_MS));
         this.tell({ type: "drop", id });
       },
@@ -121,15 +124,18 @@ class RunThread {
   }
 
   /** End it now, and with it every run it has. */
-  end(why?: unknown): void {
+  end(why?: unknown, isStuck = false): void {
     if (this.over) return;
     this.over = true;
     for (const timer of this.dropping.values()) clearTimeout(timer);
     this.stopped = this.worker.terminate().then(() => undefined);
-    const runs = [...this.runs.values()];
+    const runs = [...this.runs];
     this.runs.clear();
-    for (const report of runs) {
-      if (why) report({ type: "message", message: { type: "run:failed", data: { error: why instanceof Error ? why.message : String(why) } } });
+    for (const [id, report] of runs) {
+      const error = isStuck && !this.dropping.has(id)
+        ? "Nothing was wrong with this run. The thread that it shared was ended, because another run kept it busy and didn't stop when it was told to."
+        : why instanceof Error ? why.message : String(why);
+      if (why) report({ type: "message", message: { type: "run:failed", data: { error } } });
       report({ type: "exit", code: 1 });
     }
     this.ended(this, why);
@@ -146,6 +152,10 @@ class RunThread {
     if (this.over) return;
     if (message.type === "ready") {
       this.ready = true;
+      return;
+    }
+    if (message.type === "uncaught") {
+      this.uncaught(message.error);
       return;
     }
     // What ignores that it was stopped can only be ended with its thread. The
@@ -181,7 +191,7 @@ export class RunThreads implements RunPlace {
   private readonly tidy = setInterval(() => this.endIdle(), IDLE_MS / 4);
   private closed = false;
 
-  constructor(private host: RunHostOptions, private readonly size: number) {
+  constructor(private host: RunHostOptions, private readonly size: number, private readonly uncaught: (error: UncaughtError) => void) {
     this.tidy.unref();
     this.add();
   }
@@ -218,7 +228,7 @@ export class RunThreads implements RunPlace {
 
   private add(): RunThread {
     if (this.closed) throw new Error("The runtime is stopping.");
-    const thread = new RunThread(this.host, (ended, why) => {
+    const thread = new RunThread(this.host, this.uncaught, (ended, why) => {
       this.threads.delete(ended);
       if (why) process.stderr.write(`[foundry] A thread for runs ended: ${why instanceof Error ? why.message : String(why)}\n`);
     });

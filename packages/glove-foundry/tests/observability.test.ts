@@ -24,6 +24,23 @@ test("observability adapter provides bounded, filterable, monotonic events", () 
   );
 });
 
+test("a listener that throws is no trouble for what the event is about", async () => {
+  const listeners = process.listeners("uncaughtException");
+  process.removeAllListeners("uncaughtException");
+  try {
+    const thrown = new Promise<Error>((resolve) => process.once("uncaughtException", resolve));
+    const adapter = new MemoryObservabilityAdapter();
+    const heard: string[] = [];
+    adapter.subscribe(() => { throw new Error("a listener's own"); });
+    adapter.subscribe(({ type }) => heard.push(type));
+    assert.equal(adapter.append({ type: "run.completed", category: "run", data: {} }).type, "run.completed");
+    assert.deepEqual(heard, ["run.completed"]);
+    assert.equal((await thrown).message, "a listener's own", "and nobody loses it");
+  } finally {
+    for (const listener of listeners) process.on("uncaughtException", listener);
+  }
+});
+
 test("observer decodes batched and split Glove child events without loss", () => {
   const adapter = new MemoryObservabilityAdapter();
   const observer = new FoundryObserver(adapter, () => "assistant");

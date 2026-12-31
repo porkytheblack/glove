@@ -38,7 +38,7 @@ export default function ObservabilityPage() {
       <table>
         <thead><tr><th>URL</th><th>Page</th><th>What it answers</th></tr></thead>
         <tbody>
-          <tr><td><code>/</code></td><td>Overview</td><td>Is the runtime healthy, what is running, and which approvals are pending?</td></tr>
+          <tr><td><code>/</code></td><td>Overview</td><td>Is the runtime healthy, what is running, which approvals are pending, and which errors did nobody catch?</td></tr>
           <tr><td><code>/agents</code></td><td>Agents</td><td>Which definitions exist and which instances were created from them.</td></tr>
           <tr><td><code>/agents/:definitionId</code></td><td>Agent definition</td><td>What the file route can assemble: lazy fields, catalogue, layers, subscribers, schedules, playbooks.</td></tr>
           <tr><td><code>/instances/:agentId</code></td><td>Agent instance</td><td>Its context, installations, playbooks, conversations and runs, and, with a <a href="#ledger">ledger</a>, its tool calls.</td></tr>
@@ -379,7 +379,7 @@ assert.equal((started?.data as { to: string }).to, "coder");`} />
           <tr><td><code>memory</code></td><td><code>agent.foundry.guidance.state</code>, Glove memory events</td></tr>
           <tr><td><code>extension</code></td><td>Layer and subscriber mounts, hooks, skills, subagents, and the terminals a run opens or changes (<code>agent.terminal_opened</code>, <code>…dropped</code>, <code>…changed</code>)</td></tr>
           <tr><td><code>mcp</code>, <code>inbox</code></td><td>MCP connection and discovery events; inbox activity (MCP tool calls are <code>tool</code> events)</td></tr>
-          <tr><td><code>system</code></td><td>Assembly (<code>agent.foundry.assembly.*</code>), steering, approvals, answers on terminals (<code>terminal.answered</code>, <code>terminal.changed</code>, <code>terminal.undeliverable</code>, <code>terminal.failed</code>), what goes wrong with vaults (<code>vault.undeliverable</code>, <code>vault.failed</code>), and any custom event you emit</td></tr>
+          <tr><td><code>system</code></td><td><code>runtime.uncaught-error</code> (an <Link href="/foundry/docs/deploy#uncaught-errors">error that nobody caught</Link>), assembly (<code>agent.foundry.assembly.*</code>), steering, approvals, answers on terminals (<code>terminal.answered</code>, <code>terminal.changed</code>, <code>terminal.undeliverable</code>, <code>terminal.failed</code>), what goes wrong with vaults (<code>vault.undeliverable</code>, <code>vault.failed</code>), and any custom event you emit</td></tr>
           <tr><td><code>log</code></td><td><code>log.stdout</code>, <code>log.stderr</code>: plain output lines from a job process</td></tr>
         </tbody>
       </table>
@@ -518,7 +518,7 @@ const exportFile = resolve(rootDir, ".data/events.ndjson");
 await mkdir(resolve(rootDir, ".data"), { recursive: true });
 
 const observability = new MemoryObservabilityAdapter({ maxEvents: 10_000 });
-// Listeners run synchronously inside every append: never throw, never block.
+// Listeners run synchronously inside every append: never block.
 let queue = Promise.resolve();
 observability.subscribe((event: FoundryEvent) => {
   queue = queue
@@ -532,7 +532,8 @@ const runtime = await FoundryRuntime.discover({
   application,
   // Job processes import the application from this path; without it they run without your adapters.
   applicationFilePath: resolve(rootDir, "foundry.application.ts"),
-  config,
+  // Go on after an error that nobody catches, as \`glove foundry\` does.
+  config: { ...config, server: { ...config.server, onUncaughtError: "continue" } },
   observability,
 });
 await runtime.start();

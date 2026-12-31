@@ -68,8 +68,8 @@ export default defineAgent({
   tags: ["travel", "example"],
   components: conciergeComponents,
 
-  // Each run executes in its own process, so anything that must outlive one
-  // message lives on disk: the transcript here, traveller memory in memory/.
+  // By default each run executes in its own process, so anything that must outlive
+  // one message lives on disk: the transcript here, traveller memory in memory/.
   memory: [travellerMemory],
   store: ({ conversationId }) => FileStore.open(conversationId),
   model,

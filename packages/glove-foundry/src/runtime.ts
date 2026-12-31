@@ -18,7 +18,10 @@ import {
 } from "effect";
 import type { Message, TokenConsumptionCounter } from "glove-core";
 import type { Run } from "station-signal";
-import { FoundryExecutionBackend, type ExecutionBackend, type ExecutionBackendOptions } from "./execution-backend.js";
+import { FoundryExecutionBackend, redactor, secretsGiven, secretsOf, type ExecutionBackend, type ExecutionBackendOptions } from "./execution-backend.js";
+import { settledWithin } from "./settled.js";
+import { FOUNDRY_RUN_UNCAUGHT_EVENT, type RunUncaught } from "./run-process.js";
+import { seldom, sparingly, surviveUncaught, type UncaughtError } from "./uncaught.js";
 import { KeyedLock } from "./keyed-lock.js";
 import { isOver } from "./live-queue.js";
 import { defaultThreads } from "./run-threads.js";
@@ -42,7 +45,7 @@ import {
   type FoundryApplication,
 } from "./application.js";
 import type { FoundryConfig, FoundryExecutionConfig } from "./config.js";
-import { DEFAULT_FOUNDRY_CONFIG } from "./config.js";
+import { DEFAULT_FOUNDRY_CONFIG, type FoundryRunsIn } from "./config.js";
 import { FOUNDRY_MODEL_REQUESTS_ENV } from "./request-trace.js";
 import {
   FOUNDRY_APPLICATION_ENV,
@@ -74,7 +77,7 @@ import { schedulesOf, playbooksOf } from "./definition-sync.js";
 import { REGISTRIES, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 import { AddedFactories, type FoundryFactoryUpload, type PreparedFactory } from "./factories/added.js";
 import type { FactoryVariable } from "./factories/environment.js";
-import { asFactory, asOwnerOf, lenderOf } from "./factories/process-env.js";
+import { asFactory, asHost, asOwnerOf, environmentOfHost, lenderOf } from "./factories/process-env.js";
 import { placesOf, Registries, type FoundryRegistryListing, type RegistryPlace } from "./factories/registries.js";
 import { FactoryError, type FactoryProblem } from "./factories/problems.js";
 import { isOfAgent } from "./factories/text.js";
@@ -543,19 +546,6 @@ const runThatMade = ({ createdByRunId, agentId }: FoundryActivationRecord): { re
 /** Whether an activation still has something to do by itself. */
 const isGoing = ({ status }: FoundryActivationRecord): boolean => status !== "paused" && status !== "completed" && status !== "cancelled";
 
-/** Whether all of it settled before the time was up. */
-async function settledWithin(work: Iterable<Promise<unknown>>, timeoutMs: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const settled = await Promise.race([
-    Promise.allSettled(work).then(() => true),
-    new Promise<boolean>((resolveTimeout) => {
-      timer = setTimeout(() => resolveTimeout(false), timeoutMs);
-    }),
-  ]);
-  clearTimeout(timer);
-  return settled;
-}
-
 export class FoundryRuntime {
   readonly rootDir: string;
   readonly application: FoundryApplication;
@@ -575,6 +565,8 @@ export class FoundryRuntime {
   private readonly added?: AddedFactories;
   /** What the project's factories are given, by their folders. */
   private readonly givenInProject: GivenToFactories[string];
+  /** The secrets that factories and registries were given, for what is told of errors to leave out. */
+  private readonly secrets = new Set<string>();
   /** What the executor of the vault was started with. */
   private readonly vaultTools: Catalog["vaultTools"];
   /** Routes and bindings of the application that nothing here can use yet. */
@@ -694,11 +686,24 @@ export class FoundryRuntime {
   private started = false;
   private stopping = false;
   private disposed = false;
+  private readonly onUncaughtError: "continue" | "exit" | undefined;
+  private readonly uncaught = sparingly((error) => this.tellUncaught(error));
+  private readonly uncaughtErrors: { count: number; lastAt?: string } = { count: 0 };
+  private readonly crashed = seldom<{ readonly route: string; readonly runId: string; readonly detail: string }>(({ route, runId, detail }, times) => {
+    process.stderr.write(`[foundry] Run ${runId} of ${route} failed: nobody caught an error in it${times > 1 ? ` (${times} runs since it was last told)` : ""}. Nothing else is affected.\n${this.redacted(detail)}\n`);
+  });
+  /** Where runs execute. */
+  readonly runsIn: FoundryRunsIn;
+  private stopSurviving?: () => void;
 
   constructor(options: FoundryRuntimeOptions) {
     this.rootDir = options.rootDir;
     this.application = options.application ?? EMPTY_FOUNDRY_APPLICATION;
     this.applicationFilePath = options.applicationFilePath;
+    this.onUncaughtError = options.config?.server?.onUncaughtError;
+    if (this.onUncaughtError !== undefined && this.onUncaughtError !== "continue" && this.onUncaughtError !== "exit") {
+      throw new Error(`server.onUncaughtError must be "continue" or "exit", not ${JSON.stringify(this.onUncaughtError)}.`);
+    }
     for (const route of this.application.routes ?? []) {
       this.topologyRoutes.set(route.id, route);
     }
@@ -773,6 +778,12 @@ export class FoundryRuntime {
             this.trackRunProcess(event.run.id, state);
             this.trackConversationRun(event.run, state);
           }
+          return;
+        }
+        if (event.type === FOUNDRY_RUN_UNCAUGHT_EVENT) {
+          // Its caller hears that it failed. Whoever watches the server hears where.
+          const { error, detail } = event.data as RunUncaught;
+          this.crashed(`${event.route} ${error}`, () => ({ route: event.route, runId: event.run.id, detail }));
           return;
         }
         if (event.type === FOUNDRY_CONVERSATION_LISTEN_EVENT) {
@@ -895,11 +906,14 @@ export class FoundryRuntime {
           data: event.data,
         });
       },
+      uncaught: (cause, connectionId) => this.uncaught(cause, "connection", connectionId),
+      redact: (text) => this.redacted(text),
     });
 
     const configured = options.config?.execution;
     const defaults = DEFAULT_FOUNDRY_CONFIG.execution;
     const single = this.singleProcess({ ...defaults, ...configured });
+    this.runsIn = single ? { mode: "single-process", threads: single.threads, ownProcess: [...single.ownProcess] } : { mode: "process-per-run" };
     this.execution = {
       maxConcurrent: configured?.maxConcurrent ?? (single ? SINGLE_PROCESS_MAX_CONCURRENT : defaults.maxConcurrent),
       maxAttempts: configured?.maxAttempts ?? defaults.maxAttempts,
@@ -920,6 +934,9 @@ export class FoundryRuntime {
       rootDir: this.rootDir,
       runner: this.execution,
       observer: this.observer,
+      uncaught: (error) => this.tellUncaught(error),
+      // One that never held its conversation has nothing to let go of.
+      gone: (runId) => { if (this.runProcesses.get(runId) === "acquired") { this.trackRunProcess(runId, "released"); this.releaseConversationRun(runId); } },
       env: {
         [FOUNDRY_APPROVAL_DIRECTORY_ENV]: this.approvalDirectory,
         [FOUNDRY_APPROVAL_POLICY_ENV]: JSON.stringify(this.approvalPolicy),
@@ -1036,7 +1053,8 @@ export class FoundryRuntime {
       const old = before?.error ? undefined : before?.factory;
       let isDefined = false;
       try {
-        await this.signalRunner.define(factory.agents.map((agent) => this.executionAgent(agent)), { [next.agentsDir]: { [name]: next.env } });
+        const given = { [next.agentsDir]: { [name]: next.env } };
+        await this.signalRunner.define(factory.agents.map((agent) => this.executionAgent(agent)), given);
         isDefined = true;
         await next.keep();
         this.catalog = catalog;
@@ -1076,7 +1094,8 @@ export class FoundryRuntime {
   private async tryFactory(added: AddedFactories, upload: FoundryFactoryUpload): Promise<{ readonly next: PreparedFactory; readonly catalog: Catalog }> {
     const { name } = upload;
     if (this.factoryRecords.get(name)?.origin === "project") throw refusal(name, "The project has a factory with this name. Change its files, or give this one another name.");
-    const next = await added.prepare(upload);
+    // Its code runs when it is only checked, too, and can go on after that.
+    const next = await added.prepare(upload, (env) => { for (const secret of secretsOf(env)) this.secrets.add(secret); });
     try {
       const catalog = catalogOf([...this.agentsWithout(name), ...next.factory.agents], this.application);
       this.assertKnownVaultTools(catalog);
@@ -1317,6 +1336,7 @@ export class FoundryRuntime {
       if (this.agents.length === 0 && !this.added) {
         throw this.factories().length ? [...this.factoryRecords.values()].find(({ error }) => error)!.error : new Error("Foundry did not discover any agents.");
       }
+      for (const secret of secretsGiven(given)) this.secrets.add(secret);
       this.started = true;
       try {
         await Promise.all([
@@ -1361,6 +1381,9 @@ export class FoundryRuntime {
         for (const host of [this.cacheHost, this.terminalHost, this.vaultHost]) {
           this.inBackground(redelivered.catch(() => {}).then(() => host?.resume()), (cause) => this.reportDeliveryFailure("startup", cause));
         }
+        // Until here an error that nobody catches ends the process: it hasn't started.
+        // With "exit" it listens all the same: Node doesn't end a process that has any listener, as from an error tracker.
+        if (this.onUncaughtError) this.stopSurviving = surviveUncaught((cause) => this.uncaught(cause, "server"));
       } catch (cause) {
         try {
           await this.stop();
@@ -1391,30 +1414,34 @@ export class FoundryRuntime {
         return;
       }
       this.stopping = true;
-      for (const timer of this.eventTimers.values()) clearTimeout(timer);
-      this.eventTimers.clear();
-      for (const retry of this.eventRetries.values()) if (retry.timer) clearTimeout(retry.timer);
-      this.eventRetries.clear();
-      for (const timer of this.activationTimers.values()) clearTimeout(timer);
-      this.activationTimers.clear();
-      this.activationDispatches.clear();
-      await this.connectionSupervisor.stopAll();
-      this.observability.append({ type: "runtime.stop.signals", category: "system", data: {} });
-      await this.signalRunner.stop({ graceful: true, timeoutMs: 10_000 });
-      this.observability.append({ type: "runtime.stop.loops", category: "system", data: {} });
-      await this.settleRunnerLoops(1_000);
-      this.runnerLoops.length = 0;
-      const hosts = [this.terminalHost, this.cacheHost, this.vaultHost];
-      for (const host of hosts) host?.stop();
-      this.inBackground(Promise.all(hosts.map((host) => host?.idle())), (cause) => this.reportDeliveryFailure("shutdown", cause));
-      await this.settleBackgroundWork(this.stopWriteTimeoutMs);
-      await this.vaultHost?.close().catch((cause: unknown) => this.reportDeliveryFailure("shutdown", cause));
-      await this.services.dispose();
-      await Promise.all([
-        rm(this.approvalDirectory, { recursive: true, force: true }),
-        rm(this.coreCommandDirectory, { recursive: true, force: true }),
-        rm(this.mailboxDirectory, { recursive: true, force: true }),
-      ]);
+      try {
+        for (const timer of this.eventTimers.values()) clearTimeout(timer);
+        this.eventTimers.clear();
+        for (const retry of this.eventRetries.values()) if (retry.timer) clearTimeout(retry.timer);
+        this.eventRetries.clear();
+        for (const timer of this.activationTimers.values()) clearTimeout(timer);
+        this.activationTimers.clear();
+        this.activationDispatches.clear();
+        await this.connectionSupervisor.stopAll();
+        this.observability.append({ type: "runtime.stop.signals", category: "system", data: {} });
+        await this.signalRunner.stop({ graceful: true, timeoutMs: 10_000 });
+        this.observability.append({ type: "runtime.stop.loops", category: "system", data: {} });
+        await this.settleRunnerLoops(1_000);
+        this.runnerLoops.length = 0;
+        const hosts = [this.terminalHost, this.cacheHost, this.vaultHost];
+        for (const host of hosts) host?.stop();
+        this.inBackground(Promise.all(hosts.map((host) => host?.idle())), (cause) => this.reportDeliveryFailure("shutdown", cause));
+        await this.settleBackgroundWork(this.stopWriteTimeoutMs);
+        await this.vaultHost?.close().catch((cause: unknown) => this.reportDeliveryFailure("shutdown", cause));
+        await this.services.dispose();
+        await Promise.all([
+          rm(this.approvalDirectory, { recursive: true, force: true }),
+          rm(this.coreCommandDirectory, { recursive: true, force: true }),
+          rm(this.mailboxDirectory, { recursive: true, force: true }),
+        ]);
+      } finally {
+        this.stopSurviving?.();
+      }
       this.started = false;
       this.disposed = true;
       this.observability.append({ type: "runtime.stopped", category: "system", data: {} });
@@ -3255,17 +3282,16 @@ export class FoundryRuntime {
   }
 
   async health(): Promise<Record<string, unknown>> {
-    const [execution, environment, activations] = await Promise.all([
-      this.signalRunner.ping(),
-      this.signalRunner.ping(),
-      this.signalRunner.ping(),
-    ]);
+    const execution = await this.signalRunner.ping().catch(() => false);
+    const [environment, activations] = [execution, execution];
     return {
       ok: execution && environment && activations,
       execution,
       environment,
       activations,
       agents: this.agents.length,
+      runs: this.runsIn,
+      uncaughtErrors: { ...this.uncaughtErrors },
       capabilities:
         this.registry.capabilities.tools.length +
         this.registry.capabilities.applications.length +
@@ -3845,6 +3871,9 @@ export class FoundryRuntime {
         category: "system",
         data: { error: cause instanceof Error ? cause.message : String(cause) },
       });
+      const ends = this.onUncaughtError === "exit";
+      process.stderr.write(`[foundry] No run can start any more: ${this.redacted(cause instanceof Error ? cause.message : String(cause))} ${ends ? "Foundry ends, as onUncaughtError says" : "Start Foundry again"}.\n`);
+      if (ends) this.endForError();
     });
     this.runnerLoops.push(observed);
   }
@@ -4501,6 +4530,48 @@ export class FoundryRuntime {
         );
       }
     }
+  }
+
+  /** Without the secrets of this process, and those given to factories, whose code it may come from. */
+  private redacted(text: string): string {
+    return redactor(environmentOfHost(), {}, this.secrets)(text);
+  }
+
+  /** Tell of an error that nobody caught and that no run fails for, here or in the processes and threads that work for this one. */
+  private tellUncaught({ where, id, agent, error, detail, times }: UncaughtError): void {
+    const route = agent && (this.routeBySignalName.get(agent) ?? agent);
+    const from = {
+      server: "in the server",
+      daemon: "in the process that starts runs",
+      thread: "on a thread that runs share",
+      run: `in code that run ${id}${route ? ` of ${route}` : ""} left running when it ended`,
+      connection: `in connection ${id}, which is opened again`,
+    }[where];
+    // What a run left behind is still the run's.
+    const ends = this.onUncaughtError === "exit" && where !== "run";
+    const stack = this.redacted(detail);
+    process.stderr.write(`[foundry] Uncaught error ${from}${times > 1 ? ` (${times} times since it was last told)` : ""}. ${ends ? "Foundry ends, as onUncaughtError says" : "Foundry goes on"}.\n${stack}\n`);
+    if (ends) return this.endForError();
+    this.uncaughtErrors.count += times;
+    this.uncaughtErrors.lastAt = new Date().toISOString();
+    try {
+      asHost(() => this.observability.append({
+        type: "runtime.uncaught-error",
+        category: "system",
+        ...(route ? { agent: route } : {}),
+        ...(where === "run" && id ? { runId: id } : {}),
+        data: { where, ...(id ? { id } : {}), error: this.redacted(error), detail: stack, times },
+      }));
+    } catch {
+      // It has been told above, and there is nobody left to catch this one.
+    }
+  }
+
+  /** As `onUncaughtError: "exit"` says. */
+  private endForError(): void {
+    // Whoever else listens, as an error tracker does, may still have to send what it heard.
+    if (process.listeners("uncaughtException").length > 1) setTimeout(() => process.exit(1), 1_000);
+    else process.exit(1);
   }
 
   private reportDeliveryFailure(conversationId: string, cause: unknown): void {

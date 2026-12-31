@@ -7,6 +7,7 @@ import { ExecutionCore, Told } from "./execution-core.js";
 import type { DaemonRequest, DaemonResponse, ExecutionEvent, GivenToFactories } from "./execution-protocol.js";
 import { FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
 import { requestOnly } from "./live-queue.js";
+import { sparingly, surviveUncaught } from "./uncaught.js";
 
 let core: Promise<ExecutionCore> | undefined;
 
@@ -61,9 +62,14 @@ process.on("message", ({ id, command }: DaemonRequest) => {
         return ExecutionCore.start({
           init: command.options, station: true, application,
           emit: (event, detail) => send({ event, value: forRuntime(event, detail) }),
+          gone: (id) => send({ gone: id }),
         });
       })();
       value = (await starting).left;
+      // It has loaded every agent's module. What one of them left running must
+      // not end the process that starts the runs of all.
+      const uncaught = sparingly((error) => send({ uncaught: error }));
+      surviveUncaught((cause) => uncaught(cause, "daemon"));
     } else if (command.method === "stop") {
       await stop();
       value = null;

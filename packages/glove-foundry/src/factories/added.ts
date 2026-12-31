@@ -103,7 +103,8 @@ export class AddedFactories {
   }
 
   /** Write down what was sent and read it. Throws a `FactoryError` with everything that is wrong, and leaves nothing behind then. */
-  async prepare({ name, files, env }: FoundryFactoryUpload): Promise<PreparedFactory> {
+  /** `gives` hears what the factory is given before any code of it runs. */
+  async prepare({ name, files, env }: FoundryFactoryUpload, gives: (env: FoundryEnvironment) => void = () => {}): Promise<PreparedFactory> {
     this.assertCanBeWritten(name, files);
     // What can't be read is as good as gone.
     const before = await this.kept(name).catch(() => undefined);
@@ -118,6 +119,7 @@ export class AddedFactories {
         await writeFile(file, text, { mode: 0o600 });
       }
       if (this.code) await this.lendModules();
+      gives(values);
       const factory = await this.read(name, agentsDir, values);
       return { factory, agentsDir, env: values, discard, keep: () => this.keep(name, { version, env: values }) };
     } catch (cause) {

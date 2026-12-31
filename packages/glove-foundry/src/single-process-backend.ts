@@ -17,6 +17,7 @@ import { RunHost, type RunHostOptions, type RunOrder, type RunReport } from "./r
 import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { RunThreads, type PlacedRun, type RunPlace } from "./run-threads.js";
 import { RunWaits } from "./run-waits.js";
+import { sparingly } from "./uncaught.js";
 
 export interface SingleProcessOptions extends ExecutionBackendOptions {
   readonly application: FoundryApplication;
@@ -35,6 +36,8 @@ export class SingleProcessBackend implements ExecutionBackend {
   private stopping?: Promise<void>;
   private readonly waits = new RunWaits();
   private readonly processes = new Set<ChildProcess>();
+  /** Nothing else ends them when this process ends without being asked. */
+  private readonly endProcesses = (): void => { for (const child of this.processes) child.kill("SIGKILL"); };
   private finish!: () => void;
   private readonly loop = new Promise<void>((resolve) => { this.finish = resolve; });
 
@@ -55,11 +58,13 @@ export class SingleProcessBackend implements ExecutionBackend {
   }
 
   private async open(agents: ExecutionAgent[]): Promise<LeftRuns> {
+    process.on("exit", this.endProcesses);
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-runs-"));
     this.core = await ExecutionCore.start({
       init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents, given: this.given, runner: this.options.runner },
       application: this.options.application,
       processRuntime: (signals) => this.runtime(agents, signals),
+      gone: this.options.gone,
       emit: (event, value) => {
         (this.options.observer[event] as (value: unknown) => void).call(this.options.observer, value);
         if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") this.waits.over((value as { run: Run }).run.id);
@@ -74,9 +79,9 @@ export class SingleProcessBackend implements ExecutionBackend {
   }
 
   private runtime(agents: ExecutionAgent[], signals: ReadonlyMap<string, AnySignal>): ProcessRuntime {
-    const { rootDir, env, threads, application, ownProcess } = this.options;
+    const { rootDir, env, threads, application, ownProcess, uncaught } = this.options;
     const host: RunHostOptions = { rootDir, agents, given: this.given, env };
-    this.place = threads > 0 ? new RunThreads(host, threads) : new OwnThread({ ...host, application, signals });
+    this.place = threads > 0 ? new RunThreads(host, threads, uncaught) : new OwnThread({ ...host, application, signals }, uncaught);
     const own = new Set([...ownProcess].map(internalAgentName));
     return {
       name: "foundry-shared",
@@ -121,7 +126,8 @@ export class SingleProcessBackend implements ExecutionBackend {
     try {
       await this.core?.stop();
     } finally {
-      for (const child of this.processes) child.kill("SIGKILL");
+      this.endProcesses();
+      process.off("exit", this.endProcesses);
       await this.place?.close();
       if (this.directory) await rm(this.directory, { recursive: true, force: true });
     }
@@ -151,8 +157,9 @@ export class SingleProcessBackend implements ExecutionBackend {
 class OwnThread implements RunPlace {
   private readonly host: RunHost;
 
-  constructor(options: RunHostOptions) {
-    this.host = new RunHost(options);
+  constructor(options: RunHostOptions, uncaught: SingleProcessOptions["uncaught"]) {
+    const tell = sparingly(uncaught);
+    this.host = new RunHost(options, () => {}, (cause, id, agent) => tell(cause, "run", id, agent));
   }
 
   run(id: string, order: RunOrder, report: (report: RunReport) => void): PlacedRun {

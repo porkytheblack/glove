@@ -13,6 +13,8 @@ import {
 import {
   DEFAULT_FOUNDRY_CONFIG,
   type FoundryConfig,
+  unusedInConfig,
+  type FoundryRunsIn,
 } from "./config.js";
 import { createFoundryClient, type FoundryClient } from "./client.js";
 import type { FoundryRouteMap } from "./definition.js";
@@ -287,6 +289,13 @@ async function list(parsed: ParsedArgs): Promise<void> {
 /** Where a project without an application of its own keeps its agents. */
 const KEPT_IN = ".foundry/data/foundry.json";
 
+function describeRuns(runs: FoundryRunsIn): string {
+  if (runs.mode === "process-per-run") return "each in a process of its own";
+  const { threads, ownProcess } = runs;
+  const where = threads === 0 ? "in this process, on its own thread" : `in this process, on up to ${threads} thread${threads > 1 ? "s" : ""}`;
+  return ownProcess.length ? `${where}; those of ${ownProcess.join(", ")} each in a process of their own` : where;
+}
+
 async function runWorker(parsed: ParsedArgs): Promise<void> {
   const rootDir = resolve(
     typeof parsed.flags.root === "string" ? parsed.flags.root : process.cwd(),
@@ -294,6 +303,7 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
   await loadEnvFile(resolve(rootDir, ".env"));
   await loadEnvFile(resolve(rootDir, ".env.local"));
   const config = await loadConfig(rootDir);
+  for (const unused of unusedInConfig(config)) process.stderr.write(`\n  In the config, ${unused}\n`);
   const { application, applicationFilePath } = await loadApplication(rootDir, config);
   const agentsDir = resolve(
     rootDir,
@@ -304,7 +314,8 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
     agentsDir,
     application,
     applicationFilePath,
-    config,
+    // This process is Foundry's own, so it is Foundry's to say.
+    config: { ...config, server: { ...config.server, onUncaughtError: config.server?.onUncaughtError ?? DEFAULT_FOUNDRY_CONFIG.server.onUncaughtError } },
   });
   // Those that are added later aren't part of the project that these types are for.
   await writeGeneratedTypes({
@@ -340,11 +351,17 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
     branding: config.branding,
     messageBodyBytes: config.server?.messageBodyBytes,
   });
-  const listening = await server.listen();
+  const listening = await server.listen().catch(async (cause: unknown) => {
+    // Without its port, as when another process has it, nothing reaches the
+    // runtime, which would go on by itself.
+    await runtime.stop();
+    throw cause;
+  });
   await runtime.health();
   process.stdout.write(`\n  Glove Foundry\n\n`);
   process.stdout.write(`  Local:    ${listening.url}\n`);
   process.stdout.write(`  Agents:   ${runtime.agents.length}\n`);
+  process.stdout.write(`  Runs:     ${describeRuns(runtime.runsIn)}\n`);
   process.stdout.write(`  Runtime:  ready\n`);
   process.stdout.write(`  Types:    .foundry/routes.d.ts\n\n`);
 
@@ -352,8 +369,15 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
   const close = async (): Promise<void> => {
     if (closing) return;
     closing = true;
-    await server.close();
-    await runtime.stop();
+    // A project's module can hold a timer or a socket, which must not keep a server that has stopped.
+    try {
+      await server.close();
+      await runtime.stop();
+      process.exit(0);
+    } catch (cause) {
+      process.stderr.write(`Foundry didn't stop as it should: ${cause instanceof Error ? cause.stack ?? cause.message : String(cause)}\n`);
+      process.exit(1);
+    }
   };
   process.once("SIGTERM", () => void close());
   process.once("SIGINT", () => void close());
@@ -361,29 +385,64 @@ async function runWorker(parsed: ParsedArgs): Promise<void> {
 
 const isWithin = (folder: string, path: string): boolean => path === folder || path.startsWith(`${folder}${sep}`);
 
-/** Whether Foundry has to start again when this file changes. `watched` are the folders and files of the project that agents are made of. */
 const INSTALLED = /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
 
-function shouldRestart(rootDir: string, changed: string, watched: ReadonlyArray<string>): boolean {
+/** What the project is made of, and no files of its own making, or for its tools. */
+const SOURCE = /(?<!\.d)\.[cm]?[jt]sx?$/;
+const NO_SOURCES = /^(?:\..+|node_modules|dist|build|out|coverage)$/;
+
+interface Watched {
+  /** What agents are made of. Everything in there counts. */
+  readonly agents: ReadonlyArray<string>;
+  /** Folders of the project where only sources count. */
+  readonly sources: ReadonlyArray<string>;
+}
+
+/** Whether Foundry has to start again when this file changes. */
+function shouldRestart(rootDir: string, changed: string, { agents, sources }: Watched): boolean {
   if (changed.split(sep).includes("node_modules")) return false;
-  return watched.some((one) => isWithin(one, changed))
+  return agents.some((one) => isWithin(one, changed))
+    || (SOURCE.test(changed) && !relative(rootDir, changed).split(sep).some((step) => NO_SOURCES.test(step))
+      && sources.some((one) => one === rootDir ? dirname(changed) === rootDir : isWithin(one, changed)))
     || /^foundry\.application\.(?:ts|mts|js|mjs)$/.test(basename(changed))
     // An install, which can bring what a registry was missing.
     || (dirname(changed) === rootDir && INSTALLED.test(basename(changed)))
     || (dirname(changed) === rootDir && /^(?:\.env(?:\.local)?|foundry\.config\.(?:ts|mts|js|mjs)|factory\.ya?ml)$/.test(basename(changed)));
 }
 
-/** What agents are made of: the agents directory, the project's own registries, and what a factory at the project's root points to. */
-async function watchedIn(rootDir: string): Promise<string[]> {
+/** Whether there are sources in a folder, as far as that shows in the first of what is in it. */
+async function hasSources(folder: string): Promise<boolean> {
+  const folders = [folder];
+  for (let looked = 0; folders.length && looked < 2_000;) {
+    const at = folders.shift()!;
+    for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+      looked++;
+      if (entry.isDirectory()) { if (!NO_SOURCES.test(entry.name)) folders.push(resolve(at, entry.name)); }
+      else if (SOURCE.test(entry.name)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * What agents are made of: the agents directory, the project's own registries, and what a factory at the project's root points to.
+ * Runs that share a process also keep everything else that their code imported, where each would load it again in a process of its own.
+ */
+async function watchedIn(rootDir: string): Promise<Watched> {
   // Hot restart has to follow the configured layout, not assume agents/ at the
   // root -- a Next.js project keeps them under foundry/agents.
-  const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, registries } = await loadConfig(rootDir);
+  const { agentsDir = DEFAULT_FOUNDRY_CONFIG.agentsDir, registries, execution } = await loadConfig(rootDir);
   const folders = [agentsDir, ...placesOf(rootDir, registries).flatMap(({ from }) => isPath(from) ? [from] : [])].map((folder) => resolve(rootDir, folder));
   const texts = await Promise.all(["factory.yaml", "factory.yml"].map((name) => readFile(resolve(rootDir, name), "utf8").catch(() => "")));
   const named = [...texts.join("\n").matchAll(/(?:^|[\s"'])\.\/([^/\s"',}]+)/g)].map(([, name]) => name!);
   // All of the project would be too much to follow, with what is installed there and what the agents write.
   const inRoot = texts.some(Boolean) || folders.includes(rootDir) ? [...CONVENTION_FOLDERS, ...named] : [];
-  return [...new Set([...folders.filter((folder) => folder !== rootDir), ...inRoot.map((name) => resolve(rootDir, name))])];
+  const agents = [...new Set([...folders.filter((folder) => folder !== rootDir), ...inRoot.map((name) => resolve(rootDir, name))])];
+  if (execution?.mode !== "single-process") return { agents, sources: [] };
+  const others = (await readdir(rootDir, { withFileTypes: true }).catch(() => []))
+    .filter((entry) => entry.isDirectory() && !NO_SOURCES.test(entry.name)).map(({ name }) => resolve(rootDir, name));
+  const withSources = await Promise.all(others.map(async (folder) => await hasSources(folder) ? [folder] : []));
+  return { agents, sources: [rootDir, ...withSources.flat()] };
 }
 
 async function superviseDev(parsed: ParsedArgs): Promise<void> {
@@ -452,7 +511,7 @@ async function superviseDev(parsed: ParsedArgs): Promise<void> {
     // While the config can't be read, the worker says so.
     watched = await watchedIn(rootDir).catch(() => watched);
     try {
-      for (const folder of [rootDir, ...watched]) {
+      for (const folder of new Set([rootDir, ...watched.agents, ...watched.sources])) {
         if (stopping || watchers.has(folder) || !await stat(folder).then((found) => found.isDirectory(), () => false)) continue;
         watchers.set(folder, watch(folder, { recursive: folder !== rootDir }, (_event, filename) => onChange(filename ? resolve(folder, filename.toString()) : folder)));
       }
@@ -658,5 +717,6 @@ main().catch((error: unknown) => {
       `${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
     );
   }
-  process.exitCode = 1;
+  // What the project's modules hold open must not keep it. It has been said once this is written.
+  process.stderr.write("", () => process.exit(1));
 });

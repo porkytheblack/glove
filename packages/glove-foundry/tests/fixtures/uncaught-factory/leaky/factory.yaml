@@ -1,0 +1,10 @@
+env:
+  API_KEY:
+  WHEN: { description: The file whose coming breaks the client }
+
+agents:
+  caller:
+    description: Has a tool with a client of its own
+    model: { from: ../../factories/lib/model.ts }
+    systemPrompt: Call.
+    tools: [call]

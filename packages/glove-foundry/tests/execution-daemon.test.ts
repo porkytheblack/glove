@@ -14,7 +14,7 @@ function backend(filePath: string, env: Record<string, string> = {}) {
   const agents = [{ route: "assistant", filePath }];
   return Object.assign(new FoundryExecutionBackend({ rootDir,
     runner: { pollIntervalMs: 25, maxConcurrent: 1, maxAttempts: 1, retryBackoffMs: 100 }, env,
-    observer: new FoundryObserver(new MemoryObservabilityAdapter(), name => name),
+    observer: new FoundryObserver(new MemoryObservabilityAdapter(), name => name), uncaught: () => {}, gone: () => {},
   }), { agents });
 }
 function alive(pid: number) { try { process.kill(pid, 0); return true; } catch { return false; } }
