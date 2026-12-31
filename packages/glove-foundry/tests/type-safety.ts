@@ -16,7 +16,7 @@ const config = defineConfig({
   server: { port: 4141 },
   execution: { maxConcurrent: 4 },
 });
-const typedPort: number | undefined = config.server.port;
+const typedPort: 4141 = config.server.port;
 void typedPort;
 
 defineConfig({

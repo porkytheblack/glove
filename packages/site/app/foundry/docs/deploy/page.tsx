@@ -241,7 +241,9 @@ export const foundry = createFoundryClient({
               <code>ok</code> (all of the next three are true); <code>execution</code>,{" "}
               <code>environment</code>, <code>activations</code> (each true when the execution
               daemon answers its ping; today all three probe the same daemon); counts{" "}
-              <code>agents</code>, <code>capabilities</code>, <code>surfaces</code>; and{" "}
+              <code>agents</code>, <code>capabilities</code>, <code>surfaces</code>;{" "}
+              <code>runs</code>, where runs execute (<code>mode</code>, <code>threads</code>,{" "}
+              <code>ownProcess</code>); and{" "}
               <code>uncaughtErrors</code>, the <a href="#uncaught-errors">errors that nobody
               caught</a> and the server outlived
             </td>
@@ -333,7 +335,7 @@ export default defineConfig({
         <tbody>
           <tr><td><code>server.host</code> / <code>server.port</code></td><td><code>127.0.0.1</code> / <code>4141</code></td><td>Overridden by <code>--host</code> / <code>--port</code>.</td></tr>
           <tr><td><code>server.messageBodyBytes</code></td><td>1,048,576</td><td>JSON limit for message-bearing endpoints; an integer from 1,048,576 to 134,217,728. Other endpoints stay at 1 MB.</td></tr>
-          <tr><td><code>server.onUncaughtError</code></td><td><code>&quot;continue&quot;</code></td><td><code>&quot;exit&quot;</code> ends the server after an <a href="#uncaught-errors">error that nobody catches</a>.</td></tr>
+          <tr><td><code>server.onUncaughtError</code></td><td><code>&quot;continue&quot;</code></td><td><code>&quot;exit&quot;</code> ends the server, with code 1, after an <a href="#uncaught-errors">error that nobody catches</a> and that isn&apos;t a run&apos;s.</td></tr>
           <tr><td><code>execution.mode</code></td><td><code>&quot;process-per-run&quot;</code></td><td><code>&quot;single-process&quot;</code> runs everything in <a href="#one-process">one process</a>.</td></tr>
           <tr><td><code>execution.threads</code></td><td>cores − 1</td><td>With <code>&quot;single-process&quot;</code>: the most threads runs share. <code>0</code> puts them on Foundry&apos;s own thread.</td></tr>
           <tr><td><code>execution.ownProcess</code></td><td><code>[]</code></td><td>With <code>&quot;single-process&quot;</code>: agent routes whose runs still get a process each.</td></tr>
@@ -359,6 +361,18 @@ export default defineConfig({
         By default every run gets a new Node process: it takes about a second to start, and holds
         a process&apos;s memory while it waits for the model. That keeps runs apart. When they
         mostly wait, or there are many at once, let them share Foundry&apos;s own process instead:
+      </p>
+      <table>
+        <thead><tr><th>Keep a process for each run when</th><th>Use one process when</th></tr></thead>
+        <tbody>
+          <tr><td>agents run code you don&apos;t control, native modules, or long computations</td><td>agents mostly wait for a model and for APIs</td></tr>
+          <tr><td>a handful of runs go on at once</td><td>dozens go on at once, or memory is short</td></tr>
+          <tr><td>a second before a reply starts is fine</td><td>people wait for the reply, as in a chat</td></tr>
+        </tbody>
+      </table>
+      <p>
+        One agent that needs a process of its own is no reason to keep one for all: name it in{" "}
+        <code>ownProcess</code>.
       </p>
       <CodeBlock filename="foundry.config.ts" language="typescript" code={`import { defineConfig } from "glove-foundry/config";
 
@@ -392,7 +406,9 @@ export default defineConfig({
         </li>
         <li>
           Modules are loaded once in each thread, so what they keep in variables stays between
-          runs. Keep state in <code>ctx</code> or a store. Runs of{" "}
+          runs. Keep state in <code>ctx</code> or a store. For the same reason{" "}
+          <code>glove foundry dev</code> starts again when any source file of the project changes,
+          not only an agent&apos;s. Runs of{" "}
           <Link href="/foundry/docs/factories#environment">factories</Link> still find what their own
           factory was given, and nothing of Foundry&apos;s.
         </li>
@@ -412,25 +428,51 @@ export default defineConfig({
       <table>
         <thead><tr><th>The error comes from</th><th>What becomes of it</th></tr></thead>
         <tbody>
-          <tr><td>A run</td><td>That run fails, and no other.</td></tr>
+          <tr><td>A run</td><td>That run fails and says why, and no other. The conversation goes on with its next message.</td></tr>
           <tr><td>An app&apos;s <Link href="/foundry/docs/applications#connections">connection</Link></td><td>The connection is marked <code>failed</code> and opened again.</td></tr>
           <tr><td>Code nobody in particular owns: a timer at the top of <code>agent.ts</code>, a client that a module opened for everyone, what a finished run left behind</td><td>It is logged, and the server goes on.</td></tr>
         </tbody>
       </table>
       <p>
         The last two are printed with their stack, sent as a <code>runtime.uncaught-error</code>{" "}
-        event, and counted in <code>uncaughtErrors</code> of <code>GET /health</code>; watch that
-        number. After such an error, what it interrupted may be half done. To have the server end
-        instead, for whatever runs it to start it again, set{" "}
-        <code>server: {"{ onUncaughtError: \"exit\" }"}</code>. An error while Foundry starts always
-        ends it.
+        event, counted in <code>uncaughtErrors.count</code> of <code>GET /health</code>, and shown on
+        the inspector&apos;s Overview. By default a module is loaded in the server and in the process
+        that starts runs, so an error at its top is told for both. To be told when there are new
+        ones, watch the health check:
+      </p>
+      <CodeBlock filename="scripts/alert.ts" language="typescript" code={`import { createFoundryClient } from "glove-foundry/client";
+
+const foundry = createFoundryClient({ baseUrl: process.env.FOUNDRY_URL! });
+let told = "";
+
+setInterval(async () => {
+  const { uncaughtErrors: { count, lastAt = "" } } = await foundry.health();
+  if (lastAt <= told) return;
+  told = lastAt;
+  await fetch(process.env.ALERT_WEBHOOK!, {
+    method: "POST",
+    body: JSON.stringify({ text: \`\${count} errors in Foundry that nobody caught, the last at \${lastAt}\` }),
+  });
+}, 10_000);`} />
+      <p>
+        The event has the rest: <code>where</code> it was, the <code>agent</code> of a run, the{" "}
+        <code>error</code>, its stack as <code>detail</code>, and how many <code>times</code> it
+        came.
+      </p>
+      <p>
+        After such an error, what it interrupted may be half done. To have the server end instead,
+        for whatever runs it to start it again, set{" "}
+        <code>server: {"{ onUncaughtError: \"exit\" }"}</code>. It then ends with code 1 after any
+        of these errors but a run&apos;s, and when the process that starts runs is gone. An error
+        while Foundry starts always ends it.
       </p>
       <p>
         No handler helps against a crash in a native module, a process that runs out of memory, or,
         with <code>threads: 0</code>, a loop that never ends. Give an agent that may cause one a
         process for each run: that is the default, and <code>execution.ownProcess</code> in one
-        process. A <code>FoundryRuntime</code> that you start in a process of your own leaves that
-        process&apos;s handling alone unless you set <code>onUncaughtError</code>.
+        process. A <Link href="/foundry/docs/runtime#programmatic"><code>FoundryRuntime</code> that you
+        start in a process of your own</Link> leaves that process&apos;s handling alone unless you set{" "}
+        <code>onUncaughtError</code>.
       </p>
 
       <h2 id="scaling">Scaling by operational role</h2>

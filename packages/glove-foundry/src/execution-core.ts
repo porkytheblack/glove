@@ -2,24 +2,29 @@
  * The queue and the runner behind Foundry's runs. The managed daemon has one
  * in a process of its own; in single-process mode the runtime has it itself.
  */
+import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { StationInstance } from "station-daemon/server";
-import { notifyLocalEnqueue, SignalRunner, type AnySignal, type ProcessRuntime, type SignalQueueAdapter, type SignalSubscriber } from "station-signal";
+import { NodeProcessRuntime, notifyLocalEnqueue, SignalRunner, type AnySignal, type ProcessRuntime, type SignalQueueAdapter, type SignalSubscriber } from "station-signal";
 import type { FoundryApplication } from "./application.js";
 import { internalAgentName } from "./definition.js";
 import { FactoriesHere, factoriesHere } from "./execution-loader.js";
 import { executionEvents, type DaemonCommand, type DaemonInit, type ExecutionAgent, type ExecutionEvent, type GivenToFactories } from "./execution-protocol.js";
 import { LiveQueue } from "./live-queue.js";
 import { forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, PARKED_UNTIL, takeOver, type LeftRuns } from "./run-queue.js";
+import { settledWithin } from "./settled.js";
 import type { FoundryStationResources } from "./station.js";
 
 const DAY_MS = 24 * 3_600_000;
 /** How long runs may go on when the core is asked to stop. */
 const STOP_GRACE_MS = 5_000;
+/** How long the process of a run then has to end by itself. */
+const END_GRACE_MS = 2_000;
 
 /** An error in words of Foundry's own, which can be passed on. Any other may hold a credential. */
 export class Told extends Error {}
@@ -33,6 +38,8 @@ export interface ExecutionCoreOptions {
   readonly station?: boolean;
   /** Where runs execute. A process for each when left out. */
   readonly processRuntime?: (signals: ReadonlyMap<string, AnySignal>) => ProcessRuntime;
+  /** Hears of a run whose process is gone, however it went, unless the run has a new one. */
+  readonly gone: (runId: string) => void;
 }
 
 /** What starts due runs. */
@@ -92,6 +99,8 @@ export class ExecutionCore {
   private files = 0;
   private engine?: Engine;
   private stopping?: Promise<void>;
+  /** The processes of runs, by the runs. */
+  private readonly processes = new Map<string, ChildProcess>();
 
   private constructor(private readonly options: ExecutionCoreOptions) {}
 
@@ -125,7 +134,7 @@ export class ExecutionCore {
     // One that fails is made up for by the next.
     this.purging = setInterval(() => void forgetOldRuns(this.queue).catch(() => {}), DAY_MS).unref();
     const subscriber = Object.fromEntries(executionEvents.map((event) => [event, (value: unknown) => this.tell(event, value)])) as SignalSubscriber;
-    const runtime = processRuntime?.(this.signals);
+    const runtime = this.watched(processRuntime?.(this.signals) ?? new NodeProcessRuntime());
     this.engine = daemon || this.options.station
       ? await this.openStation(directory, subscriber, runtime)
       : await this.openRunner(made, subscriber, runtime);
@@ -149,6 +158,27 @@ export class ExecutionCore {
     return made;
   }
 
+  /** Many ways to end leave a process no time to say that it lets go of its conversation. */
+  private watched(runtime: ProcessRuntime): ProcessRuntime {
+    const { processes } = this;
+    return {
+      name: runtime.name,
+      spawn: (options) => {
+        const id = options.env.STATION_SIGNAL_RUN_ID;
+        const child = runtime.spawn(options);
+        if (id) {
+          processes.set(id, child);
+          child.once("exit", () => {
+            if (processes.get(id) !== child) return;
+            processes.delete(id);
+            this.options.gone(id);
+          });
+        }
+        return child;
+      },
+    };
+  }
+
   private tell(event: ExecutionEvent, value: unknown): void {
     this.options.emit(event, value);
     // A run that ends makes room: whoever waits needn't wait for the next poll.
@@ -156,8 +186,8 @@ export class ExecutionCore {
   }
 
   /** Station's runner alone, without its API. */
-  private async openRunner(made: ReadonlyArray<MadeAgent>, subscriber: SignalSubscriber, processRuntime?: ProcessRuntime): Promise<Engine> {
-    const runner = new SignalRunner({ ...this.options.init.runner, adapter: this.queue, subscribers: [subscriber], ...(processRuntime ? { processRuntime } : {}) });
+  private async openRunner(made: ReadonlyArray<MadeAgent>, subscriber: SignalSubscriber, processRuntime: ProcessRuntime): Promise<Engine> {
+    const runner = new SignalRunner({ ...this.options.init.runner, adapter: this.queue, subscribers: [subscriber], processRuntime });
     const define = ({ signal, file }: MadeAgent): void => { runner.registerSignal(signal, file); };
     for (const one of made) {
       define(one);
@@ -177,7 +207,7 @@ export class ExecutionCore {
     };
   }
 
-  private async openStation(signalsDir: string, subscriber: SignalSubscriber, processRuntime?: ProcessRuntime): Promise<Engine> {
+  private async openStation(signalsDir: string, subscriber: SignalSubscriber, processRuntime: ProcessRuntime): Promise<Engine> {
     const { init, application } = this.options;
     const [{ createStation, MemoryKeyStorage, MemoryLogStorage }, { resolveConfig }, { StationClient, StationApiError }, { ScheduleMemoryAdapter }, { MemoryEnvStorage }] = await Promise.all([
       import("station-daemon/server"), import("station-daemon"), import("station-client"), import("station-schedules"), import("station-env"),
@@ -194,7 +224,7 @@ export class ExecutionCore {
         // Foundry's controller owns schedules (durably, through its data
         // adapter); Station's own scheduler stays empty.
         signalsDir, adapter: this.queue, scheduleAdapter: new ScheduleMemoryAdapter(),
-        ...(processRuntime ? { processRuntime } : {}),
+        processRuntime,
         ...(settings ? { network: { stationId: settings.stationId, name: settings.name ?? settings.stationId } } : {}),
         ...(resources ? { execution: { ...resources, token: randomBytes(32).toString("hex") } } : {}),
         envStorage: new MemoryEnvStorage(), logStorage: new MemoryLogStorage(),
@@ -238,7 +268,16 @@ export class ExecutionCore {
 
   stop(): Promise<void> {
     this.end();
-    return this.stopping ??= Promise.resolve(this.engine?.stop());
+    return this.stopping ??= Promise.resolve(this.engine?.stop()).finally(() => this.endProcesses());
+  }
+
+  /** Station has told those that are left to stop. It would end the ones that don't some seconds from now, when nobody is there to do so. */
+  private async endProcesses(): Promise<void> {
+    const left = [...this.processes.values()].filter(({ pid }) => pid !== process.pid);
+    const gone = left.map((child) => once(child, "exit"));
+    if (await settledWithin(gone, END_GRACE_MS)) return;
+    for (const child of left) child.kill("SIGKILL");
+    await settledWithin(gone, END_GRACE_MS);
   }
 
   async handle(command: Exclude<DaemonCommand, { method: "init" }>): Promise<unknown> {

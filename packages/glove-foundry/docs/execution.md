@@ -73,11 +73,15 @@ Most errors in an agent reach somebody: a tool that throws tells the model, and 
 
 | The error comes from | What becomes of it |
 | --- | --- |
-| A run | That run fails, in both modes. |
+| A run | That run fails, in both modes. It says why (`Uncaught error: …`, or `The run called process.exit(1).`), and its conversation goes on with the next message at once. On a shared thread, code that goes on after the crash is told to stop first, and has 5 seconds for it. |
 | An application's connection | The connection is marked `failed` and opened again, with the same growing pause as after any other failure. |
 | Something nobody in particular owns: a timer at the top of `agent.ts` or `foundry.application.ts`, a client that a module opened for everyone, what a finished run left behind | It is told, and Foundry goes on. |
 
-To tell an error means its stack on the server's standard error, with the values of secret-looking environment variables masked, a `runtime.uncaught-error` event in the category `system`, and one more in `uncaughtErrors` of `GET /health`. `ok` stays true. The event's `data` has `where` (`server`, `daemon`, `thread`, `run` or `connection`), the `id` of the run or connection, the `error`, and `times`. An error that keeps coming back is told and counted once a minute at most, with how often it came meanwhile. A listener of your own for `uncaughtException` hears of these errors too, and what it does about one still happens.
+To tell an error means its stack on the server's standard error, a `runtime.uncaught-error` event in the category `system`, and one more in `uncaughtErrors.count` of `GET /health`. `ok` stays true. The inspector's Overview shows the latest ones. The values of secret-looking environment variables, and what factories and registries are given under such names, are masked everywhere. The event's `data` has `where` (`server`, `daemon`, `thread`, `run` or `connection`), the `id` of the run or connection, the `error`, its stack as `detail`, and `times`. What a run left behind also has the event's own `runId` and `agent`. An error that keeps coming back is told and counted once a minute at most, with how often it came meanwhile.
+
+By default a module is loaded in the server and in the process that starts runs, so what it does at its top happens in both, and an error there is told twice. In single-process mode, that is the server and each thread.
+
+To hear of these errors in your own code, listen for the event: `runtime.observability.subscribe((event) => { if (event.type === "runtime.uncaught-error") … })`, or `GET /api/events?category=system` from outside. A `process.on("uncaughtException")` listener, as error trackers have, still hears of what is thrown in the process it was added in, except of what is a run's or was left by one on a shared thread or with `threads: 0`.
 
 After such an error, what it interrupted may be half done. To have the server end instead, for whatever runs it to start it again, set:
 
@@ -86,11 +90,12 @@ After such an error, what it interrupted may be half done. To have the server en
 export default defineConfig({ server: { onUncaughtError: "exit" } });
 ```
 
-A run's own errors still fail only that run then. An error while Foundry starts always ends it.
+The server then ends with code 1 after an error of its own, of the daemon, of a thread or of a connection, and when the daemon is gone. If something else listens for `uncaughtException`, it gets a second to send what it heard. A run's own errors still fail only that run, and what a finished run left behind is only told. An error while Foundry starts always ends it.
 
 - On a shared thread, a client that a run opened is that run's, although later runs use it as well. While the run goes on, its uncaught error fails the run. Open what is for everyone at the top of a module, and listen for its `"error"` event.
 - With a process for each run, a module's timer is in the run's process too, and fails the run there.
-- If you start a `FoundryRuntime` in a process of your own, that process does what it does unless you set `server.onUncaughtError`.
+- On Node 22, an error in a `queueMicrotask` callback of a connection counts as the server's, not the connection's.
+- If you start a `FoundryRuntime` in a process of your own, that process does what it does unless you set `server.onUncaughtError` in the `config` that you give it.
 - No handler helps against a crash in a native module, a process that runs out of memory, or, with `threads: 0`, a loop that never ends. Give the runs of an agent that may cause one a process each: `ownProcess`, or `"process-per-run"`.
 
 ## Lifecycle and current boundary

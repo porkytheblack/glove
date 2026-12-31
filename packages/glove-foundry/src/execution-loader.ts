@@ -7,6 +7,7 @@ import { agentsDirOf, bindAgentLocalDefinitions, isFactoryFile, workerOf, type D
 import { DURABLE_SEGMENT } from "./durable-subagents.js";
 import type { Factory } from "./factories/load.js";
 import { asFactory, asHost, asHostWith, becomeFactory, FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
+import { answerForRun } from "./run-process.js";
 import { REGISTRIES, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 
 /**
@@ -44,7 +45,10 @@ export async function loadExecutionAgent({ route, filePath, agentsDir = agentsDi
   const { [resolve(agentsDir)]: given = {}, [REGISTRIES]: givenToRegistries = {} } = here?.given ?? JSON.parse(process.env[FOUNDRY_FACTORIES_ENV] || "{}") as GivenToFactories;
   // Whether this process is there for one run alone, so that all of it can be a factory's. Any other is the host's.
   const isAlone = !here && getRunContext() !== undefined;
-  if (isAlone) delete process.env[FOUNDRY_FACTORIES_ENV];
+  if (isAlone) {
+    delete process.env[FOUNDRY_FACTORIES_ENV];
+    answerForRun();
+  }
   const [owner, ...workers] = route.split(DURABLE_SEGMENT) as [string, ...string[]];
   const isFactory = isFactoryFile(filePath);
   let agent: DiscoveredAgent = { route: owner, filePath, relativePath: "", executionName: internalAgentName(owner), definition: undefined! };

@@ -56,7 +56,7 @@ For the waterfall and Timing panes you need a model with real latency: set the e
 
 | Page | Question it answers |
 | --- | --- |
-| Overview | Is the runtime healthy, what is active, and what needs attention? |
+| Overview | Is the runtime healthy, what is active, what needs attention, and which errors did nobody catch? |
 | Agents | Which definitions exist, which instances were provisioned, and how do they differ? |
 | Agent definition | What can this code route assemble, including lazy fields, capabilities, native surfaces, schedules, and playbooks? |
 | Agent instance | Which context, installations, playbooks, conversations, and runs belong to this persisted identity? With a `ledger` on the application, which tool calls did it make, for whom, and which were refused ("Tool calls")? |

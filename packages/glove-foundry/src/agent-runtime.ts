@@ -69,7 +69,6 @@ import {
 } from "./capabilities.js";
 import {
   FOUNDRY_APPLICATION_ENV,
-  FOUNDRY_EVENT_PREFIX,
   FOUNDRY_EXECUTION_MARKER,
   FOUNDRY_RUN_PROCESS_EVENT,
   FOUNDRY_SPOKEN_RUN,
@@ -153,6 +152,7 @@ import {
   withFoundryPermissions,
   type FoundryApproval,
 } from "./approval.js";
+import { eventLine, runIsOver, runStopsOn } from "./run-process.js";
 import { onRunStop, runEnv, runScope } from "./run-scope.js";
 import { onItsOwn } from "./uncaught.js";
 import { runWaitDeadline, waitWithin } from "./run-deadline.js";
@@ -274,11 +274,7 @@ function serializable(value: unknown): unknown {
 }
 
 function writeAgentEvent(type: string, data: unknown): Promise<void> {
-  const line = `${FOUNDRY_EVENT_PREFIX}${JSON.stringify({
-    type,
-    data: serializable(data),
-    timestamp: new Date().toISOString(),
-  })}\n`;
+  const line = eventLine(type, serializable(data));
   const scope = runScope();
   if (scope) {
     scope.write("stdout", line);
@@ -432,6 +428,7 @@ async function runDefinition(
     return await executeDefinition(definition, id, runtimeValue);
   } finally {
     await writeAgentEvent(FOUNDRY_RUN_PROCESS_EVENT, { state: "released" }).catch(() => undefined);
+    if (!runScope()) runIsOver();
   }
 }
 
@@ -476,6 +473,7 @@ async function executeDefinition(
   const subscriber = executionSubscriber();
   const abortController = new AbortController();
   const stopListening = onRunStop(() => abortController.abort());
+  if (!runScope()) runStopsOn(abortController.signal);
   // One run at a time per conversation: a run the runtime did not admit (a
   // schedule firing) waits here, before it reads any history, for its turn.
   const leaseDirectory = runEnv()[FOUNDRY_MAILBOX_DIRECTORY_ENV];

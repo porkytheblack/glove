@@ -137,7 +137,7 @@ test("a run that never lets go of its thread is ended with it, and the runtime g
     assert.ok(Date.now() - asked < 1_000, "the runtime answers meanwhile");
     const lost = await end(beside);
     assert.equal(lost?.status, "failed", "it was on that thread");
-    assert.match(String(lost.error), /A run on this thread didn't stop/);
+    assert.match(String(lost.error), /^Nothing was wrong with this run\. The thread that it shared was ended/);
     assert.equal((await end(await start("hello")))?.status, "completed", "on a new thread");
   });
 });

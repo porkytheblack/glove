@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "glove-core";
 import { install } from "../../../../../src/capabilities.js";
@@ -15,11 +15,23 @@ const watching = setInterval(() => {
   throw new Error("a timer at the top of agent.ts");
 }, 20).unref();
 
+// What many modules have: something that keeps the process.
+if (process.env.FOUNDRY_TEST_HOLDS) setInterval(() => {}, 1_000);
+// An error tracker listens for these errors too, and sends them somewhere.
+if (process.env.FOUNDRY_TEST_TRACKS) process.on("uncaughtException", (error) => { setTimeout(() => writeFileSync(file("tracked"), error.message), 50); });
+if (process.argv[1]?.includes("execution-daemon")) setInterval(() => { if (existsSync(file("end-daemon"))) process.exit(7); }, 20).unref();
+
 export default defineAgent({
   description: "Has a connection, and a timer that its module started",
   components: composeAgent(mailbox),
   installations: [install(mailbox)],
   playbooks: () => [readMail],
   store: ({ conversationId }) => new MemoryStore(conversationId),
-  run: async () => "done",
+  run: async (_agent, ctx) => {
+    if (!ctx.messageText.startsWith("stay")) return "done";
+    writeFileSync(file("staying"), String(process.pid));
+    if (ctx.messageText === "stay busy") for (;;);
+    // It doesn't heed that it is told to stop.
+    await new Promise((done) => setTimeout(done, 60_000));
+  },
 });

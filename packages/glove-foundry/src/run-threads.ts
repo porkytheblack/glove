@@ -107,7 +107,8 @@ class RunThread {
       drop: () => {
         if (!this.runs.has(id) || this.dropping.has(id)) return;
         this.dropping.set(id, setTimeout(() => {
-          this.end(new Error("A run on this thread didn't stop when it was told to, and kept the thread from doing anything else."));
+          // The id also says which start of the run it is.
+          this.end(new Error(`Run ${id.split("#")[0]} didn't stop when it was told to, and kept the thread from doing anything else.`), true);
         }, STUCK_MS));
         this.tell({ type: "drop", id });
       },
@@ -123,15 +124,18 @@ class RunThread {
   }
 
   /** End it now, and with it every run it has. */
-  end(why?: unknown): void {
+  end(why?: unknown, isStuck = false): void {
     if (this.over) return;
     this.over = true;
     for (const timer of this.dropping.values()) clearTimeout(timer);
     this.stopped = this.worker.terminate().then(() => undefined);
-    const runs = [...this.runs.values()];
+    const runs = [...this.runs];
     this.runs.clear();
-    for (const report of runs) {
-      if (why) report({ type: "message", message: { type: "run:failed", data: { error: why instanceof Error ? why.message : String(why) } } });
+    for (const [id, report] of runs) {
+      const error = isStuck && !this.dropping.has(id)
+        ? "Nothing was wrong with this run. The thread that it shared was ended, because another run kept it busy and didn't stop when it was told to."
+        : why instanceof Error ? why.message : String(why);
+      if (why) report({ type: "message", message: { type: "run:failed", data: { error } } });
       report({ type: "exit", code: 1 });
     }
     this.ended(this, why);

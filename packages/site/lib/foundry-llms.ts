@@ -733,16 +733,21 @@ rejected. execution.mode is "process-per-run" (default: a process for each run,
 maxConcurrent 5) or "single-process" (runs share up to "threads" threads of
 Foundry's process, default cores - 1, maxConcurrent 100; threads: 0 = Foundry's
 own thread; ownProcess: ["route"] = agents that still get a process per run).
+/health says which in runs { mode, threads?, ownProcess? }.
 An error that nobody catches (a timer, an unawaited promise, a socket without an
-"error" listener) fails only its run, reopens only its connection, and otherwise
-(module-level timers and shared clients) is logged while the server goes on: event
-runtime.uncaught-error, uncaughtErrors { count, lastAt } in /health.
-server.onUncaughtError: "exit" ends the server instead of "continue" (default). A
+"error" listener) fails only its run ("Uncaught error: ..."), reopens only its
+connection, and otherwise (module-level timers and shared clients) is logged while the
+server goes on: event runtime.uncaught-error, data { where, id?, error, detail, times },
+uncaughtErrors { count, lastAt } in /health.
+server.onUncaughtError: "exit" ends the server with code 1 instead of "continue" (the
+default of glove foundry dev/start) after any of these but a run's. An embedded
+FoundryRuntime leaves its process alone until config.server.onUncaughtError is set. A
 native crash, running out of memory or, with threads: 0, an endless loop still ends or
 blocks everything: use ownProcess for such agents.
 With "single-process", process.exit() still ends only its run, but
 long computing without await holds up runs on the same thread, module state
-stays between runs, and process.chdir()/signal handlers don't work in a run.
+stays between runs (glove foundry dev therefore restarts for any changed source file),
+and process.chdir()/signal handlers don't work in a run.
 Environment files: .env is loaded before .env.local and an already-set
 variable is never overwritten. Run one runtime per data store: two runtimes on the
 same store arm every schedule twice. Foundry binds to loopback by default and refuses a non-loopback

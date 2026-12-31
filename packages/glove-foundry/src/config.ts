@@ -40,6 +40,17 @@ export interface FoundryExecutionConfig {
   readonly retryBackoffMs?: number;
 }
 
+/** Where the runs of a runtime execute. */
+export type FoundryRunsIn =
+  | { readonly mode: "process-per-run" }
+  | {
+      readonly mode: "single-process";
+      /** The most threads that runs share. With 0 they share the server's own. */
+      readonly threads: number;
+      /** Agents whose runs get a process each all the same. */
+      readonly ownProcess: ReadonlyArray<string>;
+    };
+
 export interface FoundryBrandingConfig {
   /** Product name shown in the inspector shell. Defaults to Glove Foundry. */
   readonly name?: string;
@@ -127,9 +138,34 @@ type ExactFoundryConfig<T extends FoundryConfig> = NoUnknownKeys<T, FoundryConfi
 };
 
 export function defineConfig<const TConfig extends FoundryConfig>(
-  config: ExactFoundryConfig<TConfig>,
+  // The first part is there for editors, which show its documentation.
+  config: FoundryConfig & ExactFoundryConfig<TConfig>,
 ): TConfig {
   return Object.freeze({ ...config });
+}
+
+const KEYS = {
+  agentsDir: true, applicationFile: true, branding: true, execution: true, factories: true, observability: true, registries: true, server: true, strictFileRoutes: true,
+} as const satisfies Record<keyof FoundryConfig, true>;
+const KEYS_WITHIN = {
+  server: { host: true, port: true, messageBodyBytes: true, onUncaughtError: true },
+  execution: { mode: true, threads: true, ownProcess: true, pollIntervalMs: true, idlePollIntervalMs: true, maxConcurrent: true, maxAttempts: true, retryBackoffMs: true },
+  observability: { maxEvents: true, modelRequests: true },
+  branding: { name: true, label: true, descriptor: true, accent: true },
+} as const satisfies { readonly [Part in "server" | "execution" | "observability" | "branding"]: Record<keyof NonNullable<FoundryConfig[Part]>, true> };
+
+/** What is in a config and does nothing there. TypeScript says some of it, but nobody has to run it. */
+export function unusedInConfig(config: FoundryConfig): string[] {
+  const unknown = (given: object | undefined, keys: object, within: string): string[] => Object.keys(given ?? {})
+    .filter((key) => !Object.hasOwn(keys, key))
+    .map((key) => `${within}${key} is no setting. The settings there are ${Object.keys(keys).join(", ")}.`);
+  const { mode, threads, ownProcess } = config.execution ?? {};
+  const shared = mode === "single-process" ? [] : Object.entries({ threads, ownProcess }).flatMap(([name, value]) => value === undefined ? [] : [`execution.${name} does nothing without execution.mode: "single-process". Each run has a process of its own.`]);
+  return [
+    ...unknown(config, KEYS, ""),
+    ...Object.entries(KEYS_WITHIN).flatMap(([part, keys]) => unknown(config[part as keyof typeof KEYS_WITHIN], keys, `${part}.`)),
+    ...shared,
+  ];
 }
 
 export const DEFAULT_FOUNDRY_CONFIG = Object.freeze({

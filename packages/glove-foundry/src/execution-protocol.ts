@@ -46,4 +46,4 @@ export type DaemonCommand =
   | { method: "ping" }
   | { method: "stop" };
 export interface DaemonRequest { id: number; command: DaemonCommand }
-export type DaemonResponse = { id: number; value?: unknown; error?: string } | { event: ExecutionEvent; value: unknown } | { uncaught: UncaughtError };
+export type DaemonResponse = { id: number; value?: unknown; error?: string } | { event: ExecutionEvent; value: unknown } | { uncaught: UncaughtError } | { gone: string };

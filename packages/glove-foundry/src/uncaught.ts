@@ -14,6 +14,8 @@ export interface UncaughtError {
   readonly where: "server" | "daemon" | "thread" | "run" | "connection";
   /** The run or the connection. */
   readonly id?: string;
+  /** The agent whose run it was, by the name its runs are queued under. */
+  readonly agent?: string;
   readonly error: string;
   /** With the stack. */
   readonly detail: string;
@@ -60,37 +62,60 @@ function uncaught(cause: unknown): void {
 
 const AGAIN_MS = 60_000;
 const DIFFERENT = 100;
+/** The most that is kept and told of one error. */
+const ERROR_LENGTH = 2_000;
+const DETAIL_LENGTH = 20_000;
 
 /**
- * Tells of an error once, and of the same one again after a minute at the
- * soonest, with how often it came meanwhile. One that comes back every few
+ * Tells of something once, and when it comes again within a minute, once more
+ * when the minute is over, with how often. What comes back every few
  * milliseconds must not bury everything else.
  */
-export function sparingly(tell: (error: UncaughtError) => void): (cause: unknown, where: UncaughtError["where"], id?: string) => void {
-  const told = new Map<string, { at: number; since: number }>();
-  return (cause, where, id) => {
-    const error = messageOf(cause);
+export function seldom<T>(tell: (what: T, times: number) => void): (key: string, what: () => T) => void {
+  const told = new Map<string, { at: number; since: number; readonly what: T; timer?: ReturnType<typeof setTimeout> }>();
+  return (given, what) => {
     const now = Date.now();
-    if (told.size >= DIFFERENT) for (const [key, { at }] of told) if (now - at >= AGAIN_MS) told.delete(key);
-    const same = `${where} ${error}`;
-    const key = told.has(same) || told.size < DIFFERENT ? same : "any other";
+    if (told.size >= DIFFERENT) for (const [key, { at, since }] of told) if (!since && now - at >= AGAIN_MS) told.delete(key);
+    const key = told.has(given) || told.size < DIFFERENT ? given : "any other";
     const last = told.get(key);
-    if (last && now - last.at < AGAIN_MS) { last.since++; return; }
-    told.set(key, { at: now, since: 0 });
-    tell({ where, ...(id ? { id } : {}), error, detail: detailOf(cause), times: 1 + (last?.since ?? 0) });
+    if (last && now - last.at < AGAIN_MS) {
+      last.since++;
+      last.timer ??= setTimeout(() => {
+        const { since } = last;
+        Object.assign(last, { at: Date.now(), since: 0, timer: undefined });
+        tell(last.what, since);
+      }, AGAIN_MS - (now - last.at)).unref();
+      return;
+    }
+    clearTimeout(last?.timer);
+    const next = { at: now, since: 0, what: what() };
+    told.set(key, next);
+    tell(next.what, 1 + (last?.since ?? 0));
+  };
+}
+
+/** Tells of uncaught errors, of the same one seldom. */
+export function sparingly(tell: (error: UncaughtError) => void): (cause: unknown, where: UncaughtError["where"], id?: string, agent?: string) => void {
+  const again = seldom<Omit<UncaughtError, "times">>((error, times) => tell({ ...error, times }));
+  return (cause, where, id, agent) => {
+    const error = messageOf(cause).slice(0, ERROR_LENGTH);
+    // Every run has an id of its own, and what its agent leaves behind is the same each time.
+    again(`${where} ${(where === "run" ? agent : id) ?? ""} ${error}`, () => (
+      { where, ...(id ? { id } : {}), ...(agent ? { agent } : {}), error, detail: detailOf(cause).slice(0, DETAIL_LENGTH) }));
   };
 }
 
 /** Whether code only says that it stopped, as it was told to. */
 export function isStopping(cause: unknown, signal: AbortSignal): boolean {
-  return signal.aborted && (cause === signal.reason || (cause instanceof Error && cause.name === "AbortError"));
+  try { return signal.aborted && (cause === signal.reason || (cause instanceof Error && cause.name === "AbortError")); } catch { return false; }
 }
 
-// What is thrown can be anything, and telling of it must not throw in turn.
-function messageOf(cause: unknown): string {
-  try { return cause instanceof Error ? cause.message : String(cause); } catch { return "An error that can't be printed"; }
+// What is thrown can be anything, such as an object that can't be made a
+// string. What is done about it must not throw in turn.
+export function messageOf(cause: unknown): string {
+  try { return String(cause instanceof Error ? cause.message : cause); } catch { return "An error that can't be printed"; }
 }
 
-function detailOf(cause: unknown): string {
+export function detailOf(cause: unknown): string {
   try { return inspect(cause); } catch { return messageOf(cause); }
 }

@@ -338,7 +338,7 @@ export default defineApplication({
 
 export default defineConfig({
   server: { port: 4141, messageBodyBytes: 40 * 1024 * 1024 },
-  execution: { pollIntervalMs: 100, maxConcurrent: 4 },
+  execution: { pollIntervalMs: 100, maxConcurrent: 10 },
 });`} />
 
       <h2 id="generated">Generated files</h2>

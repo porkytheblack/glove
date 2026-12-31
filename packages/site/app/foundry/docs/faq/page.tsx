@@ -172,12 +172,22 @@ export default defineApplication({
       <h3 id="port-in-use">Port 4141 is already in use</h3>
       <CodeBlock filename="terminal" language="text" code={`Error: listen EADDRINUSE: address already in use 127.0.0.1:4141`} />
       <p>
-        Another process (often a forgotten <code>pnpm dev</code>) holds the port, and the failed
-        runtime may keep running until you press Ctrl+C. Stop the other process, or pick another
+        Another process (often a forgotten <code>pnpm dev</code>) holds the port. Stop it, or pick another
         port with <code>pnpm dev --port 4142</code> (<code>npm run dev -- --port 4142</code>) or{" "}
         <code>server: {"{"} port: 4142 {"}"}</code> in <code>foundry.config.ts</code>. Then point
         clients at it (<code>baseUrl</code>, <code>FOUNDRY_URL</code>, the OpenAI{" "}
         <code>baseURL</code>).
+      </p>
+
+      <h3 id="one-bad-agent">Can one bad agent take the others down?</h3>
+      <p>
+        An error can&apos;t. One that nobody catches fails the run it is from, reopens the connection
+        it is from, or else is logged while the server goes on; see{" "}
+        <Link href="/foundry/docs/deploy#uncaught-errors">Errors that nobody catches</Link>. By
+        default a run also has a process of its own, so a crash in a native module, running out of
+        memory or a loop that never ends stays in there. With{" "}
+        <code>execution.mode: &quot;single-process&quot;</code> runs share a process, and those three
+        reach further: name an agent that may cause one in <code>execution.ownProcess</code>.
       </p>
 
       <h3 id="node-version">Which Node version do I need? I get SQLite errors</h3>

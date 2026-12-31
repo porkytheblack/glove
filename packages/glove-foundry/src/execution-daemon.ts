@@ -62,6 +62,7 @@ process.on("message", ({ id, command }: DaemonRequest) => {
         return ExecutionCore.start({
           init: command.options, station: true, application,
           emit: (event, detail) => send({ event, value: forRuntime(event, detail) }),
+          gone: (id) => send({ gone: id }),
         });
       })();
       value = (await starting).left;

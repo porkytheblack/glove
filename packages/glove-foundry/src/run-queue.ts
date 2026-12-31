@@ -1,4 +1,4 @@
-import { MemoryAdapter, type Run, type RunStatus, type SignalQueueAdapter } from "station-signal";
+import { MemoryAdapter, type Run, type RunPatch, type RunStatus, type SignalQueueAdapter } from "station-signal";
 
 /**
  * Where an application keeps its runs: a queue of Station's, such as
@@ -55,6 +55,9 @@ export async function openRunQueue(open: FoundryRunQueue = () => new MemoryAdapt
   /** How long runs were held up, by the lease of the attempt it happened to. */
   const heldUp = new Map<string, number>();
   const own = {
+    // Station writes the result of a run once. Without it the run would be at work for ever, and its conversation wait for it.
+    updateRun: (id: string, patch: RunPatch) => persistently(() => store.updateRun(id, patch)),
+    updateClaimedRun: store.updateClaimedRun && ((id: string, leaseToken: string, patch: RunPatch) => persistently(() => store.updateClaimedRun!(id, leaseToken, patch))),
     requeueExpiredRuns: async () => 0,
     renewRunLease: store.renewRunLease && ((id: string, leaseToken: string, leaseExpiresAt: Date, now?: Date) => renew(store, heldUp, id, leaseToken, leaseExpiresAt, now)),
     // Station reads here which runs are past their time limit, which would count the time they were held up as time they worked.
@@ -69,6 +72,14 @@ export async function openRunQueue(open: FoundryRunQueue = () => new MemoryAdapt
       return typeof value === "function" ? value.bind(store) : value;
     },
   });
+}
+
+/** A store can be busy, or its connection just gone. */
+async function persistently<T>(write: () => Promise<T>): Promise<T> {
+  for (const waitMs of [50, 250, 1_000]) {
+    try { return await write(); } catch { await new Promise((resolve) => setTimeout(resolve, waitMs)); }
+  }
+  return write();
 }
 
 /** Renews a lease also when it had run out, and notes how long the run was held up. */

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Run, SignalSubscriber } from "station-signal";
 import { FOUNDRY_EVENT_PREFIX } from "./definition.js";
+import { onItsOwn } from "./uncaught.js";
 
 export type FoundryEventCategory =
   | "agent"
@@ -80,7 +81,10 @@ export class MemoryObservabilityAdapter
     if (this.events.length > this.maxEvents) {
       this.events.splice(0, this.events.length - this.maxEvents);
     }
-    for (const listener of this.listeners) listener(event);
+    for (const listener of this.listeners) {
+      // What one does about an event is no part of what the event is about, which goes on.
+      try { listener(event); } catch (cause) { onItsOwn(() => setImmediate(() => { throw cause; })); }
+    }
     return event;
   }
 

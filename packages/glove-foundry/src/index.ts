@@ -352,6 +352,7 @@ export {
   type FoundryBrandingConfig,
   type FoundryConfig,
   type FoundryExecutionConfig,
+  type FoundryRunsIn,
 } from "./config.js";
 export type { FactoryVariable, FoundryEnvironment, FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
 export type { FoundryApplicationFactories, FoundryFactoryUpload } from "./factories/added.js";

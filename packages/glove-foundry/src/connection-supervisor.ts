@@ -7,7 +7,7 @@ import type {
 import type { AccountReference, InboundRoute } from "./domain.js";
 import { asHost, asOwnerOf } from "./factories/process-env.js";
 import { settledWithin } from "./settled.js";
-import { answeringFor, isStopping, onItsOwn } from "./uncaught.js";
+import { answeringFor, isStopping, messageOf, onItsOwn } from "./uncaught.js";
 
 export interface DesiredApplicationConnection {
   readonly id: string;
@@ -43,14 +43,14 @@ export interface ApplicationConnectionSupervisorOptions {
   }) => void;
   /** Hears of an uncaught error in the code of a connection, or in what it left behind when it ended. */
   readonly uncaught?: (cause: unknown, connectionId: string) => void;
+  /** Takes the secrets out of what a connection failed with, before it is told and served. */
+  readonly redact?: (text: string) => string;
 }
 
 /** How long a connection that broke may take to let go of what it holds before the next one opens. */
 const LET_GO_MS = 5_000;
-
-function safeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
+/** One that was open for this long before it broke is opened again as soon as one that never broke. */
+const STEADY_MS = 60_000;
 
 function routeSignature(routes: ReadonlyArray<InboundRoute>): string {
   return routes.map((route) => route.id).sort().join("\0");
@@ -104,11 +104,12 @@ export class ApplicationConnectionSupervisor {
    * Stop every connection for good. A reconcile still in flight (a run's
    * playbook sync, an installation change) must not start a connection after
    * this: nothing would stop it, and a provider connection runs until it is
-   * interrupted, so the process could never exit.
+   * interrupted, so the process could never exit. One that never lets go is
+   * left to itself after a while.
    */
   async stopAll(): Promise<void> {
     this.closed = true;
-    await Promise.all([...this.running.keys()].map((id) => this.stop(id)));
+    await settledWithin([...this.running.keys()].map((id) => this.stop(id)), LET_GO_MS);
   }
 
   private start(desired: DesiredApplicationConnection): void {
@@ -139,6 +140,7 @@ export class ApplicationConnectionSupervisor {
     signal: AbortSignal,
   ): Promise<void> {
     let attempts = 0;
+    let failures = 0;
     while (!signal.aborted) {
       attempts += 1;
       this.update(desired, {
@@ -146,6 +148,7 @@ export class ApplicationConnectionSupervisor {
         attempts,
       });
       let ready = false;
+      let readyAt = 0;
       let over = false;
       // An uncaught error in its code, as from a socket whose "error" event
       // nobody listens for, is the end of this connection, not of the process.
@@ -167,6 +170,7 @@ export class ApplicationConnectionSupervisor {
           ready: () => Effect.sync(() => {
             if (ready || over) return;
             ready = true;
+            readyAt = Date.now();
             this.update(desired, {
               status: "connected",
               attempts,
@@ -231,14 +235,17 @@ export class ApplicationConnectionSupervisor {
           status: "failed",
           attempts,
           disconnectedAt: new Date().toISOString(),
-          error: safeError(cause),
+          error: this.options.redact?.(messageOf(cause)) ?? messageOf(cause),
         });
       } finally {
         over = true;
         broken.abort();
         if (work) await settledWithin([work], LET_GO_MS);
       }
-      const backoffMs = Math.min(30_000, 250 * 2 ** Math.min(attempts - 1, 7));
+      // It can have been stopped meanwhile.
+      if (signal.aborted) break;
+      failures = ready && Date.now() - readyAt >= STEADY_MS ? 1 : failures + 1;
+      const backoffMs = Math.min(30_000, 250 * 2 ** Math.min(failures - 1, 7));
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, backoffMs);
         signal.addEventListener("abort", () => {

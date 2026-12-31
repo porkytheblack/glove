@@ -96,6 +96,23 @@ onEach("a list has every run that isn't over and the newest that are, and those 
   assert.deepEqual(await ids(), ["new", "at-work", "waiting"]);
 });
 
+test("the result of a run is written although the store fails for a moment", async () => {
+  const store = new SqliteAdapter({ dbPath: ":memory:" });
+  const { updateRun } = store;
+  let busy = 2;
+  store.updateRun = async (id, patch) => {
+    if (busy-- > 0) throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+    return updateRun.call(store, id, patch);
+  };
+  const queue = await openRunQueue(() => store);
+  await queue.addRun(run("done", { status: "running" }));
+  await queue.updateRun("done", { status: "completed", completedAt: at(1) });
+  assert.equal((await queue.getRun("done"))?.status, "completed");
+  busy = Infinity;
+  await assert.rejects(queue.updateRun("done", { error: "no" }), /locked/, "it doesn't try for ever");
+  await queue.close?.();
+});
+
 test("the processes of runs aren't told of the queue", async () => {
   const store = new SqliteAdapter({ dbPath: ":memory:" });
   assert.equal(isSerializableAdapter(store), true);

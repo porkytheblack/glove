@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { exit } from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { threadId } from "node:worker_threads";
 import { defineAgent } from "../../../../src/index.js";
@@ -44,6 +45,22 @@ export default defineAgent({
     }
     if (does === "leave") setTimeout(() => { throw new Error(`left by ${detail}`); }, 50);
     if (does === "exit") process.exit(3);
+    if (does === "exit-by-name") exit(4);
+    if (does === "kill") process.kill(process.pid, "SIGKILL");
+    if (does === "crash-oddly") {
+      setTimeout(() => { throw Object.create(null); }, 10);
+      await delay(60_000, undefined, { signal: ctx.signal });
+    }
+    if (does === "crash-in-microtask") {
+      queueMicrotask(() => { throw new Error("crashed in a microtask"); });
+      await delay(60_000, undefined, { signal: ctx.signal });
+    }
+    if (does === "crash") {
+      if (detail === "watched") process.on("uncaughtException", () => process.exit(1));
+      // Nobody awaits it.
+      void delay(10).then(() => { throw new Error(`crashed ${detail}`); });
+      await delay(60_000, undefined, { signal: ctx.signal });
+    }
     if (does === "ignore-stop") await delay(60_000);
     if (does === "spin") for (;;);
     return { pid: process.pid, threadId, before, runId: process.env.STATION_SIGNAL_RUN_ID, listed: Object.keys(process.env).includes("STATION_SIGNAL_RUN_ID"), cwd: process.cwd() };

@@ -8,6 +8,7 @@ import type {
   AnyFoundryAgent,
   FoundryRouteMap,
 } from "./definition.js";
+import type { FoundryRunsIn } from "./config.js";
 import type { FoundryManifest } from "./discovery.js";
 import type {
   AccountSummary,
@@ -101,7 +102,9 @@ export interface FoundryHealth {
   readonly agents: number;
   readonly capabilities: number;
   readonly surfaces: number;
-  /** Errors that nobody caught, which the server outlived. */
+  /** Where runs execute. */
+  readonly runs: FoundryRunsIn;
+  /** How many errors nobody caught, outside of runs, since the server started, and when the last one was. */
   readonly uncaughtErrors: { readonly count: number; readonly lastAt?: string };
 }
 

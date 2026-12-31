@@ -7,8 +7,8 @@ import { FileStore } from "../../lib/file-store.js";
  * The file path is the identity: this is the agent `assistant`.
  *
  * Every field may be a value or a function; a function is called per run with
- * the request context. Each run executes in its own process, so state that must
- * outlive one message — like the conversation below — lives on disk.
+ * the request context. By default each run executes in its own process, so state
+ * that must outlive one message — like the conversation below — lives on disk.
  */
 export default defineAgent({
   description: "A general-purpose Glove assistant",

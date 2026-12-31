@@ -16,7 +16,7 @@ process.cwd = () => options.rootDir;
 
 const tell = (message: ThreadReport): void => port.postMessage(message);
 const uncaught = sparingly((error) => tell({ type: "uncaught", error }));
-const host = new RunHost(options, () => tell({ type: "lingers" }), (cause, id) => uncaught(cause, "run", id));
+const host = new RunHost(options, () => tell({ type: "lingers" }), (cause, id, agent) => uncaught(cause, "run", id, agent));
 // One that no run answers for, as from a connection that all of them use, is no
 // reason to end the runs on this thread.
 surviveUncaught((cause) => uncaught(cause, "thread"));

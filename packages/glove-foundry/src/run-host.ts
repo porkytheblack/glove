@@ -5,14 +5,14 @@
  * what it throws where nobody catches it stay its own.
  */
 import { syncBuiltinESMExports } from "node:module";
-import { inspect } from "node:util";
 import type { AnySignal } from "station-signal";
 import { internalAgentName } from "./definition.js";
 import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
 import { FactoriesHere, loadExecutionAgent } from "./execution-loader.js";
 import { separate } from "./factories/process-env.js";
+import { exitOfRun, uncaughtInRun, uncaughtLine } from "./run-process.js";
 import { inRunScope, runScope, type RunScope } from "./run-scope.js";
-import { isStopping, onItsOwn } from "./uncaught.js";
+import { detailOf, isStopping, messageOf, onItsOwn } from "./uncaught.js";
 
 export interface RunOrder {
   readonly signalName: string;
@@ -61,7 +61,7 @@ export class RunHost {
   constructor(
     private readonly options: RunHostOptions,
     private readonly lingers: () => void = () => {},
-    private readonly left: (cause: unknown, runId?: string) => void = () => {},
+    private readonly left: (cause: unknown, runId?: string, signalName?: string) => void = () => {},
   ) {
     shareProcess();
     this.define(options.agents, options.given);
@@ -82,7 +82,8 @@ export class RunHost {
     const report = (said: RunReport): void => onItsOwn(() => hear(said));
     const controller = new AbortController();
     let result: "none" | "reported" = "none";
-    let ended = false;
+    /** Hears that the run's code has ended, when the run was over before it. */
+    let gone: (() => void) | undefined;
     const tell = (type: string, data?: Record<string, unknown>): void => {
       if (this.runs.has(id)) report({ type: "message", message: { type, ...(data ? { data } : {}) } });
     };
@@ -92,12 +93,16 @@ export class RunHost {
       result = "reported";
       tell(type, data);
     };
-    /** The run is over, as if its process were gone, though its code may take a moment to notice. */
+    /** The run is over. It is gone, as its process would be, when its code has noticed. */
     const leave = (code: number): void => {
       this.stop(id);
       if (!this.runs.delete(id)) return;
-      report({ type: "exit", code });
-      setTimeout(() => { if (!ended) this.lingers(); }, STOP_GRACE_MS).unref();
+      const waiting = setTimeout(() => { gone!(); this.lingers(); }, STOP_GRACE_MS).unref();
+      gone = () => {
+        gone = () => {};
+        clearTimeout(waiting);
+        report({ type: "exit", code });
+      };
     };
     const scope: RunScope = {
       env: { ...this.options.env, ...order.env },
@@ -109,17 +114,18 @@ export class RunHost {
         if (this.runs.has(id)) report({ type: "output", level, text });
       },
       crash: (cause) => {
-        if (cause instanceof RunExit) return;
+        if (isExit(cause)) return;
         if (!this.runs.has(id)) {
-          if (!isStopping(cause, controller.signal)) onItsOwn(() => this.left(cause, order.env.STATION_SIGNAL_RUN_ID));
+          if (!isStopping(cause, controller.signal)) onItsOwn(() => this.left(cause, order.env.STATION_SIGNAL_RUN_ID, order.signalName));
           return;
         }
-        scope.write("stderr", `Uncaught ${inspect(cause)}\n`);
-        end("run:failed", { error: `Uncaught error outside of the run: ${messageOf(cause)}` });
+        scope.write("stderr", `Uncaught ${detailOf(cause)}\n`);
+        if (!isStopping(cause, controller.signal)) scope.write("stdout", uncaughtLine(cause));
+        end("run:failed", { error: uncaughtInRun(cause) });
         leave(1);
       },
       exit: (code) => {
-        end("run:failed", { error: `The run called process.exit(${code}).` });
+        end("run:failed", { error: exitOfRun(code) });
         leave(code);
       },
     };
@@ -142,13 +148,13 @@ export class RunHost {
         }
       } catch (cause) {
         code = 1;
-        if (!(cause instanceof RunExit)) scope.write("stderr", `${inspect(cause)}\n`);
+        if (!isExit(cause)) scope.write("stderr", `${detailOf(cause)}\n`);
         end("run:failed", { error: messageOf(cause) });
       }
-      ended = true;
       // What the run still has to say in this turn of the loop goes with it.
       setImmediate(() => {
         if (this.runs.delete(id)) report({ type: "exit", code });
+        else gone?.();
       });
     });
   }
@@ -187,11 +193,11 @@ export class RunHost {
   }
 }
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 class RunExit extends Error {}
+
+function isExit(cause: unknown): boolean {
+  try { return cause instanceof RunExit; } catch { return false; }
+}
 
 /** What is in place of the process's own here. */
 const shared = new WeakSet<object>();
@@ -225,20 +231,33 @@ function shareProcess(): void {
   if (!shared.has(process.env)) {
     process.env = envOfRuns(process.env);
     shared.add(process.env);
-    syncBuiltinESMExports();
   }
 
   const exit = process.exit;
   if (!shared.has(exit)) {
-    const exitOfRun = (code?: number | string | null): never => {
+    const exitForRun = (code?: number | string | null): never => {
       const scope = runScope();
       if (!scope) return Reflect.apply(exit, process, [code]) as never;
       scope.exit(Number(code ?? process.exitCode ?? 0));
       throw new RunExit("The run called process.exit().");
     };
-    shared.add(exitOfRun);
-    process.exit = exitOfRun as typeof process.exit;
+    shared.add(exitForRun);
+    process.exit = exitForRun as typeof process.exit;
   }
+
+  // Node 22 loses whose a microtask was when it throws.
+  const { queueMicrotask } = globalThis;
+  if (!shared.has(queueMicrotask)) {
+    const queueForRun: typeof queueMicrotask = (work) => {
+      const scope = runScope();
+      queueMicrotask(!scope || typeof work !== "function" ? work : () => { try { work(); } catch (cause) { scope.crash(cause); } });
+    };
+    shared.add(queueForRun);
+    globalThis.queueMicrotask = queueForRun;
+  }
+
+  // For those that import them by name.
+  syncBuiltinESMExports();
 
   if (!process.hasUncaughtExceptionCaptureCallback()) process.setUncaughtExceptionCaptureCallback(uncaught);
 }

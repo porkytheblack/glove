@@ -36,6 +36,8 @@ export class SingleProcessBackend implements ExecutionBackend {
   private stopping?: Promise<void>;
   private readonly waits = new RunWaits();
   private readonly processes = new Set<ChildProcess>();
+  /** Nothing else ends them when this process ends without being asked. */
+  private readonly endProcesses = (): void => { for (const child of this.processes) child.kill("SIGKILL"); };
   private finish!: () => void;
   private readonly loop = new Promise<void>((resolve) => { this.finish = resolve; });
 
@@ -56,11 +58,13 @@ export class SingleProcessBackend implements ExecutionBackend {
   }
 
   private async open(agents: ExecutionAgent[]): Promise<LeftRuns> {
+    process.on("exit", this.endProcesses);
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-runs-"));
     this.core = await ExecutionCore.start({
       init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents, given: this.given, runner: this.options.runner },
       application: this.options.application,
       processRuntime: (signals) => this.runtime(agents, signals),
+      gone: this.options.gone,
       emit: (event, value) => {
         (this.options.observer[event] as (value: unknown) => void).call(this.options.observer, value);
         if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") this.waits.over((value as { run: Run }).run.id);
@@ -122,7 +126,8 @@ export class SingleProcessBackend implements ExecutionBackend {
     try {
       await this.core?.stop();
     } finally {
-      for (const child of this.processes) child.kill("SIGKILL");
+      this.endProcesses();
+      process.off("exit", this.endProcesses);
       await this.place?.close();
       if (this.directory) await rm(this.directory, { recursive: true, force: true });
     }
@@ -154,7 +159,7 @@ class OwnThread implements RunPlace {
 
   constructor(options: RunHostOptions, uncaught: SingleProcessOptions["uncaught"]) {
     const tell = sparingly(uncaught);
-    this.host = new RunHost(options, () => {}, (cause, id) => tell(cause, "run", id));
+    this.host = new RunHost(options, () => {}, (cause, id, agent) => tell(cause, "run", id, agent));
   }
 
   run(id: string, order: RunOrder, report: (report: RunReport) => void): PlacedRun {
