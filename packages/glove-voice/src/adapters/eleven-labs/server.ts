@@ -22,34 +22,42 @@
  * }
  */
 
+import { apiUrl } from "./base-url";
+
+export interface ElevenLabsTokenOptions {
+  /**
+   * API host, for data-residency environments or a proxy
+   * (default: "https://api.elevenlabs.io"). Give the adapter the same one.
+   */
+  baseUrl?: string;
+}
+
 /**
  * Create a single-use token for Scribe Realtime (STT WebSocket), used by
  * Scribe v3 Live and Scribe v2 Realtime alike.
  * Valid for 15 minutes — generate fresh per session.
  */
-export async function createElevenLabsSTTToken(apiKey: string): Promise<string> {
-  return createElevenLabsToken(apiKey, "realtime_scribe");
+export async function createElevenLabsSTTToken(apiKey: string, options?: ElevenLabsTokenOptions): Promise<string> {
+  return createElevenLabsToken(apiKey, "realtime_scribe", options);
 }
 
 /**
  * Create a single-use token for TTS Input Streaming (TTS WebSocket).
  * Valid for 15 minutes — generate fresh per session.
  */
-export async function createElevenLabsTTSToken(apiKey: string): Promise<string> {
-  return createElevenLabsToken(apiKey, "tts_websocket");
+export async function createElevenLabsTTSToken(apiKey: string, options?: ElevenLabsTokenOptions): Promise<string> {
+  return createElevenLabsToken(apiKey, "tts_websocket", options);
 }
 
 async function createElevenLabsToken(
   apiKey: string,
-  tokenType: "realtime_scribe" | "tts_websocket"
+  tokenType: "realtime_scribe" | "tts_websocket",
+  options: ElevenLabsTokenOptions = {},
 ): Promise<string> {
-  const res = await fetch(
-    `https://api.elevenlabs.io/v1/single-use-token/${tokenType}`,
-    {
-      method: "POST",
-      headers: { "xi-api-key": apiKey },
-    },
-  );
+  const res = await fetch(apiUrl(options.baseUrl, `/v1/single-use-token/${tokenType}`), {
+    method: "POST",
+    headers: { "xi-api-key": apiKey },
+  });
 
   if (!res.ok) {
     const text = await res.text();

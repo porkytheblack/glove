@@ -44,6 +44,8 @@ const { stt, createTTS } = createElevenLabsAdapters({
 });
 ```
 
+For a data-residency host or a proxy, pass `baseUrl` (default `https://api.elevenlabs.io`) and get the tokens from the same place: `createVoiceTokenHandler({ provider: "elevenlabs", type: "stt", baseUrl })`, or `createElevenLabsSTTToken(apiKey, { baseUrl })` from `glove-voice/server`. The console never gets what is said on a call, only its length.
+
 ### Scribe v3 Live options
 
 The STT adapter runs ElevenLabs **Scribe v3 Live** (`scribe_v3_live`) by default. Pass `stt` options to use its new features:

@@ -1,6 +1,7 @@
 import EventEmitter from "eventemitter3";
 import type { TTSAdapter, TTSAdapterEvents, GetTokenFn } from "../types";
 import { base64ToBytes } from "../../base64";
+import { socketUrl } from "./base-url";
 
 export interface ElevenLabsTTSConfig {
   /**
@@ -47,6 +48,13 @@ export interface ElevenLabsTTSConfig {
     similarityBoost?: number;
     speed?: number;
   };
+
+  /**
+   * API host, for data-residency environments or a proxy
+   * (default: "https://api.elevenlabs.io"). The WebSocket goes to the same
+   * host. The token must come from it too.
+   */
+  baseUrl?: string;
 }
 
 interface TTSServerMessage {
@@ -94,13 +102,10 @@ export class ElevenLabsTTSAdapter
         output_format: this.outputFormat,
       });
       if (this.cfg.autoMode) params.set("auto_mode", "true");
-      const url = `wss://api.elevenlabs.io/v1/text-to-speech/${this.cfg.voiceId}/stream-input?${params}`;
-
-      console.debug(`[ElevenLabsTTS] connecting to ${url.replace(/single_use_token=[^&]+/, "single_use_token=***")}`);
+      const url = `${socketUrl(this.cfg.baseUrl, `/v1/text-to-speech/${this.cfg.voiceId}/stream-input`)}?${params}`;
       this.ws = new WebSocket(url);
 
       this.ws.onopen = () => {
-        console.debug(`[ElevenLabsTTS] WebSocket opened, sending BOS`);
         // BOS marker — required before sending text
         const schedule = this.cfg.generationConfig?.chunkLengthSchedule;
         this.ws!.send(
@@ -130,37 +135,31 @@ export class ElevenLabsTTSAdapter
           const data: TTSServerMessage & { error?: unknown; message?: unknown; code?: unknown } =
             JSON.parse(event.data as string);
           if (data.audio) {
-            console.debug(`[ElevenLabsTTS] audio chunk (${data.audio.length} b64 chars)`);
             this.emittedAudio = true;
             this.emit("audio_chunk", base64ToUint8Array(data.audio));
           }
           if (data.isFinal) {
-            console.debug(`[ElevenLabsTTS] isFinal received`);
             this.sawFinal = true;
             this.emit("done");
           }
           if (!data.audio && !data.isFinal && (data.error || data.message)) {
             // Policy/validation frames (e.g. a rejected BOS option) — surface
             // them instead of silently buffering-forever.
-            console.warn(`[ElevenLabsTTS] server frame:`, event.data);
-            if (data.error) {
-              this.emit("error", new Error(`ElevenLabs TTS: ${String(data.error)}`));
-            }
+            if (data.error) this.emit("error", new Error(`ElevenLabs TTS: ${String(data.error)}`));
+            else console.warn(`[ElevenLabsTTS] ${String(data.message)}`);
           }
         } catch {
           // Ignore non-JSON frames
         }
       };
 
-      this.ws.onerror = (ev) => {
-        console.error(`[ElevenLabsTTS] WebSocket error`, ev);
+      this.ws.onerror = () => {
         const err = new Error("ElevenLabs TTS WebSocket error");
         this.emit("error", err);
         reject(err);
       };
 
       this.ws.onclose = (ev) => {
-        console.debug(`[ElevenLabsTTS] WebSocket closed (code=${ev.code}, reason="${ev.reason}")`);
         this.ready = false;
         // A close without isFinal would otherwise leave consumers hanging
         // forever (no done, no error) — always complete the lifecycle.

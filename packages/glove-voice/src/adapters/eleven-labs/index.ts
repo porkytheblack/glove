@@ -15,7 +15,7 @@ export {
   type ScribeSpeakerTurn,
 } from "./stt";
 export { ElevenLabsTTSAdapter, type ElevenLabsTTSConfig } from "./tts";
-export { createElevenLabsSTTToken, createElevenLabsTTSToken } from "./server";
+export { createElevenLabsSTTToken, createElevenLabsTTSToken, type ElevenLabsTokenOptions } from "./server";
 
 export interface ElevenLabsAdaptersConfig {
   /** Token fetcher for STT (Scribe v3 Live) */
@@ -24,6 +24,8 @@ export interface ElevenLabsAdaptersConfig {
   getTTSToken: GetTokenFn;
   /** ElevenLabs voice ID */
   voiceId: string;
+  /** API host for both, for data-residency environments or a proxy (default: "https://api.elevenlabs.io") */
+  baseUrl?: string;
   /** Override STT options */
   stt?: Omit<ElevenLabsSTTConfig, "getToken">;
   /** Override TTS options */
@@ -49,6 +51,7 @@ export function createElevenLabsAdapters(config: ElevenLabsAdaptersConfig): {
 } {
   const stt = new ElevenLabsSTTAdapter({
     getToken: config.getSTTToken,
+    baseUrl: config.baseUrl,
     ...config.stt,
   });
 
@@ -56,6 +59,7 @@ export function createElevenLabsAdapters(config: ElevenLabsAdaptersConfig): {
     new ElevenLabsTTSAdapter({
       getToken: config.getTTSToken,
       voiceId: config.voiceId,
+      baseUrl: config.baseUrl,
       ...config.tts,
     });
 

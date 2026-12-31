@@ -331,7 +331,9 @@ export const { stt, createTTS } = createElevenLabsAdapters({
         >
           ElevenLabs Voice Library
         </a>{" "}
-        to find a voice and copy its ID.
+        to find a voice and copy its ID. For a data-residency host or a proxy,
+        pass <code>baseUrl</code> here and to the token routes (default{" "}
+        <code>https://api.elevenlabs.io</code>).
       </p>
 
       <h3>Step 3: React Hook</h3>
@@ -883,8 +885,8 @@ glove.fold(createNameSpeakerTool((speaker, name) => voice.nameSpeaker(speaker, n
         rows={[
           [
             "elevenlabs",
-            'type: "stt" | "tts"',
-            "ElevenLabs requires separate tokens for STT (realtime_scribe) and TTS (tts_websocket). Create one route for each. Reads ELEVENLABS_API_KEY from env.",
+            'type: "stt" | "tts", baseUrl?: string',
+            "ElevenLabs requires separate tokens for STT (realtime_scribe) and TTS (tts_websocket). Create one route for each. baseUrl is the API host, for data residency or a proxy. Reads ELEVENLABS_API_KEY from env.",
           ],
           [
             "deepgram",

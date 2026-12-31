@@ -18,6 +18,8 @@
  * for (const turn of result.turns) console.log(`${turn.speakerId}: ${turn.text}`);
  */
 
+import { apiUrl } from "./base-url";
+
 /** Batch Scribe models. Any other string is passed through. */
 export type ElevenLabsBatchModel = "scribe_v3" | "scribe_v2" | (string & {});
 
@@ -176,9 +178,8 @@ export async function transcribeWithElevenLabs(
     );
   }
 
-  const base = (options.baseUrl ?? "https://api.elevenlabs.io").replace(/\/+$/, "");
   const query = options.disableLogging ? "?enable_logging=false" : "";
-  const res = await fetch(`${base}/v1/speech-to-text${query}`, {
+  const res = await fetch(apiUrl(options.baseUrl, `/v1/speech-to-text${query}`), {
     method: "POST",
     headers: { "xi-api-key": options.apiKey },
     body: form,

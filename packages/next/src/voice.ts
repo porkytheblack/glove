@@ -3,7 +3,13 @@
 export type VoiceTokenProvider = "elevenlabs" | "deepgram" | "cartesia";
 
 export type VoiceTokenHandlerConfig =
-  | { provider: "elevenlabs"; type: "stt" | "tts"; apiKey?: string }
+  | {
+      provider: "elevenlabs";
+      type: "stt" | "tts";
+      apiKey?: string;
+      /** API host, for data-residency environments or a proxy (default: "https://api.elevenlabs.io"). */
+      baseUrl?: string;
+    }
   | { provider: "deepgram"; apiKey?: string; ttlSeconds?: number }
   | { provider: "cartesia"; apiKey?: string };
 
@@ -23,8 +29,10 @@ const voiceProviders: Record<VoiceTokenProvider, ProviderTokenDef> = {
           ? "realtime_scribe"
           : "tts_websocket";
 
+      const base = (config as { baseUrl?: string }).baseUrl ?? "https://api.elevenlabs.io";
+
       const res = await fetch(
-        `https://api.elevenlabs.io/v1/single-use-token/${tokenType}`,
+        `${base.replace(/\/+$/, "")}/v1/single-use-token/${tokenType}`,
         {
           method: "POST",
           headers: { "xi-api-key": apiKey },
