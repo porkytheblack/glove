@@ -9,6 +9,7 @@ import type {
   SpeakerTurn,
 } from "../types";
 import { bytesToBase64 } from "../../base64";
+import { socketUrl } from "./base-url";
 
 /**
  * Realtime Scribe models. `scribe_v3_live` is the default. `scribe_v2_realtime`
@@ -130,6 +131,13 @@ export interface ElevenLabsSTTConfig {
 
   /** Max auto-reconnect attempts on unexpected disconnect (default: 3) */
   maxReconnects?: number;
+
+  /**
+   * API host, for data-residency environments or a proxy
+   * (default: "https://api.elevenlabs.io"). The WebSocket goes to the same
+   * host. The token must come from it too.
+   */
+  baseUrl?: string;
 }
 
 /** A word (or spacing token) with timing and, when diarizing, its speaker. */
@@ -362,7 +370,7 @@ export class ElevenLabsSTTAdapter
     if (attempt !== this.connectAttempt) return;
 
     return new Promise((resolve, reject) => {
-      const url = `wss://api.elevenlabs.io/v1/speech-to-text/realtime?${this.buildQuery(token)}`;
+      const url = `${socketUrl(this.cfg.baseUrl, "/v1/speech-to-text/realtime")}?${this.buildQuery(token)}`;
 
       // A fresh session, also after disconnect(): an adapter can be started
       // again, and must then reconnect on a drop and report a close as usual.
@@ -446,7 +454,6 @@ export class ElevenLabsSTTAdapter
     const type = data.message_type;
     switch (type) {
       case "session_started":
-        console.debug(`[ElevenLabsSTT] session started`, data.session_id);
         this.scribe.emit("session_started", {
           sessionId: String(data.session_id ?? ""),
           config: data.config,
@@ -464,7 +471,6 @@ export class ElevenLabsSTTAdapter
         // Repeated partials (Scribe re-sends the current text while audio
         // flows, and as keepalives) are passed through unchanged: consumers
         // use their arrival as a liveness signal.
-        console.debug(`[ElevenLabsSTT] partial: "${text}"`);
         this.partial = text;
         this.emit("partial", text);
         return;
@@ -498,7 +504,6 @@ export class ElevenLabsSTTAdapter
         // short utterances ("No", "Hi") when we flush with a silence frame.
         // Fall back to the last partial — it's what Scribe actually heard.
         const text = raw || this.partial;
-        console.debug(`[ElevenLabsSTT] committed: "${raw}"${raw ? "" : ` (using partial: "${text}")`}`);
         // When Scribe ends the turn itself, it can commit only the first part
         // of what the last partial showed: the rest belongs to the next
         // utterance. Those words are heard but not committed, and Scribe may
@@ -517,10 +522,7 @@ export class ElevenLabsSTTAdapter
         this.trackCommitSpeakers(commit);
         this.scribe.emit("committed", { ...commit, text });
         this.emit("final", text);
-        if (leftover) {
-          console.debug(`[ElevenLabsSTT] still uncommitted: "${leftover}"`);
-          this.emit("partial", leftover);
-        }
+        if (leftover) this.emit("partial", leftover);
         return;
       }
 
@@ -550,7 +552,6 @@ export class ElevenLabsSTTAdapter
 
       case "warning": {
         const message = String(data.warning ?? data.message ?? "");
-        console.warn(`[ElevenLabsSTT] warning:`, message);
         this.scribe.emit("warning", message);
         return;
       }
@@ -562,19 +563,18 @@ export class ElevenLabsSTTAdapter
       this.ownCommitPending = false;
       this.pendingAudio = true;
       const message = `${type}: ${String(data.error ?? "")}`;
-      console.warn(`[ElevenLabsSTT] ${message}`);
       this.scribe.emit("warning", message);
       return;
     }
 
     if (ERROR_TYPES.has(type)) {
-      console.error(`[ElevenLabsSTT] ${type}:`, JSON.stringify(data));
       const detail = String(data.error ?? data.message ?? "unknown error");
       this.emit("error", new Error(type === "error" ? detail : `Scribe ${type}: ${detail}`));
       return;
     }
 
-    console.debug(`[ElevenLabsSTT] unknown message:`, JSON.stringify(data));
+    // The type alone: a message this adapter doesn't know may hold what was said.
+    console.debug(`[ElevenLabsSTT] unknown message: ${type}`);
   }
 
   /**

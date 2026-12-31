@@ -110,13 +110,43 @@ return Response.json({ url: \`ws://127.0.0.1:\${port}/call?token=\${token}\` });
         a text turn.
       </p>
 
+      <h2 id="thinking">Letting the agent&apos;s own model think</h2>
+      <p>
+        GPT-Live only talks, and by default a model at OpenAI thinks for it. With{" "}
+        <code>delegation: &quot;client&quot;</code> the agent does that itself:
+      </p>
+      <CodeBlock
+        filename="lib/models.ts"
+        language="typescript"
+        code={`export function callModel(): ModelAdapter {
+  return s2sDrivenModel({
+    provider: "openai-live",
+    delegation: "client",
+    textModel: createAdapter({ provider: "anthropic" }), // any model adapter
+    instructions: "You are Nova. Speak briefly and naturally.",
+  });
+}`}
+      />
+      <p>
+        Each request the voice model hands over is then a turn of the agent&apos;s loop in the
+        call&apos;s conversation, with its prompt, tools, guards and memory, and GPT-Live tells
+        the caller the reply. The voice model goes on talking meanwhile.
+      </p>
+      <ul>
+        <li><strong>Tools.</strong> The tools kept off the call are kept from these turns too, so approvals still belong to a worker.</li>
+        <li><strong>The transcript stays on.</strong> The model reads the request in the conversation, so <code>transcript: false</code> is refused. What is said during a turn is saved after it.</li>
+        <li><strong>Hanging up.</strong> A turn that is running when the call ends is finished before the run ends, unless the run is cancelled. The run keeps its slot until then.</li>
+        <li><strong>Events without <code>events</code>.</strong> One that wakes the agent during a call also runs on the text model. Its reply is saved and not spoken: use <Link href="#events">product events</Link> to tell it.</li>
+      </ul>
+
       <h2 id="updates">Results during and after the call</h2>
       <p>
         The call listens on its conversation, so delegation results and questions reach it
         directly instead of starting a new run. It holds each one until neither side is
         speaking (eight seconds at most), then tells the model, which tells the caller. A
         question is put the same way: the model answers from what it knows with{" "}
-        <code>glove_foundry_reply</code>, or asks the caller first. The full update is also
+        <code>glove_foundry_reply</code>, or asks the caller first. (GPT-Live with{" "}
+        <a href="#thinking">client delegation</a> has the agent&apos;s own model send the answer.) The full update is also
         saved to the conversation. Change the wording with{" "}
         <code>announce: (update) =&gt; string | null</code>.
       </p>
@@ -245,6 +275,26 @@ export async function liveKitRoom(roomName: string): Promise<FoundryVoiceRoom> {
 export const call = voiceCall({ room: (context) => liveKitRoom(roomNameFor(context)) });`}
       />
 
+      <h2 id="host">What the call does for the provider</h2>
+      <p>
+        Some providers leave part of a call to whoever hosts it. GPT-Live never says when
+        its voice is heard, stays silent after a barge-in until it is let speak again, and
+        sends the transcript in fragments. GPT-Live and Gemini Live both take a microphone
+        that stops sending for a dead line. <code>voiceCall</code> does all of this, and
+        only what the provider doesn&apos;t:
+      </p>
+      <ul>
+        <li><strong>Pauses.</strong> It follows the sound it sent, so results and events are told when the agent has finished speaking.</li>
+        <li><strong>After a barge-in.</strong> The agent is heard again once the reply that was cut off is over.</li>
+        <li><strong>The transcript.</strong> Fragments become whole utterances, on both sides, in the order they were said.</li>
+        <li><strong>A muted caller.</strong> Silence is sent while no audio comes, so the session stays open.</li>
+      </ul>
+      <p>
+        Tune it with <code>realtime: {"{ host: { pauseMs, utteranceGapMs, resumeAfterMs, resumeWithinMs, silenceAfterMs } }"}</code>.
+        Pass <code>host: false</code> if your room, or an adapter you wrapped, already does
+        this: otherwise every pause and utterance is told twice.
+      </p>
+
       <h2 id="options">Options</h2>
       <table>
         <thead><tr><th><code>voiceCall</code> option</th><th>Default / notes</th></tr></thead>
@@ -253,9 +303,9 @@ export const call = voiceCall({ room: (context) => liveKitRoom(roomNameFor(conte
           <tr><td><code>greeting</code></td><td>None. Sent to the model once, when the first caller joins.</td></tr>
           <tr><td><code>idleMs</code></td><td>120 000. End after this long with nobody connected.</td></tr>
           <tr><td><code>maxDurationMs</code></td><td>1 800 000. End after this long in any case.</td></tr>
-          <tr><td><code>openDelayMs</code></td><td>0. Wait after the session connects before opening the room; Gemini Live confirms its setup just after the socket opens, so 500 helps there.</td></tr>
-          <tr><td><code>transcript</code></td><td><code>true</code>. Save both sides to the conversation&apos;s store.</td></tr>
-          <tr><td><code>realtime</code></td><td>Passed to <code>RealtimeAgent</code>: <code>adapter</code>, <code>voice</code>, <code>instructions</code>, <code>excludeTools</code> (added to the defaults), <code>onToolCall</code>.</td></tr>
+          <tr><td><code>openDelayMs</code></td><td>0. Wait this long after the session connects before opening the room.</td></tr>
+          <tr><td><code>transcript</code></td><td><code>true</code>. Save both sides to the conversation&apos;s store. Can&apos;t be off when <Link href="#thinking">the agent&apos;s own model thinks</Link>.</td></tr>
+          <tr><td><code>realtime</code></td><td>Passed to <code>RealtimeAgent</code>: <code>adapter</code>, <code>voice</code>, <code>instructions</code>, <code>excludeTools</code> (added to the defaults), <code>onToolCall</code>, <code>host</code> (on by default, see <Link href="#host">below</Link>).</td></tr>
           <tr><td><code>announce</code></td><td>How a delegation update is put to the model. Return <code>null</code> to keep it silent.</td></tr>
           <tr><td><code>announceMesh</code></td><td>How a message from a mesh peer is put to the model, for an agent on the <Link href="/foundry/docs/multi-agent#mesh">hosted mesh</Link>. Default: <code>announceMeshMessage</code>.</td></tr>
           <tr><td><code>announceTerminal</code></td><td>How what people did on a <Link href="/foundry/docs/terminals#voice">terminal</Link> is put to the model.</td></tr>
@@ -267,7 +317,9 @@ export const call = voiceCall({ room: (context) => liveKitRoom(roomNameFor(conte
       <p>
         The run returns <code>{"{ endedBecause, durationMs, turns, updatesSpoken, eventsTold? }"}</code>, and
         the trace shows <code>foundry.voice.call.open</code>, <code>caller.joined</code>,{" "}
-        <code>caller.left</code>, <code>tool</code>, <code>updates.spoken</code> and{" "}
+        <code>caller.left</code>, <code>tool</code>, <code>request.started</code> and{" "}
+        <code>request.finished</code> (what GPT-Live hands over to{" "}
+        <Link href="#thinking">the agent&apos;s own model</Link>), <code>updates.spoken</code> and{" "}
         <code>call.ended</code>, plus <code>foundry.voice.event.*</code> for each event:{" "}
         <code>queued</code>, <code>prepare.failed</code>, <code>suppressed</code>,{" "}
         <code>accepted</code>, <code>uncertain</code>, <code>redirected</code>,{" "}

@@ -73,7 +73,7 @@ if (typeof modelResolver !== "function") throw new Error("Jax model must be lazy
 const model = await settle(modelResolver(jax, context));
 assert.ok(typeof model !== "function" && isS2SDrivenModel(model));
 assert.equal(model.s2s.provider, "gemini");
-assert.equal(model.s2s.model, "models/gemini-3.1-flash-live-preview");
+assert.equal(model.s2s.model, "models/gemini-live-1");
 
 assert.equal(typeof jax.tools, "function");
 const toolResolver = jax.tools;

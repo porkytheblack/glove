@@ -20,7 +20,7 @@ export default defineAgent({
       label: "braind-storm-briefing-line",
       provider: "gemini",
       apiKey: process.env.GEMINI_API_KEY,
-      model: options?.model ?? process.env.S2S_MODEL ?? "models/gemini-3.1-flash-live-preview",
+      model: options?.model ?? process.env.S2S_MODEL ?? "models/gemini-live-1",
       voice: options?.voice ?? process.env.BRAIND_VOICE ?? "Kore",
       apiVersion: process.env.S2S_API_VERSION ?? "v1beta",
       realtimeInput: {
@@ -61,7 +61,5 @@ export default defineAgent({
       return webSocketRoom({ port: input.port, token: input.token, agentName: "Mara Vale" });
     },
     greeting: "The caller has just joined the briefing line. Greet them in one short sentence and ask whether they want the latest briefing or want to leave direction for the team.",
-    // Gemini confirms its setup just after the socket opens.
-    openDelayMs: 500,
   }),
 });

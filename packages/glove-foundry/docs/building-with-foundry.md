@@ -941,12 +941,35 @@ Use `glove-voice-s2s` for Gemini Live, OpenAI Realtime, or GPT-Live and `glove-v
 speech-to-text / Glove / text-to-speech pipeline.
 
 GPT-Live selects `provider: "openai-live"` in `s2sDrivenModel` or
-`createS2SAdapter`. The host owns continuous PCM pacing (including silence),
-timestamped transcript fragments, playback and avatar utterance boundaries, and
-awaited shutdown for final usage. The adapter does not implement Live client
-delegation or browser WebRTC. Read the [GPT-Live guide](../../glove-voice-s2s/README.md#gpt-live)
-before adapting an existing room example; Realtime VAD and final-turn assumptions
-do not apply.
+`createS2SAdapter`. It leaves work to its host that `voiceCall` does: saying when
+the agent is heard, letting it speak again after a barge-in, making whole
+utterances for the transcript, and sending silence while the caller is muted.
+Tune that with `realtime: { host: { ... } }`, or pass `host: false` when a wrapped
+adapter or your own room already does it. The adapter does not implement browser
+WebRTC, and Realtime VAD settings do not apply. See the
+[GPT-Live guide](../../glove-voice-s2s/README.md#gpt-live).
+
+GPT-Live only talks, and by default a model at OpenAI thinks for it. To have the
+agent's own model do that, set `delegation: "client"` and a `textModel`:
+
+```ts
+model: s2sDrivenModel({
+  provider: "openai-live",
+  delegation: "client",
+  textModel: createAdapter({ provider: "anthropic" }),
+}),
+run: voiceCall({ room }),
+```
+
+Each request the voice model hands over is then a turn of the agent's loop in the
+call's conversation, with its tools, guards, memory and subscribers, and the reply
+is told to the caller. The tools kept off the call are kept from these turns too,
+so approvals still belong to a delegate. A turn that is running when the call ends
+is finished before the run ends, unless the run is cancelled; the run keeps its
+slot until then. `transcript` can't be `false`, because the model reads the
+request in the conversation. The trace shows `foundry.voice.request.started` and
+`.finished`. An event that wakes the agent during a call also runs on the text
+model: its reply is saved and not spoken, so pass `events` to tell it.
 
 `examples/foundry-layered-assistant` is a fast interactor with personal memory
 that takes text or calls and delegates to a coder and a researcher.

@@ -7,7 +7,7 @@ import { createSalesDemo } from "./agent";
 const demo = await createSalesDemo();
 const session = demo.createSession();
 const evidence = {
-  provider: "openai-live", model: "gpt-live-1", input: "typed prospect replies plus continuous PCM silence", passed: false,
+  provider: "openai-live", model: "gpt-live-1.2", input: "typed prospect replies plus continuous PCM silence", passed: false,
   tools: [] as Array<{ name: string; status: string }>, transcript: "", audioSamples: 0,
   checks: {} as Record<string, boolean>, usage: [] as Array<{ seconds?: number; final?: boolean }>, errors: [] as string[],
 };

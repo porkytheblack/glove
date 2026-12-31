@@ -554,7 +554,7 @@ voice.dominantSpeaker(60_000);                        // most of the talking in 
 
       <h3 id="why-speech-tags">Why use tags</h3>
       <ul>
-        <li><strong>Audio starts on the first spoken token.</strong> The parser emits in-tag text as soon as it is unambiguous, so TTS starts while the model is still generating the rest of the line, a tool call, or silent notes. <code>GloveVoice</code>&apos;s <code>SentenceBuffer</code> waits for <code>.</code>, <code>?</code> or <code>!</code> first.</li>
+        <li><strong>Audio starts on the first spoken token.</strong> The parser emits in-tag text as soon as it is unambiguous, so TTS starts while the model is still generating the rest of the line, a tool call, or silent notes. <code>GloveVoice</code>&apos;s <code>SentenceBuffer</code> waits for <code>.</code>, <code>?</code> or <code>!</code> with a space after it.</li>
         <li><strong>Internal text stays silent.</strong> Notes like &ldquo;Not addressed to me — noting the hull id&rdquo; and narration around tool calls never reach the speaker, but stay in the model&apos;s history.</li>
         <li><strong>Silence is an explicit, free decision.</strong> In layered-voice this replaced a separate addressing classifier, which &ldquo;removes a whole model round-trip from every utterance&rdquo;.</li>
         <li><strong>Protocol health is measurable.</strong> The parser counts spoken and discarded characters, blocks and unclosed tags, and keeps the raw output for evals.</li>
@@ -836,8 +836,8 @@ export async function speakFrontTurn(
         before TTS, and <code>useGloveVoice</code> takes the same{" "}
         <code>GloveVoiceConfig</code>. Its source says &ldquo;All text across
         the turn is spoken — tool-calling responses included&rdquo;: every{" "}
-        <code>text_delta</code> goes through <code>SentenceBuffer</code> (regex{" "}
-        <code>/[^.?!]*[.?!]+\s*/g</code>) into TTS. To use{" "}
+        <code>text_delta</code> goes through <code>SentenceBuffer</code> (a
+        sentence at a time) into TTS. To use{" "}
         <code>&lt;speech&gt;</code> tags, feed TTS yourself from a subscriber,
         as <code>speakFrontTurn</code> does. The layered-voice README gives a
         second reason for layered agents: <code>useGloveVoice</code> &ldquo;assumes
@@ -964,7 +964,7 @@ export function buildAgent(id: string, model: ModelAdapter, systemPrompt: string
         </thead>
         <tbody>
           <tr><td>Single-agent pipeline</td><td>In VAD and STT turn modes, <code>GloveVoice</code> calls <code>interrupt()</code> while thinking or speaking: on <code>speech_real_start</code> with a confirming VAD (Silero), else on <code>speech_start</code>. It aborts the request, destroys TTS, stops playback and clears non-blocking display slots. Skipped while a <code>pushAndWait</code> resolver is pending. In manual mode, call <code>interrupt()</code> yourself</td><td>Nothing: <code>GloveVoice</code> does not record how much was heard</td></tr>
-          <tr><td>Realtime, single or layered</td><td>Provider-native. Clear queued playback on the adapter&apos;s <code>interrupted</code> event. Gemini: <code>activityHandling: &quot;NO_INTERRUPTION&quot;</code> turns barge-in off. GPT-Live: manual <code>interrupt()</code> mutes output until <code>resumeOutput?.()</code>. A layered worker keeps running</td><td><code>OpenAIRealtimeSocketAdapter</code> sends <code>conversation.item.truncate</code> with <code>audio_end_ms</code> estimated from the playback clock (<code>truncateToHeard</code>)</td></tr>
+          <tr><td>Realtime, single or layered</td><td>Provider-native. Clear queued playback on the adapter&apos;s <code>interrupted</code> event. Gemini: <code>activityHandling: &quot;NO_INTERRUPTION&quot;</code> turns barge-in off. GPT-Live: manual <code>interrupt()</code> mutes output until <code>resumeOutput?.()</code>, which <code>host: true</code> on <code>RealtimeAgent</code> calls for you. A layered worker keeps running</td><td><code>OpenAIRealtimeSocketAdapter</code> sends <code>conversation.item.truncate</code> with <code>audio_end_ms</code> estimated from the playback clock (<code>truncateToHeard</code>)</td></tr>
           <tr><td>Layered, pipeline front</td><td>You build it. layered-voice cuts TTS on confirmed speech (250 ms sustained on the energy VAD, <code>speech_real_start</code> with Silero) and voids queued speech. server-voice decides on the server: pause on any speech-ish frame within 85–128 ms, cut when the transcript grows or the VAD confirms, resume mid-word if it was a cough</td><td>A <code>&lt;user-interruption&gt;</code> notice quoting the heard prefix, estimated from playback time</td></tr>
         </tbody>
       </table>

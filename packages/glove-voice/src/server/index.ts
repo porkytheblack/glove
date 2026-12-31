@@ -1,4 +1,4 @@
-export { createElevenLabsSTTToken, createElevenLabsTTSToken } from "../adapters/eleven-labs/server";
+export { createElevenLabsSTTToken, createElevenLabsTTSToken, type ElevenLabsTokenOptions } from "../adapters/eleven-labs/server";
 export {
   transcribeWithElevenLabs,
   type ElevenLabsTranscribeOptions,

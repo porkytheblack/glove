@@ -14,7 +14,7 @@ node --import tsx scripts/message.ts
 
 Open the local room URL printed by the start script once the provider connects. This is a native realtime session with typed input and text output, not a loop of text-model requests. Ask it to delegate a vendor comparison to `research`, then keep chatting. The fixture corpus is fictional and small; it finishes quickly. The researcher has a four-hour run allowance, not a simulated four-hour delay.
 
-For OpenAI, set `RESEARCH_PROVIDER=openai` and `OPENAI_API_KEY` instead. The defaults are `gpt-realtime` for the live front and `gpt-4.1-mini` for research/text fallback; `REALTIME_MODEL` and `RESEARCH_TEXT_MODEL` override them. `RESEARCH_DOCUMENT_DELAY_MS` (0–10000) adds simulated document-service latency.
+For OpenAI, set `RESEARCH_PROVIDER=openai` and `OPENAI_API_KEY` instead. The defaults are `gpt-realtime-2.1` for the live front and `gpt-4.1-mini` for research/text fallback; `REALTIME_MODEL` and `RESEARCH_TEXT_MODEL` override them. `RESEARCH_DOCUMENT_DELAY_MS` (0–10000) adds simulated document-service latency.
 
 Run `pnpm --filter glove-foundry-durable-research verify:live` for an opt-in live OpenAI test. It reads the repository's ignored `.env.local` when present (or uses the environment), makes real model calls, and uses only the fictional local app. It tests direct round trips, responsiveness during research, delegated questions/answers/results, deferred delivery and interrupted work across separate controller processes, expiry, deduplication and exact conversation ownership. Each run uses a new temporary data directory and prints its report location. It does not modify the demo's `.data` or contact a real third-party app.
 

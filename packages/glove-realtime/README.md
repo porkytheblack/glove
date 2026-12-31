@@ -110,20 +110,20 @@ import { createRealtimeAdapter } from "glove-realtime";
 createRealtimeAdapter();                                     // REALTIME_PROVIDER / key presence
 createRealtimeAdapter({ provider: "openai", turnDetection: { type: "semantic_vad", eagerness: "low" } });
 createRealtimeAdapter({ provider: "gemini", realtimeInput: { activityHandling: "NO_INTERRUPTION" } });
-createRealtimeAdapter({ provider: "openai-live", backendModel: "gpt-5.6-luna" });
+createRealtimeAdapter({ provider: "openai-live", backendModel: "gpt-6-luna" });
 createRealtimeAdapter({ provider: "elevenlabs", model: "eleven_realtime_v1_max", language: "en" });
 ```
 
 | env | meaning |
 | --- | --- |
 | `REALTIME_PROVIDER` | `openai` \| `openai-live` \| `gemini` \| `elevenlabs`. Unset: whichever key exists, in the order OpenAI, Gemini, ElevenLabs |
-| `REALTIME_MODEL` | model id; unset = `gpt-realtime` / `gpt-live-1` / `models/gemini-3.1-flash-live-preview` / `eleven_realtime_v1_mini` |
+| `REALTIME_MODEL` | model id; unset = `gpt-realtime-2.1` / `gpt-live-1.2` / `models/gemini-live-1` / `eleven_realtime_v1_mini` |
 | `REALTIME_VOICE` | provider voice name |
 | `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ELEVENLABS_API_KEY` | the credential when no `apiKey` / `getToken` is passed |
 
 ### GPT-Live host integration
 
-Select `provider: "openai-live"` with `model: "gpt-live-1"`. This uses the
+Select `provider: "openai-live"` with `model: "gpt-live-1.2"`. This uses the
 Live protocol and a Responses backend for Glove tool calls. The host feeds
 continuous, paced mono PCM at 16 or 24 kHz, including silence, and plays the
 returned audio. Keep the API key on the server.

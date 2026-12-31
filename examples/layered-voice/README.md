@@ -344,7 +344,7 @@ you-go-quiet → Nova-audible, logged as `s2s_voice_to_voice_ms`).
 Setup: add `OPENAI_API_KEY=` to `.env.local` (Realtime is OpenAI-only;
 tokens are minted server-side as ephemeral client secrets — the key never
 reaches the browser). `S2S_MODEL` / `S2S_VOICE` override the defaults
-(`gpt-realtime` / `marin`). Powered by the new `glove-voice-s2s` package
+(`gpt-realtime-2.1` / `marin`). Powered by the new `glove-voice-s2s` package
 (`OpenAIRealtimeAdapter` + `createOpenAIRealtimeToken`); the `S2SAdapter`
 contract is provider-agnostic for Gemini Live / Nova Sonic later.
 

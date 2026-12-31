@@ -1,20 +1,48 @@
 import { EventEmitter } from "eventemitter3";
+import { describeAbilities } from "./abilities";
 import type { WebSocketLike } from "./gemini-live";
 import { base64ToInt16, int16ToBase64 } from "./pcm";
-import type { S2SAdapter, S2SAudioFormat, S2SEvents, S2SSessionConfig, S2STool } from "./types";
+import type { S2SAdapter, S2SAudioFormat, S2SCapabilities, S2SEvents, S2SSessionConfig, S2STool } from "./types";
 
 export interface OpenAILiveConfig {
   /** Project API key. This is a SERVER transport, not an ephemeral browser connection. */
   getToken: () => Promise<string> | string;
+  /** Default: gpt-live-1.2. */
   model?: string;
   voice?: string;
   sampleRate?: 16000 | 24000;
   /** Short voice/persona prompt. The Glove session prompt also configures the backend. */
   instructions?: string;
-  /** Live uses this Responses model to select Glove tools. Default: gpt-5.6-luna. */
+  /**
+   * Who does the thinking for the voice model.
+   *
+   * - `"responses"` (default): a Responses model on OpenAI's side, which
+   *   picks Glove's tools and gets their results.
+   * - `"client"`: your app. The adapter emits `delegation` and takes the
+   *   answer through `answerDelegation()`; `RealtimeAgent` runs a turn of the
+   *   agent's own loop for it, on the agent's own model.
+   *
+   * It is fixed for the length of a session.
+   */
+  delegation?: "responses" | "client";
+  /**
+   * With `delegation: "client"`: what the voice model is told about handing
+   * requests over, after its instructions. By default when to do it, and what
+   * the agent can do: its tools by the first line of their descriptions, and
+   * its subagents, delegates and skills by name. `""` adds nothing.
+   */
+  delegationInstructions?: string;
+  /**
+   * With `delegation: "client"`: how long GPT-Live waits before it says on its
+   * own that it is looking into something. An answer that comes sooner is
+   * told without that. Unset: OpenAI's default.
+   */
+  acknowledgementDelayMs?: number;
+  /** With `delegation: "responses"`: the Responses model that selects Glove tools. Default: gpt-6-luna. */
   backendModel?: string;
-  /** Override the backend prompt; defaults to the Glove session instructions. */
+  /** With `delegation: "responses"`: override the backend prompt; defaults to the Glove session instructions. */
   backendInstructions?: string;
+  /** With `delegation: "responses"`. */
   parallelToolCalls?: boolean;
   url?: string;
   connectTimeoutMs?: number;
@@ -36,13 +64,14 @@ type Batch = {
 
 /**
  * GPT-Live over the primary server WebSocket. Responses delegation adapts
- * Live's two-model architecture to Glove's existing tool_call contract.
+ * Live's two-model architecture to Glove's existing tool_call contract;
+ * client delegation leaves the second model to the host.
  * No Realtime commits, response.cancel, or synthetic turn-ending timers.
  * https://developers.openai.com/api/docs/guides/live-delegation
  */
 export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAdapter {
   readonly mode = "transport" as const;
-  readonly capabilities = { transcripts: "continuous", speechLifecycle: "host" } as const;
+  readonly capabilities: S2SCapabilities;
   readonly inputFormat: S2SAudioFormat;
   private ws: WebSocketLike | null = null;
   private connected = false;
@@ -54,6 +83,10 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   private finishClose?: (error?: Error) => void;
   private active = new Map<string, Batch>();
   private calls = new Map<string, Batch>();
+  /** Requests handed over in this session: only these can be answered. */
+  private delegations = new Set<string>();
+  /** What the voice model was last told it can hand over. */
+  private handover = "";
   private outputMuted = false;
   private playbackSpeaking = false;
   private sessionConfig: S2SSessionConfig = {};
@@ -64,7 +97,13 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
       throw new Error("GPT-Live PCM sampleRate must be 16000 or 24000");
     }
     this.inputFormat = { sampleRate: cfg.sampleRate ?? 24000, channels: 1, encoding: "pcm_s16le" };
+    this.capabilities = {
+      transcripts: "continuous", speechLifecycle: "host", audioInput: "continuous",
+      ...(this.handsOver ? { delegation: "host" as const } : {}),
+    };
   }
+
+  private get handsOver(): boolean { return this.cfg.delegation === "client"; }
 
   get isConnected(): boolean { return this.connected && !this.closing; }
 
@@ -77,6 +116,7 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     this.outputMuted = false;
     this.active.clear();
     this.calls.clear();
+    this.delegations.clear();
     const connection = this.open(config, generation);
     this.connecting = connection;
     void connection.finally(() => {
@@ -157,18 +197,34 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   }
 
   private startConfig(config: S2SSessionConfig): Record<string, unknown> {
+    const instructions = this.cfg.instructions ?? config.instructions ??
+      "Speak naturally and briefly. Delegate requests requiring tools or reasoning to the backend. Do not invent results.";
+    this.handover = this.handsOver ? this.handoverInstructions(config.tools ?? []) : "";
     return {
-      model: this.cfg.model ?? "gpt-live-1",
-      instructions: this.cfg.instructions ?? config.instructions ??
-        "Speak naturally and briefly. Delegate requests requiring tools or reasoning to the backend. Do not invent results.",
+      model: this.cfg.model ?? "gpt-live-1.2",
+      instructions: [instructions, this.handover].filter(Boolean).join("\n\n"),
       audio: { format: { type: "audio/pcm", rate: this.inputFormat.sampleRate }, output: { voice: config.voice ?? this.cfg.voice ?? "marin" } },
-      delegation: { type: "responses", responses: {
-        model: this.cfg.backendModel ?? "gpt-5.6-luna",
+      delegation: this.handsOver ? {
+        type: "client",
+        ...(this.cfg.acknowledgementDelayMs !== undefined ? { acknowledgement_delay_ms: this.cfg.acknowledgementDelayMs } : {}),
+      } : { type: "responses", responses: {
+        model: this.cfg.backendModel ?? "gpt-6-luna",
         instructions: this.cfg.backendInstructions ?? config.instructions ?? "Use the available tools and return concise, verified results for the spoken conversation.",
         tools: this.toolDefinitions(config.tools ?? []),
         parallel_tool_calls: this.cfg.parallelToolCalls ?? false,
       } },
     };
+  }
+
+  /** The voice model sees no tools when it hands requests over, so it is told in words what can be done. */
+  private handoverInstructions(tools: S2STool[]): string {
+    if (this.cfg.delegationInstructions !== undefined) return this.cfg.delegationInstructions;
+    return [
+      "# Handing requests over",
+      "You do the talking, and a backend that follows this conversation does the work. Delegate every request that needs an action, a fact you weren't given or careful thought, and every correction, confirmation or detail that belongs to one. " +
+        "Answer greetings, small talk and questions about what you have already been told yourself. Never say that something was found out or done before the backend has said so.",
+      ...describeAbilities(tools),
+    ].join("\n");
   }
 
   private toolDefinitions(tools: S2STool[]): Record<string, unknown>[] {
@@ -210,12 +266,14 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     this.closing = false;
     this.active.clear();
     this.calls.clear();
+    this.delegations.clear();
     this.notifyPlaybackState(false);
     ws?.close();
     if (wasConnected) this.emit("disconnected");
   }
 
-  /** Host must supply continuous, realtime-paced PCM, including silence. */
+  /** The provider needs continuous, realtime-paced PCM, including silence.
+   * `S2SHost` fills the holes a microphone leaves. */
   sendAudio(pcm: Int16Array): void {
     if (this.isConnected) this.send({ type: "session.input_audio.append", audio: int16ToBase64(pcm) });
   }
@@ -225,11 +283,20 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     this.append(opts?.role === "system" ? "instructions" : opts?.respond ? "commentary" : "thinking", text);
   }
 
+  answerDelegation(id: string, text: string, opts?: { speak?: boolean }): void {
+    if (!this.isConnected) return;
+    if (!this.delegations.has(id)) {
+      this.emit("error", new Error(`GPT-Live has handed over no request ${id} in this session`));
+      return;
+    }
+    this.append(opts?.speak === false ? "thinking" : "commentary", text, id);
+  }
+
   /** Conservative byte-sized chunks stay below Live's 500-token append cap,
    * including non-Latin text. Keep the full result in the Glove backend. */
-  private append(kind: "instructions" | "thinking" | "commentary", content: string): void {
+  private append(kind: "instructions" | "thinking" | "commentary", content: string, delegation: string | null = null): void {
     for (const chunk of splitContext(content)) {
-      this.send({ type: `session.${kind}.append`, event_id: crypto.randomUUID(), delegation_id: null, content: chunk });
+      this.send({ type: `session.${kind}.append`, event_id: crypto.randomUUID(), delegation_id: delegation, content: chunk });
     }
   }
 
@@ -244,7 +311,12 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
       if (!this.cfg.instructions) this.append("instructions", patch.instructions);
       if (!this.cfg.backendInstructions) responses.instructions = patch.instructions;
     }
-    if (Object.keys(responses).length) this.send({ type: "session.update", session: { delegation: { type: "responses", responses } } });
+    if (this.handsOver) {
+      // There is no Responses backend to update: the session would refuse it.
+      const handover = patch.tools === undefined ? this.handover : this.handoverInstructions(patch.tools);
+      if (handover !== this.handover) this.append("instructions", handover);
+      this.handover = handover;
+    } else if (Object.keys(responses).length) this.send({ type: "session.update", session: { delegation: { type: "responses", responses } } });
     this.sessionConfig = { ...this.sessionConfig, ...patch };
   }
 
@@ -269,7 +341,8 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   }
 
   /** Hard stop means dropping subsequent output as well as clearing queued
-   * audio. The host explicitly calls resumeOutput() after its recovery policy.
+   * audio. Output stays off until resumeOutput(): S2SHost calls it once the
+   * cut-off sentence has stopped arriving, or a host by its own policy.
    * This never cancels tool execution or mistakes a backchannel for barge-in. */
   interrupt(): void {
     this.outputMuted = true;
@@ -299,8 +372,8 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   private handleEvent(event: WireEvent): void {
     switch (event.type) {
       case "session.output_audio.delta":
-        if (!this.closing && !this.outputMuted && typeof event.delta === "string") {
-          this.emit("audio", base64ToInt16(event.delta), this.inputFormat);
+        if (!this.closing && typeof event.delta === "string") {
+          this.emit(this.outputMuted ? "audio_muted" : "audio", base64ToInt16(event.delta), this.inputFormat);
         }
         break;
       case "session.input_transcript.delta":
@@ -309,12 +382,22 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
         const role = event.type === "session.input_transcript.delta" ? "user" : "assistant";
         this.emit("transcript", { role, delta: event.delta, startMs: event.start_ms, endMs: event.end_ms });
         if (role === "user") this.emit("user_transcript", event.delta, false);
-        else this.emit("agent_transcript_delta", event.delta);
+        // Captions follow what is heard; the raw fragment above is still told.
+        else if (!this.outputMuted) this.emit("agent_transcript_delta", event.delta);
         break;
       }
       case "response.event":
         if (this.isConnected) this.handleResponse(event);
         break;
+      case "session.delegation.created": {
+        // In Responses mode this only reports work that OpenAI's backend does.
+        const delegation = event.delegation as { id?: unknown; target?: unknown } | undefined;
+        if (!this.isConnected || delegation?.target !== "client" || typeof delegation.id !== "string") break;
+        if (this.delegations.has(delegation.id)) break;
+        this.delegations.add(delegation.id);
+        this.emit("delegation", { id: delegation.id });
+        break;
+      }
       case "session.usage.updated":
       case "session.closed": {
         const seconds = (event.usage as { seconds?: unknown } | undefined)?.seconds;
@@ -366,16 +449,27 @@ function providerError(event: WireEvent): Error {
   return new Error(detail?.message ?? "GPT-Live provider error");
 }
 
+/** Pieces of at most 500 bytes, cut between words where there is a space to cut at. */
 function splitContext(text: string): string[] {
   const chunks: string[] = [];
   const encoder = new TextEncoder();
   let chunk = "";
   let bytes = 0;
+  // Where the last word of the chunk begins.
+  let word = { at: 0, bytes: 0 };
   for (const char of text) {
     const size = encoder.encode(char).length;
-    if (bytes + size > 500) { chunks.push(chunk); chunk = ""; bytes = 0; }
+    // Twice when the word is so long that not even this character fits beside it.
+    while (bytes + size > 500) {
+      if (!word.at) word = { at: chunk.length, bytes };
+      chunks.push(chunk.slice(0, word.at));
+      chunk = chunk.slice(word.at);
+      bytes -= word.bytes;
+      word = { at: 0, bytes: 0 };
+    }
     chunk += char;
     bytes += size;
+    if (/\s/.test(char)) word = { at: chunk.length, bytes };
   }
   if (chunk) chunks.push(chunk);
   return chunks;

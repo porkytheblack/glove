@@ -559,7 +559,7 @@ await rt.start();`}
           </tr>
           <tr>
             <td><code>S2S_BACKEND_MODEL</code></td>
-            <td>GPT-Live Responses backend; default <code>gpt-5.6-luna</code></td>
+            <td>GPT-Live Responses backend; default <code>gpt-6-luna</code></td>
           </tr>
         </tbody>
       </table>
@@ -606,10 +606,21 @@ createS2SAdapter({ provider: "gemini", realtimeInput: {
       <p>
         Available in <code>glove-voice-s2s</code> 0.4.0. Select{" "}
         <code>openai-live</code> through the same factory or agent model slot.
-        The voice model delegates reasoning and tool selection to a Responses
-        backend; <code>RealtimeAgent</code> executes the agent&apos;s existing
-        tools. Selecting <code>gpt-live-1</code> on the <code>openai</code>
+        The voice model only talks. By default it delegates reasoning and tool
+        selection to a Responses model at OpenAI, and{" "}
+        <code>RealtimeAgent</code> executes the agent&apos;s existing tools; the{" "}
+        <a href="#gpt-live-client-delegation">agent&apos;s own model</a> can do it
+        instead. Selecting <code>gpt-live-1.2</code> on the <code>openai</code>
         adapter uses the wrong protocol.
+      </p>
+
+      <p>
+        Live leaves four jobs to its host: saying when the agent is heard,
+        letting it speak again after an interruption, making whole utterances
+        of the transcript, and keeping the input stream going through mutes.
+        Pass <code>host: true</code> and <code>RealtimeAgent</code> does them.
+        Foundry&apos;s <code>voiceCall</code> does by default. Leave it off when
+        your host reports its real playback itself.
       </p>
 
       <CodeBlock
@@ -620,14 +631,14 @@ createS2SAdapter({ provider: "gemini", realtimeInput: {
 // Use this model in your existing Glove agent definition.
 const model = s2sDrivenModel({
   provider: "openai-live",
-  model: "gpt-live-1",             // default voice model
-  backendModel: "gpt-5.6-luna",     // independent Responses model
+  model: "gpt-live-1.2",             // default voice model
+  backendModel: "gpt-6-luna",     // independent Responses model
   voice: "marin",
   sampleRate: 24000,               // or 16000, in both directions
   instructions: "Speak briefly. Delegate lookups before answering.",
 });
 // Build agent with this model, your tools, and your system prompt.
-const rt = new RealtimeAgent({ agent });
+const rt = new RealtimeAgent({ agent, host: true });
 rt.on("transcript", ({ role, delta, startMs, endMs }) => {
   // Preserve timed fragments and allow overlapping speakers.
 });
@@ -635,7 +646,7 @@ rt.on("usage", ({ seconds, final }) => {
   // Cumulative duration: replace the previous snapshot, do not sum it.
 });
 await rt.start();
-// Host supplies continuous paced PCM, including silence, and plays audio events.
+// You supply paced PCM and play audio events. host: true fills gaps with silence.
 // On teardown, await rt.stop() before releasing the host resources.`}
       />
 
@@ -651,22 +662,25 @@ await rt.start();
       <ul>
         <li>
           <strong>Continuous captions:</strong> consume <code>transcript</code>
-          fragments. Live emits no final <code>user_said</code> or{" "}
-          <code>agent_said</code> turns. <code>capabilities.transcripts</code>
+          fragments. Live itself emits no final <code>user_said</code> or{" "}
+          <code>agent_said</code> turns; with <code>host: true</code> the
+          fragments are grouped into them. <code>capabilities.transcripts</code>{" "}
           is <code>continuous</code>.
         </li>
         <li>
           <strong>Host playback:</strong> <code>capabilities.speechLifecycle</code>
-          is <code>host</code>. Feed actual playback state into{" "}
-          <code>rt.adapter.notifyPlaybackState?.(speaking)</code>. Avatar hosts
-          must supply utterance boundaries; missing packets and backend response
-          completion do not establish a voice turn ending. Existing room examples
-          need host changes. <code>attachRealtime</code> relays PCM but does not
-          fill input silence gaps or forward captions.
+          is <code>host</code>. <code>host: true</code> follows the sound that
+          was sent and reports the agent&apos;s speech from it. Without it, feed
+          actual playback state into{" "}
+          <code>rt.adapter.notifyPlaybackState?.(speaking)</code>; missing packets
+          and backend response completion do not establish a voice turn ending.{" "}
+          <code>attachRealtime</code> relays PCM but does not fill input silence
+          gaps or forward captions.
         </li>
         <li>
           <strong>Interruption:</strong> manual <code>interrupt()</code> flushes
-          and mutes output until the host calls <code>resumeOutput?.()</code>.
+          and mutes output until <code>resumeOutput?.()</code>, which{" "}
+          <code>host: true</code> calls once the reply that was cut off is over.
           Tool work continues. Do not add Realtime VAD cancellation, audio
           commits, or <code>response.cancel</code>.
         </li>
@@ -679,14 +693,83 @@ await rt.start();
         <li>
           <strong>Shutdown:</strong> await <code>rt.stop()</code> for final usage.
           Timeout or transport loss rejects with finalization unconfirmed.
-          Voice duration and the Responses backend incur separate charges.
+          Voice duration and the model that does the thinking incur separate
+          charges.
         </li>
       </ul>
 
+      <h4 id="gpt-live-client-delegation">The agent does the thinking</h4>
+
       <p>
-        Live client delegation is not implemented. The existing voice
-        permission/display limitations still apply, and this session does not
-        run Foundry&apos;s durable lifecycle. Expose a tool backed by the Foundry
+        With <code>delegation: &quot;client&quot;</code>, GPT-Live hands each
+        request that needs a tool or some thought over to your app, and goes on
+        talking. <code>RealtimeAgent</code> runs a turn of the agent&apos;s own
+        loop on it and gives the reply back, which GPT-Live tells the caller in
+        its own words. Give the model slot a text model to do it with:
+      </p>
+
+      <CodeBlock
+        filename="live-agent.ts"
+        language="typescript"
+        code={`const model = s2sDrivenModel({
+  provider: "openai-live",
+  delegation: "client",
+  textModel: createAdapter({ provider: "anthropic" }), // any model adapter
+  instructions: "You are Nova. Speak briefly and naturally.",
+});
+
+const rt = new RealtimeAgent({ agent, excludeTools: ["issue_refund"] });
+rt.on("delegation_finished", ({ ids, reply, error }) => {});
+// Hanging up doesn't stop a turn that is running.
+await rt.stop();
+await rt.settled();`}
+      />
+
+      <ul>
+        <li>
+          These are ordinary turns, as from <code>processRequest</code>: the
+          agent&apos;s prompt, tools, memory, subscribers, guards and approvals,
+          saved to its store.
+        </li>
+        <li>
+          GPT-Live sends an id and no text, so the model reads the request in the
+          conversation. <code>host</code> and <code>transcript</code> (saving both
+          sides) are on in this mode. Add your own lines with{" "}
+          <code>rt.save(messages)</code>: they wait while a turn runs, so nothing
+          lands between a tool call and its result.
+        </li>
+        <li>
+          One turn runs at a time, and requests that come in meanwhile share the
+          next. An interruption stops the talking and not the work;{" "}
+          <code>rt.cancelDelegations()</code> gives up on it.
+        </li>
+        <li>
+          The voice model never sees the tools. It is told in words what the agent
+          can do: the first line of each tool&apos;s description, and its
+          subagents, Foundry delegates and skills by name.
+        </li>
+        <li>
+          Goals, forms, facts and memory work as in a text turn. They only learn
+          what the caller said when it is handed over, so with any of them mounted
+          the voice model is told to hand over each answer.
+        </li>
+        <li>
+          A tool that needs an approval or <code>pushAndWait</code> holds the turn
+          until somebody answers. List it in <code>excludeTools</code> unless
+          somebody on the call can.
+        </li>
+        <li>
+          <code>delegationInstructions</code> and <code>delegationPrompt</code>{" "}
+          replace what the voice model and the agent&apos;s model are told about it.
+        </li>
+      </ul>
+
+      <h4 id="gpt-live-limits">Limits</h4>
+
+      <p>
+        With Responses delegation the existing voice permission/display
+        limitations still apply. In neither mode does this session run
+        Foundry&apos;s durable lifecycle. Expose a tool backed by the Foundry
         client for work that needs an instance, conversation, and observable run.
         Protocol and local transport tests do not establish live account access
         or audible behavior. See the{" "}

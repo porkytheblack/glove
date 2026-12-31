@@ -48,7 +48,7 @@ test("open sends the full session and resolves on session.updated", async () => 
   await adapter.open({ instructions: "Be brief.", tools, output: "audio" });
 
   const s = socket();
-  assert.match(s.url, /model=gpt-realtime/);
+  assert.match(s.url, /model=gpt-realtime-2\.1$/);
   assert.deepEqual(s.extra, ["realtime", "openai-insecure-api-key.sk-test"]);
   const update = s.ofType("session.update")[0].session;
   assert.equal(update.instructions, "Be brief.");
@@ -57,7 +57,7 @@ test("open sends the full session and resolves on session.updated", async () => 
   assert.equal(update.tools[0].name, "lookup");
   assert.equal(update.audio.output.voice, "marin");
   assert.deepEqual(update.audio.input.turn_detection, { type: "semantic_vad" });
-  assert.equal(update.audio.input.transcription.model, "gpt-4o-mini-transcribe");
+  assert.equal(update.audio.input.transcription.model, "gpt-transcribe");
   assert.equal(adapter.isOpen, true);
   assert.deepEqual(events.at(-1), { type: "session.opened", resumed: false });
 });

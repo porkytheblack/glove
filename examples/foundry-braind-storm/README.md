@@ -30,7 +30,7 @@ Optional model overrides:
 ```bash
 export BRAIND_TEXT_MODEL=gemini-3.5-flash-lite
 export BRAIND_IMAGE_MODEL=gemini-3.1-flash-image
-export S2S_MODEL=models/gemini-3.1-flash-live-preview
+export S2S_MODEL=models/gemini-live-1
 export BRAIND_VOICE=Kore
 ```
 

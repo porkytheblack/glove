@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// OpenAI Realtime (gpt-realtime) over WebSocket.
+// OpenAI Realtime (gpt-realtime-2.1) over WebSocket.
 //
 // The provider keeps a MUTABLE conversation: items can be created with ids we
 // choose and deleted later. That is what makes this adapter the most capable
@@ -75,13 +75,13 @@ export type OpenAITurnDetection = OpenAISemanticVad | OpenAIServerVad | null;
 export interface OpenAIRealtimeConfig {
   /** Ephemeral client secret (browser) or API key (server only). */
   getToken: () => Promise<string> | string;
-  /** Default "gpt-realtime". */
+  /** Default "gpt-realtime-2.1". */
   model?: string;
   /** Fallback voice when the session spec names none. */
   voice?: string;
   /** Default wss://api.openai.com/v1/realtime. */
   url?: string;
-  /** Input transcription model. `null` turns user transcripts off. Default gpt-4o-mini-transcribe. */
+  /** Input transcription model. `null` turns user transcripts off. Default gpt-transcribe. */
   transcriptionModel?: string | null;
   /** Default semantic VAD. */
   turnDetection?: OpenAITurnDetection;
@@ -167,7 +167,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
 
   constructor(protected readonly cfg: OpenAIRealtimeConfig) {
     super();
-    this.model = cfg.model ?? "gpt-realtime";
+    this.model = cfg.model ?? "gpt-realtime-2.1";
   }
 
   get isOpen(): boolean {
@@ -539,7 +539,7 @@ export class OpenAIRealtimeAdapter extends AdapterBase implements RealtimeAdapte
       turn_detection: this.cfg.turnDetection !== undefined ? this.cfg.turnDetection : { type: "semantic_vad" },
     };
     if (this.cfg.transcriptionModel !== null) {
-      input.transcription = { model: this.cfg.transcriptionModel ?? "gpt-4o-mini-transcribe" };
+      input.transcription = { model: this.cfg.transcriptionModel ?? "gpt-transcribe" };
     }
     if (this.cfg.noiseReduction) input.noise_reduction = { type: this.cfg.noiseReduction };
     const output: Record<string, unknown> = { format: { type: "audio/pcm", rate: PCM24.sampleRate } };

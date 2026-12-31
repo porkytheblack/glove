@@ -320,7 +320,7 @@ const agent = new Glove({
     label: "s2s-front",
     provider: "openai",              // or "gemini"
     apiKey: process.env.OPENAI_API_KEY!,
-    // model/voice optional — defaults: gpt-realtime + marin / models/gemini-3.1-flash-live-preview + Puck
+    // model/voice optional — defaults: gpt-realtime-2.1 + marin / models/gemini-live-1 + Puck
     turnDetection: { type: "server_vad", silence_duration_ms: 450, prefix_padding_ms: 300 }, // snappy barge-in
   }),
   systemPrompt: "...",
@@ -347,14 +347,22 @@ The proven layering (examples/s2s-rooms onward): the S2S model is a THIN front a
 
 ### GPT-Live (`glove-voice-s2s` >=0.4.0)
 
-Use `s2sDrivenModel({ provider: "openai-live", model: "gpt-live-1", backendModel: "gpt-5.6-luna", voice: "marin" })` in the same agent model slot, or pass `createS2SAdapter({ provider: "openai-live" })` to `RealtimeAgent`. Set `OPENAI_API_KEY` on the server. Selecting `gpt-live-1` on the `openai` adapter uses the wrong protocol.
+Use `s2sDrivenModel({ provider: "openai-live", model: "gpt-live-1.2", backendModel: "gpt-6-luna", voice: "marin" })` in the same agent model slot, or pass `createS2SAdapter({ provider: "openai-live" })` to `RealtimeAgent`. Set `OPENAI_API_KEY` on the server. Selecting `gpt-live-1.2` on the `openai` adapter uses the wrong protocol.
 
-The Live voice model delegates tool selection to a Responses backend; existing Glove tools execute through `RealtimeAgent`. Set `instructions` for the voice persona and optionally `backendInstructions` for reasoning/tool policy; the backend otherwise uses the agent prompt. In Foundry, use `run: voiceCall(...)` from `glove-foundry/voice` and put the agent on the mesh (`mesh: true`) so durable work goes to other agents and their replies are spoken at the next pause. Live client delegation is not implemented, and the existing voice path still bypasses the Glove Executor's permission/display handling.
+The Live voice model delegates tool selection to a Responses backend; existing Glove tools execute through `RealtimeAgent`. Set `instructions` for the voice persona and optionally `backendInstructions` for reasoning/tool policy; the backend otherwise uses the agent prompt. In Foundry, use `run: voiceCall(...)` from `glove-foundry/voice` and put the agent on the mesh (`mesh: true`) so durable work goes to other agents and their replies are spoken at the next pause. In this mode the voice path still bypasses the Glove Executor's permission/display handling.
+
+**Client delegation: the agent's own model thinks.** Add `delegation: "client"` and `textModel: createAdapter(...)` to that `s2sDrivenModel`. Each request GPT-Live hands over then runs an ordinary turn of the agent's loop (prompt, tools, guards, approvals, memory, store, subscribers), and the reply is told to the caller.
+
+- The request is an id with no text: the model reads it in the store. So `host` and `transcript` (saving both sides) are on in this mode, and in Foundry `transcript: false` is refused. Add your own lines with `rt.save(messages)`, never through the store: they wait while a turn runs.
+- One turn at a time; requests that come in meanwhile share the next. Interrupting doesn't stop the work, and neither does `rt.stop()`: `await rt.settled()`, or `rt.cancelDelegations()`. `voiceCall` does the first at hang-up and the second when the run is cancelled.
+- A tool that waits for an approval or `pushAndWait` holds the turn. Put it in `excludeTools` unless somebody on the call can answer (`voiceCall` keeps `requiresPermission` tools off by itself).
+- The voice model never sees the tools. It is told what it can hand over from the first line of each tool description, plus subagents, Foundry delegates and skills by name with their descriptions, so make those say what they are for. Glove's bookkeeping tools are left out. `delegationInstructions` replaces the whole text.
+- Goals, forms, facts and memory work as in a text turn, but only learn what the caller said when it is handed over. With any of them mounted the voice model is told to hand over each answer.
 
 - Feed continuous, paced mono PCM, including silence, at the selected 16 or 24 kHz. This adapter is server-only; browsers need a server relay or LiveKit, not the Realtime token helper.
-- Consume `rt.on("transcript", fragment => ...)` with `{ role, delta, startMs, endMs }`. Preserve overlapping speakers. Live never emits final `user_said`/`agent_said` turns.
-- Check `capabilities.transcripts === "continuous"` and `capabilities.speechLifecycle === "host"`. Supply actual playback state through `notifyPlaybackState?.(speaking)` and application-owned utterance boundaries for avatars. `attachAvatar` or `attachRealtime` alone does not supply these boundaries or fill input silence gaps.
-- Manual `interrupt()` flushes and mutes output until the host calls `resumeOutput?.()`. Do not add Realtime `response.cancel`, audio commits, or VAD-based cancellation.
+- Live leaves jobs to its host. Pass `host: true` to `RealtimeAgent` (`voiceCall` does by default) and it reports the agent's speech from a playback clock, lets it speak again after an interruption, groups fragments into `user_said`/`agent_said`, and sends silence while no audio comes. Set `realtime: { host: false }` on `voiceCall` if your room or a wrapped adapter already does these: both at once tell everything twice.
+- Without `host`: supply actual playback state through `notifyPlaybackState?.(speaking)`, consume `rt.on("transcript", fragment => ...)` with `{ role, delta, startMs, endMs }` (Live never emits final turns), and fill silence yourself. `attachAvatar` or `attachRealtime` alone does none of it.
+- Manual `interrupt()` flushes and mutes output until `resumeOutput?.()`; without `host` or your own call to it the caller hears nothing more. Do not add Realtime `response.cancel`, audio commits, or VAD-based cancellation.
 - Await `rt.stop()` to receive final cumulative `usage` (`{ seconds, final }`); timeout/transport loss rejects finalization. Context refresh appends are bounded and non-atomic, not replacements for prior voice instructions. Keep them concise.
 
 Read [the S2S API reference](api-reference.md#glove-voice-s2s) and the [package guide](https://github.com/porkytheblack/glove/blob/main/packages/glove-voice-s2s/README.md#gpt-live) for configuration and host responsibilities. Protocol tests do not establish live account access or audible behavior; use a live session when validating those.

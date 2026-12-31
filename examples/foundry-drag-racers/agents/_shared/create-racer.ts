@@ -23,7 +23,7 @@ export function createRacerAgent(profile: RacerProfile) {
         label: `${profile.id}-gemini-live`,
         provider: "gemini",
         apiKey: process.env.GEMINI_API_KEY,
-        model: options?.model ?? process.env.S2S_MODEL ?? "models/gemini-3.1-flash-live-preview",
+        model: options?.model ?? process.env.S2S_MODEL ?? "models/gemini-live-1",
         voice: options?.voice ?? profile.voice,
         apiVersion: process.env.S2S_API_VERSION ?? "v1beta",
         realtimeInput: {

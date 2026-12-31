@@ -566,6 +566,12 @@ needs an approval stay off the call; delegate that work instead. A room is any
 `{ open(call), close() }`: `webSocketRoom` serves PCM16 over one WebSocket, and
 a LiveKit or phone room calls `call.joined()` and `call.left()` the same way.
 
+With GPT-Live, the agent's own model can do the thinking while the voice model
+talks: `s2sDrivenModel({ provider: "openai-live", delegation: "client", textModel })`.
+Each request it hands over runs as a turn of the agent's loop in the same
+conversation. See
+[the package guide](../glove-voice-s2s/README.md#the-agent-does-the-thinking).
+
 ## Terminals and caches
 
 An agent can answer with something to tap: a choice, a form, a list, a whole

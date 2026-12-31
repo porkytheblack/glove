@@ -398,7 +398,7 @@ session.sendImage(pngBytes, "image/png");`}
 
       <p>
         Select <code>provider: &quot;openai-live&quot;</code> and{" "}
-        <code>model: &quot;gpt-live-1&quot;</code> on the server. Feed continuous,
+        <code>model: &quot;gpt-live-1.2&quot;</code> on the server. Feed continuous,
         paced PCM, including silence. GPT-Live emits continuous transcript
         fragments; the host supplies speech boundaries and playback state.
       </p>

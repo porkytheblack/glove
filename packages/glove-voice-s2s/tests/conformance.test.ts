@@ -4,7 +4,7 @@
 // adapters share no code, so the only thing guaranteeing they behave alike is
 // a test that treats them identically.
 
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import EventEmitter from "eventemitter3";
 import { runConformance, type ConformanceContext } from "../src/conformance";
@@ -17,8 +17,15 @@ class FakeSocket extends EventEmitter implements WebSocketLike {
   sent: unknown[] = [];
   private handlers = new Map<string, Array<(ev: any) => void>>();
 
+  /** `acceptSetup`: answer Gemini's setup frame, as the server does. */
+  constructor(private readonly acceptSetup = true) {
+    super();
+  }
+
   send(data: string | ArrayBufferLike) {
-    this.sent.push(typeof data === "string" ? JSON.parse(data) : data);
+    const frame = typeof data === "string" ? JSON.parse(data) : data;
+    this.sent.push(frame);
+    if (this.acceptSetup && frame.setup) queueMicrotask(() => this.fire("message", { data: '{"setupComplete":{}}' }));
   }
   close() {
     this.fire("close", {});
@@ -35,6 +42,8 @@ class FakeSocket extends EventEmitter implements WebSocketLike {
   }
 }
 
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+
 /**
  * Translate the suite's synthetic `__conformance` descriptors into Gemini's
  * real wire frames, so every case drives the adapter's actual mapping code.
@@ -50,8 +59,8 @@ function toGeminiFrame(message: any): unknown {
         },
       };
     case "user_transcript":
-      // Gemini input transcriptions are always final.
-      return { serverContent: { inputTranscription: { text: message.text } } };
+      // Fragments: the words end when the server says so, or the model answers.
+      return { serverContent: { inputTranscription: { text: message.text, finished: message.isFinal } } };
     case "audio":
       return {
         serverContent: {
@@ -152,6 +161,70 @@ test("Zod's nullable (anyOf with a null branch) becomes Gemini's nullable", () =
   assert.ok(!JSON.stringify(schema).includes('"null"'), "no null type may reach Gemini");
 });
 
+test("a refused setup rejects connect() with the provider's reason", async () => {
+  // What a wrong key, model or schema looks like: the socket opens all the
+  // same, takes the setup, and closes.
+  const socket = new FakeSocket(false);
+  const adapter = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => socket });
+  const events: string[] = [];
+  for (const event of ["connected", "disconnected", "error"] as const) adapter.on(event, () => void events.push(event));
+  const connection = adapter.connect();
+  await tick();
+  assert.equal(adapter.isConnected, false, "an open socket is not a session");
+
+  const refused = assert.rejects(connection, /1007.*Unknown name "\$schema".*never started/s);
+  socket.fire("close", { code: 1007, reason: 'Unknown name "$schema" at \'setup.tools[0]\'' });
+  await refused;
+  assert.equal(adapter.isConnected, false);
+  assert.deepEqual(events, [], "the rejection says it; nothing was connected");
+});
+
+test("connect() waits for setupComplete, and nothing goes out before it", async () => {
+  const socket = new FakeSocket(false);
+  const adapter = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => socket });
+  let ready = false;
+  const connection = adapter.connect().then(() => { ready = true; });
+  await tick();
+  adapter.sendAudio(new Int16Array(160));
+  adapter.injectText("Greet the caller.");
+  adapter.interrupt();
+  assert.equal(ready, false);
+  assert.equal(socket.sent.length, 1, "only the setup may precede setupComplete");
+
+  socket.fire("message", { data: new TextEncoder().encode('{"setupComplete":{}}') });
+  await connection;
+  assert.equal(adapter.isConnected, true);
+  adapter.injectText("Greet the caller.");
+  assert.equal(socket.sent.length, 2);
+  await adapter.disconnect();
+});
+
+test("connect() gives up when Gemini never answers, and when it is cancelled", async () => {
+  const silent = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => new FakeSocket(false), connectTimeoutMs: 10 });
+  await assert.rejects(silent.connect(), /timed out/);
+  assert.equal(silent.isConnected, false);
+
+  const cancelled = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => new FakeSocket(false) });
+  const connection = cancelled.connect();
+  const rejected = assert.rejects(connection, /cancelled/);
+  await tick();
+  await cancelled.disconnect();
+  await rejected;
+
+  // Hung up while the token was still being fetched: no socket may open later.
+  let give!: (token: string) => void;
+  let opened = 0;
+  const late = new GeminiLiveAdapter({
+    getToken: () => new Promise<string>((resolve) => { give = resolve; }),
+    socketFactory: () => { opened++; return new FakeSocket(); },
+  });
+  const never = assert.rejects(late.connect(), /cancelled/);
+  await late.disconnect();
+  give("t");
+  await never;
+  assert.equal(opened, 0);
+});
+
 test("an abnormal close surfaces the provider's reason instead of silence", async () => {
   const socket = new FakeSocket();
   const adapter = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => socket });
@@ -159,10 +232,9 @@ test("an abnormal close surfaces the provider's reason instead of silence", asyn
   adapter.on("error", (err) => void errors.push(err.message));
   await adapter.connect();
 
-  socket.fire("close", { code: 1007, reason: 'Unknown name "$schema" at \'setup.tools[0]\'' });
-  assert.equal(errors.length, 1, "a rejected setup must not look like a clean disconnect");
-  assert.match(errors[0], /1007/);
-  assert.match(errors[0], /\$schema/);
+  socket.fire("close", { code: 1008, reason: "The session timed out" });
+  assert.deepEqual(errors, ["Gemini Live closed (1008): The session timed out"], "must not look like a clean disconnect");
+  assert.equal(adapter.isConnected, false);
 
   // A normal close is not an error.
   const clean = new FakeSocket();
@@ -464,4 +536,118 @@ test("turnComplete closes the agent utterance exactly once", async () => {
   await ctx.settle();
 
   assert.deepEqual(done, ["Hello there."], "a repeated turnComplete must not duplicate the line");
+});
+
+// ── what the caller said ─────────────────────────────────────────────────────
+
+function geminiCall() {
+  const socket = new FakeSocket();
+  const adapter = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => socket });
+  const log: string[] = [];
+  adapter.on("user_transcript", (text, isFinal) => log.push(`${isFinal ? "user" : "partial"}: ${text}`));
+  adapter.on("agent_transcript_done", (text) => log.push(`agent: ${text}`));
+  for (const event of ["agent_speech_started", "agent_speech_stopped", "interrupted"] as const) adapter.on(event, () => log.push(event));
+  const says = (serverContent: unknown) => socket.fire("message", { data: JSON.stringify({ serverContent }) });
+  const audio = () => says({ modelTurn: { parts: [{ inlineData: { data: Buffer.from(new Int16Array(4).buffer).toString("base64") } }] } });
+  return { adapter, log, says, audio };
+}
+
+test("fragments of what the caller says make one final transcript, before its answer", async () => {
+  const { adapter, log, says, audio } = geminiCall();
+  await adapter.connect();
+  says({ inputTranscription: { text: "What's the" } });
+  says({ inputTranscription: { text: " weather in" } });
+  audio();
+  // Transcription is on its own schedule: the last word trails the answer.
+  says({ inputTranscription: { text: " Paris?" } });
+  says({ outputTranscription: { text: "Sunny." } });
+  says({ turnComplete: true });
+  assert.deepEqual(log, [
+    "partial: What's the",
+    "partial:  weather in",
+    "agent_speech_started",
+    "partial:  Paris?",
+    "user: What's the weather in Paris?",
+    "agent: Sunny.",
+    "agent_speech_stopped",
+  ]);
+  await adapter.disconnect();
+});
+
+test("a question that is transcribed after its answer has begun still comes first", async () => {
+  const { adapter, log, says } = geminiCall();
+  await adapter.connect();
+  for (const [question, answer] of [["Is it raining?", "No."], ["And tomorrow?", "Yes."]]) {
+    says({ outputTranscription: { text: answer } });
+    says({ inputTranscription: { text: question } });
+    says({ turnComplete: true });
+  }
+  assert.deepEqual(log.filter((entry) => !entry.startsWith("partial")), ["user: Is it raining?", "agent: No.", "user: And tomorrow?", "agent: Yes."]);
+  await adapter.disconnect();
+});
+
+test("words that cut an answer short come after it, and aren't cut short themselves", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const greets of [false, true]) {
+      const { adapter, log, says } = geminiCall();
+      await adapter.connect();
+      if (greets) adapter.injectText("Greet the caller.");
+      says({ outputTranscription: { text: "Welcome to" } });
+      says({ inputTranscription: { text: "I need" } });
+      says({ interrupted: true });
+      says({ turnComplete: true });
+      says({ inputTranscription: { text: " a doctor." } });
+      mock.timers.tick(1_000);
+      assert.deepEqual(log.filter((entry) => !entry.startsWith("partial")), ["agent: Welcome to", "interrupted", "user: I need a doctor."]);
+      await adapter.disconnect();
+    }
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a caller whom the model does not answer is still transcribed, after a pause or at the end", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { adapter, log, says } = geminiCall();
+    await adapter.connect();
+    says({ inputTranscription: { text: "Never" } });
+    mock.timers.tick(900);
+    says({ inputTranscription: { text: " mind." } });
+    mock.timers.tick(900);
+    assert.equal(log.includes("user: Never mind."), false);
+    mock.timers.tick(100);
+    assert.equal(log.at(-1), "user: Never mind.");
+    says({ inputTranscription: { text: "Bye." } });
+    await adapter.disconnect();
+    assert.equal(log.at(-1), "user: Bye.");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("an agent that is interrupted is reported as silent, with what it had said", async () => {
+  const { adapter, log, says, audio } = geminiCall();
+  await adapter.connect();
+  says({ outputTranscription: { text: "The first thing" } });
+  audio();
+  says({ interrupted: true });
+  says({ turnComplete: true });
+  assert.deepEqual(log, ["agent_speech_started", "agent: The first thing", "interrupted", "agent_speech_stopped"]);
+  await adapter.disconnect();
+});
+
+test("Gemini waits for a tool's answer, on models that would talk on without it", async () => {
+  const setupFor = async (model?: string) => {
+    const socket = new FakeSocket();
+    const adapter = new GeminiLiveAdapter({ getToken: () => "t", socketFactory: () => socket, ...(model ? { model } : {}) });
+    await adapter.connect({ tools: [{ name: "lookup", description: "d", parameters: { type: "object", properties: {} } }] });
+    return (socket.sent[0] as any).setup.tools[0].functionDeclarations[0].behavior;
+  };
+  assert.equal(await setupFor(), "BLOCKING");
+  assert.equal(await setupFor("models/gemini-3.8-live"), "BLOCKING");
+  // These always wait, and have no such setting.
+  assert.equal(await setupFor("models/gemini-3.1-flash-live-preview"), undefined);
+  assert.equal(await setupFor("models/gemini-2.5-flash-native-audio-preview-12-2025"), undefined);
 });

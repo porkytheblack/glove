@@ -91,7 +91,7 @@ test("startup waits for session.started, authenticates with headers, and sends L
   assert.deepEqual(connections, [{ url: "wss://api.openai.com/v1/live/sessions", headers: { Authorization: "Bearer test-key" } }]);
   const session = socket.sent[0].session;
   assert.equal(socket.sent[0].type, "session.start");
-  assert.equal(session.model, "gpt-live-1");
+  assert.equal(session.model, "gpt-live-1.2");
   assert.equal(session.instructions, "Voice style");
   assert.deepEqual(session.audio, { format: { type: "audio/pcm", rate: 16000 }, output: { voice: "cedar" } });
   assert.equal(session.delegation.responses.model, "backend");
@@ -222,6 +222,13 @@ test("session patches target the backend and context appends preserve Unicode wi
     assert.equal(event.delegation_id, null);
     assert.ok(Buffer.byteLength(event.content) <= 500);
   }
+  // A word that fills a piece by itself, and a character that doesn't fit beside it.
+  const long = ` ${"a".repeat(499)}🙂 end`;
+  const from = socket.sent.length;
+  adapter.injectText(long, { respond: true });
+  const pieces = socket.sent.slice(from).map(event => event.content);
+  assert.equal(pieces.join(""), long);
+  assert.ok(pieces.every(piece => piece && Buffer.byteLength(piece) <= 500), pieces.map(piece => Buffer.byteLength(piece)).join());
   adapter.injectText("Context", { respond: false });
   assert.equal(socket.sent.at(-1).type, "session.thinking.append");
   assert.equal(socket.sent.some(event => event.type === "response.create"), false);

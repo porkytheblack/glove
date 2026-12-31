@@ -311,7 +311,6 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
     // Create bound handlers so we can remove them on stop()
     this.sttHandlers = {
       partial: (text) => {
-        console.debug(`[GloveVoice] STT partial: "${text}"`);
         if (this.mode === "listening") this.emit("transcript", text, true);
         // turnMode "stt": words are arriving while nobody is speaking and no
         // fallback is waiting. That is speech the provider has heard but not
@@ -329,7 +328,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
         }
       },
       final: (text) => {
-        console.debug(`[GloveVoice] STT final: "${text}"`);
+        console.debug(`[GloveVoice] STT final (${text.length} chars)`);
         if (this.turnMode === "stt") this.onProviderCommit(text.trim().length > 0);
         if (!text.trim()) return;
         this.emit("transcript", text, false);
@@ -957,7 +956,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
   // ─── Core pipeline ────────────────────────────────────────────────────────
 
   private async handleTurn(transcript: string): Promise<void> {
-    console.debug(`[GloveVoice] handleTurn("${transcript}")`);
+    console.debug(`[GloveVoice] handleTurn (${transcript.length} chars)`);
     this.interrupt();
 
     const myTurnId = ++this.turnId;
@@ -1068,7 +1067,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
           }
 
           for (const sentence of buffer.push(e.text)) {
-            console.debug(`[GloveVoice] streaming sentence to TTS: "${sentence.slice(0, 60)}"`);
+            console.debug(`[GloveVoice] streaming sentence to TTS (${sentence.length} chars)`);
             await sendSentence(sentence);
           }
         } else if (event_type === "model_request_retry") {
@@ -1084,7 +1083,7 @@ export class GloveVoice extends EventEmitter<GloveVoiceEvents> {
           // This avoids ElevenLabs' 20s idle timeout during tool execution.
           const remainder = buffer.flush();
           if (remainder) {
-            console.debug(`[GloveVoice] flushing remainder: "${remainder.slice(0, 60)}"`);
+            console.debug(`[GloveVoice] flushing remainder (${remainder.length} chars)`);
             await sendSentence(remainder);
           }
           if (stream.tts && stream.ttsReady && !stale()) {

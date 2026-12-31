@@ -47,7 +47,7 @@ test("setup carries tools, behavior, resumption and compression; open waits for 
   const s = socket();
   assert.match(s.url, /v1beta\.GenerativeService\.BidiGenerateContent\?key=AIza-test/);
   const setupFrame = s.sent[0].setup;
-  assert.equal(setupFrame.model, "models/gemini-3.1-flash-live-preview");
+  assert.equal(setupFrame.model, "models/gemini-live-1");
   assert.deepEqual(setupFrame.generationConfig.responseModalities, ["AUDIO"]);
   assert.equal(setupFrame.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Puck");
   assert.deepEqual(setupFrame.sessionResumption, {});
@@ -55,7 +55,7 @@ test("setup carries tools, behavior, resumption and compression; open waits for 
   assert.equal(setupFrame.systemInstruction.parts[0].text, "Be brief.");
   const declarations = setupFrame.tools[0].functionDeclarations;
   assert.equal("$schema" in declarations[0].parameters, false);
-  assert.equal(declarations[0].behavior, undefined);
+  assert.equal(declarations[0].behavior, "BLOCKING", "gemini-live-1 talks on unless told to wait");
   assert.equal(declarations[1].behavior, "NON_BLOCKING");
   assert.deepEqual(events.at(-1), { type: "session.opened", resumed: false });
 });
@@ -80,11 +80,24 @@ test("a setup the provider rejects fails open() with the close reason", async ()
 });
 
 test("history seeds an open client turn", async () => {
-  const { adapter, socket } = setup();
-  await adapter.open({ history: [{ role: "user", text: "hi" }, { role: "assistant", text: "hello" }, { role: "system", text: "vip" }] });
-  const seed = socket().sent[1].clientContent;
-  assert.equal(seed.turnComplete, false);
-  assert.deepEqual(seed.turns.map((t: any) => [t.role, t.parts[0].text]), [["user", "hi"], ["model", "hello"], ["user", "[context] vip"]]);
+  const history = [{ role: "user" as const, text: "hi" }, { role: "assistant" as const, text: "hello" }, { role: "system" as const, text: "vip" }];
+  const seeded = async (model?: string) => {
+    const { adapter, socket } = setup(model ? { model } : {});
+    await adapter.open({ history });
+    const seed = socket().sent[1].clientContent;
+    assert.equal(seed.turnComplete, false);
+    return seed.turns.map((t: any) => [t.role, t.parts[0].text]);
+  };
+  // gemini-live-1 takes no turns in the model's name.
+  assert.deepEqual(await seeded(), [["user", "hi"], ["user", "[context] You said: hello"], ["user", "[context] vip"]]);
+  assert.deepEqual(await seeded("models/gemini-3.1-flash-live-preview"), [["user", "hi"], ["model", "hello"], ["user", "[context] vip"]]);
+});
+
+test("a model that can't talk on while a function runs isn't sent a behavior to wait", async () => {
+  const { adapter, socket } = setup({ model: "models/gemini-3.1-flash-live-preview" });
+  await adapter.open({ tools });
+  const declarations = socket().sent[0].setup.tools[0].functionDeclarations;
+  assert.deepEqual(declarations.map((d: any) => d.behavior), [undefined, "NON_BLOCKING"]);
 });
 
 test("resumption handles and goAway surface as session events", async () => {

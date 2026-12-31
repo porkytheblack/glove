@@ -34,13 +34,13 @@ import { AdapterBase, asError, base64ToInt16, int16ToBase64, OpenCancelled, rend
 export interface OpenAILiveConfig {
   /** Project API key. Server-only: this transport sends an Authorization header. */
   getToken: () => Promise<string> | string;
-  /** Default "gpt-live-1". */
+  /** Default "gpt-live-1.2". */
   model?: string;
   voice?: string;
   sampleRate?: 16000 | 24000;
   /** A short voice prompt. Default: the session instructions. */
   voiceInstructions?: string;
-  /** The Responses model that selects tools. Default gpt-5.6-luna. */
+  /** The Responses model that selects tools. Default gpt-6-luna. */
   backendModel?: string;
   /** Override the backend prompt. Default: the session instructions. */
   backendInstructions?: string;
@@ -92,7 +92,7 @@ export class OpenAILiveAdapter extends AdapterBase implements RealtimeAdapter {
     if (cfg.sampleRate !== undefined && cfg.sampleRate !== 16000 && cfg.sampleRate !== 24000) {
       throw new Error("GPT-Live PCM sampleRate must be 16000 or 24000");
     }
-    this.model = cfg.model ?? "gpt-live-1";
+    this.model = cfg.model ?? "gpt-live-1.2";
     this.inputFormat = { sampleRate: cfg.sampleRate ?? 24_000, channels: 1, encoding: "pcm_s16le" };
     this.outputFormat = this.inputFormat;
   }
@@ -206,7 +206,7 @@ export class OpenAILiveAdapter extends AdapterBase implements RealtimeAdapter {
       delegation: {
         type: "responses",
         responses: {
-          model: this.cfg.backendModel ?? "gpt-5.6-luna",
+          model: this.cfg.backendModel ?? "gpt-6-luna",
           instructions: this.cfg.backendInstructions ?? spec.instructions ??
             "Use the available tools and return concise, verified results for the spoken conversation.",
           tools: toolDefinitions(spec.tools ?? []),
