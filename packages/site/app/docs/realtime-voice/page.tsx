@@ -744,6 +744,16 @@ await rt.settled();`}
           <code>rt.cancelDelegations()</code> gives up on it.
         </li>
         <li>
+          The voice model never sees the tools. It is told in words what the agent
+          can do: the first line of each tool&apos;s description, and its
+          subagents, Foundry delegates and skills by name.
+        </li>
+        <li>
+          Goals, forms, facts and memory work as in a text turn. They only learn
+          what the caller said when it is handed over, so with any of them mounted
+          the voice model is told to hand over each answer.
+        </li>
+        <li>
           A tool that needs an approval or <code>pushAndWait</code> holds the turn
           until somebody answers. List it in <code>excludeTools</code> unless
           somebody on the call can.

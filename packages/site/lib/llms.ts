@@ -1226,7 +1226,10 @@ Each request GPT-Live hands over runs an ordinary turn on textModel (tools,
 guards, approvals, memory, store, subscribers) and the reply is told to the
 caller. host and transcript (saving both sides to the store, where the model
 reads the request) are on in this mode; add lines with rt.save(messages), not
-the store. One turn at a time, later requests share the next. rt.stop() leaves a
+the store. GPT-Live is told what the agent can do from the first line of each
+tool description, plus subagents, Foundry delegates and skills by name; goals,
+forms, facts and memory work, and learn an answer once it is handed over.
+One turn at a time, later requests share the next. rt.stop() leaves a
 running turn to finish: await rt.settled(), or rt.cancelDelegations(). Put tools
 that wait for an approval or pushAndWait in excludeTools unless somebody on the
 call can answer. Events: delegation_started(ids), delegation_finished({ ids,

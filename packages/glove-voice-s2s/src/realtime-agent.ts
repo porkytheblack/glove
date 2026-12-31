@@ -341,7 +341,7 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       session: () => (this.started ? this.sessionGeneration : undefined),
       callerFinished: () => this.callerFinished(),
       replyTold: () => this.replyTold(),
-      refresh: () => this.refreshContext().catch((error) => this.fail(error)),
+      refresh: () => this.refreshDelegating().catch((error) => this.fail(error)),
       afterReply: (results) => this.reportQueued(results.map(({ result, ...rest }) => ({ ...rest, result: forModel(result) }))),
       started: (ids) => this.emit("delegation_started", ids),
       finished: (outcome) => this.emit("delegation_finished", outcome),
@@ -565,6 +565,14 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
   }
 
   // ── delegation ─────────────────────────────────────────────────────────────
+
+  /** A turn can change what the agent knows, and what it can do: a goal reached may bring other tools. */
+  private async refreshDelegating(): Promise<void> {
+    if (!this.started) return;
+    // An adapter that delegates only tells the voice model what is new in it.
+    this.adapter.updateSession({ tools: this.exposedTools });
+    await this.refreshContext();
+  }
 
   /** Wait for the caller's last words, then take their utterance for finished. */
   private async callerFinished(): Promise<void> {

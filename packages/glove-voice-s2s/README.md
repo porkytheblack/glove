@@ -229,9 +229,16 @@ saved to its store. The text model also serves the agent's text turns.
   correction, share the next turn. An interruption stops the talking and not
   the work. After `rt.stop()` a running turn is still finished: wait for it with
   `rt.settled()`, or give up on it with `rt.cancelDelegations()`.
-- **Tools.** The voice model never sees them. It is told what the agent can do
-  from the first line of each description; `delegationInstructions` on the model
-  slot replaces that text. A tool that needs an approval or `pushAndWait` holds
+- **What it hands over.** The voice model never sees the tools. It is told in
+  words what the agent can do: the first line of each tool's description, and
+  its subagents, Foundry delegates and skills by name. Glove's own bookkeeping
+  tools are left out. When a turn changes the tools, it is told before the
+  answer. `delegationInstructions` on the model slot replaces all of this.
+- **Goals, forms, facts and memory** work as in a text turn, and the voice model
+  gets their current state with the runtime context. They only learn what the
+  caller said when it is handed over, so with any of them mounted the voice model
+  is told to hand over each answer.
+- **Tools that wait.** A tool that needs an approval or `pushAndWait` holds
   the turn until somebody answers, so list it in `excludeTools` unless somebody
   on the call can. Those are kept from delegated turns, not from text turns. A
   `deferred` tool runs once the reply has been told, and not if the caller

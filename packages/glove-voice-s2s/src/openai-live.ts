@@ -1,4 +1,5 @@
 import { EventEmitter } from "eventemitter3";
+import { describeAbilities } from "./abilities";
 import type { WebSocketLike } from "./gemini-live";
 import { base64ToInt16, int16ToBase64 } from "./pcm";
 import type { S2SAdapter, S2SAudioFormat, S2SCapabilities, S2SEvents, S2SSessionConfig, S2STool } from "./types";
@@ -27,7 +28,8 @@ export interface OpenAILiveConfig {
   /**
    * With `delegation: "client"`: what the voice model is told about handing
    * requests over, after its instructions. By default when to do it, and what
-   * the session's tools can do. `""` adds nothing.
+   * the agent can do: its tools by the first line of their descriptions, and
+   * its subagents, delegates and skills by name. `""` adds nothing.
    */
   delegationInstructions?: string;
   /**
@@ -217,12 +219,11 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   /** The voice model sees no tools when it hands requests over, so it is told in words what can be done. */
   private handoverInstructions(tools: S2STool[]): string {
     if (this.cfg.delegationInstructions !== undefined) return this.cfg.delegationInstructions;
-    const abilities = [...new Set(tools.map(tool => `- ${ability(tool)}`))];
     return [
       "# Handing requests over",
       "You do the talking, and a backend that follows this conversation does the work. Delegate every request that needs an action, a fact you weren't given or careful thought, and every correction, confirmation or detail that belongs to one. " +
         "Answer greetings, small talk and questions about what you have already been told yourself. Never say that something was found out or done before the backend has said so.",
-      ...(abilities.length ? [`The backend can:\n${abilities.join("\n")}`] : []),
+      ...describeAbilities(tools),
     ].join("\n");
   }
 
@@ -446,12 +447,6 @@ function asError(error: unknown): Error { return error instanceof Error ? error 
 function providerError(event: WireEvent): Error {
   const detail = event.error as { message?: string } | undefined;
   return new Error(detail?.message ?? "GPT-Live provider error");
-}
-
-/** What a tool does, in a line the voice model can go by: it never calls it, so its name and schema are of no use there. */
-function ability(tool: S2STool): string {
-  const line = tool.description.trim().split("\n", 1)[0]!.trim() || tool.name;
-  return line.length <= 240 ? line : `${line.slice(0, 240).replace(/\s+\S*$/, "")}…`;
 }
 
 /** Pieces of at most 500 bytes, cut between words where there is a space to cut at. */

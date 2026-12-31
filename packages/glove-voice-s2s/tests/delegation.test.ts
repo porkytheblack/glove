@@ -84,7 +84,10 @@ const book: GloveFoldArgs<any> = {
 
 async function call(
   model: ModelAdapter,
-  options: { tools?: GloveFoldArgs<any>[]; live?: Partial<OpenAILiveConfig>; realtime?: Partial<RealtimeAgentConfig> } = {},
+  options: {
+    tools?: GloveFoldArgs<any>[]; live?: Partial<OpenAILiveConfig>; realtime?: Partial<RealtimeAgentConfig>;
+    prepare?: (glove: Glove) => unknown;
+  } = {},
 ) {
   const sockets: LiveSocket[] = [];
   const store = new MemoryStore("call");
@@ -99,6 +102,7 @@ async function call(
     modelRetries: 0,
   });
   for (const tool of options.tools ?? [book]) builder.fold(tool);
+  options.prepare?.(builder);
   const agent = builder.build();
   const realtime = new RealtimeAgent({ agent, ...options.realtime });
   const log: string[] = [];
@@ -156,6 +160,70 @@ test("tools that are added on a call are told in words, never as an update the s
   assert.ok(socket.sent.length > 0);
   assert.ok(socket.sent.every((event) => event.type === "session.instructions.append"));
   assert.match(socket.sent.map((event) => event.content).join(""), /- Cancel an appointment\./);
+  await realtime.stop();
+});
+
+test("the voice model is told of subagents and skills by name, and not of Glove's own bookkeeping", async () => {
+  const { model } = textModel(uses("book", { day: "Friday" }), { text: "Booked." });
+  const child = () => ({}) as never;
+  const { socket, realtime } = await call(model, {
+    tools: [{
+      ...book,
+      async do({ day }, _display, glove) {
+        glove.fold({ ...book, name: "cancel", description: "Cancel an appointment." });
+        return { status: "success", data: `booked ${day}` };
+      },
+    }],
+    prepare: (glove) => glove
+      .defineSubAgent({ name: "checker", description: "Checks figures against the books.", factory: child })
+      .defineSubAgent({ name: "scout", factory: child })
+      .defineSkill({ name: "refund-rules", description: "When money can be given back.", exposeToAgent: true, handler: () => "Never." })
+      .defineSkill({ name: "hidden", handler: () => "Only for people." }),
+  });
+  assert.ok(realtime.exposedTools.some((tool) => tool.name === "glove_update_tasks"), "the store has a task list");
+  const told = socket.sent[0].session.instructions as string;
+  assert.equal(told.slice(told.indexOf("The backend can:")), [
+    "The backend can:",
+    "- Book an appointment.",
+    "It has helpers for longer or specialist work:",
+    "- checker: Checks figures against the books.",
+    "- scout",
+    "It has instructions of its own on:",
+    "- refund-rules: When money can be given back.",
+  ].join("\n"));
+
+  // What a turn changed is known before its answer is told, and told once.
+  socket.words("input", "Book Friday.");
+  socket.handsOver("item_1");
+  await advance(600);
+  const appended = () => socket.sent.filter((event) => event.type === "session.instructions.append").map((event) => event.content).join("");
+  assert.match(appended(), /- Cancel an appointment\./);
+  assert.ok(socket.sent.findLastIndex((event) => event.type === "session.instructions.append") < socket.sent.findIndex((event) => event.delegation_id));
+  const before = appended();
+  socket.words("input", "Thanks. Is that all?");
+  socket.handsOver("item_2");
+  await advance(1_500);
+  assert.equal(socket.answers.length, 2);
+  assert.equal(appended(), before);
+  await realtime.stop();
+});
+
+test("what the caller says is worth handing over when the agent keeps it", async () => {
+  const kept = (name: string, description: string): GloveFoldArgs<any> => ({ ...book, name, description });
+  const { model } = textModel();
+  const plain = await call(model);
+  assert.doesNotMatch(plain.socket.sent[0].session.instructions, /records what the caller/);
+  const { socket, realtime } = await call(model, {
+    tools: [
+      kept("glove_goal_status", "Read the goal set."), kept("glove_goal_update", "Record named checklist items."),
+      kept("glove_memory_find", "Find nodes by name."), kept("glove_memory_get", "Read one node."),
+    ],
+  });
+  const told = socket.sent[0].session.instructions as string;
+  assert.match(told, /The backend can:\n- Look up what it remembers from before\.\nThe backend also records what the caller tells you/);
+  assert.match(told, /Delegate each answer the caller gives to a question of yours/);
+  assert.doesNotMatch(told, /goal set|checklist|node/);
+  await plain.realtime.stop();
   await realtime.stop();
 });
 

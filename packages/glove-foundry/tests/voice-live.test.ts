@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { test } from "node:test";
 import { Glove, MemoryStore, type IGloveRunnable, type Message, type ModelAdapter, type PromptRequest } from "glove-core";
+import { InMemoryGoalAdapter, useGoalRunner } from "glove-memory";
 import { OpenAILiveAdapter, s2sDrivenModel, type OpenAILiveConfig } from "glove-voice-s2s";
 import { WebSocket } from "ws";
 import { z } from "zod";
 import type { AgentHandlerContext } from "../src/definition.js";
-import type { FoundryDelegationUpdate } from "../src/delegation.js";
+import { createDelegatorTools, type FoundryDelegationUpdate } from "../src/delegation.js";
 import { MemoryFoundryDataAdapter } from "../src/primitives.js";
 import { voiceCall, webSocketRoom, type VoiceCallOptions, type VoiceCallResult } from "../src/voice.js";
 
@@ -298,4 +299,36 @@ test("events are told while the agent's loop is at work, and hanging up doesn't 
   assert.equal(result.eventsTold, 2);
   assert.deepEqual(acknowledged, ["evt_1", "evt_2"]);
   assert.deepEqual((await said()).slice(-3), ["agent: Booked for Friday.", "(event)", "(event)"]);
+});
+
+test("goals move on a call, and GPT-Live knows what to hand over and whom the agent can ask", async () => {
+  const { agent } = thinkingAgent(
+    { tool_calls: [{ tool_name: "glove_goal_update", input_args: { goalKey: "who", completed: ["name"], reason: "The caller said it.", ifVersion: 1 }, id: "call_1" }] },
+    { text: "Thanks, Ada. What is it about?" },
+  );
+  for (const tool of createDelegatorTools({ emit() {} } as never, [{ agent: "researcher", description: "Finds out about companies." }] as never, () => {})) agent.fold(tool);
+  const { runner } = useGoalRunner(agent, new InMemoryGoalAdapter(), { scope: { subject: "caller", key: "intake" } });
+  await runner.start({ key: "intake", goals: [
+    { key: "who", title: "Who is calling", objective: "Know the caller", items: [{ key: "name", label: "Name" }] },
+    { key: "why", title: "Why they call", objective: "Know the reason", items: [{ key: "reason", label: "Reason" }] },
+  ] }, "A new call");
+
+  const call = await liveCall({}, { agent, live: client });
+  const told = call.live.sent[0].session.instructions as string;
+  assert.equal(told.slice(told.indexOf("The backend can:")).split("Delegate each answer")[0], [
+    "The backend can:",
+    "- Book an appointment.",
+    "It has helpers for longer or specialist work:",
+    "- researcher: Finds out about companies.",
+    "The backend also records what the caller tells you, and can only do that when you delegate. ",
+  ].join("\n"));
+
+  call.live.words("input", "I'm Ada.");
+  call.live.handsOver("item_1");
+  await wait(700);
+  assert.equal((await runner.status())!.activeGoal, "why");
+  const sent = call.live.sent.slice(1).filter((event) => event.type !== "session.input_audio.append");
+  const goals = sent.findIndex((event) => /active_goal=.why/.test(event.content ?? ""));
+  assert.ok(goals >= 0 && goals < sent.findIndex((event) => event.delegation_id === "item_1"), "the answer came before the goal it leads to");
+  await call.hangUp();
 });
