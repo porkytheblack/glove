@@ -266,9 +266,50 @@ test("while something on the page matches hideWhile, the model gets nothing of i
     const late = await slow;
     assert.equal(late.error?.code, "hidden");
     assert.ok(!JSON.stringify(late).includes("made-up"));
+
+    // Closed over another connection, as a sign-in tool does with a page that keeps showing what it typed.
+    for (const [name, input] of [["observe", {}], ["evaluate", { expression: "1" }], ["back", {}]] as const) {
+      const other = await chrome.newPage();
+      await other.goto(`data:text/html,${name}`);
+      assert.equal((await run("observe")).status, "success");
+      await other.close();
+      assert.equal((await run(name, input)).status, "success", name);
+    }
   } finally {
     await adapter.close();
     await chrome.close();
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+test("a page that was closed a moment ago makes room for the one that is there now", async () => {
+  const said: string[] = [];
+  const pageThat = (name: string, answers: () => Promise<unknown>) => {
+    let isClosed = false;
+    return {
+      url: () => `https://example.com/${name}`,
+      title: async () => name,
+      isClosed: () => isClosed,
+      evaluate: async () => { said.push(name); return answers(); },
+      // Chrome says so a little later than it is.
+      waitForEvent: async () => { await new Promise((done) => setTimeout(done, 10)); isClosed = true; pages.pop(); },
+      goBack: async () => { said.push(`${name} goes back`); },
+    };
+  };
+  const closed = async () => { throw new Error("page.evaluate: Target page, context or browser has been closed"); };
+  const pages = [pageThat("first", async () => false), pageThat("second", closed), pageThat("third", closed)];
+  const adapter = cdpBrowser({
+    sessions: { async open() { throw new Error("not reached"); }, async get(id) { return { id, websocketUrl: "ws://x" }; }, async release() {} },
+    connect: async () => ({ isConnected: () => true, contexts: () => [{ pages: () => pages }], close: async () => {} }) as never,
+    sessionIds: ["b_1"], hideWhile: "[data-secret]",
+  });
+  const result = await op(adapter, "back").execute({ sessionId: "b_1" });
+  assert.equal(result.status, "success", JSON.stringify(result));
+  assert.deepEqual(said, ["third", "second", "first", "first goes back", "first"]);
+
+  // What goes wrong on a page that stays is said at once.
+  pages.push(pageThat("broken", async () => { throw new Error("Execution context was destroyed"); }));
+  assert.match((await op(adapter, "back").execute({ sessionId: "b_1" })).error?.message ?? "", /context was destroyed/);
+  assert.equal(pages.length, 2);
+  await adapter.close();
 });

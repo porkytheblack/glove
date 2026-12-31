@@ -147,6 +147,7 @@ npx glove-foundry init service --yes --install
 glove foundry dev
 glove foundry dev --port 4142 --no-watch
 glove foundry start --root ./service
+glove foundry check
 glove foundry help`} />
       <table><thead><tr><th>Create option</th><th>Behavior</th></tr></thead><tbody>
         <tr><td><code>--template</code></td><td><code>travel-concierge</code> (guided default) or <code>minimal</code></td></tr>
@@ -157,7 +158,7 @@ glove foundry help`} />
         <tr><td><code>--install</code> / <code>--no-install</code></td><td>Install now or leave installation to you</td></tr>
         <tr><td><code>--help</code></td><td>Show all commands and options without creating files</td></tr>
       </tbody></table>
-      <p>Runtime options are <code>--root</code>, <code>--port</code>, <code>--host</code>, and <code>--no-watch</code>. A non-loopback host requires an application-owned request authorization adapter. Next.js projects use <code>foundry:dev</code> and <code>foundry:start</code>, leaving the app’s existing scripts intact.</p>
+      <p>Runtime options are <code>--root</code>, <code>--port</code>, <code>--host</code>, and <code>--no-watch</code>. A non-loopback host requires an application-owned request authorization adapter. <code>check</code> says what is wrong with a project’s <Link href="/foundry/docs/factories">factories</Link>, and <code>add</code>, <code>list</code> and <code>remove</code> <Link href="/foundry/docs/factories#add">change them while Foundry runs</Link>. Next.js projects use <code>foundry:dev</code> and <code>foundry:start</code>, leaving the app’s existing scripts intact.</p>
 
       <h2 id="verify">5. Verify and prepare for deployment</h2>
       <CodeBlock filename="your generated project" language="bash" code={`pnpm typecheck

@@ -5,6 +5,7 @@ import type {
   FoundryApplicationConnection,
 } from "./connection.js";
 import type { AccountReference, InboundRoute } from "./domain.js";
+import { asHost, asOwnerOf } from "./factories/process-env.js";
 
 export interface DesiredApplicationConnection {
   readonly id: string;
@@ -73,6 +74,7 @@ export class ApplicationConnectionSupervisor {
       const next = wanted.get(id);
       if (
         !next ||
+        next.connection !== running.desired.connection ||
         routeSignature(next.routes) !== routeSignature(running.desired.routes)
       ) {
         await this.stop(id);
@@ -137,7 +139,8 @@ export class ApplicationConnectionSupervisor {
       });
       let ready = false;
       try {
-        const program = desired.connection.connect({
+        // Its code works in the environment that it belongs to. What it hands over comes back to Foundry's.
+        const connect = () => desired.connection.connect({
           applicationId: desired.application.id,
           connectionId: desired.connection.id,
           definitionId: desired.definitionId,
@@ -156,7 +159,7 @@ export class ApplicationConnectionSupervisor {
             });
           }),
           receive: (input) => Effect.tryPromise({
-            try: async () => {
+            try: () => asHost(async () => {
               if (!desired.routes.some((route) => route.id === input.route.id)) {
                 throw new Error(
                   `Connection "${desired.id}" emitted through inactive route "${input.route.id}".`,
@@ -176,7 +179,7 @@ export class ApplicationConnectionSupervisor {
                 ...(input.awaitCompletion ? { awaitCompletion: true, signal } : {}),
                 raw: input.raw,
               });
-            },
+            }),
             catch: (cause) => cause,
           }).pipe(Effect.orDie),
           ...(desired.account && desired.accountSessions
@@ -194,7 +197,7 @@ export class ApplicationConnectionSupervisor {
               }
             : {}),
         });
-        await Effect.runPromise(program as Effect.Effect<void, unknown>, { signal });
+        await asOwnerOf([desired.connection, desired.application], () => Effect.runPromise(connect() as Effect.Effect<void, unknown>, { signal }));
         if (signal.aborted) break;
         throw new Error("Provider connection ended.");
       } catch (cause) {

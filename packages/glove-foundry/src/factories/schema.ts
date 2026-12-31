@@ -18,22 +18,23 @@ export type From = z.infer<typeof from>;
 
 /** A definition of the project, by its name in the folder or by the path to its file. */
 const part = z.string().min(1).describe("The name of a definition in this folder, or the path to its file.");
-const text = z.union([z.string().min(1), from]);
+const text = z.union([z.string().min(1), from], "Write a text, or { from: ./file.md } for one from a file.");
 const data = z.record(z.string(), z.unknown());
-const count = z.number().int().positive();
-const listOf = <T extends z.ZodType>(entry: T) => z.union([from, z.array(z.union([entry, from]))]);
+const count = z.number().int().positive("This has to be above 0.");
+const countOrFrom = z.union([count, from], "Write a whole number above 0, or { from: ./file.ts } for one from code.");
+const listOf = <T extends z.ZodType>(entry: T) => z.union([from, z.array(z.union([entry, from]))], "Write a list, also when there is one thing in it.");
 
 const model = z.union([
   z.string().min(1).describe("A name from `models`."),
   from,
   z.looseObject({ provider: z.string().min(1), model: z.string().min(1).optional() }).describe("Options of createAdapter."),
-]);
+], "Write { provider: …, model: … }, or a name from `models`.");
 
 const installation = z.union([
   z.strictObject({ app: part, account: z.string().min(1).optional(), config: z.unknown() }),
   z.strictObject({ tool: part, config: z.unknown() }),
   z.strictObject({ mcp: part, account: z.string().min(1).optional(), config: z.unknown() }),
-]);
+], "Say what is installed by its kind, as { app: host:github }, { tool: … } or { mcp: … }.");
 
 const goals = z.strictObject({
   adapter: from.optional().describe("Where progress is kept. A SQLite file in .foundry/data when left out."),
@@ -130,7 +131,7 @@ const durableSubagent = z.strictObject({
 const staged = {
   systemPrompt: text.optional(),
   model: model.optional(),
-  maxTurns: z.union([count, from]).optional(),
+  maxTurns: countOrFrom.optional(),
   tools: listOf(part).optional(),
   skills: listOf(skill).optional(),
   subagents: listOf(subagent).optional(),
@@ -146,6 +147,22 @@ const stage = z.strictObject({
   ...staged,
   until: z.string().min(1).optional().describe("When this stage is over. The agent decides, and moves on with next_stage."),
 });
+
+/** A variable that Foundry passes down. What stands in place of a description is its default. */
+const variable = z.union([
+  z.null(),
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.strictObject({
+    description: z.string().min(1).optional(),
+    default: z.union([z.string(), z.number(), z.boolean()]).optional().describe("What it is when Foundry has none. A number or a boolean says that Foundry's has to be one too."),
+    optional: z.boolean().optional().describe("Whether the factory can do without it."),
+  }),
+], "Write its default, or nothing, or { default, description, optional }.");
+const variableName = z.string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Use letters, digits and underscores, and don't start with a digit.")
+  .refine((one) => !/^(GLOVE_FOUNDRY|STATION)_/.test(one), "Names that begin with GLOVE_FOUNDRY_ or STATION_ are Foundry's own.");
 
 /** The fields of `defineAgent`, by their own names. */
 const fields = {
@@ -166,7 +183,7 @@ const fields = {
   serverMode: z.boolean().optional(),
   maxRetries: z.number().int().nonnegative().optional(),
   maxConsecutiveErrors: count.optional(),
-  compactionLimit: z.union([count, from]).optional(),
+  compactionLimit: countOrFrom.optional(),
   compactionInstructions: text.optional(),
   enableToolResultSummary: z.boolean().optional(),
   answerWaitMs: z.number().nonnegative().optional(),
@@ -201,6 +218,7 @@ export const agent = z.strictObject({ ...fields, stages: z.record(name, stage).o
 
 export const factory = z.strictObject({
   description: z.string().min(1).optional().describe("What the agents of this file are for."),
+  env: z.record(variableName, variable, "Write each variable by its name with its default after it, as in TONE: friendly. This is not a list.").optional().describe("The variables that the factory takes from Foundry, for `{{env.NAME}}` and its code."),
   models: z.record(z.string().min(1), model).optional().describe("Models by name, for `model` below."),
   defaults: agent.omit({ stages: true, durableSubagents: true }).partial().optional().describe("Fields for every agent that doesn't have its own."),
   agents: z.record(name, agent),

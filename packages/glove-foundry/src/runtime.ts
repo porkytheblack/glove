@@ -49,22 +49,35 @@ import {
   FOUNDRY_EXECUTION_MARKER,
   FOUNDRY_RUN_PROCESS_EVENT,
   hostedMeshOptions,
+  internalAgentName,
+  isAgentRoute,
   resolveResolvable,
+  type AgentAssemblyContext,
+  type Resolvable,
 } from "./definition.js";
 import type {
   AgentInstallation,
-  FoundryCapabilityRegistry,
+  FoundryAccountSessionAdapter,
   FoundryCapabilityManifest,
 } from "./capabilities.js";
 import { EMPTY_CAPABILITY_REGISTRY, installationKey } from "./capabilities.js";
-import type { FoundryAgentComposition } from "./composition.js";
-import { EMPTY_AGENT_COMPOSITION } from "./composition.js";
+import { catalogOf, type Catalog } from "./catalog.js";
 import {
-  createManifest,
-  discoverAgents,
+  discoverProject,
+  isFactoryFile,
   type DiscoveredAgent,
+  type DiscoveredFactory,
   type FoundryManifest,
+  type RefusedFactory,
 } from "./discovery.js";
+import { schedulesOf, playbooksOf } from "./definition-sync.js";
+import { REGISTRIES, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
+import { AddedFactories, type FoundryFactoryUpload, type PreparedFactory } from "./factories/added.js";
+import type { FactoryVariable } from "./factories/environment.js";
+import { asFactory, asOwnerOf, lenderOf } from "./factories/process-env.js";
+import { placesOf, Registries, type FoundryRegistryListing, type RegistryPlace } from "./factories/registries.js";
+import { FactoryError, type FactoryProblem } from "./factories/problems.js";
+import { isOfAgent } from "./factories/text.js";
 import type {
   AccountReference,
   AccountSummary,
@@ -83,16 +96,13 @@ import {
   grantResolverLive,
   type ResolveGrantRequest,
 } from "./grants.js";
-import {
-  compileApplicationManifest,
-  type FoundryApplicationManifest,
-} from "./manifest.js";
+import type { FoundryApplicationManifest } from "./manifest.js";
 import { transmissionPredicate, type AnyFoundryTransmission, type IngressContext } from "./integration.js";
 import { serializeInboundTransmissionXml } from "./transmission.js";
 import { ConversationGate } from "./conversation-gate.js";
 import { CUT_OFF, type LeftRuns, type OpenWork } from "./run-queue.js";
 import type { CacheChanged } from "glove-caches";
-import { assertHasCaches, FOUNDRY_CACHE_CHANGED_EVENT, type FoundryCacheChange, type FoundryCaches } from "./caches.js";
+import { FOUNDRY_CACHE_CHANGED_EVENT, type FoundryCacheChange, type FoundryCaches } from "./caches.js";
 import { CacheHost, renderPlaybookWrites, type PlaybookWritten } from "./cache-host.js";
 import { cacheChangePredicate, cacheChangedEvent, cacheFilterProblem, cacheRoute, cacheTransmission } from "./cache-transmission.js";
 import { ownerOf } from "./owners.js";
@@ -100,10 +110,9 @@ import { FOUNDRY_RUN_CAUSE_EVENT, RunCauses, carrying, causeOfRequest, chainLink
 import { TerminalHost } from "./terminal-host.js";
 import { FOUNDRY_TERMINAL_CHANGED_EVENT, type FoundryTerminalChanged } from "./terminal-run.js";
 import type { FoundryTerminals } from "./terminals.js";
-import { assertHasTerminals } from "./terminals.js";
-import type { OwnerAccess, VaultTool } from "glove-vault";
+import type { OwnerAccess } from "glove-vault";
 import { VaultHost } from "./vault-host.js";
-import { assertHasVault, vaultOptions, vaultToolBehind, vaultToolsOf, type FoundryVaultCommand, type VaultAnswer } from "./vaults.js";
+import { vaultToolBehind, type FoundryVaultCommand, type VaultAnswer } from "./vaults.js";
 import { reconstructPlaybook, type AgentPlaybook } from "./playbook.js";
 import {
   definePlaybookSubscription,
@@ -134,7 +143,7 @@ import {
   discoverFoundryRegistry,
   type DiscoveredFoundryRegistry,
 } from "./registry.js";
-import type { FoundryNativeManifest, FoundryNativeRegistry } from "./surfaces.js";
+import type { FoundryNativeManifest } from "./surfaces.js";
 import { FOUNDRY_CORE_COMMAND_EVENT, type FoundryCoreCommand } from "./core-tools.js";
 import { builtinsForCommand, FOUNDRY_BUILTINS_MOUNTED_EVENT } from "./builtins.js";
 import {
@@ -302,14 +311,52 @@ export class FoundryRuntimeError extends Schema.TaggedError<FoundryRuntimeError>
   message: Schema.String,
 }) {}
 
+/** An agent definition that nothing makes any more, and what was made for it. */
+export interface FoundryMissingDefinition {
+  readonly definitionId: string;
+  readonly agentIds: ReadonlyArray<string>;
+  /** The subscriptions that would make agents of it. */
+  readonly subscriptionIds: ReadonlyArray<string>;
+}
+
 export interface FoundryRuntimeOptions {
   readonly rootDir: string;
-  readonly agents: DiscoveredAgent[];
+  readonly agents: ReadonlyArray<DiscoveredAgent>;
+  /** The project's factories. One that doesn't go with the rest is refused, and the others go on. */
+  readonly factories?: ReadonlyArray<DiscoveredFactory>;
+  /** Those that couldn't be read. Their agents rest until somebody has mended them. */
+  readonly refused?: ReadonlyArray<RefusedFactory>;
   readonly application?: FoundryApplication;
   readonly applicationFilePath?: string;
   readonly registry?: DiscoveredFoundryRegistry;
   readonly config?: FoundryConfig;
   readonly observability?: FoundryObservabilityAdapter;
+}
+
+/** A factory, as Foundry has it now. */
+export interface FoundryFactory {
+  /** Its folder in the agents directory, or the name that it was added with. */
+  readonly name: string;
+  /** Whether it's one of the project's, or was added while Foundry ran. */
+  readonly origin: "project" | "added";
+  /** The agents of one that is refused rest. */
+  readonly status: "ready" | "refused";
+  readonly description?: string;
+  /** The definitions that it makes agents of. */
+  readonly agents: ReadonlyArray<string>;
+  /** What it takes, without the values. */
+  readonly variables: ReadonlyArray<FactoryVariable>;
+  /** What it uses of registries, such as `host:github`. */
+  readonly uses: ReadonlyArray<string>;
+  /** Why it can't be used. */
+  readonly problems?: ReadonlyArray<FactoryProblem>;
+}
+
+/** What is known of a factory. It has neither when it was removed. */
+interface FactoryRecord {
+  readonly origin: FoundryFactory["origin"];
+  readonly factory?: DiscoveredFactory;
+  readonly error?: Error;
 }
 
 /** Runs that share threads mostly wait, so many more of them fit. */
@@ -348,6 +395,14 @@ const MOST_NEWS_RETRIES = 10;
 interface Reconvened {
   readonly commandId: string;
   readonly run: FoundryRun<FoundryResult>;
+}
+
+/** A run that waited when Foundry stopped, and what it was given. */
+interface LeftRun {
+  readonly run: Run;
+  readonly request: FoundryRequest;
+  readonly agent: AgentInstance;
+  readonly eventTurn?: boolean;
 }
 
 /** Why a run that waited when Foundry stopped doesn't go on: the journal its work came from starts another. */
@@ -463,6 +518,31 @@ const RUN_PROCESS_REPORT_GRACE_MS = 1_000;
 const RUN_CATCH_UP_MS = 1_000;
 const RUN_PROCESS_RETENTION_MS = 60_000;
 
+/** Whether a definition is one that this factory makes, or made. */
+const isOfFactory = (name: string, definitionId: string): boolean => name === "." || definitionId === name || definitionId.startsWith(`${name}/`);
+
+const problemsOf = (error: Error): ReadonlyArray<FactoryProblem> => error instanceof FactoryError ? error.problems : [{ path: "", message: error.message }];
+
+/** Why a factory that somebody adds isn't taken. */
+const refusal = (name: string, cause: unknown): FactoryError => cause instanceof FactoryError ? cause : new FactoryError(name, [{ path: "", message: cause instanceof Error ? cause.message : String(cause) }]);
+
+const shownFactory = (name: string, { origin, factory, error }: FactoryRecord): FoundryFactory => ({
+  name,
+  origin,
+  status: factory && !error ? "ready" : "refused",
+  ...(factory?.description ? { description: factory.description } : {}),
+  agents: (factory?.agents ?? []).flatMap(({ route }) => route.includes("/workers/") ? [] : [route]),
+  variables: factory?.variables ?? [],
+  uses: factory?.uses ?? [],
+  ...(error ? { problems: problemsOf(error) } : {}),
+});
+
+/** The run that made an activation. One that began with its agent has none, and says the agent's id. */
+const runThatMade = ({ createdByRunId, agentId }: FoundryActivationRecord): { readonly runId?: string } => createdByRunId === agentId ? {} : { runId: createdByRunId };
+
+/** Whether an activation still has something to do by itself. */
+const isGoing = ({ status }: FoundryActivationRecord): boolean => status !== "paused" && status !== "completed" && status !== "cancelled";
+
 /** Whether all of it settled before the time was up. */
 async function settledWithin(work: Iterable<Promise<unknown>>, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -478,24 +558,33 @@ async function settledWithin(work: Iterable<Promise<unknown>>, timeoutMs: number
 
 export class FoundryRuntime {
   readonly rootDir: string;
-  readonly agents: readonly DiscoveredAgent[];
   readonly application: FoundryApplication;
   readonly applicationFilePath?: string;
-  readonly registry: DiscoveredFoundryRegistry;
-  readonly manifest: FoundryManifest;
-  readonly applicationManifest: FoundryApplicationManifest;
   readonly observability: FoundryObservabilityAdapter;
   readonly data: FoundryDataAdapter;
 
-  private readonly byRoute = new Map<string, DiscoveredAgent>();
+  /** The agents that there are now, and everything that they are made of. */
+  private catalog: Catalog;
+  /** The agents that no factory makes. */
+  private readonly inCode: ReadonlyArray<DiscoveredAgent>;
+  private readonly factoryRecords = new Map<string, FactoryRecord>();
+  /** What factories can point to, and where that is. */
+  private readonly places: ReadonlyArray<RegistryPlace>;
+  private readonly registriesHere: Registries;
+  /** Those that are added while this runs, when the application lets anybody do that. */
+  private readonly added?: AddedFactories;
+  /** What the project's factories are given, by their folders. */
+  private readonly givenInProject: GivenToFactories[string];
+  /** What the executor of the vault was started with. */
+  private readonly vaultTools: Catalog["vaultTools"];
+  /** Routes and bindings of the application that nothing here can use yet. */
+  private unseeded: Array<{ readonly route: Route; readonly binding?: undefined } | { readonly binding: AgentBinding; readonly route?: undefined }> = [];
+  /** Agents that were made before this started. */
+  private readonly begins = new Set<string>();
+  /** Also of agents that are no longer there, whose last runs may still be going. */
   private readonly routeBySignalName = new Map<string, string>();
-  private readonly transmissionById = new Map<string, AnyFoundryTransmission>();
   /** Stable topology view used by synchronous playbook validation. */
   private readonly topologyRoutes = new Map<string, Route>();
-  private readonly compositionByDefinition = new Map<
-    string,
-    FoundryAgentComposition
-  >();
   private readonly connectionSupervisor: ApplicationConnectionSupervisor;
   private readonly execution: ResolvedExecutionConfig;
   private readonly observer: FoundryObserver;
@@ -522,6 +611,8 @@ export class FoundryRuntime {
   private readonly memoryOccurrences = new Map<string, FoundryScheduleOccurrence>();
   /** Occurrences this process handed (or is handing) to a run. */
   private readonly occurrencesInHand = new Set<string>();
+  /** Runs that waited when Foundry started, of agents whose factory isn't there. They wait until it is. */
+  private restingRuns: ReadonlyArray<LeftRun> = [];
   /** Run id to the occurrence it delivers. */
   private readonly occurrenceRuns = new Map<string, { readonly id: string; readonly conversationId: string }>();
   /** How recent runs settled, for an occurrence recorded after its run already finished. */
@@ -606,74 +697,20 @@ export class FoundryRuntime {
 
   constructor(options: FoundryRuntimeOptions) {
     this.rootDir = options.rootDir;
-    this.agents = Object.freeze([...options.agents]);
     this.application = options.application ?? EMPTY_FOUNDRY_APPLICATION;
     this.applicationFilePath = options.applicationFilePath;
     for (const route of this.application.routes ?? []) {
       this.topologyRoutes.set(route.id, route);
     }
-    const capabilities: {
-      -readonly [K in keyof FoundryCapabilityRegistry]: Array<
-        FoundryCapabilityRegistry[K][number]
-      >;
-    } = { tools: [], applications: [], mcp: [], memory: [] };
-    const native: {
-      -readonly [K in keyof FoundryNativeRegistry]: Array<
-        FoundryNativeRegistry[K][number]
-      >;
-    } = { layers: [], subscribers: [] };
-    const vaultTools: Array<ReadonlyArray<VaultTool> | undefined> = [this.application.vault?.tools];
-    for (const discovered of this.agents) {
-      const { terminals, caches, vault } = discovered.definition;
-      // A resolver answers for each run, so there the run says it.
-      if (terminals && typeof terminals !== "function") assertHasTerminals(this.application, discovered.route);
-      if (caches === true) assertHasCaches(this.application, discovered.route);
-      if (vault && typeof vault !== "function") {
-        assertHasVault(this.application, discovered.route);
-        vaultTools.push(vaultOptions(vault)?.tools);
-      }
-      const composition = discovered.definition.components ?? EMPTY_AGENT_COMPOSITION;
-      this.compositionByDefinition.set(discovered.route, composition);
-      capabilities.tools.push(...composition.capabilities.tools);
-      capabilities.applications.push(...composition.capabilities.applications);
-      capabilities.mcp.push(...composition.capabilities.mcp);
-      capabilities.memory.push(...composition.capabilities.memory);
-      native.layers.push(...composition.native.layers);
-      native.subscribers.push(...composition.native.subscribers);
-      for (const application of composition.capabilities.applications) {
-        for (const transmission of application.transmissions ?? []) {
-          const existing = this.transmissionById.get(transmission.id);
-          if (existing && existing !== transmission) {
-            throw new Error(
-              `Transmission "${transmission.id}" is defined by more than one agent-local application. Share one application definition instead.`,
-            );
-          }
-          this.transmissionById.set(transmission.id, transmission);
-        }
-      }
-    }
-    if (this.transmissionById.has(cacheTransmission.id)) {
-      throw new Error(`Transmission "${cacheTransmission.id}" is Foundry's own: changes in an agent's caches come by it. Give yours another name.`);
-    }
-    if (this.application.caches) this.transmissionById.set(cacheTransmission.id, cacheTransmission);
-    this.registry = Object.freeze({
-      capabilities: Object.freeze({
-        tools: Object.freeze(capabilities.tools),
-        applications: Object.freeze(capabilities.applications),
-        mcp: Object.freeze(capabilities.mcp),
-        memory: Object.freeze(capabilities.memory),
-      }),
-      native: Object.freeze({
-        layers: Object.freeze(native.layers),
-        subscribers: Object.freeze(native.subscribers),
-      }),
-      files: Object.freeze([]),
-      nativeFiles: Object.freeze([]),
-    });
-    this.manifest = createManifest(this.agents);
-    this.applicationManifest = Effect.runSync(
-      compileApplicationManifest([...this.transmissionById.values()]),
-    );
+    this.inCode = Object.freeze([...options.agents]);
+    this.catalog = catalogOf(this.inCode, this.application);
+    for (const factory of options.factories ?? []) this.takeIn(factory.folder, "project", factory);
+    for (const { folder, error } of options.refused ?? []) this.factoryRecords.set(folder, { origin: "project", error });
+    this.vaultTools = this.catalog.vaultTools;
+    this.givenInProject = Object.fromEntries(Object.entries(options.config?.factories ?? {}).map(([folder, { env }]) => [folder, env ?? {}]));
+    this.places = placesOf(this.rootDir, options.config?.registries);
+    this.registriesHere = new Registries(this.places);
+    if (this.application.factories) this.added = new AddedFactories(this.rootDir, this.application.factories, this.registriesHere);
     this.observability =
       options.observability ??
       new MemoryObservabilityAdapter({
@@ -709,7 +746,7 @@ export class FoundryRuntime {
       this.vaultHost = new VaultHost({
         application: { ...this.application, vault },
         data: this.data,
-        tools: vaultToolsOf(vaultTools),
+        tools: this.vaultTools,
         causeOf: (runId) => this.causes.of(runId),
         deliver: (conversationId, delivery) => this.deliverOnce(conversationId, delivery),
         goesOn: (task) => this.goesOn(task),
@@ -726,10 +763,6 @@ export class FoundryRuntime {
       expiresAfterMs: this.application.approvals?.expiresAfterMs ?? DEFAULT_APPROVAL_EXPIRES_AFTER_MS,
     };
 
-    for (const discovered of this.agents) {
-      this.byRoute.set(discovered.route, discovered);
-      this.routeBySignalName.set(discovered.executionName, discovered.route);
-    }
     this.observer = new FoundryObserver(
       this.observability,
       (name) => this.routeBySignalName.get(name) ?? name,
@@ -885,7 +918,6 @@ export class FoundryRuntime {
     }
     const backend: ExecutionBackendOptions = {
       rootDir: this.rootDir,
-      agents: this.agents.map(agent => ({ route: agent.route, filePath: agent.filePath, ...(agent.agentsDir ? { agentsDir: agent.agentsDir } : {}) })),
       runner: this.execution,
       observer: this.observer,
       env: {
@@ -923,7 +955,8 @@ export class FoundryRuntime {
     }
     if (threads !== undefined && (!Number.isInteger(threads) || threads < 0)) throw new Error("execution.threads must be a whole number, 0 or more.");
     for (const route of ownProcess) {
-      if (!this.byRoute.has(route)) throw new Error(`execution.ownProcess names "${route}", and there is no such agent.`);
+      // One of a factory that is refused, or that is still to be added, can be there later.
+      if (!this.byRoute.has(route) && !["refused", "removed"].includes(this.whyAway(route)!.because) && !this.added) throw new Error(`execution.ownProcess names "${route}", and there is no such agent.`);
     }
     return mode === "single-process" ? { threads: threads ?? defaultThreads(), ownProcess: new Set(ownProcess) } : undefined;
   }
@@ -936,9 +969,13 @@ export class FoundryRuntime {
     config?: FoundryConfig;
     observability?: FoundryObservabilityAdapter;
   }): Promise<FoundryRuntime> {
-    const agents = await discoverAgents({
+    const { agents, factories, refused } = await discoverProject({
       agentsDir: options.agentsDir,
+      rootDir: options.rootDir,
       strictFileRoutes: options.config?.strictFileRoutes,
+      factories: options.config?.factories,
+      registries: options.config?.registries,
+      mayBeMissing: options.application?.factories !== undefined,
     });
     const registry = await discoverFoundryRegistry({
       rootDir: options.rootDir,
@@ -949,11 +986,317 @@ export class FoundryRuntime {
     return new FoundryRuntime({
       rootDir: options.rootDir,
       agents,
+      factories,
+      refused,
       application: options.application,
       applicationFilePath: options.applicationFilePath,
       registry,
       config: options.config,
       observability: options.observability,
+    });
+  }
+
+  /** The definitions that there are now, in code and by factory. */
+  get agents(): ReadonlyArray<DiscoveredAgent> { return this.catalog.agents; }
+  get registry(): DiscoveredFoundryRegistry { return this.catalog.registry; }
+  get manifest(): FoundryManifest { return this.catalog.manifest; }
+  get applicationManifest(): FoundryApplicationManifest { return this.catalog.applicationManifest; }
+  private get byRoute(): Catalog["byRoute"] { return this.catalog.byRoute; }
+
+  // ─── Factories ─────────────────────────────────────────────────────────────
+
+  /** The factories that there are, those of the project and those that were added. */
+  factories(): ReadonlyArray<FoundryFactory> {
+    return [...this.factoryRecords].flatMap(([name, record]) => record.factory || record.error ? [shownFactory(name, record)] : []);
+  }
+
+  /** The registries that factories can point to, with everything that each has. */
+  registries(): Promise<ReadonlyArray<FoundryRegistryListing>> {
+    return this.registriesHere.listings();
+  }
+
+  /** Whether factories can be added while this runs, and whether they may bring code. */
+  get addsFactories(): false | "texts" | "code" {
+    return this.application.factories ? this.application.factories.code ? "code" : "texts" : false;
+  }
+
+  /**
+   * Add a factory while Foundry runs, or replace one that was added. It's
+   * read and checked in full first: when something is wrong, this throws a
+   * `FactoryError` with all of it, and everything stays as it was. Runs that
+   * are going on keep the version that they began with.
+   */
+  async addFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.changeFactories(async (added) => {
+      const { name } = upload;
+      const { next, catalog } = await this.tryFactory(added, upload);
+      const { factory } = next;
+      // The agents of one that was refused rested, as those of a new one.
+      const before = this.factoryRecords.get(name);
+      const old = before?.error ? undefined : before?.factory;
+      let isDefined = false;
+      try {
+        await this.signalRunner.define(factory.agents.map((agent) => this.executionAgent(agent)), { [next.agentsDir]: { [name]: next.env } });
+        isDefined = true;
+        await next.keep();
+        this.catalog = catalog;
+      } catch (cause) {
+        if (isDefined && old) await this.signalRunner.define(old.agents.map((agent) => this.executionAgent(agent)), {}).catch(() => undefined);
+        await next.discard();
+        throw refusal(name, cause);
+      }
+      this.factoryRecords.set(name, { origin: "added", factory });
+      for (const { route, executionName } of factory.agents) this.routeBySignalName.set(executionName, route);
+      this.observability.append({ type: old ? "factory.replaced" : "factory.added", category: "system", data: { name, agents: factory.agents.map(({ route }) => route) } });
+      // Its agents go on with what this version says, and those that rested begin again.
+      await this.seedMore();
+      await this.goOnWithRests();
+      const instances = await this.instancesOf(name);
+      await this.holdActivations(name, (definitionId) => !this.byRoute.has(definitionId));
+      await this.resumeActivations(name);
+      for (const instance of instances) {
+        if (this.byRoute.has(instance.definitionId) && !instance.durableSubagent && !instance.child) await this.begin(instance, true);
+        if (!old) await this.redeliverEvents(instance.id);
+      }
+      await this.reconcileApplicationConnections();
+      return this.factories().find((one) => one.name === name)!;
+    });
+  }
+
+  /** Check a factory as `addFactory` does, and change nothing. Throws a `FactoryError` with everything that is wrong. */
+  async checkFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.changeFactories(async (added) => {
+      const { next } = await this.tryFactory(added, upload);
+      await next.discard();
+      return shownFactory(upload.name, { origin: "added", factory: next.factory });
+    });
+  }
+
+  /** Read a factory, and see that it goes with everything that there is. Nobody relies on it yet. */
+  private async tryFactory(added: AddedFactories, upload: FoundryFactoryUpload): Promise<{ readonly next: PreparedFactory; readonly catalog: Catalog }> {
+    const { name } = upload;
+    if (this.factoryRecords.get(name)?.origin === "project") throw refusal(name, "The project has a factory with this name. Change its files, or give this one another name.");
+    const next = await added.prepare(upload);
+    try {
+      const catalog = catalogOf([...this.agentsWithout(name), ...next.factory.agents], this.application);
+      this.assertKnownVaultTools(catalog);
+      for (const instance of await this.instancesOf(name)) if (catalog.byRoute.has(instance.definitionId) && !instance.durableSubagent) this.assertFits(instance, catalog);
+      for (const subscription of await this.listPlaybookSubscriptions()) {
+        for (const target of subscription.targets) if (isOfFactory(name, target.definitionId) && catalog.byRoute.has(target.definitionId)) await this.validateSubscriptionTarget(subscription, target, catalog);
+      }
+      return { next, catalog };
+    } catch (cause) {
+      await next.discard();
+      throw refusal(name, cause);
+    }
+  }
+
+  /**
+   * Remove a factory that was added, with its files and what it was given.
+   * Runs that have begun finish. The agents that it made stay in the data and
+   * rest: they go on when a factory with this name is added again.
+   */
+  async removeFactory(name: string): Promise<void> {
+    await this.changeFactories(async (added) => {
+      const record = this.factoryRecords.get(name);
+      if (record?.origin === "project") throw new Error(`Factory "${name}" is one of the project's. Remove its folder there.`);
+      if (!record?.factory && !record?.error) throw new Error(`Foundry factory "${name}" was not found.`);
+      await added.remove(name);
+      this.catalog = catalogOf(this.agentsWithout(name), this.application);
+      this.factoryRecords.set(name, { origin: "added" });
+      await this.holdActivations(name, () => true);
+      await this.reconcileApplicationConnections();
+      this.observability.append({ type: "factory.removed", category: "system", data: { name } });
+    });
+  }
+
+  /** One change at a time, so that each is checked against what is really there. */
+  private changeFactories<T>(change: (added: AddedFactories) => Promise<T>): Promise<T> {
+    const { added } = this;
+    if (!added) throw new Error("This application takes no factories while it runs. Say where to keep them, with factories: { folder } in defineApplication.");
+    return this.inConversation("factories", async () => {
+      if (!this.started || this.stopping) throw new Error("Foundry runtime is not started.");
+      return change(added);
+    });
+  }
+
+  /** Make a factory's agents part of what there is. When they don't go with the rest, only this factory is refused. */
+  private takeIn(name: string, origin: FactoryRecord["origin"], factory: DiscoveredFactory): void {
+    try {
+      const catalog = catalogOf([...this.agentsWithout(name), ...factory.agents], this.application);
+      if (origin === "added") this.assertKnownVaultTools(catalog);
+      this.catalog = catalog;
+      this.factoryRecords.set(name, { origin, factory });
+    } catch (cause) {
+      this.factoryRecords.set(name, { origin, factory, error: cause as Error });
+    }
+  }
+
+  /** The executor of the vault has the tools that it was started with, whoever comes later. */
+  private assertKnownVaultTools(catalog: Catalog): void {
+    const lacking = catalog.vaultTools.find(({ name }) => !this.vaultTools.some((known) => known.name === name));
+    if (lacking) throw new Error(`It brings the vault tool "${lacking.name}", and the executor of the vault doesn't have it. List it in vault.tools of defineApplication.`);
+  }
+
+  /** The agents of everybody but this factory. */
+  private agentsWithout(name: string): ReadonlyArray<DiscoveredAgent> {
+    return [...this.inCode, ...[...this.factoryRecords].flatMap(([other, { factory, error }]) => other !== name && factory && !error ? factory.agents : [])];
+  }
+
+  private async instancesOf(name: string): Promise<ReadonlyArray<AgentInstance>> {
+    return (await this.listAgentInstances()).filter(({ definitionId }) => isOfFactory(name, definitionId));
+  }
+
+  /** Do something that can show that an agent and its definition don't go together. A factory's fault takes only the factory down. */
+  private async orRefuse(definitionId: string, check: () => void | Promise<void>): Promise<void> {
+    try {
+      await check();
+    } catch (cause) {
+      const made = [...this.factoryRecords].find(([, { factory, error }]) => !error && factory?.agents.some(({ route }) => route === definitionId));
+      if (!made) throw cause;
+      const [name, record] = made;
+      this.factoryRecords.set(name, { ...record, error: cause as Error });
+      this.catalog = catalogOf(this.agentsWithout(name), this.application);
+    }
+  }
+
+  private reportRefused(name: string, error: Error): void {
+    this.observability.append({ type: "factory.refused", category: "system", data: { name, problems: problemsOf(error) } });
+  }
+
+  /** Why there is no such definition right now. `gone` is all there is to say when no factory is why. */
+  private whyAway(definitionId: string): { readonly because: "refused" | "removed" | "changed" | "gone"; readonly message: string } | undefined {
+    if (this.byRoute.has(definitionId)) return undefined;
+    // Any agent could be of the one at the project's root, so it comes last.
+    for (const [name, { factory, error }] of [...this.factoryRecords].sort(([one], [other]) => Number(one === ".") - Number(other === "."))) {
+      if (!isOfFactory(name, definitionId)) continue;
+      if (error) return { because: "refused", message: `${name === "." ? "The project's factory" : `Factory "${name}"`} can't be used right now: ${problemsOf(error)[0]!.message}` };
+      if (!factory) return { because: "removed", message: `Factory "${name}" was removed.` };
+      if (name !== ".") return { because: "changed", message: `Factory "${name}" makes no such agent any more.` };
+    }
+    return { because: "gone", message: `Nothing in this project makes "${definitionId}" any more.` };
+  }
+
+  /** Why an agent that somebody made rests: there is no such definition right now. */
+  private away(definitionId: string): string | undefined {
+    return this.whyAway(definitionId)?.message;
+  }
+
+  /** What to say when a definition isn't there. */
+  private notFound(definitionId: string): string {
+    const why = this.whyAway(definitionId);
+    return `Foundry agent definition "${definitionId}" was not found.${why && why.because !== "gone" ? ` ${why.message}` : ""}`;
+  }
+
+  /**
+   * The definitions that nothing makes any more, because they were renamed or
+   * deleted, and what was made for them. That stays in the data and rests, and
+   * goes on when there is a definition with that name again.
+   */
+  async missingDefinitions(): Promise<ReadonlyArray<FoundryMissingDefinition>> {
+    const missing = new Map<string, { readonly definitionId: string; readonly agentIds: string[]; readonly subscriptionIds: string[] }>();
+    const noted = (definitionId: string) => {
+      if (this.byRoute.has(definitionId)) return undefined;
+      if (!missing.has(definitionId)) missing.set(definitionId, { definitionId, agentIds: [], subscriptionIds: [] });
+      return missing.get(definitionId);
+    };
+    for (const { id, definitionId, durableSubagent } of await this.listAgentInstances()) if (!durableSubagent) noted(definitionId)?.agentIds.push(id);
+    for (const { id, targets } of await this.listPlaybookSubscriptions()) {
+      for (const definitionId of new Set(targets.map((target) => target.definitionId))) noted(definitionId)?.subscriptionIds.push(id);
+    }
+    return [...missing.values()].filter(({ definitionId }) => ["changed", "gone"].includes(this.whyAway(definitionId)!.because));
+  }
+
+  /** Throws when an agent has something that its definition doesn't know. */
+  private assertFits(instance: AgentInstance, catalog = this.catalog): void {
+    try {
+      for (const installation of instance.installations) this.assertRegisteredInstallation(instance.definitionId, installation, catalog);
+      // Those that a factory says come from it again.
+      const isMade = catalog.byRoute.get(instance.definitionId)?.env !== undefined;
+      this.validatePlaybooks(instance.definitionId, isMade ? instance.playbooks.filter(({ origin }) => origin !== "agent-definition") : instance.playbooks, instance.installations, catalog);
+    } catch (cause) {
+      throw new Error(`Agent instance "${instance.id}" doesn't go with its definition "${instance.definitionId}". ${(cause as Error).message}`, { cause });
+    }
+  }
+
+  /** Use the code of a transmission in the environment that it belongs to: the host's, or that of the factory it is from. */
+  private asOwnerOf<T>(transmission: AnyFoundryTransmission, act: () => T): T {
+    return asOwnerOf([transmission, ...this.registry.capabilities.applications.filter(({ transmissions }) => transmissions?.includes(transmission))], act);
+  }
+
+  /** Use a function of a definition in the environment that its runs have. */
+  private asDefinition<T>(definitionId: string, act: () => T): T {
+    const env = this.byRoute.get(definitionId)?.env;
+    return env ? asFactory(env, act) : act();
+  }
+
+  /** Who opens the accounts of an app or a transmission. For a factory's agent, those of what a registry offers are the host's. */
+  private accountSessionsFor(definitionId: string, use: object): FoundryAccountSessionAdapter | undefined {
+    const discovered = this.byRoute.get(definitionId);
+    return (discovered?.env && lenderOf(use) ? this.application.accountSessions : undefined) ?? discovered?.definition.accountSessions;
+  }
+
+  /** Also one that a registry offers and that no factory uses yet. */
+  private async transmissionNamed(id: string): Promise<AnyFoundryTransmission | undefined> {
+    return this.catalog.transmissions.get(id) ?? this.registriesHere.transmission(id);
+  }
+
+  /** What the process of a run has to know of an agent. */
+  private executionAgent({ route, filePath, agentsDir, contained }: DiscoveredAgent): ExecutionAgent {
+    if (!isFactoryFile(filePath)) return { route, filePath, ...(agentsDir ? { agentsDir } : {}) };
+    // The entry of a run is a file, and nothing that a registry was given is for a file.
+    const registries = this.places.map((place) => place.env ? { ...place, env: {} } : place);
+    return { route, filePath, ...(agentsDir ? { agentsDir } : {}), registries, ...(contained ? { contained } : { rootDir: this.rootDir }) };
+  }
+
+  /** The timers of a factory's agents stop. What is stored of their schedules stays, and says when they go on. */
+  private async holdActivations(name: string, which: (definitionId: string) => boolean): Promise<void> {
+    await this.activationTransitions.all(async () => {
+      for (const { id, definitionId } of await Effect.runPromise(this.data.listActivations())) if (isOfFactory(name, definitionId) && which(definitionId)) this.holdActivation(id);
+    });
+  }
+
+  private async resumeActivations(name: string): Promise<void> {
+    await this.activationTransitions.all(async () => {
+      // What came due before Foundry started, and no run finished, waited for the factory too.
+      await this.replayScheduleOccurrences((definitionId) => isOfFactory(name, definitionId));
+      for (const activation of await Effect.runPromise(this.data.listActivations())) {
+        if (isOfFactory(name, activation.definitionId) && this.byRoute.has(activation.definitionId) && isGoing(activation)) await this.materializeActivation(activation);
+      }
+    });
+  }
+
+  /**
+   * What an agent does by itself begins when it is made, and not with its
+   * first message: the schedules and playbooks that its definition says.
+   * Those that code works out for each run wait for one. Until the agent has
+   * a conversation, they work in the one for its events. When its definition
+   * is replaced, what that one doesn't say any more ends.
+   */
+  private async begin(agent: AgentInstance, isReplaced = false): Promise<void> {
+    const definition = this.byRoute.get(agent.definitionId)?.definition;
+    if (!definition) return;
+    const { id: agentId, definitionId, workspaceId, installations } = agent;
+    const conversation = createConversation(agent, { id: agentInboxId(agentId), title: "Agent events" });
+    const context = { definitionId, agentId, workspaceId, agentInstance: agent, conversation, conversationId: conversation.id, installations } as unknown as AgentAssemblyContext;
+    const whose = { definitionId, agentId, workspaceId, conversationId: conversation.id };
+    const setUp = async <T>(field: "schedules" | "playbooks", sync: (found: ReadonlyArray<T>) => Promise<unknown>): Promise<void> => {
+      const value = (definition[field] ?? (isReplaced ? [] : undefined)) as unknown;
+      if (value === undefined || !isOfAgent(value)) return;
+      try {
+        await sync((typeof value === "function" ? await resolveResolvable(value(definition, context) as Resolvable<ReadonlyArray<T>>) : value) as ReadonlyArray<T>);
+      } catch (cause) {
+        // Something that they say isn't in the agent's data yet, or there is no route for it. A run tries again.
+        this.observability.append({ type: "agent.begin-waiting", category: "agent", agent: definitionId, data: { agentId, field, reason: cause instanceof Error ? cause.message : String(cause) } });
+      }
+    };
+    await setUp<Parameters<typeof playbooksOf>[2][number]>("playbooks", async (found) => {
+      if (found.length || isReplaced) await this.syncAgentPlaybooks({ id: `playbook_sync_${agentId}`, type: "playbook.sync", ...whose, playbooks: playbooksOf(definitionId, agentId, found) });
+    });
+    await setUp<Parameters<typeof schedulesOf>[2][number]>("schedules", async (found) => {
+      const schedules = schedulesOf(definitionId, agentId, found);
+      if (schedules.length) await this.ensureAgentEventConversation(agent);
+      await this.activationTransitions.all(() => this.syncDefinitionSchedules({ id: `schedule_sync_${agentId}`, type: "schedule.sync", ...whose, schedules }));
     });
   }
 
@@ -963,8 +1306,16 @@ export class FoundryRuntime {
       if (this.disposed) {
         throw new Error("Foundry runtime has been stopped and cannot be restarted.");
       }
-      if (this.agents.length === 0) {
-        throw new Error("Foundry did not discover any agents.");
+      const given: GivenToFactories = Object.fromEntries(this.agents.flatMap(({ filePath, agentsDir }) => agentsDir && isFactoryFile(filePath) ? [[agentsDir, this.givenInProject]] : []));
+      given[REGISTRIES] = Object.fromEntries(this.places.flatMap(({ name, env }) => env ? [[name, env]] : []));
+      for (const { name, factory, error, removed, agentsDir, env } of await this.added?.load() ?? []) {
+        if (this.factoryRecords.get(name)?.origin === "project") continue;
+        if (agentsDir && env) given[agentsDir] = { [name]: env };
+        if (factory) this.takeIn(name, "added", factory);
+        else this.factoryRecords.set(name, removed ? { origin: "added" } : { origin: "added", error });
+      }
+      if (this.agents.length === 0 && !this.added) {
+        throw this.factories().length ? [...this.factoryRecords.values()].find(({ error }) => error)!.error : new Error("Foundry did not discover any agents.");
       }
       this.started = true;
       try {
@@ -979,27 +1330,28 @@ export class FoundryRuntime {
         await this.seedTopology();
         for (const instance of await this.listAgentInstances()) {
           if (instance.durableSubagent) continue;
-          if (!this.byRoute.has(instance.definitionId)) {
-            throw new Error(
-              `Agent instance "${instance.id}" references unknown definition "${instance.definitionId}".`,
-            );
-          }
-          for (const installation of instance.installations) {
-            this.assertRegisteredInstallation(instance.definitionId, installation);
-          }
-          this.validatePlaybooks(
-            instance.definitionId,
-            instance.playbooks,
-            instance.installations,
-          );
+          if (!this.byRoute.has(instance.definitionId)) continue;
+          await this.orRefuse(instance.definitionId, () => this.assertFits(instance));
         }
         for (const subscription of await this.listPlaybookSubscriptions()) {
-          await this.validatePlaybookSubscription(subscription);
+          for (const target of subscription.targets) {
+            if (this.away(target.definitionId)) continue;
+            await this.orRefuse(target.definitionId, () => this.validateSubscriptionTarget(subscription, target));
+          }
         }
+        for (const [name, { error }] of this.factoryRecords) if (error) this.reportRefused(name, error);
+        for (const { definitionId, agentIds, subscriptionIds } of await this.missingDefinitions()) {
+          this.observability.append({ type: "definition.missing", category: "system", data: { definitionId, agents: agentIds.length, subscriptions: subscriptionIds.length } });
+        }
+        for (const { route, executionName } of this.agents) this.routeBySignalName.set(executionName, route);
         await this.vaultHost?.start();
-        await this.takeOverRuns(await this.signalRunner.initialize());
+        await this.takeOverRuns(await this.signalRunner.initialize(this.agents.map((agent) => this.executionAgent(agent)), given));
         await this.reconstructActivations();
         this.runInBackground("signal", this.signalRunner.start());
+        for (const agentId of this.begins) {
+          const agent = await Effect.runPromise(this.data.getAgent(agentId));
+          if (agent) await this.begin(agent);
+        }
         await this.reconcileApplicationConnections();
         // Restore queued deliveries before repairing tasks that have no delivery record.
         const redelivered = this.redeliverInbound().then(() => this.redeliverDelegations()).then(() => this.redeliverThreads()).then(() => this.redeliverEvents())
@@ -1107,8 +1459,9 @@ export class FoundryRuntime {
     return promiseEffect("agent.request", async () => {
       if (!this.started) throw new Error("Foundry runtime is not started.");
       const discovered = this.byRoute.get(route);
-      if (!discovered) throw new Error(`Foundry agent "${route}" was not found.`);
       const agent = await Effect.runPromise(this.data.getAgent(request.agentId));
+      // An agent of it is why it was there once. Any other name was never one.
+      if (!discovered) throw new Error(agent?.definitionId === route ? `Foundry agent "${route}" was not found. ${this.away(route)}` : this.notFound(route));
       if (!agent) throw new Error(`Foundry agent instance "${request.agentId}" was not found.`);
       await this.assertDurableActive(agent);
       if (agent.definitionId !== route) {
@@ -1147,11 +1500,22 @@ export class FoundryRuntime {
     definitionId: string,
     options: CreateAgentInstanceOptions = {},
   ): Promise<AgentInstance> {
+    const agent = await this.makeAgent(definitionId, options);
+    if (!this.started) {
+      this.begins.add(agent.id);
+      return agent;
+    }
+    await this.begin(agent);
+    return await Effect.runPromise(this.data.getAgent(agent.id)) ?? agent;
+  }
+
+  /** An agent that nothing has begun for yet: a run that follows does that. */
+  private async makeAgent(definitionId: string, options: CreateAgentInstanceOptions): Promise<AgentInstance> {
     if (definitionId.includes("/workers/") || options.durableSubagent) throw new Error("Create durable workers through subagent(parentAgentId, name).");
     if (options.child) throw new Error("Create child instances through spawnChild(parentAgentId, options).");
     const definition = this.byRoute.get(definitionId)?.definition;
     if (!definition) {
-      throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
+      throw new Error(this.notFound(definitionId));
     }
     const agent = createAgentInstance(definitionId, { ...options, installations: options.installations ?? definition.installations });
     for (const installation of agent.installations) {
@@ -1333,7 +1697,10 @@ export class FoundryRuntime {
     return (await this.listAgentInstances()).filter((agent) => agent.durableSubagent?.parentAgentId === parentAgentId);
   }
 
+  /** Throws when an agent rests: it's a worker that isn't active, or its factory isn't there. */
   private async assertDurableActive(agent: AgentInstance): Promise<void> {
+    const away = this.away(agent.definitionId);
+    if (away) throw new Error(`Agent "${agent.id}" rests. ${away}`);
     if (agent.definitionId.includes("/workers/") && !agent.durableSubagent) throw new Error("Durable worker ownership is missing.");
     const seen = new Set<string>();
     let current = agent;
@@ -1513,7 +1880,7 @@ export class FoundryRuntime {
       const parent = await Effect.runPromise(this.data.getAgent(parentAgentId));
       const selection = parent && this.byRoute.get(parent.definitionId)?.definition.durableSubagents?.[name];
       if (!selection?.cleanup) throw new Error("Define an idempotent durable subagent cleanup hook to purge private external memory, transcripts, and files. Keep the declaration until cleanup completes.");
-      await selection.cleanup({ agent, conversationIds: conversations.map((item) => item.id) });
+      await this.asDefinition(parent!.definitionId, () => selection.cleanup!({ agent, conversationIds: conversations.map((item) => item.id) }));
       this.terminalHost?.forget(agent.id);
       await this.cacheHost?.forget(agent.id);
       await this.vaultHost?.forget(agent);
@@ -1711,10 +2078,7 @@ export class FoundryRuntime {
       throw new Error("The agent instance and conversation must share a workspace.");
     }
     const discovered = this.byRoute.get(agent.definitionId);
-    if (!discovered) {
-      throw new Error(`Foundry agent definition "${agent.definitionId}" was not found.`);
-    }
-    const storeFactory = discovered.definition.store ?? this.application.conversationStore;
+    const storeFactory = discovered?.definition.store ?? this.application.conversationStore;
     const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 100)));
     if (!storeFactory) {
       return Object.freeze({
@@ -1726,19 +2090,22 @@ export class FoundryRuntime {
         persisted: false,
       });
     }
-    const store = await storeFactory({
-      definitionId: agent.definitionId,
-      agentId: agent.id,
-      conversationId: conversation.id,
-      workspaceId: conversation.workspaceId,
-    });
-    const [messages, turnCount, tokenCount, tokenConsumption, contextTokens] = await Promise.all([
-      store.getMessages(),
-      store.getTurnCount(),
-      store.getTokenCount(),
-      store.getTokenConsumption?.(),
-      store.getContextTokens?.(),
-    ]);
+    const read = async () => {
+      const store = await storeFactory({
+        definitionId: agent.definitionId,
+        agentId: agent.id,
+        conversationId: conversation.id,
+        workspaceId: conversation.workspaceId,
+      });
+      return Promise.all([
+        store.getMessages(),
+        store.getTurnCount(),
+        store.getTokenCount(),
+        store.getTokenConsumption?.(),
+        store.getContextTokens?.(),
+      ]);
+    };
+    const [messages, turnCount, tokenCount, tokenConsumption, contextTokens] = await (discovered?.definition.store ? this.asDefinition(agent.definitionId, read) : read());
     const total = messages.length;
     const offset = Math.max(0, Math.min(
       total,
@@ -1859,8 +2226,9 @@ export class FoundryRuntime {
   }
 
   private async runsOf(route: string | undefined, which: { readonly live?: boolean }): Promise<FoundryRun[]> {
-    const signalName = route ? this.byRoute.get(route)?.executionName : undefined;
-    if (route && !signalName) return [];
+    // Also those of an agent whose definition isn't there any more.
+    if (route !== undefined && !isAgentRoute(route)) return [];
+    const signalName = route ? internalAgentName(route) : undefined;
     const runs = await this.signalRunner.listAllRuns({ signalName, ...which });
     return runs.map((run) => this.toFoundryRun(run));
   }
@@ -2278,10 +2646,10 @@ export class FoundryRuntime {
   }
 
   capabilityManifest(definitionId: string): FoundryCapabilityManifest {
-    if (!this.compositionByDefinition.has(definitionId)) {
+    if (!this.catalog.compositions.has(definitionId)) {
       throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
     }
-    const capabilities = this.compositionByDefinition.get(definitionId)!
+    const capabilities = this.catalog.compositions.get(definitionId)!
       .capabilities;
     const fileByKey = new Map(
       this.registry.files.map((file) => [`${file.kind}:${file.id}`, file]),
@@ -2311,10 +2679,10 @@ export class FoundryRuntime {
   }
 
   nativeManifest(definitionId: string): FoundryNativeManifest {
-    if (!this.compositionByDefinition.has(definitionId)) {
+    if (!this.catalog.compositions.has(definitionId)) {
       throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
     }
-    const native = this.compositionByDefinition.get(definitionId)!.native;
+    const native = this.catalog.compositions.get(definitionId)!.native;
     const fileByKey = new Map(
       this.registry.nativeFiles.map((file) => [`${file.kind}:${file.id}`, file]),
     );
@@ -2504,7 +2872,7 @@ export class FoundryRuntime {
     const acquired = await Effect.runPromise(this.data.claimInboundDelivery(claim));
     if (!acquired) return this.waitForInboundDelivery(claim);
     try {
-    const integration = this.transmissionById.get(route.transmissionId);
+    const integration = this.catalog.transmissions.get(route.transmissionId);
     if (!integration?.inbound) throw new Error(`Transmission "${route.transmissionId}" has no inbound contract.`);
     const account = route.accountId
       ? await this.services.runPromise(Effect.gen(function* () {
@@ -2513,18 +2881,18 @@ export class FoundryRuntime {
       : undefined;
     const ingressContext = { route, ...(account ? { account } : {}) };
     if (integration.inbound.adapter) {
-      const authenticated = await Effect.runPromise(integration.inbound.adapter.authenticate(input.raw, ingressContext));
+      const authenticated = await this.asOwnerOf(integration, () => Effect.runPromise(integration.inbound!.adapter!.authenticate(input.raw, ingressContext)));
       if (!authenticated) throw new Error(`Inbound event for route "${route.id}" was not authenticated.`);
     }
     const event = integration.inbound.adapter
-      ? await Effect.runPromise(integration.inbound.adapter.normalize(input.raw, ingressContext))
+      ? await this.asOwnerOf(integration, () => Effect.runPromise(integration.inbound!.adapter!.normalize(input.raw, ingressContext)))
       : await Schema.decodeUnknownPromise(integration.inbound.event)(input.raw);
     const inferredEventName = event && typeof event === "object"
       ? ["type", "kind", "event"].map((key) => (event as Record<string, unknown>)[key])
           .find((value): value is string => typeof value === "string" && value.length > 0)
       : undefined;
     const classifiedEvent = integration.inbound.classify
-      ? await Effect.runPromise(integration.inbound.classify(event, ingressContext))
+      ? await this.asOwnerOf(integration, () => Effect.runPromise(integration.inbound!.classify!(event, ingressContext)))
       : undefined;
     if (
       classifiedEvent &&
@@ -2549,14 +2917,14 @@ export class FoundryRuntime {
     const subscribedPlaybooks = new Set(subscriptions.map((subscription) => subscription.playbook.id));
     for (const stored of instances) {
       let agent: AgentInstance;
-      try { agent = await this.effectiveAgent(stored); } catch { if (stored.durableSubagent) continue; throw new Error(`Cannot resolve agent "${stored.id}".`); }
+      try { agent = await this.effectiveAgent(stored); } catch { if (stored.durableSubagent || this.away(stored.definitionId)) continue; throw new Error(`Cannot resolve agent "${stored.id}".`); }
       const installedApplications = new Set(
         agent.installations
           .filter((installation) => installation.kind === "application")
           .map((installation) => installation.id),
       );
       const hasInstalledOwner = (
-        this.compositionByDefinition.get(agent.definitionId)?.capabilities.applications ?? []
+        this.catalog.compositions.get(agent.definitionId)?.capabilities.applications ?? []
       ).some((application) =>
         installedApplications.has(application.id) &&
         (!application.restrictions || application.restrictions.transmissions?.includes(integration.id)) &&
@@ -2593,6 +2961,7 @@ export class FoundryRuntime {
         ingressContext,
       )) continue;
       for (const [targetIndex, target] of subscription.targets.entries()) {
+        if (this.away(target.definitionId)) continue;
         const resolved = await this.resolveSubscriptionTarget(
           subscription,
           target,
@@ -2722,7 +3091,7 @@ export class FoundryRuntime {
     const conversation = await occasion.conversation();
     const { inbound } = transmission;
     const message = inbound?.serialize
-      ? await Effect.runPromise(inbound.serialize(event, { ...context, eventId, eventName, threadKey, playbooks: told }))
+      ? await this.asOwnerOf(transmission, () => Effect.runPromise(inbound.serialize!(event, { ...context, eventId, eventName, threadKey, playbooks: told })))
       : serializeInboundTransmissionXml({ transmissionId: transmission.id, routeId: route.id, eventId, eventName, threadKey, event, playbooks: told });
     return this.admitInbound({
       id: `${claim}:${agent.id}`,
@@ -2801,7 +3170,7 @@ export class FoundryRuntime {
     }
     if (input.applicationId) {
       const application = agent
-        ? this.compositionByDefinition
+        ? this.catalog.compositions
           .get(agent.definitionId)
           ?.capabilities.applications.find(
             (candidate) => candidate.id === input.applicationId,
@@ -2823,7 +3192,7 @@ export class FoundryRuntime {
         );
       }
     }
-    const owners = this.compositionByDefinition.get(agent.definitionId)?.capabilities.applications.filter((app) =>
+    const owners = this.catalog.compositions.get(agent.definitionId)?.capabilities.applications.filter((app) =>
       (!input.applicationId || app.id === input.applicationId) && agent.installations.some((item) => item.kind === "application" && item.id === app.id)
       && app.transmissions?.some((transmission) => transmission.id === route.transmissionId)) ?? [];
     if (owners.length && !owners.some((app) => !app.restrictions || app.restrictions.transmissions?.includes(route.transmissionId))) throw new Error("Application restrictions deny this outbound transmission.");
@@ -2835,7 +3204,7 @@ export class FoundryRuntime {
     if (!grant.outboundRouteIds.includes(route.id)) {
       throw new Error(`Run "${input.runId}" is not authorized for outbound route "${route.id}".`);
     }
-    const transmission = this.transmissionById.get(route.transmissionId);
+    const transmission = this.catalog.transmissions.get(route.transmissionId);
     if (!transmission?.outbound?.adapter) {
       throw new Error(`Transmission "${route.transmissionId}" has no outbound delivery adapter.`);
     }
@@ -2845,9 +3214,9 @@ export class FoundryRuntime {
         }))
       : undefined;
     const payload = await Schema.decodeUnknownPromise(transmission.outbound.input)(input.payload);
-    const accountSessions = this.byRoute.get(agent.definitionId)?.definition.accountSessions;
+    const accountSessions = this.accountSessionsFor(agent.definitionId, transmission);
     const sourceRun = account && accountSessions ? await this.getRun(input.runId) : null;
-    const output = await Effect.runPromise(transmission.outbound.adapter.deliver(payload, {
+    const output = await this.asOwnerOf(transmission, () => Effect.runPromise(transmission.outbound!.adapter!.deliver(payload, {
       route,
       ...(account ? { account } : {}),
       grant,
@@ -2868,7 +3237,7 @@ export class FoundryRuntime {
             }, use),
           }
         : {}),
-    }));
+    })));
     const validated = await Schema.decodeUnknownPromise(transmission.outbound.output)(output);
     this.observability.append({
       type: "transmission.outbound.delivered",
@@ -2937,36 +3306,44 @@ export class FoundryRuntime {
     if (subscription.playbook.transmissionId === cacheTransmission.id && this.cacheHost) {
       throw new Error(`Playbook subscription "${subscription.id}" follows a cache. What changes there is only for the agent it belongs to: give the playbook to that agent.`);
     }
-    for (const target of subscription.targets) {
-      if (!this.byRoute.has(target.definitionId)) {
-        throw new Error(
-          `Playbook subscription "${subscription.id}" targets unknown agent definition "${target.definitionId}".`,
-        );
-      }
-      for (const installation of target.installations) {
-        this.assertRegisteredInstallation(target.definitionId, installation);
-      }
-      if (target.provisioning.mode === "existing") {
-        for (const agentId of target.provisioning.agentIds) {
-          const agent = await Effect.runPromise(this.data.getAgent(agentId));
-          if (!agent || agent.definitionId !== target.definitionId) {
-            throw new Error(
-              `Playbook subscription "${subscription.id}" references missing or incompatible agent instance "${agentId}".`,
-            );
-          }
-          this.validatePlaybooks(
-            agent.definitionId,
-            [subscription.playbook],
-            agent.installations,
+    for (const target of subscription.targets) await this.validateSubscriptionTarget(subscription, target);
+  }
+
+  private async validateSubscriptionTarget(
+    subscription: PlaybookSubscription,
+    target: PlaybookSubscriptionTarget,
+    catalog = this.catalog,
+  ): Promise<void> {
+    if (!catalog.byRoute.has(target.definitionId)) {
+      throw new Error(
+        `Playbook subscription "${subscription.id}" targets unknown agent definition "${target.definitionId}".`,
+      );
+    }
+    for (const installation of target.installations) {
+      this.assertRegisteredInstallation(target.definitionId, installation, catalog);
+    }
+    if (target.provisioning.mode === "existing") {
+      for (const agentId of target.provisioning.agentIds) {
+        const agent = await Effect.runPromise(this.data.getAgent(agentId));
+        if (!agent || agent.definitionId !== target.definitionId) {
+          throw new Error(
+            `Playbook subscription "${subscription.id}" references missing or incompatible agent instance "${agentId}".`,
           );
         }
-      } else {
         this.validatePlaybooks(
-          target.definitionId,
+          agent.definitionId,
           [subscription.playbook],
-          target.installations,
+          agent.installations,
+          catalog,
         );
       }
+    } else {
+      this.validatePlaybooks(
+        target.definitionId,
+        [subscription.playbook],
+        target.installations,
+        catalog,
+      );
     }
   }
 
@@ -2989,9 +3366,9 @@ export class FoundryRuntime {
         `Playbook "${playbook.id}" references unknown predicate "${predicateRef.name}" on transmission "${transmission.id}".`,
       );
     }
-    return Effect.runPromise(
+    return asOwnerOf([predicate], () => this.asOwnerOf(transmission, () => Effect.runPromise(
       predicate.match(event, predicateRef.parameters ?? {}, ingressContext),
-    );
+    )));
   }
 
   private async resolveSubscriptionTarget(
@@ -3126,7 +3503,7 @@ export class FoundryRuntime {
     }
     for (const stored of await this.listAgentInstances()) {
       let agent: AgentInstance;
-      try { agent = await this.effectiveAgent(stored); } catch { if (stored.durableSubagent) continue; throw new Error(`Cannot resolve agent "${stored.id}".`); }
+      try { agent = await this.effectiveAgent(stored); } catch { if (stored.durableSubagent || this.away(stored.definitionId)) continue; throw new Error(`Cannot resolve agent "${stored.id}".`); }
       const installedApplications = new Set(
         agent.installations
           .filter((installation) => installation.kind === "application")
@@ -3148,7 +3525,7 @@ export class FoundryRuntime {
     );
     const grouped = new Map<string, DesiredApplicationConnection & { routes: InboundRoute[] }>();
     for (const requirement of requirements) {
-      const composition = this.compositionByDefinition.get(requirement.definitionId);
+      const composition = this.catalog.compositions.get(requirement.definitionId);
       if (!composition) continue;
       for (const application of composition.capabilities.applications) {
         if (application.restrictions && !application.restrictions.transmissions?.includes(requirement.playbook.transmissionId)) continue;
@@ -3195,7 +3572,7 @@ export class FoundryRuntime {
                 workspaceId: requirement.workspaceId,
                 ...(account ? { account } : {}),
                 routes: [route],
-                accountSessions: this.byRoute.get(requirement.definitionId)?.definition.accountSessions,
+                accountSessions: this.accountSessionsFor(requirement.definitionId, application),
               });
             }
           }
@@ -3208,8 +3585,9 @@ export class FoundryRuntime {
   private assertRegisteredInstallation(
     definitionId: string,
     installation: AgentInstallation,
+    catalog = this.catalog,
   ): void {
-    const registry = this.compositionByDefinition.get(definitionId)?.capabilities ??
+    const registry = catalog.compositions.get(definitionId)?.capabilities ??
       EMPTY_CAPABILITY_REGISTRY;
     const values =
       installation.kind === "tool"
@@ -3228,10 +3606,11 @@ export class FoundryRuntime {
     definitionId: string,
     playbooks: ReadonlyArray<AgentPlaybook>,
     installations: ReadonlyArray<AgentInstallation>,
+    catalog = this.catalog,
   ): void {
     const routes = this.topologyRoutes;
     const applicationDefinitions =
-      this.compositionByDefinition.get(definitionId)?.capabilities.applications ?? [];
+      catalog.compositions.get(definitionId)?.capabilities.applications ?? [];
     const applications = new Map(
       applicationDefinitions.map((application) => [application.id, application]),
     );
@@ -3241,7 +3620,7 @@ export class FoundryRuntime {
         .map((installation) => installation.id),
     );
     const localTransmissions = new Map(
-      (this.compositionByDefinition.get(definitionId)?.capabilities.applications ?? [])
+      applicationDefinitions
         .flatMap((application) =>
           (application.transmissions ?? []).map((transmission) => [
             transmission.id,
@@ -3251,7 +3630,7 @@ export class FoundryRuntime {
     );
     for (const playbook of playbooks) {
       const followsCache = playbook.transmissionId === cacheTransmission.id && this.cacheHost !== undefined;
-      if ((followsCache || playbook.caches) && !(this.cacheHost && this.byRoute.get(definitionId)?.definition.caches)) {
+      if ((followsCache || playbook.caches) && !(this.cacheHost && catalog.byRoute.get(definitionId)?.definition.caches)) {
         throw new Error(
           `Playbook "${playbook.id}" ${followsCache ? "follows" : "writes to"} a cache, and agent "${definitionId}" has none. Add caches: true to its definition${this.cacheHost ? "" : ", and caches to defineApplication"}.`,
         );
@@ -3346,7 +3725,7 @@ export class FoundryRuntime {
   }
 
   private async validateRoute(route: Route): Promise<void> {
-    const integration = this.transmissionById.get(route.transmissionId);
+    const integration = await this.transmissionNamed(route.transmissionId);
     if (!integration) {
       throw new Error(
         `Route "${route.id}" references unknown transmission "${route.transmissionId}".`,
@@ -3383,7 +3762,7 @@ export class FoundryRuntime {
         `Binding "${binding.id}" references unknown agent instance "${binding.agentId}".`,
       );
     }
-    const integration = this.transmissionById.get(binding.transmissionId);
+    const integration = await this.transmissionNamed(binding.transmissionId);
     if (!integration) {
       throw new Error(
         `Binding "${binding.id}" references unknown transmission "${binding.transmissionId}".`,
@@ -3443,12 +3822,20 @@ export class FoundryRuntime {
   private async seedTopology(): Promise<void> {
     // Routes that were added while an earlier runtime ran. Stored playbooks may name them.
     for (const route of await this.listRoutes()) this.topologyRoutes.set(route.id, route);
-    for (const route of this.application.routes ?? []) {
-      await this.putRoute(route);
+    this.unseeded = [...(this.application.routes ?? []).map((route) => ({ route })), ...(this.application.bindings ?? []).map((binding) => ({ binding }))];
+    await this.seedMore();
+  }
+
+  /** What the application names of a transmission waits for the factory that brings it, when that isn't here. */
+  private async seedMore(): Promise<void> {
+    const waiting: typeof this.unseeded = [];
+    const comes = this.added !== undefined || [...this.factoryRecords.values()].some(({ error }) => error);
+    for (const one of this.unseeded) {
+      if (comes && !await this.transmissionNamed((one.route ?? one.binding).transmissionId)) waiting.push(one);
+      else if (one.route) await this.putRoute(one.route);
+      else await this.putBinding(one.binding);
     }
-    for (const binding of this.application.bindings ?? []) {
-      await this.putBinding(binding);
-    }
+    this.unseeded = waiting;
   }
 
   private runInBackground(kind: string, loop: Promise<void>): void {
@@ -3739,7 +4126,7 @@ export class FoundryRuntime {
       deliveries = accepted;
       if (!deliveries.length) return;
       const recipient = await Effect.runPromise(this.data.getAgent(target.agentId));
-      if (recipient?.durableSubagent) { try { await this.assertDurableActive(recipient); } catch { return; } }
+      if (recipient) { try { await this.assertDurableActive(recipient); } catch { return; } }
       if (this.conversationListeners.has(target.conversationId)) {
         for (const delivery of deliveries) {
           await writeMailboxDelivery(this.mailboxDirectory, target.conversationId, delivery);
@@ -3850,7 +4237,7 @@ export class FoundryRuntime {
     this.heldDeliveries.delete(conversationId);
     const { target, deliveries } = held;
     const owner = await Effect.runPromise(this.data.getAgent(target.agentId));
-    if (owner?.durableSubagent) { try { await this.assertDurableActive(owner); } catch { return; } }
+    if (owner) { try { await this.assertDurableActive(owner); } catch { return; } }
     const given = deliveries.length === 1 ? deliveries[0]!.request : undefined;
     const runId = await this.enqueueCoreRequest(target.definitionId, carrying({
       agentId: target.agentId,
@@ -4025,7 +4412,7 @@ export class FoundryRuntime {
     const pending = this.data.listPendingInbound ? await Effect.runPromise(this.data.listPendingInbound()) : [];
     for (const record of pending.filter((item) => ids.has(item.id))) {
       const agent = await Effect.runPromise(this.data.getAgent(record.request.agentId));
-      if (agent?.durableSubagent) { try { await this.assertDurableActive(agent); } catch { return; } }
+      if (agent) { try { await this.assertDurableActive(agent); } catch { return; } }
     }
     for (const id of ids) await Effect.runPromise(this.data.deletePendingInbound(id));
   }
@@ -4065,7 +4452,7 @@ export class FoundryRuntime {
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
     for (const record of pending) {
       const owner = await Effect.runPromise(this.data.getAgent(record.request.agentId));
-      if (owner?.durableSubagent) {
+      if (owner) {
         try { await this.assertDurableActive(owner); } catch { continue; }
       }
       const { runId: _lost, ...waiting } = record;
@@ -4877,7 +5264,7 @@ export class FoundryRuntime {
         && agent.id !== sender.id
         && this.byRoute.has(agent.definitionId));
     }
-    return candidates.filter((agent) => own?.(sender, agent) ?? true);
+    return this.asDefinition(sender.definitionId, () => candidates.filter((agent) => own?.(sender, agent) ?? true));
   }
 
   private async executeMeshCommand(command: FoundryMeshCommand, parentRunId: string): Promise<unknown> {
@@ -5383,7 +5770,7 @@ export class FoundryRuntime {
     options: { readonly eventTurn?: boolean } = {},
   ): Promise<string> {
     const discovered = this.byRoute.get(definitionId);
-    if (!discovered) throw new Error(`Foundry agent definition "${definitionId}" was not found.`);
+    if (!discovered) throw new Error(this.notFound(definitionId));
     const agent = await Effect.runPromise(this.data.getAgent(request.agentId));
     const conversation = await Effect.runPromise(this.data.getConversation(request.conversationId));
     if (!agent || !conversation) throw new Error("Core command references an unknown agent instance or conversation.");
@@ -5422,25 +5809,40 @@ export class FoundryRuntime {
    * After a restart: what a queue that outlasts its process still held. Runs
    * that waited go on under their own ids, in the order they came, except
    * those that the journals deliver again as runs of their own. This comes
-   * before anything is delivered, so that nothing is done twice.
+   * before anything is delivered, so that nothing is done twice. Where a
+   * factory isn't there, the runs of its agents wait on until it is.
    */
   private async takeOverRuns({ waiting, cutOff }: LeftRuns): Promise<void> {
     for (const run of cutOff) this.tellLeftRun(run, "run.failed", CUT_OFF);
-    const left = waiting.map((run) => ({ run, ...parseJson(run.input) as { readonly request: FoundryRequest; readonly eventTurn?: boolean } }));
+    const left = waiting.map((run): LeftRun => ({ run, ...parseJson(run.input) as Omit<LeftRun, "run"> }));
     // None of them begins before the runs that ended are settled: it would be given events that those have handled.
     const holds = left.map(({ request }) => this.gate.hold(request.conversationId));
     try {
       const { unheard, background } = await this.signalRunner.owedRuns(await this.openWork());
       await this.reconveneLeftRuns(background);
       await this.settleUnheard(unheard);
-      for (const { run, request, eventTurn } of left) {
-        if (this.isDeliveredAgain(request, eventTurn)) {
-          await this.signalRunner.dropRun(run.id, DELIVERED_AGAIN);
-          this.tellLeftRun(run, "run.cancelled", DELIVERED_AGAIN);
-          continue;
-        }
-        await this.gate.admit(request.conversationId, async () => run.id, (runId) => this.releaseRun(runId, request, { eventTurn }));
+      const goOn: LeftRun[] = [];
+      for (const one of left) {
+        if (this.isDeliveredAgain(one.request, one.eventTurn)) {
+          await this.signalRunner.dropRun(one.run.id, DELIVERED_AGAIN);
+          this.tellLeftRun(one.run, "run.cancelled", DELIVERED_AGAIN);
+        } else goOn.push(one);
       }
+      this.restingRuns = goOn;
+      await this.goOnWithRests();
+    } finally {
+      for (const release of holds) release();
+    }
+  }
+
+  /** Go on with the runs that rest, in the order they came, where their agent's definition is there. */
+  private async goOnWithRests(): Promise<void> {
+    const [stay, goOn] = [true, false].map((isAway) => this.restingRuns.filter(({ agent }) => Boolean(this.away(agent.definitionId)) === isAway));
+    this.restingRuns = stay!;
+    // The gate begins those that waited for their conversation, so none may be free until all of them are in line.
+    const holds = goOn!.map(({ request }) => this.gate.hold(request.conversationId));
+    try {
+      for (const { run, request, eventTurn } of goOn!) await this.gate.admit(request.conversationId, async () => run.id, (runId) => this.releaseRun(runId, request, { eventTurn }));
     } finally {
       for (const release of holds) release();
     }
@@ -5649,7 +6051,7 @@ export class FoundryRuntime {
       ? await Effect.runPromise(this.data.getAgent(command.agentId))
       : null;
     if (!agent) {
-      agent = await this.createAgent(command.definitionId, {
+      agent = await this.makeAgent(command.definitionId, {
         ...(command.agentId ? { id: command.agentId } : {}),
         workspaceId: command.workspaceId,
         context: { spawnedByRunId: parentRunId },
@@ -5721,7 +6123,7 @@ export class FoundryRuntime {
 
   private async syncAgentPlaybooks(
     command: Extract<FoundryCoreCommand, { readonly type: "playbook.sync" }>,
-    parentRunId: string,
+    parentRunId?: string,
   ): Promise<void> {
     const agent = await Effect.runPromise(this.data.getAgent(command.agentId));
     if (
@@ -5753,7 +6155,7 @@ export class FoundryRuntime {
       type: "agent.playbooks.composed",
       category: "agent",
       agent: command.definitionId,
-      runId: parentRunId,
+      ...(parentRunId ? { runId: parentRunId } : {}),
       data: {
         agentId: command.agentId,
         playbookIds: reconciled.map((item) => item.id),
@@ -5778,12 +6180,7 @@ export class FoundryRuntime {
     activation: FoundryActivationRecord,
     reason: "paused" | "cancelled" | "superseded",
   ): Promise<void> {
-    this.activationDispatches.delete(activation.id);
-    const timer = this.activationTimers.get(activation.id);
-    if (timer) {
-      clearTimeout(timer);
-      this.activationTimers.delete(activation.id);
-    }
+    this.holdActivation(activation.id);
     // A one-shot's run is the activation's only work, so it stops with it.
     // A recurring schedule's run already in progress finishes.
     if (activation.timing.kind === "at" && activation.lastRunId) {
@@ -5794,12 +6191,19 @@ export class FoundryRuntime {
     for (const occurrence of await this.listScheduleOccurrences({ activationId: activation.id, status: "pending" })) {
       await this.putOccurrence({ ...occurrence, status: "cancelled", reason, updatedAt: now, settledAt: now });
     }
-    this.materializedActivations.delete(activation.id);
+  }
+
+  /** Nothing comes due any more until the activation is armed again. */
+  private holdActivation(id: string): void {
+    this.activationDispatches.delete(id);
+    clearTimeout(this.activationTimers.get(id));
+    this.activationTimers.delete(id);
+    this.materializedActivations.delete(id);
   }
 
   private async syncDefinitionSchedules(
     command: Extract<FoundryCoreCommand, { readonly type: "schedule.sync" }>,
-    parentRunId: string,
+    parentRunId?: string,
   ): Promise<void> {
     const current = (await Effect.runPromise(this.data.listActivations(command.workspaceId)))
       .filter((item) =>
@@ -5808,11 +6212,14 @@ export class FoundryRuntime {
         item.origin === "agent-definition",
       );
     const desiredIds = new Set(command.schedules.map((item) => item.id));
-    for (const stale of current.filter((item) => !desiredIds.has(item.id))) {
+    const inbox = agentInboxId(command.agentId);
+    for (const stale of current.filter((item) => !desiredIds.has(item.id) && item.status !== "cancelled")) {
       await this.disarmActivation(stale, "cancelled");
       await Effect.runPromise(this.data.putActivation({
         ...stale,
         status: "cancelled",
+        // It ended with its definition. When that says it again, it begins again, unlike one that somebody cancelled.
+        definitionRevision: undefined,
         updatedAt: new Date().toISOString(),
       }));
     }
@@ -5830,8 +6237,18 @@ export class FoundryRuntime {
         }
         continue;
       }
+      // One that began with the agent moves to its first real conversation, and keeps its time.
+      const conversationId = existing && existing.conversationId !== inbox ? existing.conversationId : command.conversationId;
       const unchanged = existing?.definitionRevision === desired.revision;
-      if (unchanged || existing?.status === "cancelled") continue;
+      if (unchanged && conversationId !== existing.conversationId && (isGoing(existing) || existing.status === "paused")) {
+        this.holdActivation(existing.id);
+        const there = { ...existing, conversationId, updatedAt: new Date().toISOString() };
+        const moved = { ...there, scheduleRevision: activationScheduleRevision(there) };
+        await Effect.runPromise(this.data.putActivation(moved));
+        if (isGoing(moved)) await this.materializeActivation(moved);
+        continue;
+      }
+      if (unchanged || (existing?.status === "cancelled" && existing.definitionRevision !== undefined)) continue;
       if (existing) await this.disarmActivation(existing, "superseded");
       const now = new Date().toISOString();
       const activation: FoundryActivationRecord = {
@@ -5839,7 +6256,7 @@ export class FoundryRuntime {
         kind: "scheduled",
         definitionId: command.definitionId,
         agentId: command.agentId,
-        conversationId: command.conversationId,
+        conversationId: parentRunId ? command.conversationId : conversationId,
         workspaceId: command.workspaceId,
         message: desired.message,
         ...(desired.payload !== undefined ? { payload: desired.payload } : {}),
@@ -5848,7 +6265,7 @@ export class FoundryRuntime {
         scheduleName: desired.name,
         definitionRevision: desired.revision,
         status: "pending",
-        createdByRunId: parentRunId,
+        createdByRunId: parentRunId ?? command.agentId,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
@@ -5974,7 +6391,7 @@ export class FoundryRuntime {
       // under the identity they were claimed with.
       await this.replayScheduleOccurrences();
       for (const activation of await Effect.runPromise(this.data.listActivations())) {
-        if (activation.status === "paused" || activation.status === "completed" || activation.status === "cancelled") continue;
+        if (!isGoing(activation) || this.away(activation.definitionId)) continue;
         await this.materializeActivation(activation);
       }
     });
@@ -6077,7 +6494,7 @@ export class FoundryRuntime {
         type: "scheduled-action.created",
         category: "activation",
         agent: activation.definitionId,
-        runId: activation.createdByRunId,
+        ...runThatMade(activation),
         data: { commandId: activation.id, recurring: activation.timing.kind !== "at", nextRunAt: cursor },
       });
       // Dispatch acquires the transition lock after materialization releases it, even when overdue.
@@ -6130,7 +6547,7 @@ export class FoundryRuntime {
           type: "activation.dispatch.error",
           category: "activation",
           agent: activation.definitionId,
-          runId: activation.createdByRunId,
+          ...runThatMade(activation),
           data: { activationId: id, error: cause instanceof Error ? cause.message : String(cause) },
         });
         if (this.activationDispatches.get(id) !== generation) return;
@@ -6175,7 +6592,7 @@ export class FoundryRuntime {
           type: "scheduled-action.skipped",
           category: "activation",
           agent: current.definitionId,
-          runId: current.createdByRunId,
+          ...runThatMade(current),
           data: { activationId: id, occurrenceId: stored.id, scheduledFor: stored.scheduledFor, reason: stored.reason },
         });
       } else if (stored && TERMINAL_OCCURRENCE_STATUSES.has(stored.status) && !plan.next) {
@@ -6265,7 +6682,7 @@ export class FoundryRuntime {
         type: "core.command.accepted",
         category: "system",
         agent: occurrence.definitionId,
-        runId: activation.createdByRunId,
+        ...runThatMade(activation),
         data: {
           commandId: activation.id, childRunId: runId, type: activation.kind,
           occurrenceId: occurrence.id, scheduledFor: occurrence.scheduledFor, attempt: latest.attempts + 1,
@@ -6322,9 +6739,9 @@ export class FoundryRuntime {
    * and no run finished, unless its activation has since been paused,
    * cancelled or changed.
    */
-  private async replayScheduleOccurrences(): Promise<void> {
+  private async replayScheduleOccurrences(which: (definitionId: string) => boolean = () => true): Promise<void> {
     for (const occurrence of await this.listScheduleOccurrences({ status: ["pending", "accepted"] })) {
-      if (this.occurrencesInHand.has(occurrence.id)) continue;
+      if (this.occurrencesInHand.has(occurrence.id) || !which(occurrence.definitionId) || this.away(occurrence.definitionId)) continue;
       const run = occurrence.runId ? await this.signalRunner.getRun(occurrence.runId) : null;
       // It is being handled, or it was done and is being settled.
       if (run && run.status !== "failed" && run.status !== "cancelled") continue;
@@ -6427,22 +6844,23 @@ export class FoundryRuntime {
     const peer = await Effect.runPromise(this.data.getAgent(thread.from.agentId));
     // A peer that is gone leaves nothing to answer: no tools across.
     if (!peer) return { peer: thread.from.agentId, access: {} };
-    const policy = decide(agent, peer);
+    const policy = this.asDefinition(agent.definitionId, () => decide(agent, peer));
     return policy ? { peer: peer.id, access: childAccess(policy.access) } : undefined;
   }
 
   private toFoundryRun<TOutput = unknown>(run: Run): FoundryRun<TOutput> {
     const storedInput = parseJson(run.input);
-    const input =
+    const envelope =
       storedInput &&
       typeof storedInput === "object" &&
       (storedInput as Record<string, unknown>)[FOUNDRY_EXECUTION_MARKER] === true
-        ? (storedInput as { request: unknown }).request
-        : storedInput;
+        ? storedInput as { readonly request: unknown; readonly agent?: AgentInstance }
+        : undefined;
+    const input = envelope ? envelope.request : storedInput;
     const request = input && typeof input === "object" ? input as Partial<FoundryRequest> : undefined;
     return {
       id: run.id,
-      agent: this.routeBySignalName.get(run.signalName) ?? run.signalName,
+      agent: this.routeBySignalName.get(run.signalName) ?? envelope?.agent?.definitionId ?? run.signalName,
       kind: run.kind,
       status: run.status,
       input,

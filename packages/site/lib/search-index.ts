@@ -26,9 +26,9 @@ const synonyms: Record<string, string> = {
   "/foundry/docs/multiplayer": "multiplayer child instance spawnChild access grant read write mine all redact report refused actor ledger audit mesh link policy outside trust",
   "/foundry/docs/approvals": "human in the loop permission approve deny confirm redirect interrupt cancel who wrote sender owner outsider",
   "/foundry/docs/terminals": "generative ui form buttons link whatsapp screen ask later answer database table records invoices cacheTransmission createTerminalHandler playbook without model",
-  "/foundry/docs/factories": "yaml factory.yaml declarative config no code agents file several agents check from models defaults",
-  "/foundry/docs/factories/tutorial": "yaml tutorial beginner first agent step by step walkthrough zero empty folder onboarding",
-  "/foundry/docs/factories/spec": "yaml specification spec reference schema fields places placeholders from stages until next_stage installations playbooks schedules goals loadFactory FactoryError",
+  "/foundry/docs/factories": "yaml factory.yaml declarative config no code agents file several agents check from models defaults env environment variables docker registry registries host npm package root add remove replace list upload while running glove-foundry add checkFactory addFactory",
+  "/foundry/docs/factories/tutorial": "yaml tutorial beginner first agent step by step walkthrough zero empty folder onboarding factory",
+  "/foundry/docs/factories/spec": "yaml specification spec reference schema fields env environment variables places placeholders from stages until next_stage installations playbooks schedules goals loadFactory FactoryError",
   "/foundry/docs/vault": "password secret api key credentials passkey login never sees grant release owner requestAuthorization",
   "/foundry/docs/automation": "cron timer setTimeout recurring wake later webhook trigger background spawn",
   "/foundry/docs/persistence": "database postgres sqlite durable restart storage save store",
@@ -56,6 +56,15 @@ const synonyms: Record<string, string> = {
   "/docs/caches": "database table schema records crud invoices tasks storage sql persist rows",
   "/docs/vault": "password secret api key credentials passkey encryption hpke 1password sign login never sees",
   "/docs/code-execution": "repl eval javascript python lisp",
+};
+
+/** Parts of a page that people look for by themselves. */
+const parts: Record<string, ReadonlyArray<Pick<SearchEntry, "title" | "summary" | "keywords"> & { id: string }>> = {
+  "/foundry/docs/factories": [
+    { id: "environment", title: "Environment variables of a factory", summary: "What a factory takes from whoever runs it, and how foundry.config.ts gives it that.", keywords: "env .env.local process.env variable secret key pass down docker factories config" },
+    { id: "registries", title: "Registries of tools and apps", summary: "Tools, apps and transmissions that every factory can use, from the project or from a package, and a factory at the root of the project.", keywords: "registry host: npm package install share @acme/registry peerDependencies factories factory.yaml root" },
+    { id: "add", title: "Add a factory while Foundry runs", summary: "Add, check, replace and remove factories from the command line or from your code.", keywords: "glove-foundry add list remove replace factories addFactory checkFactory removeFactory upload running dynamic runtime api" },
+  ],
 };
 
 function build(): SearchEntry[] {
@@ -104,6 +113,9 @@ function build(): SearchEntry[] {
         kind: "foundry",
         keywords: synonyms[item.href] ?? "",
       });
+      for (const { id, ...part } of parts[item.href] ?? []) {
+        entries.push({ ...part, href: `${item.href}#${id}`, group: `Foundry · ${item.label}`, kind: "foundry" });
+      }
     }
   }
 

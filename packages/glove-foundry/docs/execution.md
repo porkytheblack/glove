@@ -59,7 +59,7 @@ A run mostly waits, for its model and its tools, and while it waits its thread i
 
 **What to know before you switch:**
 
-- Modules load once in each thread, not once in each run. What an agent's module keeps in a variable stays there for later runs, of other agent instances too. Keep state on `ctx` or in a store. A cache of connections is what this is good for. What a run puts in `process.env` stays there for later runs on that thread too.
+- Modules load once in each thread, not once in each run. What an agent's module keeps in a variable stays there for later runs, of other agent instances too. Keep state on `ctx` or in a store. A cache of connections is what this is good for. What a run puts in `process.env` stays there for later runs on that thread too. Runs of [factories](factories.md#environment) find what their own factory was given there, and nothing of Foundry's or of another one's.
 - Runs are not walled off from each other or from Foundry. A tool that runs code you don't trust belongs in a sandbox in either mode. Name an agent in `ownProcess` to give its runs a process each.
 - `process.chdir()` does not work on a thread, and `process.on("SIGTERM")` hears nothing there. Relative paths given to `path.resolve` are the project's, but `fs` resolves them against the folder that Foundry was started in. `glove foundry start` starts in the project. If you call `FoundryRuntime.discover` yourself, start there too or use absolute paths.
 - `process.pid` is the same for every run. Use the run's id where you need something of its own.

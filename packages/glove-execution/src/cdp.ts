@@ -405,6 +405,23 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
     return context.pages().at(-1) ?? await context.newPage();
   }
 
+  /**
+   * Asks the page that is there now. One that was closed a moment ago, by its
+   * own script or by the host, stays listed until Chrome has said so: then the
+   * next one is asked. Only for what may be asked twice.
+   */
+  async function ask<T>(sessionId: string, question: (page: Page) => Promise<T>): Promise<T> {
+    for (let tries = 0; ; tries++) {
+      const page = await pageOf(sessionId, false);
+      try {
+        return await within(question(page), timeout);
+      } catch (error) {
+        const isGone = page.isClosed() || (/has been closed/.test(String(error)) && await page.waitForEvent("close", { timeout: 1000 }).then(() => true, () => false));
+        if (!isGone || tries === 3) throw error;
+      }
+    }
+  }
+
   /** Chrome shows its error page after a blocked load; let it land so the next load isn't interrupted. */
   const settle = (page: Page) => page.waitForURL((url) => url.protocol === "chrome-error:", { waitUntil: "load", timeout: 3000 }).catch(() => undefined);
 
@@ -422,18 +439,20 @@ export function cdpBrowser(options: CdpBrowserOptions): BrowserAdapter {
     const selector = options.hideWhile;
     if (selector === undefined || !ON_THE_PAGE.has(op)) return run[op](input);
     const hidden = (outcome?: "unknown") => new ExecutionError("hidden", "The page is hidden for a moment, or it changed while you looked. Look again soon.", outcome);
-    const page = await pageOf(input.sessionId, false);
-    const matches = (at: Page) => within(at.evaluate((wanted) => document.querySelector(wanted) !== null, selector), timeout);
+    const matches = () => ask(input.sessionId, (page) => page.evaluate((wanted) => document.querySelector(wanted) !== null, selector));
     if (!SHOWS_THE_PAGE.has(op)) {
-      if (await matches(page)) throw hidden();
+      if (await matches()) throw hidden();
       const result = await run[op](input);
       // It acted. What it did can't be told apart from what the page does meanwhile.
-      if (await matches(await pageOf(input.sessionId, false)).catch(() => false)) throw hidden("unknown");
+      if (await matches().catch(() => false)) throw hidden("unknown");
       return result;
     }
-    const watching = await within(page.evaluateHandle(watchFor, selector), timeout);
+    const { watching, now } = await ask(input.sessionId, async (page) => {
+      const handle = await page.evaluateHandle(watchFor, selector);
+      return { watching: handle, now: await handle.evaluate((seen) => seen.now) };
+    });
     try {
-      if (await watching.evaluate((seen) => seen.now)) throw hidden();
+      if (now) throw hidden();
       const result = await run[op](input);
       // A page that was left takes its watcher along, and then nobody can tell.
       const fine = await watching.evaluate((seen, wanted) => seen.document === document && !seen.now && document.querySelector(wanted) === null, selector).catch(() => false);

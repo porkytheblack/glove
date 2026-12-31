@@ -163,6 +163,20 @@ export interface FoundryApplicationOptions {
    * ever holds a real value.
    */
   readonly vault?: import("./vaults.js").FoundryApplicationVault;
+  /**
+   * Let factories be added while Foundry runs, with `glove foundry add` or
+   * `PUT /api/factories/:name`, and keep them in this folder. Nobody can add
+   * one when this is left out.
+   */
+  readonly factories?: import("./factories/added.js").FoundryApplicationFactories;
+  /**
+   * How your app opens the accounts of what is in registries, such as
+   * `host:github`. A factory never names an account or sees what signs in to
+   * one. Agents in code keep naming their own `accountSessions`.
+   */
+  readonly accountSessions?: import("./capabilities.js").FoundryAccountSessionAdapter;
+  /** How the MCP servers of registries are signed in to. */
+  readonly mcpAdapter?: import("./capabilities.js").McpAdapterFactory;
   readonly services?: Layer.Layer<
     AccountDirectory | TopologyStore | EventStore,
     unknown

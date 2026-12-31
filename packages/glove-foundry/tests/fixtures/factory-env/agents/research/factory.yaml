@@ -1,0 +1,10 @@
+env:
+  TONE: dry
+  RESEARCH_KEY:                               # only foundry.config.ts has it
+
+agents:
+  reader:
+    description: Reads closely
+    model: { from: ../../../factories/lib/model.ts }
+    systemPrompt: Read in a {{env.TONE}} way.
+    tools: [../support/tools/read-env.tool.ts]

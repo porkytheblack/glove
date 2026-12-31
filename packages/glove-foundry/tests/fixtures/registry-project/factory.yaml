@@ -1,0 +1,16 @@
+description: Agents that are made of what is in registries
+env: { TONE: kind }
+
+agents:
+  lead:
+    description: Uses tools of its own, of the project and of a package
+    model: { from: ../factories/lib/model.ts }
+    systemPrompt: Answer in a {{env.TONE}} way.
+    tools: [greet, host:look-up, acme:translate]
+    installations: [{ app: acme:tracker, config: { project: shop } }]
+    delegates: [{ agent: support }]
+    playbooks:
+      - name: issues
+        transmission: acme:issues
+        directives: [{ action: ./actions/triage.action.ts, instruction: Triage it. }]
+        applications: [acme:tracker]

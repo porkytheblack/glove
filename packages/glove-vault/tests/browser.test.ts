@@ -105,8 +105,10 @@ describe("an agent with a browser", { skip: !CHROME && "There is no Chrome here.
       assert.ok(!seen.some((text) => text.includes(PASSWORD)), "the agent never saw it");
       assert.ok(!JSON.stringify(reply).includes(PASSWORD));
 
-      // The agent can go on, and nothing of the password is left.
-      const after = await hidden("evaluate", evaluate);
+      // The agent can go on, and nothing of the password is left. Chrome says that it closes a page before the page is gone,
+      // and until then it is hidden: the agent looks again, as it is told to.
+      let after = await hidden("evaluate", evaluate);
+      for (const end = Date.now() + 5000; after.includes('"code":"hidden"') && Date.now() < end;) after = await hidden("evaluate", evaluate);
       assert.match(after, /success/);
       assert.ok(!after.includes(PASSWORD));
     });

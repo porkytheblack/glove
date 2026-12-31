@@ -306,6 +306,8 @@ export {
   FoundryRuntime,
   FoundryRuntimeError,
   type FoundryConversationTranscript,
+  type FoundryFactory,
+  type FoundryMissingDefinition,
   type FoundryRun,
   type FoundrySteerResult,
   type FoundryRuntimeOptions,
@@ -351,6 +353,10 @@ export {
   type FoundryConfig,
   type FoundryExecutionConfig,
 } from "./config.js";
+export type { FactoryVariable, FoundryEnvironment, FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
+export type { FoundryApplicationFactories, FoundryFactoryUpload } from "./factories/added.js";
+export type { FoundryRegistriesConfig, FoundryRegistry, FoundryRegistryListing, RegistryOffer } from "./factories/registries.js";
+export { FactoryError, type FactoryProblem } from "./factories/problems.js";
 export { writeGeneratedTypes } from "./codegen.js";
 export {
   AccountId,

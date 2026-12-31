@@ -1,5 +1,6 @@
 // Texts with places that are filled for each agent: `{{context.company}}`,
-// or `{{context.company ?? your company}}` when it may be missing.
+// or `{{context.company ?? your company}}` when it may be missing. Those of the
+// environment, such as `{{env.MODEL}}`, are filled when the factory is read.
 
 import type { AgentAssemblyContext } from "../definition.js";
 
@@ -31,9 +32,26 @@ const isLater = (within: string): boolean => within.startsWith("$");
 function placeProblem(within: string): string | undefined {
   const { path } = pathAndFallback(within);
   const [root = "", ...keys] = path.split(".");
-  if (!ROOTS.includes(root)) return `"{{${within}}}" leads nowhere. It can begin with ${ROOTS.join(", ")}. Write \\{{ for the braces themselves.`;
+  if (!ROOTS.includes(root)) return `"{{${within}}}" leads nowhere. It can begin with ${[...ROOTS, "env"].sort().join(", ")}. Write \\{{ for the braces themselves.`;
   if (![root, ...keys].every((key) => KEY.test(key)) || (root === "workspaceId") !== (keys.length === 0)) return `"{{${within}}}" isn't a path, such as {{context.company}}.`;
   return undefined;
+}
+
+/** Fill the variables in a text, and leave every other place as it is. A text that is one variable and nothing else becomes the value itself. */
+export function fillVariables(text: string, read: (name: string, fallback: string | undefined) => unknown): unknown {
+  const valueOf = (within: string | undefined): { readonly value: unknown } | undefined => {
+    if (within === undefined || !/^env(?![\w-])/.test(within)) return undefined;
+    const { path, fallback } = pathAndFallback(within);
+    const name = /^env\.([A-Za-z_]\w*)$/.exec(path)?.[1];
+    if (name === undefined) throw new Error(`"{{${within}}}" isn't a variable, such as {{env.MODEL}}.`);
+    return { value: read(name, fallback) };
+  };
+  const [only] = text.matchAll(PLACE);
+  if (only?.[0] === text) return (valueOf(only[1]) ?? { value: text }).value;
+  return text.replace(PLACE, (written, within?: string) => {
+    const found = valueOf(within);
+    return found ? asText(found.value) : written;
+  });
 }
 
 const placesIn = (text: string): string[] => [...text.matchAll(PLACE)].flatMap(([, within]) => within !== undefined && !isLater(within) ? [within] : []);
@@ -78,3 +96,14 @@ export function fill<T>(value: T, context: AgentAssemblyContext): T {
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, fill(one, context)])) as T;
 }
+
+const ofAgents = new WeakSet<object>();
+
+/** Note that a resolver asks for nothing but the agent and the conversation that it is in. */
+export function ofAgent<T extends (...args: never[]) => unknown>(resolver: T): T {
+  ofAgents.add(resolver);
+  return resolver;
+}
+
+/** Whether a field of a definition can be known without a run: it's a value, or made of what the agent's data says. */
+export const isOfAgent = (field: unknown): boolean => typeof field !== "function" || ofAgents.has(field);

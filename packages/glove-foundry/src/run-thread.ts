@@ -6,7 +6,9 @@ import type { ThreadCommand, ThreadReport } from "./run-threads.js";
 const port = parentPort;
 if (!port) throw new Error("A run thread is started by Foundry's runtime.");
 
-const options = workerData as RunHostOptions;
+const options = { ...workerData as RunHostOptions };
+// Nobody's code is loaded yet, and none of it is to find what others were given.
+delete (workerData as Partial<{ given: unknown }>).given;
 // A process of its own would run in the project's folder. A thread can't change
 // folders, but what it resolves a relative path against can be the project's.
 process.cwd = () => options.rootDir;
@@ -16,6 +18,7 @@ const host = new RunHost(options, () => tell({ type: "lingers" }));
 
 port.on("message", (command: ThreadCommand) => {
   if (command.type === "run") host.start(command.id, command.order, (report) => tell({ type: "report", id: command.id, report }));
+  else if (command.type === "define") host.define(command.agents, command.given);
   else if (command.type === "stop") host.stop(command.id);
   else tell({ type: "dropped", id: command.id, ignored: host.drop(command.id) });
 });

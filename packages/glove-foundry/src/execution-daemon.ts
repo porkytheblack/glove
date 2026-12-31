@@ -4,7 +4,8 @@ import type { Run } from "station-signal";
 import type { FoundryApplication } from "./application.js";
 import { FOUNDRY_APPLICATION_ENV } from "./definition.js";
 import { ExecutionCore, Told } from "./execution-core.js";
-import type { DaemonRequest, DaemonResponse, ExecutionEvent } from "./execution-protocol.js";
+import type { DaemonRequest, DaemonResponse, ExecutionEvent, GivenToFactories } from "./execution-protocol.js";
+import { FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
 import { requestOnly } from "./live-queue.js";
 
 let core: Promise<ExecutionCore> | undefined;
@@ -38,6 +39,12 @@ function forRuntime(event: ExecutionEvent, value: unknown): unknown {
   return { ...(value as object), run: { ...speaker, status: run.status } };
 }
 
+/** The process of a run finds in here what its factory was given, and takes it away at once. */
+function give(given: GivenToFactories) {
+  const before = JSON.parse(process.env[FOUNDRY_FACTORIES_ENV] || "{}") as GivenToFactories;
+  process.env[FOUNDRY_FACTORIES_ENV] = JSON.stringify({ ...before, ...given });
+}
+
 async function stop() {
   await (await core?.catch(() => undefined))?.stop();
 }
@@ -48,6 +55,7 @@ process.on("message", ({ id, command }: DaemonRequest) => {
     if (command.method === "init") {
       if (core) throw new Error("Execution daemon is already initialized.");
       const applicationFile = process.env[FOUNDRY_APPLICATION_ENV];
+      give(command.options.given);
       const starting = core = (async () => {
         const application = applicationFile ? (await import(pathToFileURL(applicationFile).href)).default as FoundryApplication : undefined;
         return ExecutionCore.start({
@@ -61,6 +69,7 @@ process.on("message", ({ id, command }: DaemonRequest) => {
       value = null;
     } else {
       if (!core) throw new Error("Execution daemon is not initialized.");
+      if (command.method === "define") give(command.given);
       value = await (await core).handle(command);
     }
     send({ id, value }, command.method === "stop" ? () => { if (process.connected) process.disconnect?.(); } : undefined);

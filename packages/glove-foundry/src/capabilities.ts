@@ -38,6 +38,7 @@ import type { AnyFoundryTransmission } from "./integration.js";
 import type { AccountReference } from "./domain.js";
 import type { FoundryApplicationConnection } from "./connection.js";
 import type { FoundryMessageInput, FoundryRequest } from "./primitives.js";
+import { belongsWith, hosted, hostedEffect, hostedFields, lenderOf } from "./factories/process-env.js";
 import {
   fileDefinitionKey,
   fileIdentified,
@@ -427,7 +428,7 @@ export function restrictApp<T extends FoundryAgentApplication>(app: T, restricti
   delete descriptors.restrictions;
   const result = Object.defineProperties({}, descriptors) as T;
   Object.defineProperty(result, "restrictions", { enumerable: true, value: limits });
-  return Object.freeze(result);
+  return Object.freeze(belongsWith(result, app));
 }
 
 /** Concise authoring name for an agent-local application definition. */
@@ -811,6 +812,8 @@ export interface InstallRegistryOptions {
   readonly context: Omit<AgentInstallContext, "installation" | "config">;
   readonly mcpAdapter?: McpAdapterFactory;
   readonly accountSessions?: FoundryAccountSessionAdapter;
+  /** How the host signs in for what is in registries. What an agent's own code has comes with the two above. */
+  readonly host?: { readonly mcpAdapter?: McpAdapterFactory; readonly accountSessions?: FoundryAccountSessionAdapter };
   /** Receives each installed app and its tools. */
   readonly onApp?: (app: FoundryInstalledApp) => void;
   /** Receives work to do when the run ends, such as closing app connections. */
@@ -993,6 +996,11 @@ export function installRegistry(
         definition as ConfiguredCapability,
         installation,
       );
+      // What a registry lends works in the environment of the registry, with the accounts that the host opens.
+      const lender = lenderOf(definition);
+      const lent = <T extends GloveFoldArgs<any>>(tool: T): T => lender ? hostedFields(tool, lender) : tool;
+      const lentEffect = <A>(make: () => Effect.Effect<A, unknown, never>): Effect.Effect<A, unknown, never> => lender ? hostedEffect(Effect.suspend(make), lender) : make();
+      const accountSessions = (lender ? options.host?.accountSessions : undefined) ?? options.accountSessions;
       const context: AgentInstallContext = {
         ...options.context,
         installation,
@@ -1000,10 +1008,10 @@ export function installRegistry(
         ...(installation.accountId
           ? {
               accountId: installation.accountId,
-              ...(options.accountSessions
+              ...(accountSessions
                 ? {
                     withAccountSession: <A>(operation: string, use: (session: unknown) => Effect.Effect<A, unknown, never>) =>
-                      Effect.zipRight(options.authorizeInstallation?.(installation) ?? Effect.void, Effect.suspend(() => options.accountSessions!.withSession({
+                      Effect.zipRight(options.authorizeInstallation?.(installation) ?? Effect.void, Effect.suspend(() => accountSessions.withSession({
                         accountId: installation.accountId!,
                         operation,
                         agentId: options.context.agentId,
@@ -1018,8 +1026,8 @@ export function installRegistry(
 
       if (installation.kind === "tool") {
         const shared = definition as FoundrySharedTool<any>;
-        const tool = shared.tool ?? (yield* shared.create(context));
-        options.context.glove.fold(guardedTool(tool, installation));
+        const tool = shared.tool ?? (yield* lentEffect(() => shared.create(context)));
+        options.context.glove.fold(guardedTool(lent(tool), installation));
       } else if (installation.kind === "application") {
         const { glove: _glove, store: _store, ...headlessContext } = context;
         const application = definition as FoundryAgentApplication;
@@ -1030,13 +1038,13 @@ export function installRegistry(
                 : Effect.fail(new Error(`Application "${application.id}" does not permit operation "${operation}".`)) }
           : headlessContext;
         const contribution = application.install
-          ? yield* application.install(restrictedContext)
+          ? yield* lentEffect(() => application.install!(restrictedContext))
           : undefined;
         // A restricted view of an app keeps only the tools it lists (restrictApp).
         const ownTools = (contribution?.tools ?? []).filter((tool) => !application.restrictions || application.restrictions.tools?.includes(tool.name));
-        for (const tool of ownTools) options.context.glove.fold(guardedTool(tool, installation));
+        for (const tool of ownTools) options.context.glove.fold(guardedTool(lent(tool), installation));
         const mounted = application.mcp
-          ? yield* mountAppMcp(application, restrictedContext, options, (tool) => guardedTool(tool, installation))
+          ? yield* lentEffect(() => mountAppMcp(application, restrictedContext, options, (tool) => guardedTool(lent(tool), installation)))
           : undefined;
         options.onApp?.(Object.freeze({
           id: application.id,
@@ -1058,14 +1066,16 @@ export function installRegistry(
           const { glove: _glove, store: _store, ...headless } = context;
           return headless;
         })();
-        const source = typeof mcpDefinition.entry === "function"
-          ? mcpDefinition.entry(headlessContext)
-          : mcpDefinition.entry;
-        const entry = Effect.isEffect(source)
-          ? yield* source
-          : source instanceof Promise
-            ? yield* Effect.tryPromise({ try: () => source, catch: (cause) => cause })
-            : source;
+        const entry = yield* lentEffect(() => {
+          const source = typeof mcpDefinition.entry === "function"
+            ? mcpDefinition.entry(headlessContext)
+            : mcpDefinition.entry;
+          return Effect.isEffect(source)
+            ? source
+            : source instanceof Promise
+              ? Effect.tryPromise({ try: () => source, catch: (cause) => cause })
+              : Effect.succeed(source);
+        });
         installedMcp.push({
           definition: mcpDefinition,
           installation,
@@ -1081,30 +1091,42 @@ export function installRegistry(
     }
 
     if (installedMcp.length > 0) {
-      if (!options.mcpAdapter) {
-        throw new Error(
-          `Agent "${options.context.agentId}" installs MCP capabilities but the application does not define mcpAdapter.`,
-        );
+      // The servers that registries offer are asked about at the host's adapter, and the agent's own at its own.
+      const adapters = new Map<string, McpAdapter>();
+      for (const isLent of [true, false]) {
+        const some = installedMcp.filter(({ definition }) => (lenderOf(definition) !== undefined) === isLent);
+        const adapterFor = (isLent ? options.host?.mcpAdapter : undefined) ?? options.mcpAdapter;
+        if (!some.length) continue;
+        if (!adapterFor) {
+          throw new Error(isLent
+            ? `Agent "${options.context.agentId}" installs MCP capabilities of a registry, and the application does not define mcpAdapter.`
+            : `Agent "${options.context.agentId}" installs MCP capabilities but the application does not define mcpAdapter.`);
+        }
+        const adapter = yield* adapterFor({
+          ...options.context,
+          installed: some.map(({ definition }) => definition),
+          resolved: some,
+        });
+        for (const { definition } of some) adapters.set(definition.id, isLent && options.host?.mcpAdapter ? hosted(adapter) : adapter);
       }
-      const adapter = yield* options.mcpAdapter({
-        ...options.context,
-        installed: installedMcp.map(({ definition }) => definition),
-        resolved: installedMcp,
-      });
-      const selectedIds = new Set(installedMcp.map(({ definition }) => definition.id));
+      const known = [...new Set(adapters.values())];
+      const of = (id: string): McpAdapter => adapters.get(id) ?? known[0]!;
       const scopedAdapter: McpAdapter = {
-        identifier: adapter.identifier,
-        getActive: async () => [...selectedIds],
-        activate: (id) => adapter.activate(id),
-        deactivate: (id) => adapter.deactivate(id),
-        ...(adapter.getAccessToken
-          ? { getAccessToken: (id: string) => adapter.getAccessToken!(id) }
-          : {}),
-        ...(adapter.getAuthHeaders
-          ? { getAuthHeaders: (id: string) => adapter.getAuthHeaders!(id) }
-          : {}),
-        ...(adapter.getStdioEnvironment
-          ? { getStdioEnvironment: (id: string) => adapter.getStdioEnvironment!(id) }
+        identifier: known.map(({ identifier }) => identifier).join("+"),
+        getActive: async () => [...adapters.keys()],
+        activate: (id) => of(id).activate(id),
+        deactivate: (id) => of(id).deactivate(id),
+        ...(known.length === 1 && !known[0]!.getAuthHeaders
+          ? known[0]!.getAccessToken ? { getAccessToken: (id: string) => known[0]!.getAccessToken!(id) } : {}
+          : known.some((one) => one.getAuthHeaders ?? one.getAccessToken) ? {
+              getAuthHeaders: async (id: string): Promise<Record<string, string>> => {
+                const adapter = of(id);
+                if (adapter.getAuthHeaders) return adapter.getAuthHeaders(id);
+                return adapter.getAccessToken ? { Authorization: `Bearer ${await adapter.getAccessToken(id)}` } : {};
+              },
+            } : {}),
+        ...(known.some((one) => one.getStdioEnvironment)
+          ? { getStdioEnvironment: async (id: string) => await of(id).getStdioEnvironment?.(id) ?? {} }
           : {}),
       };
       yield* Effect.tryPromise({

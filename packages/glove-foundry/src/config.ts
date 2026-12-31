@@ -1,3 +1,6 @@
+import type { FoundryFactoriesConfig, FoundryFactoryConfig } from "./factories/environment.js";
+import type { FoundryRegistriesConfig, FoundryRegistry } from "./factories/registries.js";
+
 /** Framework-level execution policy. The underlying runner is deliberately private. */
 export interface FoundryExecutionConfig {
   /**
@@ -24,7 +27,8 @@ export interface FoundryExecutionConfig {
   /**
    * With `"single-process"`: agents, by route, whose runs get a process each
    * all the same. For those that compute for long, run code you don't trust,
-   * or need `process.chdir()` or signals of their own.
+   * or need `process.chdir()` or signals of their own. One that a factory
+   * makes is named `support/desk`, also before that factory is added.
    */
   readonly ownProcess?: ReadonlyArray<string>;
   readonly pollIntervalMs?: number;
@@ -68,6 +72,19 @@ export interface FoundryConfig {
     readonly modelRequests?: boolean;
   };
   readonly branding?: FoundryBrandingConfig;
+  /**
+   * What each factory is given, by its folder in `agentsDir`, such as
+   * `{ support: { env: { STORE_TOKEN: process.env.STORE_TOKEN } } }`. It gets
+   * nothing else of the environment Foundry runs in.
+   */
+  readonly factories?: FoundryFactoriesConfig;
+  /**
+   * Tools, apps, transmissions and the like that any factory can use, by the
+   * names that factories point to them with. `./registry/apps/github.app.ts`
+   * is `host:github` with `{ host: "./registry" }`. A package is named as it
+   * is installed, `{ acme: { from: "@acme/registry", env: { … } } }`.
+   */
+  readonly registries?: FoundryRegistriesConfig;
   readonly strictFileRoutes?: boolean;
 }
 
@@ -86,6 +103,12 @@ type ExactFoundryConfig<T extends FoundryConfig> = NoUnknownKeys<T, FoundryConfi
   readonly branding?: T["branding"] extends object
     ? NoUnknownKeys<T["branding"], FoundryBrandingConfig>
     : T["branding"];
+  readonly factories?: T["factories"] extends object
+    ? { readonly [Folder in keyof T["factories"]]: NoUnknownKeys<T["factories"][Folder], FoundryFactoryConfig> }
+    : T["factories"];
+  readonly registries?: T["registries"] extends object
+    ? { readonly [Name in keyof T["registries"]]: T["registries"][Name] extends string ? T["registries"][Name] : NoUnknownKeys<T["registries"][Name], Exclude<FoundryRegistry, string>> }
+    : T["registries"];
 };
 
 export function defineConfig<const TConfig extends FoundryConfig>(
