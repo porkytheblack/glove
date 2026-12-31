@@ -1,5 +1,11 @@
 # glove-execution
 
+## 0.6.2
+
+### Patch Changes
+
+- [#261](https://github.com/porkytheblack/glove/pull/261) [`66d778a`](https://github.com/porkytheblack/glove/commit/66d778a94370e8d44f4d54aabf9e0c02b9f188b4) Thanks [@porkytheblack](https://github.com/porkytheblack)! - A browser with `hideWhile` goes on with the page that is there now when the one before was closed a moment ago. Until Chrome had said that a page was gone, `observe`, `evaluate`, `navigate` and the others failed with `browser_failed`, such as right after a sign-in tool closed a page that kept showing the password.
+
 ## 0.6.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "foundry-tests",
-  "version": "1.0.25",
+  "version": "1.0.26",
   "private": true,
   "description": "",
   "main": "index.js",

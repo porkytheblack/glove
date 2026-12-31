@@ -1,5 +1,12 @@
 # glove-nextjs-agent
 
+## 1.0.19
+
+### Patch Changes
+
+- Updated dependencies [[`0b6cb8f`](https://github.com/porkytheblack/glove/commit/0b6cb8fdf3693f758816da859b08aaa510468565)]:
+  - glove-next@3.4.0
+
 ## 1.0.18
 
 ### Patch Changes
