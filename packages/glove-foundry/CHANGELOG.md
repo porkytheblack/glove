@@ -1,5 +1,58 @@
 # glove-foundry
 
+## 0.19.0
+
+### Minor Changes
+
+- [#261](https://github.com/porkytheblack/glove/pull/261) [`0c9effe`](https://github.com/porkytheblack/glove/commit/0c9effef4fc378eb808f208dc2e6d7849fe98c92) Thanks [@porkytheblack](https://github.com/porkytheblack)! - Foundry runs factories as Docker runs images: a factory lists the variables that it takes, is made of what is in registries, and can be added while Foundry runs.
+
+  - **Variables.** A `factory.yaml` lists them in `env`, with a default or without one, and `{{env.MODEL}}` works anywhere in the file. A factory gets what `factories: { support: { env: { … } } }` in `foundry.config.ts` gives it, and its code finds the same values in `process.env`.
+  - **Breaking:** the code of a factory no longer finds Foundry's other variables in `process.env`. List what it reads in its `env`, and pass it on with `KEY: process.env.KEY`. `glove foundry check` names those that are missing. Agents in code, `foundry.application.ts` and models that are named by provider have Foundry's environment as before. This also holds in single-process mode. It keeps environments apart and is no sandbox: the code of a factory still runs as the user that Foundry runs as.
+  - **Registries.** Tools, apps, MCP servers, transmissions, events, predicates and actions that belong to no agent can be used by every factory, by name. Those in the project's `host` folder are `host:github`. `registries` in `foundry.config.ts` names other folders, and packages that are installed: `{ acme: { from: "@acme/registry", env: { … } } }` makes `acme:github` work. A package finds the variables in its `env` and no others. The factory has neither their code nor their keys. Accounts stay on each agent's installation. `defineApplication` takes `accountSessions` and `mcpAdapter` for them.
+  - **A factory at the root of the project.** A `factory.yaml` there makes agents that are called by their names alone, and the project needs no `agents` folder. Looking for agents, factories and definitions skips `node_modules` and folders whose names begin with a dot.
+  - **Adding them while Foundry runs.** With `factories: { folder }` in `defineApplication`, `glove foundry add`, `list` and `remove`, `client.addFactory`, `checkFactory` and `removeFactory`, and `/api/factories` add, replace and remove factories. One is checked in full before anything changes, and `--check` does only that. They bring YAML and texts, and code only with `code: true`.
+  - **A factory that can't be used stops nothing else.** Its agents rest and say why, and the rest of the project starts. Messages that a `runQueue` kept for them, and sleeps that ended meanwhile, go on when the factory can be used again. `glove foundry check` still fails.
+  - **Schedules and playbooks begin when an agent is created** with `createAgent`, for those that are plain values or come from a factory. Before, a new agent did nothing until somebody wrote to it. Those that a resolver returns still begin with the first run, and so do those of agents that a data adapter writes by itself.
+  - **Agents whose definition is gone rest.** When an agent definition is renamed or deleted, in YAML or in code, Foundry starts, lists the agents and subscriptions of the old name, and leaves them alone until there is one with that name again. Before, it didn't start.
+  - `glove foundry dev` and `start` say when an application has no `data`, because its agents are gone when Foundry stops, and when a project has to have `"type": "module"`. `dev` also starts again after an install.
+  - What is wrong with a factory is said in words, with what was probably meant.
+  - A schedule that a definition dropped begins again when the definition has it again.
+  - A place without quotes, such as `maxTurns: {{env.TURNS}}`, now says that it needs them.
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `voiceCall` now works with GPT-Live. After the first barge-in the caller heard nothing more, news waited for a pause that was never reported, and the transcript had none of the person's words. `RealtimeAgent` has a new `host` option that does what a provider leaves to whoever hosts it, and nothing the provider does itself:
+
+  - it says when the agent is heard, from a playback clock;
+  - it lets the agent speak again after an interruption, once the reply that was cut off is over;
+  - it makes whole utterances of a continuous transcript, so `user_said` and `agent_said` come;
+  - it sends silence while no audio comes, so GPT-Live and Gemini Live don't take a muted caller for a dead line.
+
+  It is on in `voiceCall` and off in `RealtimeAgent`. If you wrapped an adapter to do any of this, or your room calls `notifyPlaybackState()` and `resumeOutput()` itself, pass `realtime: { host: false }` to `voiceCall`: both at once tell everything twice.
+
+  Sound that an interrupted adapter drops now arrives as `audio_muted`.
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`f968343`](https://github.com/porkytheblack/glove/commit/f968343064f708c94f73166e19adaff971800512) Thanks [@porkytheblack](https://github.com/porkytheblack)! - GPT-Live can leave the thinking to the agent's own model. It only talks, and until now a model at OpenAI thought for it. With `delegation: "client"` and a `textModel`, each request it hands over runs a turn of the agent's own loop, with its tools, guards, approvals, memory and store, and GPT-Live tells the caller the reply:
+
+  ```ts
+  s2sDrivenModel({
+    provider: "openai-live",
+    delegation: "client",
+    textModel: createAdapter({ provider: "anthropic" }),
+  });
+  ```
+
+  It works in `RealtimeAgent` and in `voiceCall`. What both sides say is saved to the agent's store, where its model reads the request; what is said while a turn runs is saved after it. Requests that come in meanwhile share the next turn. A turn that is running at hang-up is finished: `RealtimeAgent` has `settled()` to wait for it and `cancelDelegations()` to give up on it, and `voiceCall` does the first when a call ends and the second when the run is cancelled.
+
+  GPT-Live is told what the agent can do: its tools by the first line of their descriptions, and its subagents, Foundry delegates and skills by name. With goals, forms, facts or memory mounted it is also told to hand over each answer, since they only learn what is handed over.
+
+  `textModel` works with every provider, and also serves the agent's text turns. The default is unchanged: `delegation: "responses"`.
+
+  Long updates to GPT-Live are now cut between words.
+
+### Patch Changes
+
+- Updated dependencies [[`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`f968343`](https://github.com/porkytheblack/glove/commit/f968343064f708c94f73166e19adaff971800512)]:
+  - glove-voice-s2s@0.9.0
+
 ## 0.18.0
 
 ### Minor Changes

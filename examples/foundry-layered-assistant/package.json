@@ -1,6 +1,6 @@
 {
   "name": "glove-foundry-layered-assistant",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "private": true,
   "type": "module",
   "scripts": {

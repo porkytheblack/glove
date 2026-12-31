@@ -1,5 +1,15 @@
 # glove-foundry-personal-agent
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies [[`66d778a`](https://github.com/porkytheblack/glove/commit/66d778a94370e8d44f4d54aabf9e0c02b9f188b4), [`0c9effe`](https://github.com/porkytheblack/glove/commit/0c9effef4fc378eb808f208dc2e6d7849fe98c92), [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`f968343`](https://github.com/porkytheblack/glove/commit/f968343064f708c94f73166e19adaff971800512)]:
+  - glove-execution@0.6.2
+  - glove-foundry@0.19.0
+  - glove-foundry-web-kit@1.0.15
+  - glove-classifier@1.1.2
+
 ## 1.0.14
 
 ### Patch Changes

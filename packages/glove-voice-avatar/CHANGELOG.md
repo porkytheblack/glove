@@ -1,5 +1,12 @@
 # glove-voice-avatar
 
+## 0.1.21
+
+### Patch Changes
+
+- Updated dependencies [[`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e), [`f968343`](https://github.com/porkytheblack/glove/commit/f968343064f708c94f73166e19adaff971800512)]:
+  - glove-voice-s2s@0.9.0
+
 ## 0.1.20
 
 ### Patch Changes

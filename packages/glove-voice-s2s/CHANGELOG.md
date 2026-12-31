@@ -1,5 +1,55 @@
 # glove-voice-s2s
 
+## 0.9.0
+
+### Minor Changes
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The default models are the successors of ones that shut down in 2027:
+
+  - `gpt-realtime` (20 January) → `gpt-realtime-2.1`
+  - `gpt-4o-mini-transcribe` (26 February) → `gpt-transcribe` on WebSocket sessions. Browser tokens keep the old one: OpenAI documents no successor for WebRTC yet.
+  - `gpt-live-1` (1 June) → `gpt-live-1.2`
+
+  `gpt-5.6-luna` → `gpt-6-luna` and `models/gemini-3.1-flash-live-preview` → `models/gemini-live-1` move to the current model. To stay on an earlier one, pass `model`, `backendModel` or `transcriptionModel`.
+
+  `glove-realtime` follows what `gemini-live-1` changed: ordinary tools are declared `BLOCKING`, and earlier assistant turns are seeded as context, since it refuses turns in the model's name.
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The Gemini Live adapter connects and transcribes as the others do.
+
+  - `connect()` resolves when Gemini has confirmed the setup, so what is sent at once arrives (`openDelayMs` is no longer needed for it). A refused key or setup rejects it with Gemini's reason; `connectTimeoutMs` (15 s) bounds the wait. A fake socket in your tests must now answer the setup with `{ setupComplete: {} }`.
+  - `user_transcript` fragments are partial, with one final for the whole utterance. Each fragment was marked final before, so `user_said` came once per fragment.
+  - An interruption now ends the agent's speech (`agent_speech_stopped`).
+  - Tools are declared `BLOCKING` on models that would otherwise talk on while one runs.
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`edc7352`](https://github.com/porkytheblack/glove/commit/edc73521669a6cb87968553e21e78ccd2021284e) Thanks [@porkytheblack](https://github.com/porkytheblack)! - `voiceCall` now works with GPT-Live. After the first barge-in the caller heard nothing more, news waited for a pause that was never reported, and the transcript had none of the person's words. `RealtimeAgent` has a new `host` option that does what a provider leaves to whoever hosts it, and nothing the provider does itself:
+
+  - it says when the agent is heard, from a playback clock;
+  - it lets the agent speak again after an interruption, once the reply that was cut off is over;
+  - it makes whole utterances of a continuous transcript, so `user_said` and `agent_said` come;
+  - it sends silence while no audio comes, so GPT-Live and Gemini Live don't take a muted caller for a dead line.
+
+  It is on in `voiceCall` and off in `RealtimeAgent`. If you wrapped an adapter to do any of this, or your room calls `notifyPlaybackState()` and `resumeOutput()` itself, pass `realtime: { host: false }` to `voiceCall`: both at once tell everything twice.
+
+  Sound that an interrupted adapter drops now arrives as `audio_muted`.
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`f968343`](https://github.com/porkytheblack/glove/commit/f968343064f708c94f73166e19adaff971800512) Thanks [@porkytheblack](https://github.com/porkytheblack)! - GPT-Live can leave the thinking to the agent's own model. It only talks, and until now a model at OpenAI thought for it. With `delegation: "client"` and a `textModel`, each request it hands over runs a turn of the agent's own loop, with its tools, guards, approvals, memory and store, and GPT-Live tells the caller the reply:
+
+  ```ts
+  s2sDrivenModel({
+    provider: "openai-live",
+    delegation: "client",
+    textModel: createAdapter({ provider: "anthropic" }),
+  });
+  ```
+
+  It works in `RealtimeAgent` and in `voiceCall`. What both sides say is saved to the agent's store, where its model reads the request; what is said while a turn runs is saved after it. Requests that come in meanwhile share the next turn. A turn that is running at hang-up is finished: `RealtimeAgent` has `settled()` to wait for it and `cancelDelegations()` to give up on it, and `voiceCall` does the first when a call ends and the second when the run is cancelled.
+
+  GPT-Live is told what the agent can do: its tools by the first line of their descriptions, and its subagents, Foundry delegates and skills by name. With goals, forms, facts or memory mounted it is also told to hand over each answer, since they only learn what is handed over.
+
+  `textModel` works with every provider, and also serves the agent's text turns. The default is unchanged: `delegation: "responses"`.
+
+  Long updates to GPT-Live are now cut between words.
+
 ## 0.8.1
 
 ### Patch Changes

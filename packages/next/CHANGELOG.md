@@ -1,5 +1,13 @@
 # glove-next
 
+## 3.4.0
+
+### Minor Changes
+
+- [#269](https://github.com/porkytheblack/glove/pull/269) [`0b6cb8f`](https://github.com/porkytheblack/glove/commit/0b6cb8fdf3693f758816da859b08aaa510468565) Thanks [@porkytheblack](https://github.com/porkytheblack)! - The ElevenLabs adapters take a `baseUrl`, for a data-residency host or a proxy: on `createElevenLabsAdapters`, on each adapter, on `createElevenLabsSTTToken` / `createElevenLabsTTSToken`, and on `createVoiceTokenHandler` in `glove-next`.
+
+  Transcripts and replies no longer go to the console, neither from these adapters nor from `GloveVoice`. A server's log had every one of them in it. Error messages are still logged as they come.
+
 ## 3.3.2
 
 ### Patch Changes
