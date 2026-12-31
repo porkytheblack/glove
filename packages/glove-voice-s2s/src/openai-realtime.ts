@@ -9,7 +9,7 @@ export interface OpenAIRealtimeConfig {
    * `createOpenAIRealtimeToken` in `glove-voice-s2s/server`.
    */
   getToken: () => Promise<string>;
-  /** Realtime model (default "gpt-realtime"). */
+  /** Realtime model (default "gpt-realtime-2.1"). */
   model?: string;
   /** Default output voice, used when the session config doesn't name one.
    *  Locked once the model first speaks — per-session, not mid-call. */
@@ -80,7 +80,7 @@ export class OpenAIRealtimeAdapter extends EventEmitter<S2SEvents> implements S2
 
   constructor(private readonly cfg: OpenAIRealtimeConfig) {
     super();
-    this.model = cfg.model ?? "gpt-realtime";
+    this.model = cfg.model ?? "gpt-realtime-2.1";
     this.sdpUrl = cfg.sdpUrl ?? "https://api.openai.com/v1/realtime/calls";
   }
 

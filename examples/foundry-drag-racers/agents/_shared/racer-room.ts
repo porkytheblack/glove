@@ -122,7 +122,7 @@ export async function runRacerRoom(
       t: "ready",
       sessionId: context.runId,
       racer: profile.name,
-      model: process.env.S2S_MODEL ?? "models/gemini-3.1-flash-live-preview",
+      model: process.env.S2S_MODEL ?? "models/gemini-live-1",
       tools: realtime.exposedTools.map((tool) => tool.name),
     });
     emit({ t: "state", state: "listening" });

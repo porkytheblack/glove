@@ -4,7 +4,7 @@ import { createS2SAdapter, listGeminiLiveModels } from "glove-voice-s2s";
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) throw new Error("verify:live requires GEMINI_API_KEY.");
 
-const requested = (process.env.S2S_MODEL ?? "models/gemini-3.1-flash-live-preview").replace(/^models\//, "");
+const requested = (process.env.S2S_MODEL ?? "models/gemini-live-1").replace(/^models\//, "");
 const models = await listGeminiLiveModels({ apiKey });
 const available = models.find((model) => model.name === requested);
 assert.ok(

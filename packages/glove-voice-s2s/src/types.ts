@@ -62,6 +62,12 @@ export type S2SEvents = {
    * mode play audio themselves and never emit this.
    */
   audio: [pcm: Int16Array, format: S2SAudioFormat];
+  /**
+   * A chunk of the agent's speech that was dropped, because `interrupt()`
+   * muted the output. Never play it: it only tells whoever calls
+   * `resumeOutput()` that the sentence they cut off is still arriving.
+   */
+  audio_muted: [pcm: Int16Array, format: S2SAudioFormat];
   /** The provider's VAD heard the user start / stop speaking. */
   user_speech_started: [];
   user_speech_stopped: [];
@@ -92,6 +98,12 @@ export interface S2STranscriptFragment {
 export interface S2SCapabilities {
   transcripts: "turns" | "continuous";
   speechLifecycle: "provider" | "host";
+  /**
+   * `"continuous"`: the provider wants audio without a break, silence
+   * included, and takes a stream that stops for a dead line. Omitted when a
+   * pause in `sendAudio` does no harm.
+   */
+  audioInput?: "continuous";
 }
 
 /**
@@ -156,9 +168,16 @@ export interface S2SAdapter extends EventEmitter<S2SEvents> {
    */
   interrupt(): void;
 
-  /** Optional host-controlled recovery after a hard output mute. */
+  /**
+   * Host-controlled recovery after a hard output mute. An adapter that has
+   * this drops all output from `interrupt()` until somebody calls it:
+   * `S2SHost` does, or a host with its own recovery policy.
+   */
   resumeOutput?(): void;
-  /** Continuous providers cannot report playback completion themselves. */
+  /**
+   * Continuous providers cannot report playback completion themselves. Called
+   * by `S2SHost` from its clock, or by a host that knows its real playback.
+   */
   notifyPlaybackState?(speaking: boolean): void;
 
   readonly isConnected: boolean;

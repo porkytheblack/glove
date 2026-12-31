@@ -28,7 +28,7 @@ export async function POST() {
   try {
     const { token, expiresAt } = await createOpenAIRealtimeToken({
       apiKey,
-      model: process.env.S2S_MODEL || "gpt-realtime",
+      model: process.env.S2S_MODEL || "gpt-realtime-2.1",
       voice: process.env.S2S_VOICE || "marin",
       instructions: S2S_INSTRUCTIONS,
       tools: [

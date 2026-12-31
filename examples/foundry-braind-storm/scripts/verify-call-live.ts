@@ -21,7 +21,7 @@ const agent = new Glove({
     label: "braind-storm-live-check",
     provider: "gemini",
     apiKey,
-    model: process.env.S2S_MODEL ?? "models/gemini-3.1-flash-live-preview",
+    model: process.env.S2S_MODEL ?? "models/gemini-live-1",
     voice: process.env.BRAIND_VOICE ?? "Kore",
     apiVersion: process.env.S2S_API_VERSION ?? "v1beta",
   }),

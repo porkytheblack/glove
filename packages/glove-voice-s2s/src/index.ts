@@ -11,6 +11,7 @@ export type {
   OpenAISemanticVad,
   OpenAIServerVad,
 } from "./openai-realtime-socket";
+export * from "./host";
 export * from "./realtime-agent";
 export * from "./conformance";
 export * from "./gemini-live";

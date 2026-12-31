@@ -44,7 +44,7 @@ export async function createSalesDemo() {
     "After the decision, record the completed or declined goal items and end with a brief recap. Do not manufacture another question to keep the call going.",
   ].join(" ");
   const agent = new Glove({
-    model: realtimeModel({ provider: "openai-live", model: "gpt-live-1", voice: "marin", backendModel: "gpt-6-luna", voiceInstructions: instructions }),
+    model: realtimeModel({ provider: "openai-live", model: "gpt-live-1.2", voice: "marin", backendModel: "gpt-6-luna", voiceInstructions: instructions }),
     store, displayManager: new DisplayManager(), systemPrompt: instructions, serverMode: true,
     compaction_config: { compaction_instructions: "Retain customer needs, completed goals, recommendations, product updates and consent or refusal." },
   }).build();

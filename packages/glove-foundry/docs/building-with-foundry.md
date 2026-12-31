@@ -941,12 +941,13 @@ Use `glove-voice-s2s` for Gemini Live, OpenAI Realtime, or GPT-Live and `glove-v
 speech-to-text / Glove / text-to-speech pipeline.
 
 GPT-Live selects `provider: "openai-live"` in `s2sDrivenModel` or
-`createS2SAdapter`. The host owns continuous PCM pacing (including silence),
-timestamped transcript fragments, playback and avatar utterance boundaries, and
-awaited shutdown for final usage. The adapter does not implement Live client
-delegation or browser WebRTC. Read the [GPT-Live guide](../../glove-voice-s2s/README.md#gpt-live)
-before adapting an existing room example; Realtime VAD and final-turn assumptions
-do not apply.
+`createS2SAdapter`. It leaves work to its host that `voiceCall` does: saying when
+the agent is heard, letting it speak again after a barge-in, making whole
+utterances for the transcript, and sending silence while the caller is muted.
+Tune that with `realtime: { host: { ... } }`, or pass `host: false` when a wrapped
+adapter or your own room already does it. The adapter does not implement Live
+client delegation or browser WebRTC, and Realtime VAD settings do not apply. See
+the [GPT-Live guide](../../glove-voice-s2s/README.md#gpt-live).
 
 `examples/foundry-layered-assistant` is a fast interactor with personal memory
 that takes text or calls and delegates to a coder and a researcher.

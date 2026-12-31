@@ -66,7 +66,7 @@ export type OpenAITurnDetection = OpenAISemanticVad | OpenAIServerVad | null;
 export interface OpenAIRealtimeSocketConfig {
   /** An ephemeral client secret (browser) or the API key (server-side only). */
   getToken: () => Promise<string> | string;
-  /** Realtime model (default "gpt-realtime"). */
+  /** Realtime model (default "gpt-realtime-2.1"). */
   model?: string;
   /** Default output voice, used when the session config doesn't name one.
    *  Providers lock the voice once the model first speaks — this is a
@@ -74,13 +74,13 @@ export interface OpenAIRealtimeSocketConfig {
   voice?: string;
   /** Override the endpoint (default wss://api.openai.com/v1/realtime). */
   url?: string;
-  /** Model for user-audio transcription events (default gpt-4o-mini-transcribe). */
+  /** Model for user-audio transcription events (default gpt-transcribe). */
   transcriptionModel?: string;
   /** Turn detection. Default: semantic VAD — the model decides from LISTENING
    *  whether the speaker is done. Pass `null` for manual push-to-talk. */
   turnDetection?: OpenAITurnDetection;
   /**
-   * Context-window management (gpt-realtime: 32k window, auto-truncated).
+   * Context-window management (gpt-realtime-2.1: 128k window, auto-truncated).
    * Unset = the API default: drop the oldest turns only when the window is
    * actually full. `{ type: "retention_ratio", retention_ratio: 0.8 }`
    * truncates down to 80% instead — fewer, larger truncations, which keeps
@@ -126,7 +126,7 @@ export class OpenAIRealtimeSocketAdapter extends EventEmitter<S2SEvents> impleme
   async connect(config?: S2SSessionConfig): Promise<void> {
     const token = await this.cfg.getToken();
     const base = (this.cfg.url ?? "wss://api.openai.com/v1/realtime").replace(/\/$/, "");
-    const url = `${base}?model=${encodeURIComponent(this.cfg.model ?? "gpt-realtime")}`;
+    const url = `${base}?model=${encodeURIComponent(this.cfg.model ?? "gpt-realtime-2.1")}`;
     const protocols = ["realtime", `openai-insecure-api-key.${token}`];
 
     const ws = this.cfg.socketFactory
@@ -250,7 +250,7 @@ export class OpenAIRealtimeSocketAdapter extends EventEmitter<S2SEvents> impleme
     if (full) {
       audio.input = {
         format: { type: "audio/pcm", rate: OPENAI_PCM.sampleRate },
-        transcription: { model: this.cfg.transcriptionModel ?? "gpt-4o-mini-transcribe" },
+        transcription: { model: this.cfg.transcriptionModel ?? "gpt-transcribe" },
         // `null` is a real value here (manual push-to-talk), so only an
         // UNSET config falls back to the semantic-VAD default.
         turn_detection:

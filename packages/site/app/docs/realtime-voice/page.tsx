@@ -559,7 +559,7 @@ await rt.start();`}
           </tr>
           <tr>
             <td><code>S2S_BACKEND_MODEL</code></td>
-            <td>GPT-Live Responses backend; default <code>gpt-5.6-luna</code></td>
+            <td>GPT-Live Responses backend; default <code>gpt-6-luna</code></td>
           </tr>
         </tbody>
       </table>
@@ -608,8 +608,17 @@ createS2SAdapter({ provider: "gemini", realtimeInput: {
         <code>openai-live</code> through the same factory or agent model slot.
         The voice model delegates reasoning and tool selection to a Responses
         backend; <code>RealtimeAgent</code> executes the agent&apos;s existing
-        tools. Selecting <code>gpt-live-1</code> on the <code>openai</code>
+        tools. Selecting <code>gpt-live-1.2</code> on the <code>openai</code>
         adapter uses the wrong protocol.
+      </p>
+
+      <p>
+        Live leaves four jobs to its host: saying when the agent is heard,
+        letting it speak again after an interruption, making whole utterances
+        of the transcript, and keeping the input stream going through mutes.
+        Pass <code>host: true</code> and <code>RealtimeAgent</code> does them.
+        Foundry&apos;s <code>voiceCall</code> does by default. Leave it off when
+        your host reports its real playback itself.
       </p>
 
       <CodeBlock
@@ -620,14 +629,14 @@ createS2SAdapter({ provider: "gemini", realtimeInput: {
 // Use this model in your existing Glove agent definition.
 const model = s2sDrivenModel({
   provider: "openai-live",
-  model: "gpt-live-1",             // default voice model
-  backendModel: "gpt-5.6-luna",     // independent Responses model
+  model: "gpt-live-1.2",             // default voice model
+  backendModel: "gpt-6-luna",     // independent Responses model
   voice: "marin",
   sampleRate: 24000,               // or 16000, in both directions
   instructions: "Speak briefly. Delegate lookups before answering.",
 });
 // Build agent with this model, your tools, and your system prompt.
-const rt = new RealtimeAgent({ agent });
+const rt = new RealtimeAgent({ agent, host: true });
 rt.on("transcript", ({ role, delta, startMs, endMs }) => {
   // Preserve timed fragments and allow overlapping speakers.
 });
@@ -635,7 +644,7 @@ rt.on("usage", ({ seconds, final }) => {
   // Cumulative duration: replace the previous snapshot, do not sum it.
 });
 await rt.start();
-// Host supplies continuous paced PCM, including silence, and plays audio events.
+// You supply paced PCM and play audio events. host: true fills gaps with silence.
 // On teardown, await rt.stop() before releasing the host resources.`}
       />
 
@@ -651,22 +660,25 @@ await rt.start();
       <ul>
         <li>
           <strong>Continuous captions:</strong> consume <code>transcript</code>
-          fragments. Live emits no final <code>user_said</code> or{" "}
-          <code>agent_said</code> turns. <code>capabilities.transcripts</code>
+          fragments. Live itself emits no final <code>user_said</code> or{" "}
+          <code>agent_said</code> turns; with <code>host: true</code> the
+          fragments are grouped into them. <code>capabilities.transcripts</code>{" "}
           is <code>continuous</code>.
         </li>
         <li>
           <strong>Host playback:</strong> <code>capabilities.speechLifecycle</code>
-          is <code>host</code>. Feed actual playback state into{" "}
-          <code>rt.adapter.notifyPlaybackState?.(speaking)</code>. Avatar hosts
-          must supply utterance boundaries; missing packets and backend response
-          completion do not establish a voice turn ending. Existing room examples
-          need host changes. <code>attachRealtime</code> relays PCM but does not
-          fill input silence gaps or forward captions.
+          is <code>host</code>. <code>host: true</code> follows the sound that
+          was sent and reports the agent&apos;s speech from it. Without it, feed
+          actual playback state into{" "}
+          <code>rt.adapter.notifyPlaybackState?.(speaking)</code>; missing packets
+          and backend response completion do not establish a voice turn ending.{" "}
+          <code>attachRealtime</code> relays PCM but does not fill input silence
+          gaps or forward captions.
         </li>
         <li>
           <strong>Interruption:</strong> manual <code>interrupt()</code> flushes
-          and mutes output until the host calls <code>resumeOutput?.()</code>.
+          and mutes output until <code>resumeOutput?.()</code>, which{" "}
+          <code>host: true</code> calls once the reply that was cut off is over.
           Tool work continues. Do not add Realtime VAD cancellation, audio
           commits, or <code>response.cancel</code>.
         </li>

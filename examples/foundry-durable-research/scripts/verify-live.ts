@@ -17,7 +17,7 @@ const data = new FileFoundryDataAdapter({ file: join(root, "foundry.json") });
 const env = {
   ...process.env, RESEARCH_PROVIDER: "openai", RESEARCH_DATA_DIR: root,
   RESEARCH_LIVE_TEST_ROOT: root, RESEARCH_ROOM_TOKEN: token, RESEARCH_ROOM_PORT: "0",
-  RESEARCH_DOCUMENT_DELAY_MS: "3000", REALTIME_MODEL: process.env.REALTIME_MODEL ?? "gpt-realtime",
+  RESEARCH_DOCUMENT_DELAY_MS: "3000", REALTIME_MODEL: process.env.REALTIME_MODEL ?? "gpt-realtime-2.1",
   RESEARCH_TEXT_MODEL: process.env.RESEARCH_TEXT_MODEL ?? "gpt-4.1-mini",
 };
 const redact = (text: string) => text.replaceAll(process.env.OPENAI_API_KEY!, "[REDACTED]");

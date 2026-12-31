@@ -16,11 +16,20 @@ beforeEach(() => {
 
 class NullSocket implements WebSocketLike {
   readyState = 1;
+  /** Where the frames sent are kept, for a test that reads them. */
+  sent: unknown[] = [];
+  private message?: (ev: unknown) => void;
   constructor(readonly url: string) {}
-  send() {}
+  send(data: string | ArrayBufferLike) {
+    const frame = JSON.parse(String(data));
+    this.sent.push(frame);
+    // Gemini says when it has taken the setup; nothing is a session before that.
+    if (frame.setup) queueMicrotask(() => this.message?.({ data: '{"setupComplete":{}}' }));
+  }
   close() {}
   addEventListener(type: string, fn: (ev: unknown) => void) {
     if (type === "open") queueMicrotask(() => fn({}));
+    if (type === "message") this.message = fn;
   }
 }
 
@@ -56,9 +65,9 @@ test("model resolves explicit → S2S_MODEL → provider default, onto the wire"
     return new NullSocket(url);
   };
 
-  process.env.S2S_MODEL = "gpt-realtime-2.1";
+  process.env.S2S_MODEL = "gpt-realtime-2.1-mini";
   await createS2SAdapter({ provider: "openai", socketFactory: factory }).connect();
-  assert.match(urls[0], /model=gpt-realtime-2\.1/, "S2S_MODEL never reached the URL");
+  assert.match(urls[0], /model=gpt-realtime-2\.1-mini/, "S2S_MODEL never reached the URL");
 
   await createS2SAdapter({
     provider: "openai",
@@ -69,7 +78,7 @@ test("model resolves explicit → S2S_MODEL → provider default, onto the wire"
 
   delete process.env.S2S_MODEL;
   await createS2SAdapter({ provider: "openai", socketFactory: factory }).connect();
-  assert.match(urls[2], /model=gpt-realtime(?!-)/, "provider default missing");
+  assert.match(urls[2], /model=gpt-realtime-2\.1$/, "provider default missing");
 });
 
 test("apiKey argument wins over the env key", async () => {
@@ -94,7 +103,7 @@ test("voice resolves explicit → S2S_VOICE, and session config still wins", asy
   const sent: unknown[] = [];
   const socketFactory = (url: string) => {
     const s = new NullSocket(url);
-    s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+    s.sent = sent;
     return s;
   };
 
@@ -123,7 +132,7 @@ test("Gemini voice from the factory reaches the setup frame", async () => {
     voice: "Charon",
     socketFactory: (url: string) => {
       const s = new NullSocket(url);
-      s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+      s.sent = sent;
       return s;
     },
   });
@@ -139,12 +148,12 @@ test("Gemini uses the current Live model when no model is configured", async () 
     provider: "gemini",
     socketFactory: (url: string) => {
       const socket = new NullSocket(url);
-      socket.send = (data: string | ArrayBufferLike) => void sent.push(JSON.parse(String(data)));
+      socket.sent = sent;
       return socket;
     },
   });
   await adapter.connect({});
-  assert.equal((sent[0] as any).setup.model, "models/gemini-3.1-flash-live-preview");
+  assert.equal((sent[0] as any).setup.model, "models/gemini-live-1");
 });
 
 test("Gemini setup enables context compression by default; false opts out", async () => {
@@ -152,7 +161,7 @@ test("Gemini setup enables context compression by default; false opts out", asyn
   const sent: unknown[] = [];
   const socketFactory = (url: string) => {
     const s = new NullSocket(url);
-    s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+    s.sent = sent;
     return s;
   };
 
@@ -182,7 +191,7 @@ test("Gemini realtimeInput knobs reach the setup frame verbatim", async () => {
     },
     socketFactory: (url: string) => {
       const s = new NullSocket(url);
-      s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+      s.sent = sent;
       return s;
     },
   });
@@ -200,7 +209,7 @@ test("OpenAI truncation config reaches the session setup", async () => {
     truncation: { type: "retention_ratio", retention_ratio: 0.8 },
     socketFactory: (url: string) => {
       const s = new NullSocket(url);
-      s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+      s.sent = sent;
       return s;
     },
   });
@@ -219,7 +228,7 @@ test("turnDetection: null survives to the wire — manual push-to-talk, not the 
     turnDetection: null,
     socketFactory: (url: string) => {
       const s = new NullSocket(url);
-      s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+      s.sent = sent;
       return s;
     },
   });
@@ -236,7 +245,7 @@ test("S2S_TURN_DETECTION shapes the OpenAI session setup", async () => {
     provider: "openai",
     socketFactory: (url: string) => {
       const s = new NullSocket(url);
-      s.send = (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d)));
+      s.sent = sent;
       return s;
     },
   });
@@ -251,14 +260,7 @@ test("Gemini: the API version is settable — the wrong one closes the session",
   const urls: string[] = [];
   const socketFactory = (url: string) => {
     urls.push(url);
-    return {
-      send() {},
-      close() {},
-      readyState: 1,
-      addEventListener(type: string, fn: (ev: any) => void) {
-        if (type === "open") queueMicrotask(() => fn({}));
-      },
-    };
+    return new NullSocket(url);
   };
 
   const explicit = createS2SAdapter({

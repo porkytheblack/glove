@@ -91,7 +91,7 @@ test("startup waits for session.started, authenticates with headers, and sends L
   assert.deepEqual(connections, [{ url: "wss://api.openai.com/v1/live/sessions", headers: { Authorization: "Bearer test-key" } }]);
   const session = socket.sent[0].session;
   assert.equal(socket.sent[0].type, "session.start");
-  assert.equal(session.model, "gpt-live-1");
+  assert.equal(session.model, "gpt-live-1.2");
   assert.equal(session.instructions, "Voice style");
   assert.deepEqual(session.audio, { format: { type: "audio/pcm", rate: 16000 }, output: { voice: "cedar" } });
   assert.equal(session.delegation.responses.model, "backend");

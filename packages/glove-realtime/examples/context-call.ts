@@ -36,7 +36,7 @@ export async function startSupportCall(
   const agent = new Glove({
     model: realtimeModel({
       provider: "openai-live",
-      model: "gpt-live-1",
+      model: "gpt-live-1.2",
       voice: "marin",
       voiceInstructions: "You are a concise support assistant. Use the backend for order facts. Never invent results.",
     }),

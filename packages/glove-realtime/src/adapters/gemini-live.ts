@@ -68,7 +68,7 @@ export interface GeminiRealtimeInputConfig {
 export interface GeminiLiveConfig {
   /** API key or ephemeral token. */
   getToken: () => Promise<string> | string;
-  /** Default "models/gemini-3.1-flash-live-preview". */
+  /** Default "models/gemini-live-1". */
   model?: string;
   voice?: string;
   realtimeInput?: GeminiRealtimeInputConfig;
@@ -94,6 +94,11 @@ export interface GeminiLiveConfig {
 
 const IN16: RealtimeAudioFormat = { sampleRate: 16_000, channels: 1, encoding: "pcm_s16le" };
 const OUT24: RealtimeAudioFormat = { sampleRate: 24_000, channels: 1, encoding: "pcm_s16le" };
+
+/** Models that only ever wait for a function: they have no `behavior` to set. */
+const ALWAYS_BLOCKS = /\bgemini-(2|3\.1)/;
+/** Refuses client content in the model's name, and with it the session. */
+const USER_TURNS_ONLY = /\bgemini-live-1(?!\d)/;
 
 /** Every key Gemini's Schema (an OpenAPI 3.0 subset) accepts — an allowlist,
  *  so a new Zod-emitted keyword can't reject the whole setup. */
@@ -186,7 +191,7 @@ export class GeminiLiveAdapter extends AdapterBase implements RealtimeAdapter {
 
   constructor(private readonly cfg: GeminiLiveConfig) {
     super();
-    const model = cfg.model ?? "models/gemini-3.1-flash-live-preview";
+    const model = cfg.model ?? "models/gemini-live-1";
     this.model = model.startsWith("models/") ? model : `models/${model}`;
     const resumption = cfg.resumption !== false;
     this.capabilities = {
@@ -394,7 +399,11 @@ export class GeminiLiveAdapter extends AdapterBase implements RealtimeAdapter {
           name: tool.name,
           description: tool.description,
           parameters: geminiSchema(tool.parameters),
-          ...(tool.behavior === "non_blocking" ? { behavior: "NON_BLOCKING" } : {}),
+          // From gemini-live-1 on, the model talks on while a function runs
+          // unless told to wait.
+          ...(tool.behavior === "non_blocking" ? { behavior: "NON_BLOCKING" }
+            : ALWAYS_BLOCKS.test(this.model) ? {}
+            : { behavior: "BLOCKING" }),
         })),
       }];
     }
@@ -404,10 +413,14 @@ export class GeminiLiveAdapter extends AdapterBase implements RealtimeAdapter {
   /** Initial history goes in as client content with an open turn, so the
    *  model reads it without answering it. */
   private seed(history: RealtimeHistoryItem[]): void {
-    const turns = history.map((item) => ({
-      role: item.role === "assistant" ? "model" : "user",
-      parts: [{ text: item.role === "system" ? `[context] ${item.text}` : item.text }],
-    }));
+    const userOnly = USER_TURNS_ONLY.test(this.model);
+    const turns = history.map(({ role, text }) => {
+      if (role === "system") return { role: "user", parts: [{ text: `[context] ${text}` }] };
+      if (role === "user") return { role: "user", parts: [{ text }] };
+      return userOnly
+        ? { role: "user", parts: [{ text: `[context] You said: ${text}` }] }
+        : { role: "model", parts: [{ text }] };
+    });
     this.send({ clientContent: { turns, turnComplete: false } });
   }
 

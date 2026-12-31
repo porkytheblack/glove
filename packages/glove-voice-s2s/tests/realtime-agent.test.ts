@@ -276,12 +276,17 @@ test("transcripts surface, and injection reaches the adapter", async () => {
 
 test("the adapter derives from a config-carrying s2sDrivenModel — no explicit adapter", async () => {
   const sent: unknown[] = [];
+  let message: ((ev: unknown) => void) | undefined;
   const socket: WebSocketLike = {
     readyState: 1,
-    send: (d: string | ArrayBufferLike) => void sent.push(JSON.parse(String(d))),
+    send: (d: string | ArrayBufferLike) => {
+      sent.push(JSON.parse(String(d)));
+      if (sent.length === 1) queueMicrotask(() => message?.({ data: '{"setupComplete":{}}' }));
+    },
     close() {},
     addEventListener(type: string, fn: (ev: unknown) => void) {
       if (type === "open") queueMicrotask(() => fn({}));
+      if (type === "message") message = fn;
     },
   };
   const agent = {

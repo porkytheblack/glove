@@ -238,10 +238,13 @@ keep, how long does it run. Then give each agent only the access its job needs.
   `webSocketRoom({ port, token })` serves PCM16 + JSON on its own port (put it
   behind a proxy on single-port hosts such as Kuiper); a LiveKit room wraps
   `LiveKitTransport` + `attachRealtime` from glove-voice-livekit and connects
-  outward. Gemini Live: `openDelayMs: 500`.
-- GPT-Live (`provider: "openai-live"`): the host owns continuous PCM pacing
-  including silence, timestamped transcript fragments, and playback/avatar
-  utterance boundaries; Realtime VAD and final-turn assumptions do not apply.
+  outward.
+- GPT-Live (`provider: "openai-live"`) works in `voiceCall` as the others do:
+  the call reports when the agent is heard, lets it speak again after a barge-in,
+  saves whole utterances and sends silence while the mic is muted. Tune with
+  `realtime: { host: { pauseMs, utteranceGapMs, silenceAfterMs, ... } }`; pass
+  `host: false` if a wrapped adapter or your room already does these.
+  Realtime VAD settings do not apply.
   Read the [GPT-Live contract](https://github.com/porkytheblack/glove/blob/main/packages/glove-voice-s2s/README.md#gpt-live).
 
 ## Messaging existing agents: the hosted mesh

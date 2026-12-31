@@ -61,7 +61,7 @@ export interface GeminiRealtimeInputConfig {
 export interface GeminiLiveConfig {
   /** Called to fetch an ephemeral token or API key from YOUR server. */
   getToken: () => Promise<string> | string;
-  /** Default: "models/gemini-3.1-flash-live-preview". */
+  /** Default: "models/gemini-live-1". */
   model?: string;
   /** Default prebuilt voice, used when the session config doesn't name one.
    *  Gemini takes the voice in the first frame only — per-session, not
@@ -91,6 +91,8 @@ export interface GeminiLiveConfig {
   /** Override the endpoint entirely (regional deployments, Vertex). Wins
    *  over `apiVersion`. */
   url?: string;
+  /** How long to wait for the session to be set up. Default 15000 ms. */
+  connectTimeoutMs?: number;
   /**
    * Inject the socket. Node has a global `WebSocket` from 22, but a host that
    * needs proxying or custom TLS supplies its own — and tests supply a fake.
@@ -108,6 +110,14 @@ export interface WebSocketLike {
 
 const GEMINI_INPUT: S2SAudioFormat = { sampleRate: 16_000, channels: 1, encoding: "pcm_s16le" };
 const GEMINI_OUTPUT: S2SAudioFormat = { sampleRate: 24_000, channels: 1, encoding: "pcm_s16le" };
+
+const DEFAULT_MODEL = "models/gemini-live-1";
+/** Models that only ever wait for a function: they have no `behavior` to set. */
+const ALWAYS_BLOCKS = /\bgemini-(2|3\.1)/;
+/** A caller who has said nothing for this long has finished. */
+const UTTERANCE_GAP_MS = 1_000;
+/** Once the model answers, the caller's last words may still be on their way. */
+const ANSWERED_MS = 400;
 
 /**
  * Every field Gemini's `Schema` accepts — an OpenAPI 3.0 subset, NOT JSON
@@ -222,12 +232,24 @@ export async function listGeminiLiveModels(opts: {
 
 export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAdapter {
   readonly mode = "transport" as const;
+  /** Gemini ends a session that has had no audio for two minutes. */
+  readonly capabilities = { transcripts: "turns", speechLifecycle: "provider", audioInput: "continuous" } as const;
   readonly inputFormat = GEMINI_INPUT;
 
   private ws: WebSocketLike | null = null;
   private connected = false;
+  private connecting: Promise<void> | null = null;
+  private refuseSetup: ((error: Error) => void) | undefined;
+  /** Counts connections, so one cancelled while its token was fetched never opens. */
+  private generation = 0;
   private agentTranscript = "";
   private speaking = false;
+  /** The model's turn has begun: it is speaking, or calling a tool. */
+  private responding = false;
+  /** What the caller is saying, as far as it has been transcribed. */
+  private userTranscript = "";
+  private userAnswered = false;
+  private userTimer: ReturnType<typeof setTimeout> | undefined;
   /** callId → function name. Gemini's functionResponse requires the NAME of
    *  the function alongside the id; the S2S contract only threads the id, so
    *  remember the pairing from the inbound call. */
@@ -241,8 +263,24 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     return this.connected;
   }
 
-  async connect(config?: S2SSessionConfig): Promise<void> {
+  /**
+   * Resolves once Gemini has accepted the setup, and rejects with its reason
+   * when it doesn't: a wrong key or model opens the socket all the same, and
+   * anything sent before `setupComplete` may be refused.
+   */
+  connect(config?: S2SSessionConfig): Promise<void> {
+    if (this.connecting) return this.connecting;
+    if (this.connected) return Promise.resolve();
+    const connection = this.open(config, ++this.generation).finally(() => {
+      if (this.connecting === connection) this.connecting = null;
+    });
+    this.connecting = connection;
+    return connection;
+  }
+
+  private async open(config: S2SSessionConfig | undefined, generation: number): Promise<void> {
     const token = await this.cfg.getToken();
+    if (generation !== this.generation) throw new Error("Gemini Live connection cancelled");
     const version = this.cfg.apiVersion ?? "v1beta";
     const base =
       this.cfg.url ??
@@ -253,6 +291,7 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
       ? this.cfg.socketFactory(url)
       : (new WebSocket(url) as unknown as WebSocketLike);
     this.ws = ws;
+    this.resetTurn();
     // Gemini delivers its JSON over BINARY frames. Ask for ArrayBuffer so we
     // decode synchronously; without this, browsers (and undici) hand back a
     // Blob. Best-effort — fakes and exotic sockets may not have the property.
@@ -262,55 +301,87 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
       /* fake sockets */
     }
 
-    ws.addEventListener("message", (ev: { data: unknown }) => this.onMessage(ev.data));
-    ws.addEventListener("error", (ev: { message?: string; error?: { message?: string } }) =>
-      this.emit(
-        "error",
-        new Error(`Gemini Live socket error: ${ev?.error?.message ?? ev?.message ?? "unknown"}`),
-      ),
-    );
-    ws.addEventListener("close", (ev: { code?: number; reason?: string }) => {
-      const wasConnected = this.connected;
-      this.connected = false;
-      // Gemini reports a REJECTED SETUP by closing with a descriptive reason
-      // ("Unknown name \"$schema\" at 'setup.tools[0]…'"). Swallowing it turns
-      // every configuration mistake into an unexplained silent call, so an
-      // abnormal close is surfaced as an error, not just a disconnect.
-      const code = ev?.code;
-      const reason = ev?.reason;
-      if (code !== undefined && code !== 1000 && code !== 1005) {
-        this.emit(
-          "error",
-          new Error(
-            `Gemini Live closed (${code})${reason ? `: ${reason}` : ""}` +
-              (wasConnected ? "" : " — the session never started; check the setup frame"),
-          ),
-        );
-      }
-      this.emit("disconnected");
-    });
-
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Gemini Live connect timed out")), 15_000);
+      const settle = () => {
+        clearTimeout(timer);
+        this.refuseSetup = undefined;
+      };
+      const refuse = (error: Error) => {
+        settle();
+        if (this.ws === ws) this.ws = null;
+        ws.close();
+        reject(error);
+      };
+      const timer = setTimeout(
+        () => refuse(new Error("Gemini Live connect timed out")),
+        this.cfg.connectTimeoutMs ?? 15_000,
+      );
+      this.refuseSetup = refuse;
+
       ws.addEventListener("open", () => {
-        clearTimeout(timer);
         // Setup MUST be the first frame; Gemini rejects anything else.
-        ws.send(JSON.stringify({ setup: this.buildSetup(config) }));
-        this.connected = true;
-        this.emit("connected");
-        resolve();
+        if (this.ws === ws) ws.send(JSON.stringify({ setup: this.buildSetup(config) }));
       });
-      ws.addEventListener("error", () => {
-        clearTimeout(timer);
-        reject(new Error("Gemini Live connect failed"));
+      ws.addEventListener("message", (ev: { data: unknown }) => {
+        this.decode(ev.data, (message) => {
+          if (this.ws !== ws) return;
+          if (!this.connected) {
+            if (message.setupComplete === undefined) return;
+            settle();
+            this.connected = true;
+            this.emit("connected");
+            resolve();
+            return;
+          }
+          this.handleMessage(message);
+        });
+      });
+      ws.addEventListener("error", (ev: { message?: string; error?: { message?: string } }) => {
+        if (this.ws !== ws) return;
+        const detail = ev?.error?.message ?? ev?.message;
+        if (this.connected) this.emit("error", new Error(`Gemini Live socket error: ${detail ?? "unknown"}`));
+        else refuse(new Error(`Gemini Live connect failed${detail ? `: ${detail}` : ""}`));
+      });
+      ws.addEventListener("close", (ev: { code?: number; reason?: string }) => {
+        if (this.ws !== ws) return;
+        // Gemini reports a REJECTED SETUP by closing with a descriptive reason
+        // ("Unknown name \"$schema\" at 'setup.tools[0]…'"). Swallowing it turns
+        // every configuration mistake into an unexplained silent call.
+        const code = ev?.code;
+        const reason = `Gemini Live closed (${code ?? "no code"})${ev?.reason ? `: ${ev.reason}` : ""}`;
+        if (!this.connected) {
+          refuse(new Error(`${reason} — the session never started; check the key, the model and the setup frame`));
+          return;
+        }
+        this.release();
+        if (code !== undefined && code !== 1000 && code !== 1005) this.emit("error", new Error(reason));
+        this.emit("disconnected");
       });
     });
   }
 
+  /** Forget the session, after telling what its caller was still saying. */
+  private release(): void {
+    this.finishUserTranscript();
+    this.ws = null;
+    this.connected = false;
+    this.resetTurn();
+  }
+
+  private resetTurn(): void {
+    clearTimeout(this.userTimer);
+    this.userTranscript = "";
+    this.userAnswered = false;
+    this.agentTranscript = "";
+    this.speaking = false;
+    this.responding = false;
+  }
+
   private buildSetup(config?: S2SSessionConfig): Record<string, unknown> {
     const voice = config?.voice ?? this.cfg.voice;
+    const model = this.cfg.model ?? DEFAULT_MODEL;
     const setup: Record<string, unknown> = {
-      model: this.cfg.model ?? "models/gemini-3.1-flash-live-preview",
+      model,
       generationConfig: {
         responseModalities: ["AUDIO"],
         ...(voice
@@ -346,6 +417,10 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
             // MUST be sanitized: Gemini's Schema is an OpenAPI 3.0 subset and
             // REJECTS THE WHOLE SETUP over one unknown key. See geminiSchema.
             parameters: geminiSchema(t.parameters),
+            // From gemini-live-1 on, the model talks on while a function runs
+            // unless told to wait, and fills the gap with what it expects the
+            // answer to be.
+            ...(ALWAYS_BLOCKS.test(model) ? {} : { behavior: "BLOCKING" }),
           })),
         },
       ];
@@ -365,12 +440,12 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   }
 
   injectText(text: string, opts?: { respond?: boolean; role?: "user" | "system" }): void {
-    if (!this.ws) return;
+    if (!this.connected || !this.ws) return;
     // Gemini Live has no system role for mid-session text: mark it instead,
     // as session instruction patches already do.
     if (opts?.role === "system") text = `[system] ${text}`;
     if (opts?.respond !== false) {
-      // Gemini 3.1 Live accepts clientContent only for INITIAL history
+      // Gemini 3.1 Live accepted clientContent only for INITIAL history
       // seeding. Runtime text turns use realtimeInput.text; sending them as
       // clientContent is accepted by the socket but silently produces no
       // model turn. See the current Live API capabilities guide.
@@ -389,7 +464,7 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   }
 
   sendToolResult(callId: string, output: unknown): void {
-    if (!this.ws) return;
+    if (!this.connected || !this.ws) return;
     const name = this.callNames.get(callId) ?? callId;
     this.callNames.delete(callId);
     this.ws.send(
@@ -416,58 +491,63 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     // host's playback queue is local and often still holds audio after the
     // turn finished GENERATING, so always report the interruption locally
     // rather than waiting for the provider to echo one back.
-    if (this.ws) {
+    if (this.connected && this.ws) {
       this.ws.send(JSON.stringify({ clientContent: { turns: [], turnComplete: true } }));
     }
+    this.cutOff();
+  }
+
+  /** The agent was interrupted: what it had said by then is all it said. */
+  private cutOff(): void {
     const wasSpeaking = this.speaking;
     this.speaking = false;
-    this.agentTranscript = "";
+    this.finishAgentTranscript();
     this.emit("interrupted");
     if (wasSpeaking) this.emit("agent_speech_stopped");
   }
 
   async disconnect(): Promise<void> {
-    this.connected = false;
-    this.ws?.close();
-    this.ws = null;
+    ++this.generation;
+    this.connecting = null;
+    this.refuseSetup?.(new Error("Gemini Live connection cancelled"));
+    const ws = this.ws;
+    if (!ws) return;
+    this.release();
+    ws.close();
     this.emit("disconnected");
   }
 
   // ── inbound ────────────────────────────────────────────────────────────────
 
-  private onMessage(raw: unknown): void {
+  private decode(raw: unknown, handle: (message: any) => void): void {
+    const parse = (text: string) => {
+      let message: any;
+      try {
+        message = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (message && typeof message === "object") handle(message);
+    };
     // THE trap of this protocol: Gemini sends its JSON over BINARY WebSocket
     // frames, not text. `String(blob)` is "[object Blob]", so a naive parse
     // silently drops every inbound message — the session connects, the mic
     // streams up, and nothing ever comes back. Decode by frame type instead.
     if (typeof Blob !== "undefined" && raw instanceof Blob) {
-      void raw
-        .text()
-        .then((text) => this.handleFrame(text))
-        .catch(() => {});
-      return;
-    }
-    if (raw instanceof ArrayBuffer) {
-      this.handleFrame(new TextDecoder().decode(raw));
-      return;
-    }
-    if (ArrayBuffer.isView(raw)) {
+      void raw.text().then(parse, () => {});
+    } else if (raw instanceof ArrayBuffer) {
+      parse(new TextDecoder().decode(raw));
+    } else if (ArrayBuffer.isView(raw)) {
       // Node Buffer (ws package) lands here.
-      this.handleFrame(new TextDecoder().decode(raw as Uint8Array));
-      return;
+      parse(new TextDecoder().decode(raw as Uint8Array));
+    } else {
+      parse(String(raw));
     }
-    this.handleFrame(String(raw));
   }
 
-  private handleFrame(text: string): void {
-    let msg: any;
-    try {
-      msg = JSON.parse(text);
-    } catch {
-      return;
-    }
-
+  private handleMessage(msg: any): void {
     if (msg.toolCall?.functionCalls) {
+      this.startResponse();
       for (const fc of msg.toolCall.functionCalls) {
         const callId = String(fc.id ?? fc.name);
         this.callNames.set(callId, String(fc.name));
@@ -483,9 +563,15 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     if (!sc) return;
 
     if (sc.inputTranscription?.text) {
-      this.emit("user_transcript", String(sc.inputTranscription.text), true);
+      const text = String(sc.inputTranscription.text);
+      this.userTranscript += text;
+      this.emit("user_transcript", text, false);
+      this.endUserTranscriptIn(this.userAnswered ? ANSWERED_MS : UTTERANCE_GAP_MS);
     }
+    if (sc.inputTranscription?.finished) this.finishUserTranscript();
+
     if (sc.outputTranscription?.text) {
+      this.startResponse();
       const text = String(sc.outputTranscription.text);
       this.agentTranscript += text;
       this.emit("agent_transcript_delta", text);
@@ -494,6 +580,7 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     for (const part of sc.modelTurn?.parts ?? []) {
       const data = part.inlineData?.data;
       if (!data) continue;
+      this.startResponse();
       if (!this.speaking) {
         this.speaking = true;
         this.emit("agent_speech_started");
@@ -502,20 +589,51 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     }
 
     if (sc.interrupted) {
-      this.speaking = false;
-      this.agentTranscript = "";
-      this.emit("interrupted");
+      this.responding = false;
+      this.cutOff();
     }
     if (sc.turnComplete) {
+      this.responding = false;
+      // The line before the pause: whoever acts on the pause sees it said.
+      this.finishAgentTranscript();
       if (this.speaking) {
         this.speaking = false;
         this.emit("agent_speech_stopped");
       }
-      if (this.agentTranscript) {
-        this.emit("agent_transcript_done", this.agentTranscript);
-        this.agentTranscript = "";
-      }
     }
   }
 
+  // Input is transcribed in fragments, on its own and in no guaranteed order
+  // with the model's turn, and nothing marks the last one. So the caller's
+  // words end when the model has answered them or no more of them come.
+
+  /** The model's turn begins: it has heard the caller out. */
+  private startResponse(): void {
+    if (this.responding) return;
+    this.responding = true;
+    if (!this.userTranscript) return;
+    this.userAnswered = true;
+    this.endUserTranscriptIn(ANSWERED_MS);
+  }
+
+  private endUserTranscriptIn(ms: number): void {
+    clearTimeout(this.userTimer);
+    this.userTimer = setTimeout(() => this.finishUserTranscript(), ms);
+  }
+
+  private finishUserTranscript(): void {
+    clearTimeout(this.userTimer);
+    const text = this.userTranscript.trim();
+    this.userTranscript = "";
+    this.userAnswered = false;
+    if (text) this.emit("user_transcript", text, true);
+  }
+
+  private finishAgentTranscript(): void {
+    // The question goes before its answer.
+    if (this.userAnswered) this.finishUserTranscript();
+    const text = this.agentTranscript;
+    this.agentTranscript = "";
+    if (text) this.emit("agent_transcript_done", text);
+  }
 }

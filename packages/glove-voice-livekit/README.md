@@ -60,14 +60,14 @@ their own track.
 `createS2SAdapter({ provider: "openai-live" })` uses the same transport contract,
 so `attachRealtime` can relay PCM and flush playback on interruption. Its bridge
 resamples inbound audio, but does not fill silence gaps, segment utterances, or
-forward captions. A Live host must supply continuous, paced input including
-silence, consume `rt.on("transcript", ...)` for timestamped fragments, and feed
-actual playback state into `rt.adapter.notifyPlaybackState?.(speaking)`.
+forward captions. Live leaves those to the host, with saying when the agent is
+heard and letting it speak again after an interruption. Pass `host: true` to
+`RealtimeAgent` and it does all of them (Foundry's `voiceCall` does by default);
+`rt.on("transcript", ...)` still gives the timestamped fragments.
 
-Live has no final transcript or provider audio-done event. Avatar hosts must own
-utterance boundaries for `attachAvatar`; existing room examples need these host
-changes before switching providers. Manual interruption mutes output until
-`resumeOutput?.()`. Await `rt.stop()` before tearing down the session so final
+A host that does them itself supplies continuous, paced input including silence,
+feeds actual playback state into `rt.adapter.notifyPlaybackState?.(speaking)` and
+calls `resumeOutput?.()` after an interruption. Await `rt.stop()` before tearing down the session so final
 usage can arrive. See the [GPT-Live guide](../glove-voice-s2s/README.md#gpt-live).
 
 ## With a face

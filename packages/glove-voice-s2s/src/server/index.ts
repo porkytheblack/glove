@@ -8,7 +8,7 @@ export type { OpenAITurnDetection };
 export interface RealtimeTokenConfig {
   /** Your OpenAI API key (server-side only). */
   apiKey: string;
-  /** Realtime model (default "gpt-realtime"). */
+  /** Realtime model (default "gpt-realtime-2.1"). */
   model?: string;
   /** System prompt baked into the session at mint time. */
   instructions?: string;
@@ -22,7 +22,14 @@ export interface RealtimeTokenConfig {
    * `null` bakes in manual push-to-talk.
    */
   turnDetection?: OpenAITurnDetection;
-  /** Model for user-audio transcription events (default gpt-4o-mini-transcribe). */
+  /**
+   * Model for user-audio transcription events (default gpt-4o-mini-transcribe).
+   *
+   * OpenAI shuts that one down on 26 February 2027. The WebSocket adapter has
+   * moved to gpt-transcribe, which OpenAI documents for WebSocket sessions
+   * only, and gpt-live-transcribe turns voice activity detection off. So a
+   * WebRTC session has no documented successor yet: set one here to try it.
+   */
   transcriptionModel?: string;
   /** API base (default https://api.openai.com/v1). */
   baseUrl?: string;
@@ -39,7 +46,7 @@ export async function createOpenAIRealtimeToken(
   const base = (cfg.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
   const session: Record<string, unknown> = {
     type: "realtime",
-    model: cfg.model ?? "gpt-realtime",
+    model: cfg.model ?? "gpt-realtime-2.1",
     audio: {
       input: {
         transcription: { model: cfg.transcriptionModel ?? "gpt-4o-mini-transcribe" },

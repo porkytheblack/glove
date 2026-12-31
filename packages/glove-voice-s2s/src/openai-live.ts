@@ -6,12 +6,13 @@ import type { S2SAdapter, S2SAudioFormat, S2SEvents, S2SSessionConfig, S2STool }
 export interface OpenAILiveConfig {
   /** Project API key. This is a SERVER transport, not an ephemeral browser connection. */
   getToken: () => Promise<string> | string;
+  /** Default: gpt-live-1.2. */
   model?: string;
   voice?: string;
   sampleRate?: 16000 | 24000;
   /** Short voice/persona prompt. The Glove session prompt also configures the backend. */
   instructions?: string;
-  /** Live uses this Responses model to select Glove tools. Default: gpt-5.6-luna. */
+  /** Live uses this Responses model to select Glove tools. Default: gpt-6-luna. */
   backendModel?: string;
   /** Override the backend prompt; defaults to the Glove session instructions. */
   backendInstructions?: string;
@@ -42,7 +43,7 @@ type Batch = {
  */
 export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAdapter {
   readonly mode = "transport" as const;
-  readonly capabilities = { transcripts: "continuous", speechLifecycle: "host" } as const;
+  readonly capabilities = { transcripts: "continuous", speechLifecycle: "host", audioInput: "continuous" } as const;
   readonly inputFormat: S2SAudioFormat;
   private ws: WebSocketLike | null = null;
   private connected = false;
@@ -158,12 +159,12 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
 
   private startConfig(config: S2SSessionConfig): Record<string, unknown> {
     return {
-      model: this.cfg.model ?? "gpt-live-1",
+      model: this.cfg.model ?? "gpt-live-1.2",
       instructions: this.cfg.instructions ?? config.instructions ??
         "Speak naturally and briefly. Delegate requests requiring tools or reasoning to the backend. Do not invent results.",
       audio: { format: { type: "audio/pcm", rate: this.inputFormat.sampleRate }, output: { voice: config.voice ?? this.cfg.voice ?? "marin" } },
       delegation: { type: "responses", responses: {
-        model: this.cfg.backendModel ?? "gpt-5.6-luna",
+        model: this.cfg.backendModel ?? "gpt-6-luna",
         instructions: this.cfg.backendInstructions ?? config.instructions ?? "Use the available tools and return concise, verified results for the spoken conversation.",
         tools: this.toolDefinitions(config.tools ?? []),
         parallel_tool_calls: this.cfg.parallelToolCalls ?? false,
@@ -215,7 +216,8 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     if (wasConnected) this.emit("disconnected");
   }
 
-  /** Host must supply continuous, realtime-paced PCM, including silence. */
+  /** The provider needs continuous, realtime-paced PCM, including silence.
+   * `S2SHost` fills the holes a microphone leaves. */
   sendAudio(pcm: Int16Array): void {
     if (this.isConnected) this.send({ type: "session.input_audio.append", audio: int16ToBase64(pcm) });
   }
@@ -269,7 +271,8 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   }
 
   /** Hard stop means dropping subsequent output as well as clearing queued
-   * audio. The host explicitly calls resumeOutput() after its recovery policy.
+   * audio. Output stays off until resumeOutput(): S2SHost calls it once the
+   * cut-off sentence has stopped arriving, or a host by its own policy.
    * This never cancels tool execution or mistakes a backchannel for barge-in. */
   interrupt(): void {
     this.outputMuted = true;
@@ -299,8 +302,8 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   private handleEvent(event: WireEvent): void {
     switch (event.type) {
       case "session.output_audio.delta":
-        if (!this.closing && !this.outputMuted && typeof event.delta === "string") {
-          this.emit("audio", base64ToInt16(event.delta), this.inputFormat);
+        if (!this.closing && typeof event.delta === "string") {
+          this.emit(this.outputMuted ? "audio_muted" : "audio", base64ToInt16(event.delta), this.inputFormat);
         }
         break;
       case "session.input_transcript.delta":
@@ -309,7 +312,8 @@ export class OpenAILiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
         const role = event.type === "session.input_transcript.delta" ? "user" : "assistant";
         this.emit("transcript", { role, delta: event.delta, startMs: event.start_ms, endMs: event.end_ms });
         if (role === "user") this.emit("user_transcript", event.delta, false);
-        else this.emit("agent_transcript_delta", event.delta);
+        // Captions follow what is heard; the raw fragment above is still told.
+        else if (!this.outputMuted) this.emit("agent_transcript_delta", event.delta);
         break;
       }
       case "response.event":

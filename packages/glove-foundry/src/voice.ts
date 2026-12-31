@@ -79,15 +79,21 @@ export interface VoiceCallOptions {
   /** End the call after this long in any case. Default 30 minutes. */
   readonly maxDurationMs?: number;
   /**
-   * Wait this long after the session connects before opening the room. Some
-   * providers confirm their setup just after the socket opens. Default 0.
+   * Wait this long after the session connects before opening the room. The
+   * adapters in glove-voice-s2s connect once the provider has confirmed the
+   * session, so this is for one that doesn't. Default 0.
    */
   readonly openDelayMs?: number;
   /** Save what both sides say to the conversation's store. Default true. */
   readonly transcript?: boolean;
   /**
    * Passed to RealtimeAgent: an explicit `adapter`, `voice`, `instructions`,
-   * `excludeTools` (added to the defaults) and `onToolCall`.
+   * `excludeTools` (added to the defaults), `onToolCall` and `host`.
+   *
+   * `host` is on for a call: with a provider that has no turns (GPT-Live) it
+   * tells the pauses, brings the agent back after a barge-in and joins what
+   * is said into whole utterances, and it sends silence when the caller's
+   * microphone stops. Pass `false` when your room or adapter does that itself.
    */
   readonly realtime?: Omit<RealtimeAgentConfig, "agent">;
   /** How a delegation update is put to the model. Return null to keep it silent. */
@@ -232,7 +238,7 @@ export function voiceCall(options: VoiceCallOptions) {
     ])];
     // Visible in the run's trace: what the call could not reach.
     context.emit({ type: "foundry.voice.tools.excluded", data: { tools: excludeTools } });
-    const realtime = new RealtimeAgent({ ...options.realtime, agent, excludeTools });
+    const realtime = new RealtimeAgent({ ...options.realtime, host: options.realtime?.host ?? true, agent, excludeTools });
     const keepTranscript = options.transcript !== false;
     let saving: Promise<void> = Promise.resolve();
     const save = (messages: Message[]): void => {
@@ -546,9 +552,12 @@ export function webSocketRoom(options: WebSocketRoomOptions): FoundryVoiceRoom {
         caller.send(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer, { binary: true });
       });
       realtime.adapter.on("interrupted", () => { turnOpen = false; send({ t: "clear" }); });
-      realtime.adapter.on("user_speech_stopped", () => send({ t: "state", state: "thinking" }));
-      realtime.adapter.on("agent_speech_started", () => send({ t: "state", state: "speaking" }));
-      realtime.adapter.on("agent_speech_stopped", () => send({ t: "state", state: "listening" }));
+      // A provider that listens while it speaks can tell that the caller has
+      // finished after it began to answer.
+      let speaking = false;
+      realtime.adapter.on("user_speech_stopped", () => { if (!speaking) send({ t: "state", state: "thinking" }); });
+      realtime.adapter.on("agent_speech_started", () => { speaking = true; send({ t: "state", state: "speaking" }); });
+      realtime.adapter.on("agent_speech_stopped", () => { speaking = false; send({ t: "state", state: "listening" }); });
 
       server = createServer((request, response) => {
         if (new URL(request.url ?? "/", "http://localhost").pathname !== "/health") {

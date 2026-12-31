@@ -1359,6 +1359,8 @@ const { stt, createTTS } = createElevenLabsAdapters({
   getSTTToken: GetTokenFn,           // Fetches token from your server
   getTTSToken: GetTokenFn,           // Fetches token from your server
   voiceId: string,                   // ElevenLabs voice ID
+  baseUrl?: string,                  // Default: "https://api.elevenlabs.io"; data residency or a proxy. Tokens must
+                                     // come from it too: createElevenLabsSTTToken(key, { baseUrl }). Also on stt / tts alone.
   stt?: {                            // Override STT options
     model?: string,                  // Default: "scribe_v3_live" ("scribe_v2_realtime" still works)
     language?: string | null,        // Default: "en"; null = auto-detect
@@ -1520,6 +1522,7 @@ import { createVoiceTokenHandler } from "glove-next";
 export const GET = createVoiceTokenHandler({
   provider: "elevenlabs" | "deepgram" | "cartesia",
   type?: "stt" | "tts",       // Required for elevenlabs
+  baseUrl?: string,            // elevenlabs: API host (default "https://api.elevenlabs.io")
   apiKey?: string,             // Defaults to env var
 });
 ```
@@ -1644,7 +1647,7 @@ s2sDrivenModel(config: CreateS2SAdapterArgs & { label?: string }): S2SDrivenMode
 {
   provider?: "openai" | "openai-webrtc" | "openai-live" | "gemini",
   apiKey?: string,
-  model?: string,                     // defaults: gpt-realtime / gpt-live-1 / models/gemini-3.1-flash-live-preview
+  model?: string,                     // defaults: gpt-realtime-2.1 / gpt-live-1.2 / models/gemini-live-1
   voice?: string,                     // defaults: "marin" / "Puck"
   // Typed turn-taking knobs, per provider:
   turnDetection?: OpenAITurnDetection,          // { type: "semantic_vad", eagerness? } | { type: "server_vad", threshold?, silence_duration_ms?, prefix_padding_ms? }
@@ -1662,8 +1665,8 @@ import { OpenAILiveAdapter, createS2SAdapter } from "glove-voice-s2s";
 
 const adapter = createS2SAdapter({
   provider: "openai-live",            // required to select the Live protocol
-  model: "gpt-live-1",                // default voice model
-  backendModel: "gpt-5.6-luna",        // default Responses model for tools/reasoning
+  model: "gpt-live-1.2",                // default voice model
+  backendModel: "gpt-6-luna",        // default Responses model for tools/reasoning
   voice: "marin",                     // default; fixed at startup
   sampleRate: 24000,                   // 16000 | 24000, both input and output
   instructions: "Speak briefly; delegate lookups before answering.",
@@ -1679,9 +1682,9 @@ const direct = new OpenAILiveAdapter({ getToken: () => process.env.OPENAI_API_KE
 
 Responses delegation maps function calls to the usual `tool_call`/`sendToolResult` contract. Voice `instructions` and `backendInstructions` are independent; both fall back to the Glove session instructions when no override is supplied. `refreshSession()` updates backend tools/instructions; voice instruction refreshes append, and a voice change requires a new session. Client delegation and the Glove text execution loop are not implemented by this adapter.
 
-`capabilities` is `{ transcripts: "continuous", speechLifecycle: "host" }`. Supply continuous, paced mono PCM including silence. Transcript fragments preserve `{ role: "user" | "assistant", delta, startMs, endMs }`; there are no final turns or provider speech-stop events. Hosts call `notifyPlaybackState(speaking)` from actual playback and own avatar utterance segmentation. Missing packets do not establish a semantic turn boundary.
+`capabilities` is `{ transcripts: "continuous", speechLifecycle: "host" }`. Supply continuous, paced mono PCM including silence. Transcript fragments preserve `{ role: "user" | "assistant", delta, startMs, endMs }`; there are no final turns or provider speech-stop events. `host: true` on `RealtimeAgent` supplies all of that (see below); otherwise hosts call `notifyPlaybackState(speaking)` from actual playback and own avatar utterance segmentation. Missing packets do not establish a semantic turn boundary.
 
-`interrupt()` emits `interrupted`, drops subsequent audio, and appends a stop-speaking instruction. The host explicitly calls `resumeOutput()` to flush stale audio and unmute; tool work continues. Do not send Realtime audio commits or `response.cancel`.
+`interrupt()` emits `interrupted`, drops subsequent audio, and appends a stop-speaking instruction. The host explicitly calls `resumeOutput()` to flush stale audio and unmute, or `host: true` does; tool work continues. What is dropped meanwhile arrives as `audio_muted` and must not be played. Do not send Realtime audio commits or `response.cancel`.
 
 `injectText`/`rt.inject` maps `respond: false` to thinking and `respond: true` to commentary; system-role adapter injections append instructions. Appends are split at Unicode boundaries into at most 500 UTF-8 bytes, so long updates are non-atomic. `disconnect()`/`rt.stop()` waits for `session.closed`; timeout or transport loss rejects with final usage unconfirmed. Usage is cumulative `{ seconds, final }`, never a sum of snapshots; Live voice duration and the Responses backend are billed separately.
 
@@ -1694,6 +1697,11 @@ const rt = new RealtimeAgent({
   agent,                    // built Glove — prompt + tools configure the session
   adapter?,                 // explicit S2SAdapter wins; else derived from the agent's s2sDrivenModel config
   excludeTools?: string[],  // e.g. ["glove_mesh_broadcast", "glove_mesh_acknowledge"]
+  host?: boolean | S2SHostOptions, // default off (voiceCall: on). Does what the adapter leaves to its host:
+                            // agent_speech_* from a playback clock, resumeOutput() after an interruption,
+                            // whole user_said/agent_said from continuous fragments, silence in input gaps.
+                            // { pauseMs: 700, utteranceGapMs: 1000, resumeAfterMs: 400, resumeWithinMs: 5000, silenceAfterMs: 500 | false }
+                            // Leave off if your host reports its own playback; both would tell everything twice.
 });
 await rt.start();           // opens the provider session, exposes tools
 await rt.stop();

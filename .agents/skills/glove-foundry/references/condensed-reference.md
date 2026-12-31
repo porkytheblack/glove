@@ -419,7 +419,10 @@ every requiresPermission tool off the call, ends on room end, idleMs (120 000),
 maxDurationMs (1 800 000) or cancel. A delegation run with no call live is saved
 to the conversation by default (offCall to override). A room is
 { open(call), close() } calling call.joined()/left(); LiveKit via
-glove-voice-livekit's LiveKitTransport + attachRealtime.
+glove-voice-livekit's LiveKitTransport + attachRealtime. For GPT-Live and Gemini
+Live the call does what they leave to a host (speech state, output after a
+barge-in, whole utterances, silence while muted): tune with realtime.host, or
+host: false when a wrapped adapter or the room already does it.
 
 Other mechanisms: defineSubagent (isolated child inside the parent's tool call;
 tools can be a least-privilege projection of the parent built from parent.tools

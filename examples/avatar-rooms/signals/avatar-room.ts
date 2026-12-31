@@ -88,7 +88,7 @@ export const avatarRoom = signal("avatar-room")
             (process.env.OPENAI_API_KEY ? "openai" : "gemini"),
         ),
       /** Realtime model — provider-specific; empty picks the provider default
-       *  ("gpt-realtime" / "models/gemini-live-2.5-flash-preview"). */
+       *  ("gpt-realtime-2.1" / "models/gemini-live-1"). */
       model: z.string().default(process.env.S2S_MODEL ?? ""),
       /** Voice name — provider-specific; empty picks "marin" / "Puck". */
       voice: z.string().default(process.env.S2S_VOICE ?? ""),

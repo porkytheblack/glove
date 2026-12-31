@@ -13,11 +13,11 @@
 //   S2S_PROVIDER         openai | openai-webrtc | openai-live | gemini. Unset: whichever of
 //                        OPENAI_API_KEY / GEMINI_API_KEY exists (OpenAI first).
 //   S2S_MODEL            provider-specific model id; unset = provider default
-//                        ("gpt-realtime" / "models/gemini-3.1-flash-live-preview")
+//                        ("gpt-realtime-2.1" / "gpt-live-1.2" / "models/gemini-live-1")
 //   OPENAI_API_KEY /     the credential, when `getToken` isn't supplied.
 //   GEMINI_API_KEY       Server-side only — env keys never belong in a browser.
 //   S2S_TURN_DETECTION   OpenAI only: semantic_vad (default) | server_vad.
-//   S2S_BACKEND_MODEL    GPT-Live Responses backend (default gpt-5.6-luna).
+//   S2S_BACKEND_MODEL    GPT-Live Responses backend (default gpt-6-luna).
 //   S2S_API_VERSION      Gemini only: v1beta (default) | v1alpha. Which one
 //                        serves a Live model is model-dependent; the wrong
 //                        one closes the session with "not found for API

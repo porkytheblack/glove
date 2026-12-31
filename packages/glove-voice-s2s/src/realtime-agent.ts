@@ -36,6 +36,7 @@ import {
   type ToolResultData,
 } from "glove-core";
 import { createS2SAdapter, type CreateS2SAdapterArgs } from "./create-adapter";
+import { S2SHost, type S2SHostOptions } from "./host";
 import type { S2SAdapter, S2SEvents, S2SSessionConfig, S2STool, S2STranscriptFragment } from "./types";
 
 /**
@@ -147,6 +148,19 @@ export interface RealtimeAgentConfig {
    * the tool anyway, for a model that says nothing more. Default 5000 ms.
    */
   deferredToolReplyMs?: number;
+  /**
+   * Do for a continuous provider (GPT-Live) what it leaves to its host: tell
+   * when the agent is speaking from the length of its audio, let it speak
+   * again after an interruption, join transcript fragments into whole
+   * utterances (`user_said`, `agent_said`), and send silence while the
+   * microphone sends nothing, which Gemini Live needs too. Pass options to
+   * tune it. See `S2SHost`.
+   *
+   * Off by default here, because a host may already report its real playback
+   * with `notifyPlaybackState()` and `resumeOutput()`; doing both would tell
+   * everything twice. `voiceCall` in glove-foundry turns it on.
+   */
+  host?: boolean | S2SHostOptions;
 }
 
 /** A call to a deferred tool, acknowledged and waiting for the reply to finish. */
@@ -159,7 +173,7 @@ interface QueuedCall {
 }
 
 export type RealtimeAgentEvents = {
-  /** Continuous providers expose original fragments instead of inventing final turns. */
+  /** Continuous providers expose original fragments. Whole utterances (`user_said`, `agent_said`) come only with `host`. */
   transcript: [fragment: S2STranscriptFragment];
   usage: [usage: { seconds: number; final: boolean }];
   /** Final transcript of a user utterance. */
@@ -192,6 +206,7 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
   private replyTimer: ReturnType<typeof setTimeout> | undefined;
   /** A batch of queued calls is running. */
   private settlingQueued = false;
+  private host: S2SHost | undefined;
 
   constructor(private readonly cfg: RealtimeAgentConfig) {
     super();
@@ -259,8 +274,13 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       this.agentSpeaking = false;
       if (!this.awaitingReply) void this.runQueued();
     });
-    // Adapters report an interruption before the speech it stopped.
-    this.listen("interrupted", () => this.dropQueued());
+    // Adapters report an interruption before the speech it stopped. Resuming
+    // output flushes the host's queue in the same way, but nobody spoke.
+    this.listen("interrupted", () => { if (!this.host?.isResuming) this.dropQueued(); });
+    if (this.cfg.host) {
+      this.host = new S2SHost(this.adapter, this.cfg.host === true ? {} : this.cfg.host);
+      this.host.start();
+    }
 
     const config: S2SSessionConfig = {
       instructions: this.cfg.instructions ?? this.agent.getSystemPrompt(),
@@ -286,11 +306,16 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
     this.agentSpeaking = false;
     this.awaitingReply = false;
     clearTimeout(this.replyTimer);
-    // Keep final usage/error forwarding alive while a continuous session drains.
-    // Remove tool/transcript listeners immediately so shutdown cannot start work.
+    // While the transcript listeners are still there to take the last words.
+    this.host?.stop();
+    this.host = undefined;
+    // Keep final usage/error forwarding alive while a continuous session drains,
+    // and the last words, which an adapter tells as it disconnects. Remove the
+    // other listeners immediately so shutdown cannot start work.
     const draining = this.bound.splice(0);
+    const last: ReadonlySet<keyof S2SEvents> = new Set(["usage", "error", "user_transcript", "agent_transcript_done"]);
     for (const [event, fn] of draining) {
-      if (event !== "usage" && event !== "error") this.adapter.off(event, fn as never);
+      if (!last.has(event)) this.adapter.off(event, fn as never);
     }
     const completion = Promise.resolve().then(() => this.adapter.disconnect()).finally(() => {
       for (const [event, fn] of draining) this.adapter.off(event, fn as never);
@@ -310,6 +335,7 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
 
   /** Feed microphone PCM. `transport` mode only. */
   sendAudio(pcm: Int16Array): void {
+    this.host?.heard(pcm);
     this.adapter.sendAudio(pcm);
   }
 
