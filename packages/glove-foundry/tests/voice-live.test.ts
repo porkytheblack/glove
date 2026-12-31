@@ -2,7 +2,8 @@
 // and the WebSocket room, with only the provider's socket faked.
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
+import { Effect } from "effect";
 import { Glove, MemoryStore, type IGloveRunnable, type Message, type ModelAdapter, type PromptRequest } from "glove-core";
 import { InMemoryGoalAdapter, useGoalRunner } from "glove-memory";
 import { OpenAILiveAdapter, s2sDrivenModel, type OpenAILiveConfig } from "glove-voice-s2s";
@@ -44,6 +45,10 @@ class LiveSocket {
   get audioIn() { return this.sent.filter((event) => event.type === "session.input_audio.append").length; }
 }
 
+/** Ends the calls of a test, also when it has failed: an open one keeps the process alive. */
+const calls: Array<() => Promise<unknown>> = [];
+afterEach(async () => { for (const end of calls.splice(0)) await end(); });
+
 async function liveCall(
   realtime: Partial<NonNullable<VoiceCallOptions["realtime"]>> = {},
   thinking: { agent?: IGloveRunnable; live?: Partial<OpenAILiveConfig>; call?: Partial<VoiceCallOptions>; context?: Record<string, unknown> } = {},
@@ -81,9 +86,11 @@ async function liveCall(
     },
     ...thinking.call,
   })(agent, context) as Promise<VoiceCallResult>;
+  calls.push(() => { controller.abort(); return Promise.race([running.catch(() => {}), wait(2_000)]); });
   await Promise.race([opened, running]);
 
   const page = new WebSocket(`ws://127.0.0.1:${port}/call?token=t`);
+  calls.unshift(async () => page.terminate());
   const shown: Array<Record<string, unknown>> = [];
   const heard = { ms: 0 };
   page.on("message", (data, isBinary) => {
@@ -290,6 +297,8 @@ test("events are told while the agent's loop is at work, and hanging up doesn't 
   await wait(800);
   assert.match(told(), /invoice/, "one line that waits held up the next event");
   assert.deepEqual(acknowledged, [], "acknowledged before it was saved");
+  // Delivered again, because nobody has acknowledged it.
+  event("evt_1", "The parcel has shipped.");
 
   call.page.close();
   await wait(300);
@@ -297,8 +306,39 @@ test("events are told while the agent's loop is at work, and hanging up doesn't 
   finish();
   const result = await call.running;
   assert.equal(result.eventsTold, 2);
-  assert.deepEqual(acknowledged, ["evt_1", "evt_2"]);
+  assert.deepEqual([...new Set(acknowledged)].sort(), ["evt_1", "evt_2"]);
   assert.deepEqual((await said()).slice(-3), ["agent: Booked for Friday.", "(event)", "(event)"]);
+});
+
+test("news told during a turn is there for the next one, however slowly it is noted down", async () => {
+  const { agent, requests, finish } = thinkingAgent(books, { text: "Booked for Friday." }, { text: "It has shipped, and it's paid." });
+  const data = new MemoryFoundryDataAdapter();
+  const put = data.putEventReceipt.bind(data);
+  data.putEventReceipt = (receipt) => receipt.transcriptMessageId ? Effect.delay(put(receipt), 1_500) : put(receipt);
+  let handle!: (handled: any) => unknown;
+  const call = await liveCall({}, {
+    agent, live: client, call: { events: { accept: () => true } },
+    context: { data, onEvent(handler: typeof handle) { handle = handler; return async () => {}; } },
+  });
+  const event = (id: string, content: string) => void handle({ id, event: { id, source: "shop", content }, ack: () => {} });
+  call.live.words("input", "Book Friday.");
+  call.live.handsOver("item_1");
+  await wait(700);
+  event("evt_1", "The parcel has shipped.");
+  await wait(100);
+  call.live.says(100);
+  await wait(300);
+  event("evt_2", "The invoice is paid.");
+  await wait(100);
+
+  call.live.words("input", "Any news?");
+  call.live.handsOver("item_2");
+  finish();
+  await wait(1_000);
+  const next = requests.at(-1)!.messages.map((message) => message.text).join("\n");
+  assert.match(next, /Any news\?/);
+  assert.match(next, /parcel has shipped[\s\S]*invoice is paid/);
+  await call.hangUp();
 });
 
 test("goals move on a call, and GPT-Live knows what to hand over and whom the agent can ask", async () => {

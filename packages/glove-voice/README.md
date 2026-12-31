@@ -44,7 +44,9 @@ const { stt, createTTS } = createElevenLabsAdapters({
 });
 ```
 
-For a data-residency host or a proxy, pass `baseUrl` (default `https://api.elevenlabs.io`) and get the tokens from the same place: `createVoiceTokenHandler({ provider: "elevenlabs", type: "stt", baseUrl })`, or `createElevenLabsSTTToken(apiKey, { baseUrl })` from `glove-voice/server`. The console never gets what is said on a call, only its length.
+For a data-residency host or a proxy, pass `baseUrl` (default `https://api.elevenlabs.io`) and get the tokens from the same place: `createVoiceTokenHandler({ provider: "elevenlabs", type: "stt", baseUrl })`, or `createElevenLabsSTTToken(apiKey, { baseUrl })` from `glove-voice/server`. Outside your own network use `https`: the API key is sent there.
+
+The console gets no transcripts or replies, only their length. An error is logged with its message, as the provider or your tools wrote it.
 
 ### Scribe v3 Live options
 

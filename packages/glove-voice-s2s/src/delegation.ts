@@ -58,13 +58,24 @@ export function toolsHiddenFrom(signal: AbortSignal | undefined): ReadonlySet<st
 export class ConversationSaves {
   private last: Promise<void> = Promise.resolve();
   private open: (() => void) | undefined;
+  /** Why something the caller said is missing from the conversation. */
+  private lost: { cause: unknown } | undefined;
 
   constructor(private readonly agent: IGloveRunnable) {}
 
   save(messages: Message[]): Promise<void> {
     const saved = this.last.then(() => this.agent.store.appendMessages(messages));
-    this.last = saved.catch(() => {});
+    this.last = saved.catch((cause) => {
+      if (messages.some((message) => message.sender === "user" && !message.framework_context)) this.lost = { cause };
+    });
     return saved;
+  }
+
+  /** Whether something the caller said could not be saved since this was last asked. */
+  takeLost(): { cause: unknown } | undefined {
+    const { lost } = this;
+    this.lost = undefined;
+    return lost;
   }
 
   /** Hold what comes from now on. Resolves once everything before it is saved. */
@@ -132,6 +143,8 @@ interface Turn {
   told: boolean;
   /** Results of the tools that waited for the reply to be told. */
   late: ToolResult[];
+  /** The calls its model has made: their uids, or the tool's name where the provider gave no id. */
+  readonly calls: Set<string>;
 }
 
 /** Runs each request a voice model hands over as a turn of the agent's own loop. */
@@ -140,8 +153,10 @@ export class DelegatedTurns {
   private turn: Turn | undefined;
   private working = false;
   private work: Promise<void> = Promise.resolve();
-  /** The turn the agent is running, whoever started it. */
-  private running: string | undefined;
+  /** The turn the agent is running, whoever started it, and the signal it runs under. */
+  private running: { readonly id: string; readonly signal: AbortSignal | undefined } | undefined;
+  /** The turn that was last said to start, until it does. */
+  private starting: string | undefined;
   private detachers: Array<() => void> | undefined;
 
   constructor(private readonly call: DelegatingCall) {}
@@ -153,16 +168,20 @@ export class DelegatedTurns {
     agent.addSubscriber(this.follower);
     this.detachers = [
       () => agent.removeSubscriber(this.follower),
+      agent.addTurnPreparer((signal) => this.begin(signal)),
       agent.addDeferredToolGate?.((signal) => {
         if (this.turn && signal === this.turn.controller.signal) return this.tellBeforeDeferred(this.turn);
       }),
       // The model isn't offered these. One called all the same must not reach
       // the permission gate, which would wait for somebody who can't answer.
-      // Calls the host makes itself have no provider id, and are its own.
-      agent.addToolCallGuard?.(({ tool, call }) =>
-        this.turn && call.id !== undefined && excluded.has(tool.name)
+      // Calls the host makes meanwhile, for a button say, are its own.
+      agent.addToolCallGuard?.(({ tool, call }) => {
+        if (!excluded.has(tool.name) || !this.turn || !this.isRunning(this.turn)) return undefined;
+        const { calls } = this.turn;
+        return call.id !== undefined || calls.has(call.uid) || calls.has(tool.name)
           ? { message: `${tool.name} can't be used on a live call.` }
-          : undefined),
+          : undefined;
+      }),
     ].filter((detach): detach is () => void => detach !== undefined);
   }
 
@@ -188,6 +207,36 @@ export class DelegatedTurns {
   cancel(): void {
     this.waiting = [];
     this.turn?.controller.abort();
+  }
+
+  /** A turn that waits behind another, a text turn say, isn't running yet. */
+  private isRunning(turn: Turn): boolean {
+    return this.running?.signal === turn.controller.signal;
+  }
+
+  /**
+   * A turn of the agent begins, whoever started it. From here on core reports
+   * its end, which it doesn't for one that a subscriber has kept from starting.
+   */
+  private async begin(signal: AbortSignal | undefined): Promise<void> {
+    const { saves } = this.call;
+    const { starting } = this;
+    // Prepared by a runtime that runs no turn.
+    if (starting === undefined) return;
+    this.starting = undefined;
+    // One turn runs at a time: the last one is over, though nobody said so.
+    if (this.running) await saves.release();
+    this.running = { id: starting, signal };
+    await saves.hold();
+    if (!this.turn || !this.isRunning(this.turn)) return;
+    const lost = saves.takeLost();
+    // Without it the turn would work on the request before.
+    if (lost) throw new Error("What the caller said could not be saved, so their request was not worked on", lost);
+  }
+
+  private async end(): Promise<void> {
+    this.running = undefined;
+    await this.call.saves.release();
   }
 
   private async workThrough(): Promise<void> {
@@ -217,7 +266,7 @@ export class DelegatedTurns {
   private async run(requests: Request[]): Promise<Outcome> {
     const { call } = this;
     const ids = requests.map((request) => request.id);
-    const turn: Turn = { requests, controller: new AbortController(), told: false, late: [] };
+    const turn: Turn = { requests, controller: new AbortController(), told: false, late: [], calls: new Set() };
     const { signal } = turn.controller;
     hiddenTools.set(signal, call.excluded);
     this.turn = turn;
@@ -237,6 +286,7 @@ export class DelegatedTurns {
       }
       return { ids, error };
     } finally {
+      if (this.isRunning(turn)) await this.end();
       this.turn = undefined;
     }
   }
@@ -274,6 +324,8 @@ export class DelegatedTurns {
   private async tellBeforeDeferred(turn: Turn): Promise<void> {
     if (!this.answerable(turn).length) throw new AbortError();
     await this.tell(turn, (await this.savedReply()) || NO_REPLY);
+    // The caller may have hung up by now, and then nobody was told.
+    if (!this.answerable(turn).length) throw new AbortError();
     await this.call.replyTold();
   }
 
@@ -290,19 +342,18 @@ export class DelegatedTurns {
       switch (type) {
         // Core waits for these two, inside its queue of turns: what was said
         // before a turn is saved before it reads, and what was said during it
-        // is saved before the next. A turn that events started counts too.
+        // is saved before the next. A turn that events started counts too. A
+        // subagent's turns are reported here as well, in the middle of one.
         case "turn_start":
-          if (this.running !== undefined) return;
-          this.running = (data as { turn_id: string }).turn_id;
-          await this.call.saves.hold();
+          this.starting = (data as { turn_id: string }).turn_id;
+          if (!this.running) await this.call.saves.settled();
           return;
         case "turn_end":
-          if (this.running !== (data as { turn_id: string }).turn_id) return;
-          this.running = undefined;
-          await this.call.saves.release();
+          if (this.running?.id === (data as { turn_id: string }).turn_id) await this.end();
           return;
         case "tool_use": {
-          const { name, input } = data as { name: string; input: unknown };
+          const { id, uid, name, input } = data as { id?: string; uid?: string; name: string; input: unknown };
+          if (this.turn && this.isRunning(this.turn)) this.turn.calls.add((id !== undefined && uid) || name);
           this.call.toolStarted(name, input);
           return;
         }

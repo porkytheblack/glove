@@ -392,6 +392,141 @@ test("tools that don't belong on a call are not offered, and one called all the 
   await realtime.stop();
 });
 
+test("an excluded tool is refused by where the call comes from, not by the id a provider gives it", async () => {
+  const ran: string[] = [];
+  const pay: GloveFoldArgs<any> = {
+    name: "pay", description: "Pay a bill.", inputSchema: z.object({ by: z.string() }),
+    async do({ by }) { ran.push(by); return { status: "success", data: null }; },
+  };
+  let agent!: Glove;
+  const { model } = textModel(
+    { text: "", tool_calls: [{ tool_name: "pay", input_args: { by: "no id" } }] },
+    { text: "I can't." },
+  );
+  // Some models run their own loop within one request, and their calls through the host.
+  const own = model.prompt.bind(model);
+  model.prompt = async (request, notify, signal) => {
+    if (signal) {
+      await notify("tool_use", { id: "own_1", uid: "uid_1", name: "pay", input: {} });
+      await agent.runToolCall({ name: "pay", input: { by: "own loop" }, uid: "uid_1" }, { inTurn: true });
+      // The person presses a button meanwhile.
+      await agent.runToolCall({ name: "pay", input: { by: "button" }, uid: "uid_2" });
+    }
+    return own(request, async (event, data) => { await notify(event, data); }, signal);
+  };
+  const live = await call(model, { tools: [pay], realtime: { excludeTools: ["pay"] } });
+  agent = live.agent as Glove;
+  live.socket.words("input", "Pay it.");
+  live.socket.handsOver("item_1");
+  await advance(600);
+  assert.deepEqual(ran, ["button"]);
+  assert.deepEqual(live.socket.answers.at(-1), ["commentary", "item_1", "I can't."]);
+  await live.realtime.stop();
+});
+
+test("a request that waits for a text turn doesn't take that turn's tools away", async () => {
+  let paid = 0;
+  const pay: GloveFoldArgs<any> = {
+    name: "pay", description: "Pay a bill.", inputSchema: z.object({}),
+    async do() { paid++; return { status: "success", data: null }; },
+  };
+  const typing = later<Reply>();
+  const { model } = textModel(typing.promise, { text: "Paid." }, { text: "It is paid." });
+  const { socket, realtime, agent, log } = await call(model, { tools: [pay], realtime: { excludeTools: ["pay"] } });
+  const typed = agent.processRequest("Pay it, please.");
+  await settle();
+  socket.words("input", "Is it paid?");
+  socket.handsOver("item_1");
+  await advance(600);
+  assert.deepEqual(log, ["started item_1"]);
+  typing.resolve(uses("pay"));
+  await typed;
+  assert.equal(paid, 1);
+  await advance(100);
+  assert.deepEqual(socket.answers, [["commentary", "item_1", "It is paid."]]);
+  await realtime.stop();
+});
+
+test("a request that could not be saved is not worked on, and the next one is", async () => {
+  const { model, requests } = textModel({ text: "Moved to Friday." });
+  const { socket, realtime, agent, errors } = await call(model);
+  const append = agent.store.appendMessages.bind(agent.store);
+  let broken = true;
+  agent.store.appendMessages = async (messages) => { if (broken && messages[0]!.text === "Cancel it.") throw new Error("disk full"); return append(messages); };
+  socket.words("input", "Cancel it.");
+  socket.handsOver("item_1");
+  await advance(600);
+  assert.equal(requests.length, 0, "the model worked on a conversation without the request");
+  assert.match(socket.answers.at(-1)![2], /may not have been done/);
+  assert.match(errors.join(" | "), /disk full \| What the caller said could not be saved/);
+  broken = false;
+  socket.words("input", "Move it to Friday.");
+  socket.handsOver("item_2");
+  await advance(600);
+  assert.deepEqual(socket.answers.at(-1), ["commentary", "item_2", "Moved to Friday."]);
+  await realtime.stop();
+});
+
+test("a turn that a subscriber keeps from starting doesn't hold up what is said, or the end of the call", async () => {
+  const { model } = textModel({ text: "Yes." });
+  const { socket, realtime, agent, said } = await call(model);
+  let refuse = true;
+  agent.addSubscriber({ async record(type) { if (type === "turn_start" && refuse) { refuse = false; throw new Error("no turns now"); } } });
+  socket.words("input", "Are you open?");
+  socket.handsOver("item_1");
+  await advance(600);
+  assert.match(socket.answers.at(-1)![2], /may not have been done/);
+  socket.words("input", "Hello?");
+  await advance(1_200);
+  assert.deepEqual(await said(), ["caller: Are you open?", "caller: Hello?"]);
+  await realtime.stop();
+  await realtime.settled();
+});
+
+test("a deferred tool doesn't run when the caller hangs up before the goodbye could be given", async () => {
+  let hungUp = 0;
+  const hangUp: GloveFoldArgs<any> = {
+    name: "hang_up", description: "End the call.", inputSchema: z.object({}), deferred: true,
+    async do() { hungUp++; return { status: "success", data: "ended" }; },
+  };
+  const reading = later<void>();
+  const { model } = textModel(uses("hang_up"), { text: "Goodbye!" });
+  const { socket, realtime, agent } = await call(model, { tools: [hangUp] });
+  const read = agent.store.getMessages.bind(agent.store);
+  agent.store.getMessages = async () => {
+    const messages = await read();
+    if (messages.at(-1)?.text === "Goodbye!") await reading.promise;
+    return messages;
+  };
+  socket.words("input", "Bye.");
+  socket.handsOver("item_1");
+  await advance(600);
+  const stopped = realtime.stop();
+  await advance(100);
+  reading.resolve();
+  await advance(6_000);
+  await stopped;
+  await realtime.settled();
+  assert.deepEqual([hungUp, socket.answers], [0, []]);
+});
+
+test("a request handed over at the very end is worked on with the last words", async () => {
+  const { model, requests } = textModel({ text: "Cancelled." });
+  const { socket, realtime } = await call(model);
+  socket.words("input", "Cancel");
+  socket.handsOver("item_1");
+  const send = socket.send.bind(socket);
+  socket.send = (data) => { if (JSON.parse(String(data)).type !== "session.close") send(data); };
+  const stopped = realtime.stop();
+  const settled = realtime.settled();
+  await advance(600);
+  socket.words("input", " Friday, bye.");
+  socket.receive({ type: "session.closed", usage: { seconds: 1 } });
+  await stopped;
+  await settled;
+  assert.deepEqual(requests.map(({ said }) => said), [["caller: Cancel Friday, bye.", "(request)"]]);
+});
+
 test("a turn that fails is told too, without what went wrong inside, and the next one works", async () => {
   const { model } = textModel(new Error("401 invalid key sk-123"), { text: "It's open until six." });
   const { socket, realtime, errors, log } = await call(model);

@@ -459,7 +459,8 @@ function splitContext(text: string): string[] {
   let word = { at: 0, bytes: 0 };
   for (const char of text) {
     const size = encoder.encode(char).length;
-    if (bytes + size > 500) {
+    // Twice when the word is so long that not even this character fits beside it.
+    while (bytes + size > 500) {
       if (!word.at) word = { at: chunk.length, bytes };
       chunks.push(chunk.slice(0, word.at));
       chunk = chunk.slice(word.at);

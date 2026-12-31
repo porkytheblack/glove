@@ -82,7 +82,7 @@ export class S2SHost {
   private readonly playback: boolean;
   private readonly utterances: boolean;
 
-  private readonly bound: Array<[keyof S2SEvents, (...args: never[]) => void]> = [];
+  private bound: Array<[keyof S2SEvents, (...args: never[]) => void]> = [];
   private timer: ReturnType<typeof setInterval> | undefined;
 
   /** When everything received so far will have been played. */
@@ -105,6 +105,7 @@ export class S2SHost {
   /** When the microphone audio sent so far runs out. */
   private heardUntil: number | undefined;
   private filling = false;
+  private draining = false;
   private silence: Int16Array | undefined;
 
   constructor(
@@ -139,8 +140,7 @@ export class S2SHost {
     if (this.utterances) this.listen("transcript", (fragment) => this.onFragment(fragment));
     this.listen("interrupted", () => this.onInterrupted());
     this.listen("disconnected", () => {
-      this.finishUser();
-      this.finishAgent();
+      this.finishBoth();
       this.setSpeaking(false);
       this.reset();
     });
@@ -149,10 +149,25 @@ export class S2SHost {
     (this.timer as { unref?: () => void }).unref?.();
   }
 
+  /**
+   * The session is closing: from now on only report what was said, which can
+   * still be arriving. Call `stop()` when it has closed.
+   */
+  drain(): void {
+    this.draining = true;
+    this.speaking = false;
+    this.bound = this.bound.filter(([event, fn]) => {
+      if (event === "transcript" || event === "disconnected") return true;
+      this.adapter.off(event, fn as never);
+      return false;
+    });
+  }
+
   /** Report what was being said, and stop. */
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.draining = false;
     this.reset();
     for (const [event, fn] of this.bound.splice(0)) this.adapter.off(event, fn as never);
   }
@@ -181,7 +196,7 @@ export class S2SHost {
 
   private tick(): void {
     const now = Date.now();
-    if (this.cut && (now >= this.cut.quietFrom + this.resumeAfterMs || now >= this.cut.at + this.resumeWithinMs)) {
+    if (this.cut && !this.draining && (now >= this.cut.quietFrom + this.resumeAfterMs || now >= this.cut.at + this.resumeWithinMs)) {
       this.resume();
     }
     if (this.user && now >= this.user.due) this.finishUser();
@@ -192,7 +207,7 @@ export class S2SHost {
     } else if (this.agent && !this.speaking && now >= this.agent.due) {
       this.finishAgent();
     }
-    this.fillSilence(now);
+    if (!this.draining) this.fillSilence(now);
   }
 
   // ── playback ───────────────────────────────────────────────────────────────
@@ -295,6 +310,12 @@ export class S2SHost {
     if (text) this.adapter.emit("agent_transcript_done", text);
   }
 
+  /** Nothing more will be said, by either: tell it in the order it was begun. */
+  private finishBoth(): void {
+    this.finishCaller();
+    this.finishAgent();
+  }
+
   // ── silence ────────────────────────────────────────────────────────────────
 
   private fillSilence(now: number): void {
@@ -320,8 +341,7 @@ export class S2SHost {
 
   /** The session is over: what was being said is all there will be. */
   private reset(): void {
-    this.finishUser();
-    this.finishAgent();
+    this.finishBoth();
     this.cut = undefined;
     this.playedAt = 0;
     this.spokenAt = 0;

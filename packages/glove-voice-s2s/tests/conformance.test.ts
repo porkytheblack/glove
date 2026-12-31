@@ -574,6 +574,39 @@ test("fragments of what the caller says make one final transcript, before its an
   await adapter.disconnect();
 });
 
+test("a question that is transcribed after its answer has begun still comes first", async () => {
+  const { adapter, log, says } = geminiCall();
+  await adapter.connect();
+  for (const [question, answer] of [["Is it raining?", "No."], ["And tomorrow?", "Yes."]]) {
+    says({ outputTranscription: { text: answer } });
+    says({ inputTranscription: { text: question } });
+    says({ turnComplete: true });
+  }
+  assert.deepEqual(log.filter((entry) => !entry.startsWith("partial")), ["user: Is it raining?", "agent: No.", "user: And tomorrow?", "agent: Yes."]);
+  await adapter.disconnect();
+});
+
+test("words that cut an answer short come after it, and aren't cut short themselves", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const greets of [false, true]) {
+      const { adapter, log, says } = geminiCall();
+      await adapter.connect();
+      if (greets) adapter.injectText("Greet the caller.");
+      says({ outputTranscription: { text: "Welcome to" } });
+      says({ inputTranscription: { text: "I need" } });
+      says({ interrupted: true });
+      says({ turnComplete: true });
+      says({ inputTranscription: { text: " a doctor." } });
+      mock.timers.tick(1_000);
+      assert.deepEqual(log.filter((entry) => !entry.startsWith("partial")), ["agent: Welcome to", "interrupted", "user: I need a doctor."]);
+      await adapter.disconnect();
+    }
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("a caller whom the model does not answer is still transcribed, after a pause or at the end", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {

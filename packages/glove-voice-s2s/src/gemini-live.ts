@@ -249,6 +249,10 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
   /** What the caller is saying, as far as it has been transcribed. */
   private userTranscript = "";
   private userAnswered = false;
+  /** What the model answers next is known: words of the caller, or a text of the app's. */
+  private asked = false;
+  /** The caller's words began to arrive when the model was already answering them. */
+  private userLate = false;
   private userTimer: ReturnType<typeof setTimeout> | undefined;
   /** callId → function name. Gemini's functionResponse requires the NAME of
    *  the function alongside the id; the S2S contract only threads the id, so
@@ -372,6 +376,8 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     clearTimeout(this.userTimer);
     this.userTranscript = "";
     this.userAnswered = false;
+    this.userLate = false;
+    this.asked = false;
     this.agentTranscript = "";
     this.speaking = false;
     this.responding = false;
@@ -450,6 +456,7 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
       // clientContent is accepted by the socket but silently produces no
       // model turn. See the current Live API capabilities guide.
       this.ws.send(JSON.stringify({ realtimeInput: { text } }));
+      this.asked = true;
       return;
     }
     // Silent context remains client content with an incomplete turn. This is
@@ -502,6 +509,9 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     const wasSpeaking = this.speaking;
     this.speaking = false;
     this.finishAgentTranscript();
+    // What the caller says into an answer isn't what it answers.
+    this.userLate = false;
+    this.asked = true;
     this.emit("interrupted");
     if (wasSpeaking) this.emit("agent_speech_stopped");
   }
@@ -564,6 +574,7 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
 
     if (sc.inputTranscription?.text) {
       const text = String(sc.inputTranscription.text);
+      if (!this.userTranscript && this.responding && !this.asked) this.userLate = true;
       this.userTranscript += text;
       this.emit("user_transcript", text, false);
       this.endUserTranscriptIn(this.userAnswered ? ANSWERED_MS : UTTERANCE_GAP_MS);
@@ -591,11 +602,15 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     if (sc.interrupted) {
       this.responding = false;
       this.cutOff();
+      this.asked = false;
     }
     if (sc.turnComplete) {
       this.responding = false;
+      // Nobody spoke into the answer, so those words were the question.
+      if (this.userLate) this.finishUserTranscript();
       // The line before the pause: whoever acts on the pause sees it said.
       this.finishAgentTranscript();
+      this.asked = false;
       if (this.speaking) {
         this.speaking = false;
         this.emit("agent_speech_stopped");
@@ -612,6 +627,7 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     if (this.responding) return;
     this.responding = true;
     if (!this.userTranscript) return;
+    this.asked = true;
     this.userAnswered = true;
     this.endUserTranscriptIn(ANSWERED_MS);
   }
@@ -626,6 +642,8 @@ export class GeminiLiveAdapter extends EventEmitter<S2SEvents> implements S2SAda
     const text = this.userTranscript.trim();
     this.userTranscript = "";
     this.userAnswered = false;
+    this.userLate = false;
+    this.asked ||= text !== "";
     if (text) this.emit("user_transcript", text, true);
   }
 

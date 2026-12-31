@@ -4,11 +4,15 @@
  * waiting for the full response.
  *
  * A sentence ends at a stop with a space after it. A stop alone says nothing:
- * the next token may turn "3." into "3.50" and "glove." into "glove.dev".
+ * the next token may turn "3." into "3.50" and "glove." into "glove.dev". An
+ * abbreviation doesn't end one, unless a paragraph ends with it.
  */
 
 /** One or more stops, whatever closes with them, and the space after. */
 const STOP = /([.?!]+)["'”’)\]]*\s+/g;
+
+/** An empty line. */
+const PARAGRAPH = /\n\s*\n/;
 
 /** Words that are written with a period and go on: "Dr. Smith". */
 const ABBREVIATIONS = new Set(["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "approx"]);
@@ -26,7 +30,7 @@ function isAbbreviated(before: string): boolean {
 /** Where the first complete sentence of `text` ends, the space after it included; -1 if none is complete. */
 function sentenceEnd(text: string): number {
   for (const match of text.matchAll(STOP)) {
-    if (match[1] === "." && isAbbreviated(text.slice(0, match.index))) continue;
+    if (match[1] === "." && !PARAGRAPH.test(match[0]) && isAbbreviated(text.slice(0, match.index))) continue;
     return match.index + match[0].length;
   }
   return -1;

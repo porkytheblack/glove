@@ -29,6 +29,12 @@ test("an abbreviation, an initial or a list number does not end one", () => {
   assert.deepEqual(spoken("1. Open the door. 2. Go in."), ["1. Open the door.", "2. Go in."]);
 });
 
+test("a paragraph ends its last sentence, whatever that ends with", () => {
+  assert.deepEqual(spoken("Bring fruit, etc.\n\nThen come back."), ["Bring fruit, etc.", "Then come back."]);
+  assert.deepEqual(new SentenceBuffer().push("Bring fruit, etc.\n\n"), ["Bring fruit, etc.\n\n"]);
+  assert.deepEqual(spoken("Ask for Dr.\nSmith."), ["Ask for Dr.\nSmith."]);
+});
+
 test("a short word is not taken for an abbreviation", () => {
   assert.deepEqual(spoken("No. I said so. Go."), ["No.", "I said so.", "Go."]);
 });

@@ -212,6 +212,39 @@ test("the last words are told when the call ends in the middle of them", async (
   assert.ok(log.includes("user: Thanks, bye."), log.join(" | "));
 });
 
+test("the end of a call keeps the order: the question, then the answer that was still being said", async () => {
+  for (const end of ["stop", "disconnected"] as const) {
+    const { socket, adapter, realtime, log } = await call();
+    socket.words("output", "Which day?");
+    socket.says(speech(2_000));
+    advance(500);
+    socket.words("input", "Friday.");
+    if (end === "stop") await realtime.stop(); else adapter.emit("disconnected");
+    assert.deepEqual(log.filter((entry) => /^(user|agent):/.test(entry)), ["agent: Which day?", "user: Friday."], end);
+    await realtime.stop();
+  }
+});
+
+test("words that arrive while the session closes are kept, and nothing else goes on", async () => {
+  const { socket, realtime, log } = await call();
+  socket.words("input", "Thanks,");
+  const send = socket.send.bind(socket);
+  let closing = false;
+  socket.send = (data) => { if (JSON.parse(String(data)).type === "session.close") closing = true; else send(data); };
+  const stopped = realtime.stop();
+  await microtasks();
+  assert.ok(closing);
+  const before = { audio: socket.audioIn, spoke: log.filter((entry) => entry.startsWith("agent_speech")).length };
+  socket.says(speech(100));
+  socket.words("input", " bye.");
+  socket.words("output", "Goodbye.");
+  advance(900);
+  assert.deepEqual({ audio: socket.audioIn, spoke: log.filter((entry) => entry.startsWith("agent_speech")).length }, before);
+  socket.receive({ type: "session.closed", usage: { seconds: 1 } });
+  await stopped;
+  assert.deepEqual(log.filter((entry) => /^(user|agent):/.test(entry)), ["user: Thanks, bye.", "agent: Goodbye."]);
+});
+
 test("silence fills the holes in the microphone stream, at the pace of real time", async () => {
   const { socket, realtime } = await call();
   const mic = new Int16Array((RATE * 100) / 1000);

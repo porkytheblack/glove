@@ -457,9 +457,9 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
     this.awaitingReply = false;
     clearTimeout(this.replyTimer);
     this.cutReply?.();
-    // While the transcript listeners are still there to take the last words.
-    this.host?.stop();
+    const { host } = this;
     this.host = undefined;
+    host?.drain();
     // Keep final usage/error forwarding alive while a continuous session drains,
     // and the last words, which an adapter tells as it disconnects. Remove the
     // other listeners immediately so shutdown cannot start work.
@@ -469,6 +469,8 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       if (!last.has(event)) this.adapter.off(event, fn as never);
     }
     const completion = Promise.resolve().then(() => this.adapter.disconnect()).finally(() => {
+      // While the transcript listeners are still there to take the last words.
+      host?.stop();
       for (const [event, fn] of draining) this.adapter.off(event, fn as never);
       this.stopping = null;
       void this.settled().then(() => { if (!this.started) this.turns.detach(); });
@@ -491,6 +493,8 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
    * of the agent.
    */
   async settled(): Promise<void> {
+    // The last words arrive as the session closes.
+    await this.stopping?.catch(() => {});
     await this.turns.settled();
     await this.saves.settled();
   }
@@ -583,6 +587,8 @@ export class RealtimeAgent extends EventEmitter<RealtimeAgentEvents> {
       if (left <= 0) break;
       await new Promise<void>((resolve) => setTimeout(resolve, left));
     }
+    // They hung up right after it: the last words arrive as the session closes.
+    await this.stopping?.catch(() => {});
     this.host?.finishCaller();
   }
 

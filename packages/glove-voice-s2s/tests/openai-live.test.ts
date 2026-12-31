@@ -222,6 +222,13 @@ test("session patches target the backend and context appends preserve Unicode wi
     assert.equal(event.delegation_id, null);
     assert.ok(Buffer.byteLength(event.content) <= 500);
   }
+  // A word that fills a piece by itself, and a character that doesn't fit beside it.
+  const long = ` ${"a".repeat(499)}🙂 end`;
+  const from = socket.sent.length;
+  adapter.injectText(long, { respond: true });
+  const pieces = socket.sent.slice(from).map(event => event.content);
+  assert.equal(pieces.join(""), long);
+  assert.ok(pieces.every(piece => piece && Buffer.byteLength(piece) <= 500), pieces.map(piece => Buffer.byteLength(piece)).join());
   adapter.injectText("Context", { respond: false });
   assert.equal(socket.sent.at(-1).type, "session.thinking.append");
   assert.equal(socket.sent.some(event => event.type === "response.create"), false);
