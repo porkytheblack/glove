@@ -1,0 +1,25 @@
+env:
+  DESK_URL:                                   # Foundry has to have it
+  TONE: { description: How a desk speaks, default: kind }
+  TURNS: 4
+  CITY: { optional: true }
+
+defaults:
+  model: { from: ../../../factories/lib/model.ts }
+
+agents:
+  desk:
+    description: A desk at {{env.DESK_URL}}
+    systemPrompt: Be {{env.TONE}} to {{context.company}} in {{env.CITY ?? any city}}.
+    maxTurns: "{{env.TURNS}}"
+    tools: [read-env]
+    skills:
+      - { name: manners, instructions: { from: ./manners.md } }
+    durableSubagents:
+      reader: { agent: { from: ../research/factory.yaml, export: reader } }
+      second: { agent: second }
+
+  second:
+    description: Another agent of the file
+    systemPrompt: Be {{env.TONE}} as well.
+    tools: [read-env]

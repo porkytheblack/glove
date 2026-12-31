@@ -157,6 +157,25 @@ for (const threads of [1, 0]) test(`on shared threads, what fails for everyone i
   }
 }));
 
+test("what a factory was given stays out of what is told of its code", () => unwatched(async () => {
+  const directory = await mkdtemp(join(tmpdir(), "glove-foundry-uncaught-"));
+  const runtime = await FoundryRuntime.discover({
+    rootDir: fixtures,
+    agentsDir: resolve(fixtures, "uncaught-factory"),
+    config: { server: { onUncaughtError: "continue" }, factories: { leaky: { env: { API_KEY: "sk-for-leaky-only", WHEN: join(directory, "break") } } } },
+  });
+  try {
+    await runtime.start();
+    await writeFile(join(directory, "break"), "");
+    const told = () => runtime.observability.list().filter(({ type }) => type === "runtime.uncaught-error").map(({ data }) => data as UncaughtError);
+    await eventually(() => told().length === 2, "the error of the factory's client");
+    assert.deepEqual(told().map(({ where, error }) => [where, error]).sort(), [["daemon", "refused [redacted]"], ["server", "refused [redacted]"]]);
+  } finally {
+    await runtime.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}));
+
 interface Served { readonly directory: string; readonly url: string; readonly child: ChildProcess; readonly said: () => string; readonly exit: Promise<number | null> }
 
 /** What `glove foundry start` does, in a process of its own. */

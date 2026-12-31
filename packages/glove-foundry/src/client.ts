@@ -20,6 +20,7 @@ import type { FoundryApplicationManifest } from "./manifest.js";
 import type { FoundryEvent } from "./observability.js";
 import type {
   FoundryConversationTranscript,
+  FoundryFactory,
   FoundryRun,
   FoundrySteerResult,
 } from "./runtime.js";
@@ -56,7 +57,10 @@ import type {
 import type { FoundryMeshMessage, FoundryMeshThread, FoundryMeshThreadStatus } from "./mesh.js";
 import type { FoundryCaches } from "./caches.js";
 import { cachesOver } from "./cache-client.js";
-import { readResponse } from "./client-io.js";
+import { posted, readResponse } from "./client-io.js";
+import type { FoundryFactoryUpload } from "./factories/added.js";
+import type { FoundryRegistryListing } from "./factories/registries.js";
+import { FactoryError, type FactoryProblem } from "./factories/problems.js";
 import { terminalsOver } from "./terminal-client.js";
 import type { FoundryTerminals } from "./terminals.js";
 import type { OwnerAccess } from "glove-vault";
@@ -218,6 +222,37 @@ export class FoundryClient<TRoutes extends FoundryRouteMap> {
    */
   vault(owner: string): OwnerAccess {
     return createVaultClient({ url: `${this.baseUrl}/api/vaults/${encodeURIComponent(owner)}`, fetch: (url, init) => this.fetcher(url, init) });
+  }
+
+  /** The factories that there are, the registries that they can point to, and whether they can be added while Foundry runs. */
+  async factories(): Promise<{ readonly factories: ReadonlyArray<FoundryFactory>; readonly registries: ReadonlyArray<FoundryRegistryListing>; readonly adds: false | "texts" | "code" }> {
+    return readResponse(await this.fetcher(`${this.baseUrl}/api/factories`));
+  }
+
+  /**
+   * Add a factory while Foundry runs, or replace one that was added before.
+   * When something is wrong with it, this throws a `FactoryError` with all of
+   * it, and everything stays as it was.
+   */
+  addFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.putFactory(upload);
+  }
+
+  /** Check a factory as `addFactory` does, with the registries that are there, and change nothing. */
+  checkFactory(upload: FoundryFactoryUpload): Promise<FoundryFactory> {
+    return this.putFactory(upload, "?check=true");
+  }
+
+  private async putFactory({ name, ...upload }: FoundryFactoryUpload, query = ""): Promise<FoundryFactory> {
+    const response = await this.fetcher(`${this.baseUrl}/api/factories/${encodeURIComponent(name)}${query}`, { ...posted(upload), method: "PUT" });
+    if (response.status !== 422) return readResponse(response);
+    const { file, problems } = await response.json() as { readonly file: string; readonly problems: ReadonlyArray<FactoryProblem> };
+    throw new FactoryError(file, problems);
+  }
+
+  /** Remove a factory that was added while Foundry ran. The agents that it made rest until one with its name is there again. */
+  async removeFactory(name: string): Promise<void> {
+    await readResponse(await this.fetcher(`${this.baseUrl}/api/factories/${encodeURIComponent(name)}`, { method: "DELETE" }));
   }
 
   /** Resolves with `ok: false` when a subsystem is down (the server answers 503). */

@@ -169,6 +169,7 @@ export interface FoundryActivationRecord {
   /** Hash of the last reconciled definition value; runtime edits remain overrides. */
   readonly definitionRevision?: string;
   readonly status: "pending" | "active" | "paused" | "completed" | "cancelled";
+  /** The run that asked for it, or the agent's own id when it began with the agent. */
   readonly createdByRunId: string;
   readonly lastRunId?: string;
   /**

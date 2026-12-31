@@ -13,13 +13,17 @@ export type FoundryFileDefinitionKind =
   | "tool"
   | "transmission";
 
+const IDENTITIES: unique symbol = Symbol.for("glove-foundry-file-identities");
+
 interface IdentityCell {
   readonly kind: FoundryFileDefinitionKind;
   id?: string;
   readonly explicit: boolean;
 }
 
-const identities = new WeakMap<object, IdentityCell>();
+// Shared by all copies of this package in a process: a registry that is installed may bring one of its own.
+const shared = globalThis as { [IDENTITIES]?: WeakMap<object, IdentityCell> };
+const identities = shared[IDENTITIES] ??= new WeakMap<object, IdentityCell>();
 
 export type FileIdentified<T> = T & { readonly id: string };
 
@@ -61,7 +65,12 @@ export function bindFileIdentity(
 ): void {
   const cell = identities.get(value);
   if (!cell) {
-    const current = (value as { readonly id?: unknown }).id;
+    let current: unknown;
+    try {
+      current = (value as { readonly id?: unknown }).id;
+    } catch (cause) {
+      throw new Error(`"${id}" was made with another glove-foundry than the one that runs, so nobody can name it. Its package has to have glove-foundry in peerDependencies.`, { cause });
+    }
     if (typeof current === "string" && current !== id) {
       throw new Error(`Foundry file route resolves to "${id}" but the definition declares "${current}".`);
     }

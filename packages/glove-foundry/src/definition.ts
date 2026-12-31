@@ -664,6 +664,8 @@ export type InferAgentOutput<_TAgent> = unknown;
 
 const ROUTE_PATTERN = /^[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)*$/;
 
+export const isAgentRoute = (route: string): boolean => ROUTE_PATTERN.test(route) && !route.includes("__");
+
 export function assertAgentRoute(route: string): void {
   if (!ROUTE_PATTERN.test(route)) {
     throw new Error(

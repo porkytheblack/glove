@@ -21,6 +21,7 @@ import {
   type FoundrySubscriber,
 } from "./surfaces.js";
 import { fileDefinitionKey, fileDefinitionLabel } from "./identity.js";
+import type { AnyFoundryTransmission } from "./integration.js";
 
 export type FoundryAgentComponent =
   | FoundrySharedTool<any>
@@ -97,6 +98,17 @@ function addUnique<T extends { readonly id: string }>(
     throw new Error(`Duplicate agent-local ${kind} "${fileDefinitionLabel(value)}".`);
   }
   values.push(value);
+}
+
+/** @internal The transmissions of an agent's apps, next to those of everybody else in the project. They are told apart by name. */
+export function addTransmissions(all: Map<string, AnyFoundryTransmission>, { capabilities }: FoundryAgentComposition): void {
+  for (const transmission of capabilities.applications.flatMap(({ transmissions }) => transmissions ?? [])) {
+    const existing = all.get(transmission.id);
+    if (existing && existing !== transmission) {
+      throw new Error(`There is more than one transmission "${transmission.id}", in different apps. What comes in is told apart by the name of its transmission, in all of a project. Let these agents share one app, or give one of the transmissions another name.`);
+    }
+    all.set(transmission.id, transmission);
+  }
 }
 
 /**

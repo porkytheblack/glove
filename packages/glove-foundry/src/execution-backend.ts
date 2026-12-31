@@ -9,7 +9,7 @@ import type { FoundryObserver } from "./observability.js";
 import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { RunWaits } from "./run-waits.js";
 import type { UncaughtError } from "./uncaught.js";
-import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse } from "./execution-protocol.js";
+import { executionEvents, type DaemonCommand, type DaemonInit, type DaemonResponse, type ExecutionAgent, type GivenToFactories } from "./execution-protocol.js";
 
 /** The daemon went away (disconnected or exited) with requests still pending. */
 export class DaemonDisconnectedError extends Error {
@@ -30,11 +30,13 @@ export class DaemonDisconnectedError extends Error {
 const STDERR_TAIL_BYTES = 4096;
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i;
 
-/** Mask the values of secret-looking variables (keys, tokens, passwords) before keeping the daemon's output. */
-export function redactor(env: Record<string, string | undefined>): (text: string) => string {
-  const values = Object.entries(env)
-    .filter(([name, value]) => typeof value === "string" && value.length >= 8 && SECRET_NAME.test(name))
-    .map(([, value]) => value as string)
+/** @internal Mask the values of secret-looking variables (keys, tokens, passwords) before keeping the daemon's output. */
+export function redactor(env: Record<string, string | undefined>, given: GivenToFactories = {}): (text: string) => string {
+  const passed = Object.values(given).flatMap((factories) => Object.values(factories).flatMap((values) => Object.entries(values)));
+  const values = [...Object.entries(env), ...passed]
+    .map(([name, value]) => [name, String(value ?? "")] as const)
+    .filter(([name, value]) => value.length >= 8 && SECRET_NAME.test(name))
+    .map(([, value]) => value)
     .sort((a, b) => b.length - a.length);
   return (text) => values.reduce((out, value) => out.split(value).join("[redacted]"), text);
 }
@@ -43,7 +45,9 @@ export function redactor(env: Record<string, string | undefined>): (text: string
 export interface ExecutionBackend {
   readonly processId: number | undefined;
   /** Answers what the queue still held of the process before. */
-  initialize(): Promise<LeftRuns>;
+  initialize(agents: ExecutionAgent[], given?: GivenToFactories): Promise<LeftRuns>;
+  /** Take in agents while it runs. Those with a route that is known take the place of the earlier ones, for runs that start from now on. */
+  define(agents: ExecutionAgent[], given: GivenToFactories): Promise<void>;
   /** Settles when it stops, and rejects when it goes away unasked. */
   start(): Promise<void>;
   stop(options?: { graceful: boolean; timeoutMs: number }): Promise<void>;
@@ -63,7 +67,7 @@ export interface ExecutionBackend {
   waitForRun(id: string, options?: { timeoutMs?: number }): Promise<Run | null>;
 }
 
-export type ExecutionBackendOptions = Omit<DaemonInit, "directory" | "loader"> & {
+export type ExecutionBackendOptions = Pick<DaemonInit, "rootDir" | "runner"> & {
   /** What every run finds in its environment. */
   readonly env: Record<string, string>;
   readonly observer: FoundryObserver;
@@ -94,10 +98,11 @@ export class FoundryExecutionBackend implements ExecutionBackend {
   private loopReject?: (error: Error) => void;
   private loop?: Promise<void>;
   private stderrTail = "";
+  private redact: (text: string) => string = (text) => text;
   private readonly waits = new RunWaits();
   constructor(private readonly options: ExecutionBackendOptions) {}
   get processId(): number | undefined { return this.child?.pid; }
-  async initialize(): Promise<LeftRuns> {
+  async initialize(agents: ExecutionAgent[], given: GivenToFactories = {}): Promise<LeftRuns> {
     if (this.child || this.stopped) throw new Error("Execution backend cannot be initialized twice.");
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-daemon-"));
     if (this.stopped) {
@@ -112,9 +117,9 @@ export class FoundryExecutionBackend implements ExecutionBackend {
     // Keep raw daemon diagnostics out of retained Foundry events; errors at this
     // boundary are deliberately generic. The parent never receives credentials.
     // Only the end of stderr is kept, masked, for the error when the daemon goes away.
-    const redact = redactor(env);
+    this.redact = redactor(env, given);
     child.stderr?.on("data", (chunk: Buffer) => {
-      this.stderrTail = redact((this.stderrTail + chunk.toString("utf8")).slice(-STDERR_TAIL_BYTES * 2)).slice(-STDERR_TAIL_BYTES);
+      this.stderrTail = this.redact((this.stderrTail + chunk.toString("utf8")).slice(-STDERR_TAIL_BYTES * 2)).slice(-STDERR_TAIL_BYTES);
     });
     this.loop = new Promise<void>((resolve, reject) => { this.loopResolve = resolve; this.loopReject = reject; });
     void this.loop.catch(() => {});
@@ -148,7 +153,7 @@ export class FoundryExecutionBackend implements ExecutionBackend {
     try {
       return await this.request<LeftRuns>({ method: "init", options: {
         rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"),
-        agents: this.options.agents, runner: this.options.runner,
+        agents, given, runner: this.options.runner,
       } }, 60000);
     } catch (error) { await this.stop(); throw error; }
   }
@@ -192,6 +197,11 @@ export class FoundryExecutionBackend implements ExecutionBackend {
       }
     })();
     return this.stopping;
+  }
+  async define(agents: ExecutionAgent[], given: GivenToFactories): Promise<void> {
+    const [before, added] = [this.redact, redactor({}, given)];
+    this.redact = (text) => added(before(text));
+    await this.request({ method: "define", agents, given }, 60000);
   }
   triggerSignal(name: string, input: unknown, options: { parked?: boolean } = {}): Promise<string> {
     return this.request({ method: "trigger", name, input, ...(options.parked ? { parked: true } : {}) });

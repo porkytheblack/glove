@@ -8,7 +8,7 @@ const moment = (ms = 20) => new Promise((done) => setTimeout(done, ms));
 
 function host(work: () => Promise<void> | void): RunHost {
   const own = signal("work").input(z.object({})).run(async () => { await work(); }) as unknown as AnySignal;
-  return new RunHost({ rootDir: process.cwd(), agents: [], env: {}, signals: new Map([["work", own]]) });
+  return new RunHost({ rootDir: process.cwd(), agents: [], given: {}, env: {}, signals: new Map([["work", own]]) });
 }
 
 test("a run that is stopped before its definition is there doesn't begin", async () => {

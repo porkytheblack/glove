@@ -203,8 +203,8 @@ export default definePlaybookAction({ description: "Answer a ticket" });`} />
           - action: answer
             instruction: Answer the ticket for {{context.company}} with a comment.`} />
       <p>
-        An agent has its playbooks from its first run on, so write to <code>bolt-desk</code>{" "}
-        once. Then open a <Link href="/foundry/docs/applications#inbound-flow">route</Link> for
+        A new agent has its playbooks from the start. <code>bolt-desk</code> is older than this
+        one and gets it with its next message, so write to it once. Then open a <Link href="/foundry/docs/applications#inbound-flow">route</Link> for
         tickets, and send one:
       </p>
       <CodeBlock filename="terminal" language="bash" code={`curl -s -X PUT http://127.0.0.1:4141/api/routes \\
@@ -264,7 +264,8 @@ export default fileIssue;`} />
         timezone: "{{context.timezone ?? UTC}}"
         message: Say which tickets matter today, the most urgent first.`} />
       <p>
-        A schedule begins with the agent&apos;s next run, as playbooks do. Two braces at the
+        A new agent has its schedules from the start too, and an older one gets them with its
+        next message. Two braces at the
         beginning of a value need quotes around it, because a brace means something in YAML.
       </p>
 
@@ -396,8 +397,11 @@ agents:
       <h2 id="next">Where to go from here</h2>
       <ul>
         <li><Link href="/foundry/docs/factories/spec">Factory format</Link>: every field, with examples.</li>
-        <li><Link href="/foundry/docs/applications">Applications</Link>: a <code>foundry.application.ts</code> with a database, accounts, routes and who may call the API. Once you have one, it says where data is kept.</li>
-        <li><Link href="/foundry/docs/deploy">Deploy</Link>: <code>glove foundry start</code> runs a project with factories like any other. Run <code>glove foundry check</code> in CI; it fails when a factory can&apos;t be used.</li>
+        <li><Link href="/foundry/docs/factories#environment">Environment variables</Link>: a real helpdesk needs a key. List it in the factory&apos;s <code>env</code> and pass it on in <code>foundry.config.ts</code>. The tools of a factory don&apos;t find what is only in <code>.env.local</code>.</li>
+        <li><Link href="/foundry/docs/factories#registries">Registries</Link>: tools and apps that several factories share, from the project or from a package, and a <code>factory.yaml</code> at the root of the project.</li>
+        <li><Link href="/foundry/docs/factories#add">Add a factory while Foundry runs</Link>, from the command line or from your product.</li>
+        <li><Link href="/foundry/docs/applications">Applications</Link>: a <code>foundry.application.ts</code> with a database, accounts, routes and who may call the API. Once you have one, it says where data is kept, so give it <code>data</code> and a <code>conversationStore</code>.</li>
+        <li><Link href="/foundry/docs/deploy">Deploy</Link>: <code>npx glove-foundry start</code> runs a project with factories like any other. Run <code>npx glove-foundry check</code> in CI; it fails when a factory can&apos;t be used.</li>
       </ul>
     </article>
   );

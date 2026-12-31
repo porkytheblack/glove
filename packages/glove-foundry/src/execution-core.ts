@@ -11,7 +11,8 @@ import type { StationInstance } from "station-daemon/server";
 import { notifyLocalEnqueue, SignalRunner, type AnySignal, type ProcessRuntime, type SignalQueueAdapter, type SignalSubscriber } from "station-signal";
 import type { FoundryApplication } from "./application.js";
 import { internalAgentName } from "./definition.js";
-import { executionEvents, type DaemonCommand, type DaemonInit, type ExecutionEvent } from "./execution-protocol.js";
+import { FactoriesHere, factoriesHere } from "./execution-loader.js";
+import { executionEvents, type DaemonCommand, type DaemonInit, type ExecutionAgent, type ExecutionEvent, type GivenToFactories } from "./execution-protocol.js";
 import { LiveQueue } from "./live-queue.js";
 import { forgetOldRuns, forgetRunsOf, listRuns, openRunQueue, owedRuns, PARKED_UNTIL, takeOver, type LeftRuns } from "./run-queue.js";
 import type { FoundryStationResources } from "./station.js";
@@ -36,9 +37,30 @@ export interface ExecutionCoreOptions {
 
 /** What starts due runs. */
 interface Engine {
+  /** Take in a definition, with the file that a run of it begins with in a process of its own. */
+  define(made: MadeAgent): void;
   cancel(id: string): Promise<boolean>;
   ping(): Promise<boolean>;
   stop(): Promise<void>;
+}
+
+interface MadeAgent {
+  readonly signal: AnySignal;
+  readonly file: string;
+}
+
+/** The runners of Stations, by their queues. A Station shows its own to nobody, and only that one takes definitions while it runs. */
+const runners = new WeakMap<SignalQueueAdapter, SignalRunner>();
+let noting = false;
+
+function noteRunners(): void {
+  if (noting) return;
+  noting = true;
+  const { initialize } = SignalRunner.prototype;
+  SignalRunner.prototype.initialize = function (this: SignalRunner) {
+    runners.set(this.getAdapter(), this);
+    return initialize.call(this);
+  };
 }
 
 async function freePort(): Promise<number> {
@@ -66,6 +88,8 @@ export class ExecutionCore {
   private queue!: SignalQueueAdapter;
   private purging?: ReturnType<typeof setInterval>;
   private readonly signals = new Map<string, AnySignal>();
+  private readonly factories = new FactoriesHere();
+  private files = 0;
   private engine?: Engine;
   private stopping?: Promise<void>;
 
@@ -77,7 +101,7 @@ export class ExecutionCore {
     try {
       await core.open();
     } catch (error) {
-      clearInterval(core.purging);
+      core.end();
       // Whatever got as far as working the queue has closed it.
       await Promise.resolve(core.queue?.close?.()).catch(() => {});
       throw error;
@@ -92,15 +116,9 @@ export class ExecutionCore {
     const directory = join(init.directory, "signals");
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await writeFile(join(directory, "package.json"), '{"type":"module"}', { mode: 0o600 });
-    const files = new Map<string, string>();
-    for (const [index, agent] of init.agents.entries()) {
-      const file = join(directory, `${index}.js`);
-      await writeFile(file,
-        `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(init.loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent.route)}, ${JSON.stringify(agent.filePath)}${agent.agentsDir ? `, ${JSON.stringify(agent.agentsDir)}` : ""});\n`, { mode: 0o600 });
-      const signal = (await import(pathToFileURL(file).href)).default as AnySignal;
-      this.signals.set(signal.name, signal);
-      files.set(signal.name, file);
-    }
+    factoriesHere.set(init.directory, this.factories);
+    const made = await this.make(init.agents, init.given);
+    for (const { signal } of made) this.signals.set(signal.name, signal);
     this.queue = await openQueue(application);
     this.left = await takeOver(this.queue);
     await forgetOldRuns(this.queue);
@@ -110,7 +128,25 @@ export class ExecutionCore {
     const runtime = processRuntime?.(this.signals);
     this.engine = daemon || this.options.station
       ? await this.openStation(directory, subscriber, runtime)
-      : await this.openRunner(files, subscriber, runtime);
+      : await this.openRunner(made, subscriber, runtime);
+  }
+
+  /**
+   * Write the files that runs of these agents begin with, and read what the
+   * queue has to know of each. All of them are new, so that a run which has
+   * begun keeps its own.
+   */
+  private async make(agents: ReadonlyArray<ExecutionAgent>, given: GivenToFactories): Promise<ReadonlyArray<MadeAgent>> {
+    const { directory, loader } = this.options.init;
+    this.factories.give(given);
+    const made: MadeAgent[] = [];
+    for (const agent of agents) {
+      const file = join(directory, "signals", `${this.files++}.js`);
+      await writeFile(file,
+        `import { loadExecutionAgent } from ${JSON.stringify(pathToFileURL(loader).href)};\nexport default await loadExecutionAgent(${JSON.stringify(agent)}, ${JSON.stringify(directory)});\n`, { mode: 0o600 });
+      made.push({ signal: (await import(pathToFileURL(file).href)).default as AnySignal, file });
+    }
+    return made;
   }
 
   private tell(event: ExecutionEvent, value: unknown): void {
@@ -120,11 +156,12 @@ export class ExecutionCore {
   }
 
   /** Station's runner alone, without its API. */
-  private async openRunner(files: ReadonlyMap<string, string>, subscriber: SignalSubscriber, processRuntime?: ProcessRuntime): Promise<Engine> {
+  private async openRunner(made: ReadonlyArray<MadeAgent>, subscriber: SignalSubscriber, processRuntime?: ProcessRuntime): Promise<Engine> {
     const runner = new SignalRunner({ ...this.options.init.runner, adapter: this.queue, subscribers: [subscriber], ...(processRuntime ? { processRuntime } : {}) });
-    for (const [name, file] of files) {
-      runner.registerSignal(this.signals.get(name)!, file);
-      this.tell("onSignalDiscovered", { signalName: name, filePath: file });
+    const define = ({ signal, file }: MadeAgent): void => { runner.registerSignal(signal, file); };
+    for (const one of made) {
+      define(one);
+      this.tell("onSignalDiscovered", { signalName: one.signal.name, filePath: one.file });
     }
     const handlers = stationSignalHandlers();
     // A loop that ended by itself starts no more runs, and the health check says so.
@@ -133,6 +170,7 @@ export class ExecutionCore {
     await new Promise((resolve) => setImmediate(resolve));
     handlers.remove();
     return {
+      define,
       cancel: (id) => runner.cancel(id),
       ping: async () => !broken,
       stop: async () => { await runner.stop({ graceful: true, timeoutMs: STOP_GRACE_MS }); await loop; },
@@ -147,6 +185,7 @@ export class ExecutionCore {
     const settings = application?.daemon?.options;
     const resources: FoundryStationResources | undefined = await settings?.resources?.();
     let station: StationInstance | undefined;
+    noteRunners();
     try {
       const port = settings?.port ?? await freePort();
       const url = `http://127.0.0.1:${port}`;
@@ -176,6 +215,7 @@ export class ExecutionCore {
         await settings.onReady({ url, stationId: settings.stationId, token: resourceKey.key });
       }
       return {
+        define: ({ signal, file }) => { runners.get(this.queue)!.registerSignal(signal, file); },
         cancel: async (id) => {
           try { await client.request("POST", `/runs/${encodeURIComponent(id)}/cancel`, {}); return true; }
           catch (error) { if (error instanceof StationApiError && ["cannot_cancel", "not_found"].includes(error.code)) return false; throw error; }
@@ -191,8 +231,13 @@ export class ExecutionCore {
     }
   }
 
-  stop(): Promise<void> {
+  private end(): void {
     clearInterval(this.purging);
+    factoriesHere.delete(this.options.init.directory);
+  }
+
+  stop(): Promise<void> {
+    this.end();
     return this.stopping ??= Promise.resolve(this.engine?.stop());
   }
 
@@ -200,6 +245,13 @@ export class ExecutionCore {
     const { engine, queue } = this;
     if (!engine) throw new Error("The execution core didn't start.");
     switch (command.method) {
+      case "define":
+        // All of them can be read before any of them counts.
+        for (const one of await this.make(command.agents, command.given)) {
+          this.signals.set(one.signal.name, one.signal);
+          engine.define(one);
+        }
+        return null;
       case "trigger": {
         const signal = this.signals.get(command.name);
         if (!signal) throw new Error("Unknown agent definition.");

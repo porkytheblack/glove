@@ -103,7 +103,8 @@ failed run's events for provider failures. With npm, use `npm run dev` instead o
 `pnpm dev`; generated README commands follow your selected package manager.
 
 Inside an installed project, the framework binary also supports `glove foundry dev`
-and `glove foundry start`.
+and `glove foundry start`, and for [factories](docs/factories.md) `check`, `add`, `list`
+and `remove`.
 
 Foundry binds to loopback by default. A non-loopback host fails closed unless the
 application supplies `requestAuthorization`, an Effect-native adapter that returns
@@ -205,7 +206,32 @@ agents:
     tools: [find-ticket, file-issue]
 ```
 
-`glove foundry check` lists what is wrong with a factory, with the lines. See
+What differs from one deployment to the next is a variable. A factory lists those that it
+takes, and gets what `factories` in `foundry.config.ts` gives it, and nothing else that
+Foundry has:
+
+```yaml
+env:
+  HELPDESK_KEY:                 # has to be given; the tools read process.env.HELPDESK_KEY
+  MODEL: claude-sonnet-5-6      # a default, for "{{env.MODEL}}" anywhere in the file
+```
+
+Tools, apps and transmissions can also be in a registry, which belongs to no agent. The
+project's own is the `host` folder, and others are packages that you name in
+`foundry.config.ts`. A factory points to what is in them by name, as in
+`tools: [host:search-web, acme:translate]`. It never has their code or their keys, and can only
+be used where they are there. A `factory.yaml` at the root of the project works as well.
+
+With `factories: { folder: ".foundry/factories" }` in `defineApplication`, factories can be
+added, replaced and removed while Foundry runs:
+
+```bash
+npx glove-foundry add ./reviewer --env TEAM=web
+npx glove-foundry list
+npx glove-foundry remove reviewer
+```
+
+`npx glove-foundry check` lists what is wrong with a factory, with the lines. See
 [Factories](./docs/factories.md) for every field, and
 [Build a factory](https://glove.dterminal.net/foundry/docs/factories/tutorial) to make one
 from an empty folder.

@@ -1,4 +1,5 @@
 /** Runs in the runtime's own process: on threads they share, or on the runtime's own. */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -10,6 +11,8 @@ import type { FoundryApplication } from "./application.js";
 import { internalAgentName } from "./definition.js";
 import { executionEntry, processEnvironment, type ExecutionBackend, type ExecutionBackendOptions } from "./execution-backend.js";
 import { ExecutionCore } from "./execution-core.js";
+import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
+import { FOUNDRY_FACTORIES_ENV } from "./factories/process-env.js";
 import { RunHost, type RunHostOptions, type RunOrder, type RunReport } from "./run-host.js";
 import type { LeftRuns, OpenWork, OwedRuns } from "./run-queue.js";
 import { RunThreads, type PlacedRun, type RunPlace } from "./run-threads.js";
@@ -28,6 +31,7 @@ export class SingleProcessBackend implements ExecutionBackend {
   private core?: ExecutionCore;
   private place?: RunPlace;
   private directory?: string;
+  private given: GivenToFactories = {};
   private opening?: Promise<LeftRuns>;
   private stopping?: Promise<void>;
   private readonly waits = new RunWaits();
@@ -39,9 +43,10 @@ export class SingleProcessBackend implements ExecutionBackend {
 
   get processId(): number { return process.pid; }
 
-  async initialize(): Promise<LeftRuns> {
+  async initialize(agents: ExecutionAgent[], given: GivenToFactories = {}): Promise<LeftRuns> {
     if (this.opening || this.stopping) throw new Error("Execution backend cannot be initialized twice.");
-    this.opening = this.open();
+    this.given = given;
+    this.opening = this.open(agents);
     try {
       return await this.opening;
     } catch (error) {
@@ -50,12 +55,12 @@ export class SingleProcessBackend implements ExecutionBackend {
     }
   }
 
-  private async open(): Promise<LeftRuns> {
+  private async open(agents: ExecutionAgent[]): Promise<LeftRuns> {
     this.directory = await mkdtemp(join(tmpdir(), "glove-foundry-runs-"));
     this.core = await ExecutionCore.start({
-      init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents: this.options.agents, runner: this.options.runner },
+      init: { rootDir: this.options.rootDir, directory: this.directory, loader: executionEntry("execution-loader"), agents, given: this.given, runner: this.options.runner },
       application: this.options.application,
-      processRuntime: (signals) => this.runtime(signals),
+      processRuntime: (signals) => this.runtime(agents, signals),
       emit: (event, value) => {
         (this.options.observer[event] as (value: unknown) => void).call(this.options.observer, value);
         if (event === "onRunCompleted" || event === "onRunFailed" || event === "onRunCancelled") this.waits.over((value as { run: Run }).run.id);
@@ -69,9 +74,9 @@ export class SingleProcessBackend implements ExecutionBackend {
     return this.core.left;
   }
 
-  private runtime(signals: ReadonlyMap<string, AnySignal>): ProcessRuntime {
-    const { rootDir, agents, env, threads, application, ownProcess, uncaught } = this.options;
-    const host: RunHostOptions = { rootDir, agents, env };
+  private runtime(agents: ExecutionAgent[], signals: ReadonlyMap<string, AnySignal>): ProcessRuntime {
+    const { rootDir, env, threads, application, ownProcess, uncaught } = this.options;
+    const host: RunHostOptions = { rootDir, agents, given: this.given, env };
     this.place = threads > 0 ? new RunThreads(host, threads, uncaught) : new OwnThread({ ...host, application, signals }, uncaught);
     const own = new Set([...ownProcess].map(internalAgentName));
     return {
@@ -85,7 +90,7 @@ export class SingleProcessBackend implements ExecutionBackend {
   /** What the managed daemon does for every run. */
   private spawnProcess({ entrypoint, env, tsxImport }: ProcessSpawnOptions): ChildProcess {
     const child = spawn(process.execPath, [...(tsxImport ? ["--import", tsxImport] : []), entrypoint], {
-      cwd: this.options.rootDir, env: processEnvironment({ ...env, ...this.options.env }), stdio: ["ignore", "pipe", "pipe", "ipc"], serialization: "json",
+      cwd: this.options.rootDir, env: processEnvironment({ ...env, ...this.options.env, [FOUNDRY_FACTORIES_ENV]: JSON.stringify(this.given) }), stdio: ["ignore", "pipe", "pipe", "ipc"], serialization: "json",
     });
     this.processes.add(child);
     const gone = (): void => { this.processes.delete(child); };
@@ -123,6 +128,12 @@ export class SingleProcessBackend implements ExecutionBackend {
     }
   }
 
+  async define(agents: ExecutionAgent[], given: GivenToFactories): Promise<void> {
+    this.given = { ...this.given, ...given };
+    await this.live().handle({ method: "define", agents, given });
+    this.place!.define(agents, given);
+  }
+
   async triggerSignal(name: string, input: unknown, { parked }: { parked?: boolean } = {}): Promise<string> {
     return await this.live().handle({ method: "trigger", name, input, ...(parked ? { parked } : {}) }) as string;
   }
@@ -147,7 +158,8 @@ class OwnThread implements RunPlace {
   }
 
   run(id: string, order: RunOrder, report: (report: RunReport) => void): PlacedRun {
-    this.host.start(id, order, report);
+    // What hears of the run is the runtime, and no part of it.
+    this.host.start(id, order, AsyncLocalStorage.bind(report));
     return {
       stop: () => this.host.stop(id),
       drop: () => {
@@ -159,6 +171,7 @@ class OwnThread implements RunPlace {
     };
   }
 
+  define(agents: ReadonlyArray<ExecutionAgent>, given: GivenToFactories): void { this.host.define(agents, given); }
   async close(): Promise<void> { this.host.close(); }
 }
 

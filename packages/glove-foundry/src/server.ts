@@ -12,6 +12,7 @@ import { renderDashboard } from "./dashboard.js";
 import type { FoundryBrandingConfig } from "./config.js";
 import { MAX_BODY_BYTES, RequestError, eventStream, json, readJson, writeStream, type ApiCall } from "./http-io.js";
 import { serveCaches } from "./cache-api.js";
+import { serveFactories } from "./factory-api.js";
 import { isLoopbackHost } from "./loopback.js";
 import { isFromAnotherSite, isMeantFor } from "./other-sites.js";
 import { serveTerminals } from "./terminal-api.js";
@@ -1258,6 +1259,7 @@ export class FoundryServer {
       if (await serveTerminals(() => this.runtime.terminals, call, this.options.messageBodyBytes)) return;
       if (await serveCaches(() => this.runtime.caches, call)) return;
       if (await serveVaults((owner) => this.runtime.vault(owner), this.runtime.application.requestAuthorization !== undefined, call)) return;
+      if (await serveFactories(this.runtime, this.options.hosts, call)) return;
       // Mesh threads: list and read them, and what the application does in them
       // from outside a run (a person's message, a take-over, a held message).
       if (url.pathname === "/api/threads" && method === "GET") {

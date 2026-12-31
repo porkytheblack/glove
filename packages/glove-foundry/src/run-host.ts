@@ -4,11 +4,13 @@
  * hundreds of them. Each has its own scope: its output, its cancellation, and
  * what it throws where nobody catches it stay its own.
  */
+import { syncBuiltinESMExports } from "node:module";
 import { inspect } from "node:util";
 import type { AnySignal } from "station-signal";
 import { internalAgentName } from "./definition.js";
-import type { DaemonInit } from "./execution-protocol.js";
-import { loadExecutionAgent } from "./execution-loader.js";
+import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
+import { FactoriesHere, loadExecutionAgent } from "./execution-loader.js";
+import { separate } from "./factories/process-env.js";
 import { inRunScope, runScope, type RunScope } from "./run-scope.js";
 import { isStopping, onItsOwn } from "./uncaught.js";
 
@@ -28,7 +30,8 @@ export type RunReport =
 
 export interface RunHostOptions {
   readonly rootDir: string;
-  readonly agents: DaemonInit["agents"];
+  readonly agents: ReadonlyArray<ExecutionAgent>;
+  readonly given: GivenToFactories;
   /** What Foundry tells every run in its environment. */
   readonly env: Readonly<Record<string, string>>;
   /** The application and the loaded definitions, when the host shares the runtime's thread. */
@@ -47,7 +50,9 @@ interface HostedRun {
 
 export class RunHost {
   private readonly runs = new Map<string, HostedRun>();
+  private readonly agents = new Map<string, ExecutionAgent>();
   private readonly loaded = new Map<string, Promise<AnySignal>>();
+  private readonly factories = new FactoriesHere();
 
   /**
    * `lingers` hears of code that goes on although its run is over and it was
@@ -59,6 +64,17 @@ export class RunHost {
     private readonly left: (cause: unknown, runId?: string) => void = () => {},
   ) {
     shareProcess();
+    this.define(options.agents, options.given);
+  }
+
+  /** Those with a route that is known take the place of the earlier ones, for runs that start from now on. */
+  define(agents: ReadonlyArray<ExecutionAgent>, given: GivenToFactories): void {
+    this.factories.give(given);
+    for (const agent of agents) {
+      const name = internalAgentName(agent.route);
+      this.agents.set(name, agent);
+      this.loaded.delete(name);
+    }
   }
 
   start(id: string, order: RunOrder, hear: (report: RunReport) => void): void {
@@ -159,13 +175,13 @@ export class RunHost {
     if (own) return Promise.resolve(own);
     let loading = this.loaded.get(name);
     if (!loading) {
-      const agent = this.options.agents.find(({ route }) => internalAgentName(route) === name);
+      const agent = this.agents.get(name);
       if (!agent) return Promise.reject(new Error(`No agent definition is registered for "${name}".`));
       // What a module keeps, such as a connection for everyone, isn't the first run's.
-      loading = onItsOwn(() => loadExecutionAgent(agent.route, agent.filePath, agent.agentsDir));
-      this.loaded.set(name, loading);
+      const now = loading = onItsOwn(() => loadExecutionAgent(agent, this.factories));
+      this.loaded.set(name, now);
       // The next run tries again, as a process of its own would.
-      loading.catch(() => { this.loaded.delete(name); });
+      now.catch(() => { if (this.loaded.get(name) === now) this.loaded.delete(name); });
     }
     return loading;
   }
@@ -204,9 +220,12 @@ function shareProcess(): void {
     stream.write = writeOfRun as typeof stream.write;
   }
 
+  // What is about the run comes first, whoever's code asks.
+  separate();
   if (!shared.has(process.env)) {
     process.env = envOfRuns(process.env);
     shared.add(process.env);
+    syncBuiltinESMExports();
   }
 
   const exit = process.exit;

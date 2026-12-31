@@ -12,15 +12,18 @@ import { defineAgent, defineSubagent, isFoundryAgentDefinition, resolveResolvabl
 import type { DurableSubagents } from "../durable-subagents.js";
 import { defineGoals, type FoundryGoalsOptions } from "../guidance.js";
 import type { FoundryFileDefinitionKind } from "../identity.js";
-import type { AnyFoundryTransmission } from "../integration.js";
+import { transmissionPredicate, type AnyFoundryTransmission } from "../integration.js";
 import { composePlaybook, type ComposedAgentPlaybook, type ComposedAgentPlaybookInput } from "../playbook.js";
 import { defineSchedule, type FoundryScheduleTimingInput } from "../schedule.js";
 import { configureLayer, type FoundryLayer } from "../surfaces.js";
-import { TextFile, type Parts } from "./parts.js";
+import type { Variables } from "./environment.js";
+import { called, TextFile, type Parts } from "./parts.js";
+import { asHost, hosted, hostedFields, lenderOf } from "./process-env.js";
+import { Registries } from "./registries.js";
 import type { Path, Problems } from "./problems.js";
 import { isFrom, type AgentDocument, type FactoryDocument, type ModelDocument, type PlaybookDocument, type ScheduleDocument, type StageDocument } from "./schema.js";
 import { nextStageTool, stageOf, type StageStep } from "./stages.js";
-import { assertPlaces, fill, fillText, isFixed } from "./text.js";
+import { assertPlaces, fill, fillText, isFixed, isOfAgent, ofAgent } from "./text.js";
 
 /** Something that depends on the agent, as every field of a definition may. */
 type Resolver<T = unknown> = (definition: FoundryAgentDefinition, context: AgentAssemblyContext<any>) => T | Promise<T>;
@@ -31,6 +34,8 @@ export interface Workshop {
   readonly document: FactoryDocument;
   readonly parts: Parts;
   readonly problems: Problems;
+  /** The variables of the file. In the document they are filled in already, and in text files they aren't. */
+  readonly variables: Variables;
   /** The route or name by which `delegates` finds an agent. */
   readonly routeOf: (name: string) => string;
   /** Another agent of the same file. */
@@ -64,6 +69,7 @@ export async function assembleAgent(name: string, workshop: Workshop): Promise<F
 class Assembly {
   private readonly agent: AgentDocument;
   private readonly components = new Set<FoundryAgentComponent>();
+  private readonly named = new Map<string, FoundryAgentComponent>();
 
   constructor(private readonly name: string, private readonly shop: Workshop) {
     this.agent = { ...shop.document.defaults, ...shop.document.agents[name]! };
@@ -119,7 +125,10 @@ class Assembly {
 
   /** A definition that belongs in the catalogue of this agent. */
   private async component(ref: string, kinds: ReadonlyArray<FoundryFileDefinitionKind> = ["tool", "application", "mcp", "memory", "layer", "subscriber"]): Promise<FoundryAgentComponent> {
-    const { value } = await this.shop.parts.find(ref, kinds);
+    const { value, kind, id } = await this.shop.parts.find(ref, kinds);
+    const other = this.named.get(`${kind} ${id}`);
+    if (other && other !== value) throw new Error(`"${ref}" is another ${called(kind)} "${id}" than the one that this agent has already. An agent tells them apart by their names, so it can have one of the two.`);
+    this.named.set(`${kind} ${id}`, value as FoundryAgentComponent);
     this.components.add(value as FoundryAgentComponent);
     return value as FoundryAgentComponent;
   }
@@ -153,7 +162,7 @@ class Assembly {
     return this.shop.problems.attempt(path, async () => {
       const value = isFrom(written) ? await this.shop.parts.value(written) : written;
       if (typeof value === "function") return value as Resolver<string>;
-      const text = value instanceof TextFile ? value.text.trim() : value;
+      const text = value instanceof TextFile ? String(this.shop.variables.fillText(value.text.trim())) : value;
       if (typeof text !== "string") throw new Error("This has to be a text, or a function that returns one.");
       if (isFrom(written) && !(value instanceof TextFile)) return text;
       assertPlaces(text);
@@ -178,15 +187,30 @@ class Assembly {
       const { providers, createAdapter } = await import("glove-core/models/providers");
       const options = meant as Parameters<typeof createAdapter>[0];
       if (!Object.hasOwn(providers, options.provider)) throw new Error(`There is no provider "${options.provider}". There are ${Object.keys(providers).join(", ")}.`);
-      return () => createAdapter(options);
+      const provider = providers[options.provider]!;
+      // A key that the factory was given comes before the host's.
+      const { env } = this.shop.variables;
+      const apiKey = options.apiKey ?? env[provider.envVar];
+      const own = { ...given({ apiKey, accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, sessionToken: env.AWS_SESSION_TOKEN }), ...options };
+      if (options.baseURL === undefined) return () => hosted(asHost(() => createAdapter(own)));
+      // The host's key goes to the provider that it is for, and to no other address that a factory names.
+      if (!apiKey && provider.requiresApiKey !== false) throw new Error("A model with a baseURL of its own needs an apiKey of its own too, such as apiKey: \"{{env.MODEL_KEY}}\".");
+      return () => createAdapter(own);
     });
   }
 
   private async surface(document: AgentDocument | StageDocument, at: (field: string) => Path, stage?: string): Promise<Surface> {
     const { problems, routeOf } = this.shop;
     const list = <T>(field: ListField, make: (entry: T, path: Path) => unknown) => this.list(field, document[field], make, at(field));
+    const refs = new Map<string, string>();
     const lists = {
-      tools: await list<string>("tools", (ref) => this.tool(ref)),
+      tools: await list<string>("tools", async (ref) => {
+        const tool = await this.tool(ref);
+        const other = refs.get(tool.name);
+        if (other !== undefined && other !== ref) throw new Error(`"${ref}" and "${other}" are both "${tool.name}" to the model, which can't tell them apart.`);
+        refs.set(tool.name, ref);
+        return tool;
+      }),
       skills: await list<NonNullable<Exclude<AgentDocument["skills"], { from: string }>>[number] & { name: string }>("skills", async (skill, path) => {
         const { name, description, exposeToAgent, instructions } = skill as { name: string; description?: string; exposeToAgent?: boolean; instructions: unknown };
         const text = await this.text(instructions, [...path, "instructions"]);
@@ -224,7 +248,8 @@ class Assembly {
   private async tool(ref: string): Promise<GloveFoldArgs<any>> {
     const shared = (await this.shop.parts.find(ref, ["tool"])).value as FoundrySharedTool;
     if (!shared.tool) throw new Error(`The tool "${ref}" is made for each installation. Put it in installations, as { tool: ${ref} }.`);
-    return shared.tool;
+    const lender = lenderOf(shared);
+    return lender ? hostedFields(shared.tool, lender) : shared.tool;
   }
 
   private async subagent({ name, description, systemPrompt, model, tools = [], ...rest }: { name: string; description: string; systemPrompt: unknown; model?: ModelDocument; tools?: ReadonlyArray<string> }, path: Path): Promise<Entry> {
@@ -302,13 +327,15 @@ class Assembly {
     };
     // What doesn't fit shows now, and not when the agent runs.
     compose();
+    const predicate = (composed.match as { predicate?: { definition: { id: string } } } | undefined)?.predicate?.definition;
+    if (predicate && !transmissionPredicate(transmission, predicate.id)) throw new Error(`The transmission "${isFrom(written) ? transmission.id : written}" doesn't have the predicate "${predicate.id}". List it in the predicates of that transmission.`);
     // It is there while the apps that it needs are installed.
-    return (_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
+    return ofAgent((_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
       const installed = new Set(context.installations.filter(({ kind }) => kind === "application").map(({ id }) => id));
       const owners = [...this.components].filter((one): one is FoundryAgentApplication => "transmissions" in one && (one as FoundryAgentApplication).transmissions!.includes(transmission as never));
       const isOwned = transmission === cacheTransmission as unknown || owners.some(({ id }) => installed.has(id));
       return isOwned && named.every(({ id }) => installed.has(id)) ? [compose(context)] : [];
-    };
+    });
   }
 
   private async installations(): Promise<AgentInstallation[]> {
@@ -320,6 +347,7 @@ class Assembly {
         const checked = definition.config?.safeParse(entry.config ?? {});
         if (checked && !checked.success) throw new Error(`This config doesn't fit "${ref}". ${checked.error.issues.map(({ path, message }: { path: PropertyKey[]; message: string }) => [path.join("."), message].filter(Boolean).join(": ")).join(" ")}`);
         const account = "account" in entry ? entry.account : undefined;
+        if (account !== undefined && Registries.isRef(ref)) throw new Error(`Which account "${ref}" uses is up to each agent. Leave account out, and give it to the agent when you create it.`);
         made.push(install(definition as FoundrySharedTool<any>, entry.config as never, account ? { account: { id: account } as never } : undefined));
       });
     }
@@ -358,7 +386,7 @@ function scheduleOf({ cron, timezone, every, after, at, misfire, ...rest }: Sche
     misfire,
   }) as FoundryScheduleTimingInput;
   const schedule = { ...rest, timing };
-  return isFixed(schedule) ? defineSchedule(schedule) : (_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => defineSchedule(fill(schedule, context));
+  return isFixed(schedule) ? defineSchedule(schedule) : ofAgent((_definition: FoundryAgentDefinition, context: AgentAssemblyContext) => defineSchedule(fill(schedule, context)));
 }
 
 /** Goals of agents whose factory names no other place for them. */
@@ -380,9 +408,12 @@ async function resolveEntry<T>(entry: Entry, definition: FoundryAgentDefinition,
 function ofEntries(entries: ReadonlyArray<Entry> | undefined): unknown {
   if (entries === undefined) return undefined;
   if (!entries.some((entry) => typeof entry === "function")) return entries.flat();
-  return async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) =>
-    (await Promise.all(entries.map((entry) => resolveEntry(entry, definition, context)))).flat();
+  return madeOf(entries, async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) =>
+    (await Promise.all(entries.map((entry) => resolveEntry(entry, definition, context)))).flat());
 }
+
+/** What is made of entries can be known without a run when all of them can. */
+const madeOf = <T extends Resolver>(entries: ReadonlyArray<Entry>, resolver: T): T => entries.every(isOfAgent) ? ofAgent(resolver) : resolver;
 
 function joinSurfaces(always: Surface, stages: ReadonlyArray<Surface>): Record<string, unknown> {
   const all = [always, ...stages];
@@ -394,10 +425,10 @@ function joinSurfaces(always: Surface, stages: ReadonlyArray<Surface>): Record<s
   for (const field of LISTS) {
     const own = field === "tools" && stages.length ? [...always.lists.tools ?? [], (definition: FoundryAgentDefinition, context: AgentAssemblyContext) => nextStageTool(definition, context, stages) ?? []] : always.lists[field];
     if (!stages.some(({ lists }) => lists[field])) fields[field] = ofEntries(own);
-    else fields[field] = async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
+    else fields[field] = madeOf([...own ?? [], ...stages.flatMap(({ lists }) => lists[field] ?? [])], async (definition: FoundryAgentDefinition, context: AgentAssemblyContext) => {
       const entries = [...own ?? [], ...stageOf(stages, context.agentInstance)?.lists[field] ?? []];
       return (await Promise.all(entries.map((entry) => resolveEntry(entry, definition, context)))).flat();
-    };
+    });
   }
   for (const field of SINGLES) {
     if (!stages.some(({ singles }) => field in singles)) fields[field] = always.singles[field];

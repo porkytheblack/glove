@@ -7,11 +7,14 @@ import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker, type WorkerOptions } from "node:worker_threads";
+import type { ExecutionAgent, GivenToFactories } from "./execution-protocol.js";
+import { environmentOfHost } from "./factories/process-env.js";
 import type { RunHostOptions, RunOrder, RunReport } from "./run-host.js";
 import type { UncaughtError } from "./uncaught.js";
 
 export type ThreadCommand =
   | { readonly type: "run"; readonly id: string; readonly order: RunOrder }
+  | { readonly type: "define"; readonly agents: ReadonlyArray<ExecutionAgent>; readonly given: GivenToFactories }
   | { readonly type: "stop"; readonly id: string }
   | { readonly type: "drop"; readonly id: string };
 
@@ -33,6 +36,8 @@ export interface PlacedRun {
 /** Where runs share something. */
 export interface RunPlace {
   run(id: string, order: RunOrder, report: (report: RunReport) => void): PlacedRun;
+  /** Take in agents, for runs that start from now on. */
+  define(agents: ReadonlyArray<ExecutionAgent>, given: GivenToFactories): void;
   close(): Promise<void>;
 }
 
@@ -72,7 +77,7 @@ class RunThread {
     this.worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(start)}`), {
       name: "foundry-runs",
       workerData: host,
-      env: { ...process.env, ...host.env },
+      env: { ...environmentOfHost(), ...host.env },
       execArgv: [],
     } satisfies WorkerOptions);
     this.measured = { at: 0, elu: this.worker.performance.eventLoopUtilization(), busy: 0 };
@@ -108,6 +113,8 @@ class RunThread {
       },
     };
   }
+
+  define(agents: ReadonlyArray<ExecutionAgent>, given: GivenToFactories): void { this.tell({ type: "define", agents, given }); }
 
   /** End it when its last run is over. */
   retire(): void {
@@ -180,7 +187,7 @@ export class RunThreads implements RunPlace {
   private readonly tidy = setInterval(() => this.endIdle(), IDLE_MS / 4);
   private closed = false;
 
-  constructor(private readonly host: RunHostOptions, private readonly size: number, private readonly uncaught: (error: UncaughtError) => void) {
+  constructor(private host: RunHostOptions, private readonly size: number, private readonly uncaught: (error: UncaughtError) => void) {
     this.tidy.unref();
     this.add();
   }
@@ -189,6 +196,12 @@ export class RunThreads implements RunPlace {
 
   run(id: string, order: RunOrder, report: (report: RunReport) => void): PlacedRun {
     return this.pick().run(id, order, report);
+  }
+
+  define(agents: ReadonlyArray<ExecutionAgent>, given: GivenToFactories): void {
+    const routes = new Set(agents.map(({ route }) => route));
+    this.host = { ...this.host, agents: [...this.host.agents.filter(({ route }) => !routes.has(route)), ...agents], given: { ...this.host.given, ...given } };
+    for (const thread of this.threads) thread.define(agents, given);
   }
 
   async close(): Promise<void> {

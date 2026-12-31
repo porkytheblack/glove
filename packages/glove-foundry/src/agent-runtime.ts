@@ -58,6 +58,7 @@ import {
   isFoundryApplication,
   type FoundryApplication,
 } from "./application.js";
+import { asHost, hostedApplication } from "./factories/process-env.js";
 import {
   EMPTY_CAPABILITY_REGISTRY,
   installRegistry,
@@ -364,13 +365,14 @@ const HANDLER_ONLY_MODEL: ModelAdapter = {
   },
 };
 
-async function loadRuntimeApplication(): Promise<FoundryApplication> {
+/** @internal */
+export async function loadRuntimeApplication(): Promise<FoundryApplication> {
   const own = runScope()?.application;
   if (isFoundryApplication(own)) return own;
   const path = runEnv()[FOUNDRY_APPLICATION_ENV];
   if (!path) return EMPTY_FOUNDRY_APPLICATION;
   // What it keeps is there for every run in this thread, not the first one's.
-  const imported = (await onItsOwn(() => import(pathToFileURL(path).href))) as {
+  const imported = (await onItsOwn(() => asHost(() => import(pathToFileURL(path).href)))) as {
     default?: unknown;
   };
   if (!isFoundryApplication(imported.default)) {
@@ -495,7 +497,7 @@ async function executeDefinition(
     if (isOver) void Promise.resolve().then(cleanup).catch(() => undefined);
     else cleanups.push(cleanup);
   };
-  const application = await loadRuntimeApplication();
+  const application = hostedApplication(await loadRuntimeApplication());
   if (envelope.agent.durableSubagent && application.data) {
     const refreshed = await refreshDurableAuthority(definition, envelope.agent, application.data);
     request = { ...request, context: { ...request.context, durableMemoryOwners: refreshed.owners } };
@@ -1374,6 +1376,7 @@ async function executeDefinition(
         },
         ...(definition.mcpAdapter ? { mcpAdapter: definition.mcpAdapter } : {}),
         ...(definition.accountSessions ? { accountSessions: definition.accountSessions } : {}),
+        host: application,
         onApp: (app) => { installedApps.push(app); },
         onCleanup,
       }),
@@ -1648,6 +1651,8 @@ async function executeDefinition(
 export function compileAgentDefinition(
   definition: FoundryAgentDefinition,
   route: string,
+  /** Runs it in the environment that is its own, in a process that it shares. */
+  within: <T>(act: () => T) => T = (act) => act(),
 ): AnySignal {
   const contentPartSchema = z.object({
     type: z.enum(["text", "image", "video", "document"]),
@@ -1804,7 +1809,7 @@ export function compileAgentDefinition(
   if (definition.runTimeoutMs !== undefined) builder = builder.timeout(definition.runTimeoutMs);
   if (definition.maxConcurrentRuns !== undefined) builder = builder.concurrency(definition.maxConcurrentRuns);
   const built = builder.run((value) =>
-    runDefinition(definition, route, value),
+    within(() => runDefinition(definition, route, value)),
   );
   return built;
 }
@@ -1812,6 +1817,7 @@ export function compileAgentDefinition(
 export function compileAgentModule(
   route: string,
   module: FoundryAgentConventionModule,
+  within?: <T>(act: () => T) => T,
 ): AnySignal {
-  return compileAgentDefinition(defineAgentFromModule(route, module), route);
+  return compileAgentDefinition(defineAgentFromModule(route, module), route, within);
 }

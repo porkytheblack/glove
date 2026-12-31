@@ -11,7 +11,7 @@ export interface Section {
   readonly intro: string;
   readonly fields?: ReadonlyArray<Field>;
   readonly notes?: ReadonlyArray<string>;
-  /** Fields of one agent, or a whole file when it begins with `agents:` or `models:`. */
+  /** Fields of one agent, or a whole file when it begins with `env:`, `agents:` or `models:`. */
   readonly example?: string;
 }
 
@@ -19,15 +19,17 @@ export const SECTIONS: ReadonlyArray<Section> = [
   {
     id: "file",
     title: "The file",
-    intro: "A factory is a file called `factory.yaml` or `factory.yml` in a folder under `agents/`. These are its keys.",
+    intro: "A factory is a file called `factory.yaml` or `factory.yml`, in a folder under `agents/` or at the root of the project. These are its keys.",
     fields: [
       ["agents", "agents by name", "Required. Each one becomes a definition. A name has lowercase letters, digits and hyphens, and begins with a letter."],
       ["models", "models by name", "What `model` can name: options of `createAdapter`, `{ from }`, or the name of another model."],
       ["defaults", "fields of an agent", "For every agent that doesn't have the field itself. All fields but `stages` and `durableSubagents`."],
+      ["env", "variables by name, [see below](#environment)", "What the factory takes from whoever runs it."],
       ["description", "text", "What the agents of this file are for. For whoever reads it."],
     ],
     notes: [
       "The route of an agent is the folder, then its name: `desk` in `agents/support/factory.yaml` is `support/desk`. An agent that is called what the folder is has the folder's own route: `support` in that file is `support`.",
+      "The agents of the factory at the root of the project have no folder in front: `desk` in `factory.yaml` is `desk`.",
       "An `agent.ts` and a factory can't define the same route. They can stand next to each other in one project, and in one folder.",
     ],
     example: `models:
@@ -49,10 +51,11 @@ agents:
   {
     id: "names",
     title: "Names, paths and from",
-    intro: "A factory points to the code of your project in one of three ways.",
+    intro: "A factory points to code in one of four ways.",
     fields: [
       ["name", "`helpdesk`", "A definition in the factory's folder, by the name of its file: `helpdesk` is `apps/helpdesk.app.ts`. Files are found as they are for an `agent.ts` in that folder."],
       ["path", "`../shared/apps/helpdesk.app.ts`", "A definition from another folder of the project, by its file. A path begins with `./` or `../` and is relative to the factory."],
+      ["registry", "`host:github`, `acme:github`", "A definition in a [registry](/foundry/docs/factories#registries), by the registry's name and the name of its file: `host:github` is `host/apps/github.app.ts` of the project, and `acme:github` is `apps/github.app.js` of the package that is called `acme`. It can be an app, a tool, an MCP server, a transmission, an event, a predicate or an action. The factory can only be used where it is there."],
       ["from", "`{ from: ./prompt.md }`, `{ from: ./tools.ts, export: botTools }`", "Any other value. A `.md` or `.txt` file is a text. From a module it is the `export` that you name, or the default export."],
     ],
     notes: [
@@ -133,9 +136,11 @@ agents:
       ["conversation", "`{{conversation.context.topic}}`", "The `id`, `title` or `context` of the conversation."],
       ["installations", "`{{installations.helpdesk.config.queue}}`", "The `config` or `accountId` of something it has installed, by the name of its file."],
       ["workspaceId", "`{{workspaceId}}`", "The workspace it is in."],
+      ["env", "`{{env.MODEL}}`", "A variable of the [environment](#environment). It works everywhere in the file, and is the same for every agent."],
     ],
     notes: [
-      "They work in `systemPrompt`, `compactionInstructions`, the `instructions` of a skill, and all through `goals`, `schedules` and `playbooks`. Text from a `.md` or `.txt` file can have them too.",
+      "All but `env` work in `systemPrompt`, `compactionInstructions`, the `instructions` of a skill, and all through `goals`, `schedules` and `playbooks`. Text from a `.md` or `.txt` file can have them too.",
+      "Put a text in quotes when it begins with a place, or when it has one and stands within `{ }` or `[ ]`.",
       "`{{context.city ?? your city}}` says what to write when there is nothing. Without that, the run fails and names what is missing.",
       "A value that is one place and nothing else keeps its type, so a number stays a number.",
       "`\\{{` writes the braces themselves. `{{$event.id}}` is left alone, for the `caches` of a playbook.",
@@ -144,6 +149,37 @@ agents:
 systemPrompt: |
   You are {{agent.name ?? the support desk}} of {{context.company}}.
 model: { provider: anthropic, model: claude-sonnet-5-6 }`,
+  },
+  {
+    id: "environment",
+    title: "Environment",
+    intro: "The variables that a factory takes, by name, as a container takes them from whoever runs it. After the name comes its default, or nothing when it has to be given one, or these fields.",
+    fields: [
+      ["default", "text, number, `true` or `false`", "What it is when the factory is given none. When the default is a number, `true` or `false`, what it is given must be one too."],
+      ["description", "text", "What it is for. For whoever sets it."],
+      ["optional", "`true` or `false`", "Whether the factory can do without it. Without this and without a default, the factory can't be used until it is given one."],
+    ],
+    notes: [
+      "A factory gets what it is given, and nothing else. For one of the project that is `factories: { support: { env: { MODEL: \"…\" } } }` in `foundry.config.ts`, by the folder of the factory, or `\".\"` for the one at the root of the project. For one that is added while Foundry runs, it is the `env` that it's added with. To pass on a variable that Foundry has, write `HELPDESK_KEY: process.env.HELPDESK_KEY`. An empty value counts as not set.",
+      "`{{env.MODEL}}` can stand anywhere in the file, and in the `.md` and `.txt` files it leads to. It is filled when the factory is read, and is a number where its default is one.",
+      "The code of the factory finds the same values in `process.env`, and so do SDKs and the programs that it starts. It finds none of Foundry's, except for what any program needs, such as `PATH`, `HOME` and `HTTPS_PROXY`. A worker from another factory has what that factory was given as well.",
+      "What isn't the factory's keeps its own environment, also in a run of this factory. `foundry.application.ts` and the registries of the project have the host's, and a registry that is a package has what it was given. A `model: { provider, model }` uses the host's key for that provider, unless the factory is given one of its own, such as `ANTHROPIC_API_KEY`. A model with a `baseURL` needs an `apiKey` too.",
+      "The same holds where runs share a process, with `execution: { mode: \"single-process\" }`. A file of code that two factories use, or a factory and an agent in code, is loaded once there, with the environment of the first who needs it, so read `process.env` in functions and not at the top of such a file. A worker thread that the code starts finds Foundry's environment there, unless it is started with `{ env: process.env }`. An agent that `execution.ownProcess` names, such as `support/desk`, still gets a process for each run.",
+      "This keeps environments apart, and is no sandbox: the code of a factory runs as the user that Foundry runs as, and can read what that user can.",
+      "Keep keys out of prompts, which go to the model, and out of `config`, which is saved with every agent that is created. Leave them to code.",
+    ],
+    example: `env:
+  HELPDESK_KEY:                      # has to be given; the code of its tools reads it
+  MODEL: claude-sonnet-5-6           # what it is when nobody gives another one
+  TURNS: 20                          # a number, so what is given has to be one
+  REGION: { description: Where the desk works, optional: true }
+
+agents:
+  desk:
+    description: A support agent
+    model: { provider: anthropic, model: "{{env.MODEL}}" }
+    maxTurns: "{{env.TURNS}}"
+    systemPrompt: You are support in {{env.REGION ?? every country}}.`,
   },
   {
     id: "installations",
@@ -250,7 +286,7 @@ subagents:
       ["description", "text", "For whoever reads it."],
       ["enabled", "`true` or `false`", "`false` keeps it without running it."],
     ],
-    notes: ["An agent's schedules and playbooks begin with its first run."],
+    notes: ["An agent's schedules and playbooks begin when it is created. Until somebody talks with it, they work in a conversation of its own, called Agent events. What the agent's data doesn't have yet, or code works out, begins with its first run."],
     example: `description: A support agent
 systemPrompt: You are support.
 model: { provider: anthropic, model: claude-sonnet-5-6 }

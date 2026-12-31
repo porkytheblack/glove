@@ -5,6 +5,7 @@ import type {
   FoundryApplicationConnection,
 } from "./connection.js";
 import type { AccountReference, InboundRoute } from "./domain.js";
+import { asHost, asOwnerOf } from "./factories/process-env.js";
 import { settledWithin } from "./settled.js";
 import { answeringFor, isStopping, onItsOwn } from "./uncaught.js";
 
@@ -80,6 +81,7 @@ export class ApplicationConnectionSupervisor {
       const next = wanted.get(id);
       if (
         !next ||
+        next.connection !== running.desired.connection ||
         routeSignature(next.routes) !== routeSignature(running.desired.routes)
       ) {
         await this.stop(id);
@@ -173,7 +175,7 @@ export class ApplicationConnectionSupervisor {
             });
           }),
           receive: (input) => Effect.tryPromise({
-            try: async () => {
+            try: () => asHost(async () => {
               if (!desired.routes.some((route) => route.id === input.route.id)) {
                 throw new Error(
                   `Connection "${desired.id}" emitted through inactive route "${input.route.id}".`,
@@ -193,7 +195,7 @@ export class ApplicationConnectionSupervisor {
                 ...(input.awaitCompletion ? { awaitCompletion: true, signal: attempt } : {}),
                 raw: input.raw,
               }));
-            },
+            }),
             catch: (cause) => cause,
           }).pipe(Effect.orDie),
           ...(desired.account && desired.accountSessions
@@ -218,7 +220,8 @@ export class ApplicationConnectionSupervisor {
           if (isStopping(cause, attempt)) return;
           this.options.uncaught?.(cause, desired.id);
           breaks(cause);
-        }, open);
+          // Its code works in the environment that it belongs to. What it hands over comes back to Foundry's.
+        }, () => asOwnerOf([desired.connection, desired.application], open));
         await Promise.race([work, uncaught]);
         if (signal.aborted) break;
         throw new Error("Provider connection ended.");

@@ -80,6 +80,8 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
   pnpm|npm|yarn|bun, --yes/--no-interactive, --interactive, --install/--no-install, --help.
 - Inside a project: glove foundry dev | start | check | help; run options --root, --port,
   --host, --no-watch. dev watches agents/config and regenerates .foundry/routes.d.ts.
+- With a Foundry that runs: glove foundry add <folder> | list | remove <name>, for factories;
+  options --url, --token, and for add --name, --env, --check.
 - The wizard never asks for API keys. Starter storage is in-memory and resets.
 
 ## 2. Project layout and file conventions
@@ -87,6 +89,8 @@ cd my-agents && pnpm dev                     # runtime + inspector on http://127
 \`\`\`text
 agents/<route>/agent.ts              defineAgent — the route id is the folder path
 agents/<folder>/factory.yaml         one or more agents in YAML, in place of agent.ts
+factory.yaml                             the same at the project's root: agents called by their names alone
+host/{apps,tools,mcp,transmissions,…}    the project's own registry: host:<name> in any factory
 agents/<route>/composition.ts        composeAgent(...) catalogue (ordinary module)
 agents/<route>/tools/*.tool.ts       defineSharedTool
 agents/<route>/apps/*.app.ts         defineApp
@@ -311,9 +315,11 @@ Playbook subscriptions (runtime.putPlaybookSubscription / client.putPlaybookSubs
 PUT /api/playbook-subscriptions) are evaluated even when no instance exists and can
 provision agents: singleton, per-thread, per-event, existing, or custom (the
 application's provisioner). provisioningKey makes provisioning atomic.
-Playbooks and schedules returned by a definition's resolvers are written onto an
-instance during its first run, so a brand-new instance ignores inbound events until
-it has run once; subscriptions and client.setAgentPlaybooks apply immediately.
+Playbooks and schedules that are plain values, and those of a factory, begin when
+createAgent makes the instance; its schedules fire into the conversation "Agent events"
+until it has another one. Those returned by a resolver are written onto the instance
+during its first run, so until then it ignores inbound events; subscriptions and
+client.setAgentPlaybooks apply immediately.
 
 ## 8. Built-in agent tools (mounted on every Foundry agent)
 
@@ -719,10 +725,10 @@ process builds its own. Run one controller per data store.
 
 defineApplication({ name, data, conversationStore, runQueue, toolCallIds, accounts, routes,
 bindings, requestAuthorization, provisioner, approvals, mesh, owner, sender,
-shownAs, terminals, caches, vault, services, daemon }).
+shownAs, terminals, caches, vault, factories, accountSessions, mcpAdapter, services, daemon }).
 defineConfig({ agentsDir, applicationFile, server: { host, port, messageBodyBytes, onUncaughtError },
 execution: { mode, threads, ownProcess, pollIntervalMs, maxConcurrent, maxAttempts, retryBackoffMs },
-observability: { maxEvents, modelRequests }, branding, strictFileRoutes }) — unknown keys are
+observability: { maxEvents, modelRequests }, branding, factories, registries, strictFileRoutes }) — unknown keys are
 rejected. execution.mode is "process-per-run" (default: a process for each run,
 maxConcurrent 5) or "single-process" (runs share up to "threads" threads of
 Foundry's process, default cores - 1, maxConcurrent 100; threads: 0 = Foundry's
@@ -857,13 +863,45 @@ agents:
 - Places in texts: {{context.x}}, {{agent.name}}, {{conversation.context.x}},
   {{installations.<id>.config.x}}, {{workspaceId}}, with {{context.x ?? fallback}}.
   A missing one without a fallback fails the run.
+- env lists the variables a factory takes, like ENV in a Dockerfile:
+  env: { HELPDESK_KEY: , MODEL: claude-sonnet-5-6, REGION: { optional: true } }. It gets
+  what foundry.config.ts gives it, factories: { <folder>: { env: { HELPDESK_KEY:
+  process.env.HELPDESK_KEY } } }, or its defaults, and nothing else that Foundry has: its
+  code doesn't find Foundry's other variables in process.env. {{env.MODEL}} works in any
+  value of the file (in quotes when the value begins with it). Never put a key in a prompt
+  or in an installation's config. model: { provider, model } uses Foundry's own key.
+  In single-process mode too, but a file that two factories load is loaded once there: read
+  process.env in functions, not at the top of the file. check warns of a variable that a
+  factory's code reads and that isn't in its env.
+- Registries have apps, tools, MCP servers, transmissions, events, predicates and actions
+  that belong to no agent: host:github is host/apps/github.app.ts of the project. Others go
+  into foundry.config.ts by name, registries: { host: "./registry", acme: { from:
+  "@acme/registry", env: { GITHUB_KEY: process.env.GITHUB_KEY } } }, and give acme:github.
+  A folder has Foundry's environment; a package gets its env and nothing else. The package
+  has *.tool.js, *.app.js … in tools/, apps/ …, at its top or where "foundry": {
+  "registry": "./dist" } in its package.json says, and glove-foundry in peerDependencies.
+  Accounts stay on the agent. Where a registry lacks what it names, a factory can't be used.
+- factory.yaml at the project's root needs no agents directory. Its agents are desk, not
+  support/desk, its variables are factories: { ".": { env } }, and tools/, apps/ … at the
+  root are its own. A file in host/tools is the project's: every factory can name it.
+- A factory that can't be used stops nothing else: its agents rest and say why. With no
+  agent left, Foundry doesn't start. Agents whose definition was renamed or deleted rest
+  too, and go on when there is one with that name again.
+  With a runQueue that lasts, messages that already waited for them go on once it is back.
+- While Foundry runs: defineApplication({ factories: { folder, code? } }), then
+  glove-foundry add <folder> [--check] [--env NAME[=value]] / list / remove <name>,
+  client.addFactory({ name, files, env? }) / checkFactory(…) / removeFactory(name) /
+  factories(), or PUT [?check=true] / DELETE / GET /api/factories[/:name]. Checked in full
+  first; the same name replaces, and keeps the variables that are left out. Without code: true it brings YAML and texts only.
 - A stage's tools, skills, subagents, delegates, memory, schedules and playbooks add
   to the agent's; its model, maxTurns, goals and builtins replace them. next_stage is
   refused until the stage's goals are settled. configureAgent can set context.stage.
 - defineAgent has installations: [install(app, config)] too. createAgent without
   installations gives a new agent those; installations: [] gives it none.
 - Without foundry.application.ts, glove foundry dev keeps agents and conversations in
-  .foundry/data. fileConversations({ directory }) is that conversation store.
+  .foundry/data. With one, give it data: new FileFoundryDataAdapter({ file }) and
+  conversationStore: fileConversations({ directory }), or a database: without data they are
+  in memory. package.json needs "type": "module".
 - loadFactory(path) and FactoryError are exported from glove-foundry/factories.
 
 Details: ${SITE_URL}/foundry/docs/factories and ${SITE_URL}/foundry/docs/factories/spec.
