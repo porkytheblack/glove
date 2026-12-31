@@ -96,7 +96,11 @@ export class S2SHost {
   private resuming = false;
 
   private user: Utterance | undefined;
-  private agent: Utterance | undefined;
+  /** `order` tells whether it began before the caller last spoke. */
+  private agent: (Utterance & { order: number }) | undefined;
+  private begun = 0;
+  /** When the caller last began to speak, in the same count. */
+  private callerBegan = 0;
 
   /** When the microphone audio sent so far runs out. */
   private heardUntil: number | undefined;
@@ -151,6 +155,16 @@ export class S2SHost {
     this.timer = undefined;
     this.reset();
     for (const [event, fn] of this.bound.splice(0)) this.adapter.off(event, fn as never);
+  }
+
+  /**
+   * Take what the caller is saying for finished, instead of after a silence:
+   * somebody is about to act on it. A line of the agent's that they spoke
+   * into, such as the question they answered, is told too, and first.
+   */
+  finishCaller(): void {
+    if (this.agent && this.agent.order < this.callerBegan) this.finishAgent();
+    this.finishUser();
   }
 
   /** Note microphone audio on its way to the adapter. */
@@ -237,6 +251,7 @@ export class S2SHost {
     if (role === "user") {
       if (!this.user) {
         this.user = { text: "", due };
+        this.callerBegan = ++this.begun;
         if (this.playback) this.adapter.emit("user_speech_started");
       }
       this.user.text += delta;
@@ -247,7 +262,7 @@ export class S2SHost {
     // Nobody hears what is said while output is muted.
     if (this.cut) return;
     this.agentSpeaks();
-    this.agent ??= { text: "", due };
+    this.agent ??= { text: "", order: ++this.begun, due };
     this.agent.text += delta;
     this.agent.due = due;
   }

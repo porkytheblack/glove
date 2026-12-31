@@ -84,7 +84,11 @@ export interface VoiceCallOptions {
    * session, so this is for one that doesn't. Default 0.
    */
   readonly openDelayMs?: number;
-  /** Save what both sides say to the conversation's store. Default true. */
+  /**
+   * Save what both sides say to the conversation's store. Default true. It
+   * can't be off when the voice model hands its requests over to the agent
+   * (GPT-Live with `delegation: "client"`), whose model reads them there.
+   */
   readonly transcript?: boolean;
   /**
    * Passed to RealtimeAgent: an explicit `adapter`, `voice`, `instructions`,
@@ -94,8 +98,12 @@ export interface VoiceCallOptions {
    * tells the pauses, brings the agent back after a barge-in and joins what
    * is said into whole utterances, and it sends silence when the caller's
    * microphone stops. Pass `false` when your room or adapter does that itself.
+   *
+   * With a voice model that hands its requests over, each one runs as a turn
+   * of the agent's own loop, on the `textModel` of its `s2sDrivenModel(...)`.
+   * The tools kept off the call are kept from those turns too.
    */
-  readonly realtime?: Omit<RealtimeAgentConfig, "agent">;
+  readonly realtime?: Omit<RealtimeAgentConfig, "agent" | "transcript">;
   /** How a delegation update is put to the model. Return null to keep it silent. */
   readonly announce?: (update: FoundryDelegationUpdate) => string | null;
   /** How a message from a peer on the mesh Foundry hosts is put to the model. Return null to keep it silent. */
@@ -133,8 +141,19 @@ export interface VoiceCallResult {
   readonly eventsTold?: number;
 }
 
+/** Who can answer another agent on this call. */
+export interface AnnounceOptions {
+  /** The voice model has no tools: the agent's own loop answers for it. */
+  readonly handsOver?: boolean;
+}
+
+const BACKEND_ANSWERS = [
+  "If you already know the answer, have the backend pass it on.",
+  "Otherwise ask the caller, then have the backend pass on what they say.",
+];
+
 /** The default way a delegation update is put to the model mid-call. */
-export function announceDelegationUpdate(update: FoundryDelegationUpdate): string {
+export function announceDelegationUpdate(update: FoundryDelegationUpdate, options: AnnounceOptions = {}): string {
   if (update.kind === "result") {
     return [
       `The ${update.agent} agent finished "${update.task}" (delegation ${update.delegationId}).`,
@@ -145,8 +164,10 @@ export function announceDelegationUpdate(update: FoundryDelegationUpdate): strin
   if (update.kind === "question") {
     return [
       `The ${update.agent} agent, working on "${update.task}", asks: ${update.question}`,
-      `If you already know the answer, reply with glove_foundry_reply (delegation ${update.delegationId}).`,
-      "Otherwise ask the caller, then reply with their answer.",
+      ...(options.handsOver ? BACKEND_ANSWERS : [
+        `If you already know the answer, reply with glove_foundry_reply (delegation ${update.delegationId}).`,
+        "Otherwise ask the caller, then reply with their answer.",
+      ]),
     ].join("\n");
   }
   return [
@@ -156,7 +177,7 @@ export function announceDelegationUpdate(update: FoundryDelegationUpdate): strin
 }
 
 /** The default way a message from a peer on the mesh is put to the model mid-call. */
-export function announceMeshMessage(message: FoundryMeshMessage): string {
+export function announceMeshMessage(message: FoundryMeshMessage, options: AnnounceOptions = {}): string {
   const who = `${message.from.name} (${message.from.agentId})`;
   if (message.kind === "reply") {
     return [
@@ -173,8 +194,10 @@ export function announceMeshMessage(message: FoundryMeshMessage): string {
   }
   return [
     `${who} asks (thread ${message.threadId}): ${message.content}`,
-    `If you already know the answer, reply with glove_mesh_send_message to "${message.from.agentId}" with in_reply_to "${message.id}".`,
-    "Otherwise ask the caller, then reply with their answer.",
+    ...(options.handsOver ? BACKEND_ANSWERS : [
+      `If you already know the answer, reply with glove_mesh_send_message to "${message.from.agentId}" with in_reply_to "${message.id}".`,
+      "Otherwise ask the caller, then reply with their answer.",
+    ]),
   ].join("\n");
 }
 
@@ -210,6 +233,11 @@ const fromAgent = (text: string): Message => ({ sender: "user", framework_contex
  * answers on the agent's terminals are spoken at the next pause instead of
  * waiting for the call to end. Foundry's bookkeeping tools and any tool that
  * needs an approval are kept off the call; delegate that work instead.
+ *
+ * GPT-Live can leave the thinking to the agent: with `delegation: "client"`
+ * and a `textModel` in `s2sDrivenModel(...)`, each request it hands over runs
+ * a turn of the agent's own loop in this conversation. A turn that is running
+ * when the call ends is finished first, unless the run is cancelled.
  */
 export function voiceCall(options: VoiceCallOptions) {
   const run = async (agent: IGloveRunnable, context: AgentHandlerContext): Promise<VoiceCallResult | unknown> => {
@@ -238,19 +266,23 @@ export function voiceCall(options: VoiceCallOptions) {
     ])];
     // Visible in the run's trace: what the call could not reach.
     context.emit({ type: "foundry.voice.tools.excluded", data: { tools: excludeTools } });
-    const realtime = new RealtimeAgent({ ...options.realtime, host: options.realtime?.host ?? true, agent, excludeTools });
+    const realtime = new RealtimeAgent({ ...options.realtime, host: options.realtime?.host ?? true, agent, excludeTools, transcript: false });
     const keepTranscript = options.transcript !== false;
-    let saving: Promise<void> = Promise.resolve();
+    if (realtime.delegates && !keepTranscript) {
+      throw new Error(
+        "voiceCall: the voice model hands its requests over to the agent, whose model reads what was said in the conversation's store. " +
+          'Leave `transcript` on, or let the provider do the thinking with delegation: "responses".',
+      );
+    }
+    // Through the session: while the agent's own loop runs a turn, saves wait for its end.
     const save = (messages: Message[]): void => {
       if (!keepTranscript) return;
-      saving = saving
-        .then(() => agent.store.appendMessages(messages))
-        .catch((cause: unknown) => {
-          context.emit({
-            type: "foundry.voice.transcript.error",
-            data: { message: cause instanceof Error ? cause.message : String(cause) },
-          });
+      realtime.save(messages).catch((cause: unknown) => {
+        context.emit({
+          type: "foundry.voice.transcript.error",
+          data: { message: cause instanceof Error ? cause.message : String(cause) },
         });
+      });
     };
 
     let turns = 0;
@@ -262,6 +294,7 @@ export function voiceCall(options: VoiceCallOptions) {
     const eventDelivery = events
       ? new VoiceEventDelivery({
           events, agent, context, callId, keepTranscript,
+          save: (messages) => realtime.save(messages),
           live: {
             quiet: () => !callEnded && realtime.isConnected && connected > 0 && !agentSpeaking && !userSpeaking,
             inject: (text, respond) => realtime.inject(text, { respond, role: "system" }),
@@ -278,11 +311,17 @@ export function voiceCall(options: VoiceCallOptions) {
     });
     realtime.on("tool_started", (name) => context.emit({ type: "foundry.voice.tool", data: { name, phase: "start" } }));
     realtime.on("tool_finished", (name) => context.emit({ type: "foundry.voice.tool", data: { name, phase: "done" } }));
+    realtime.on("delegation_started", (ids) => context.emit({ type: "foundry.voice.request.started", data: { ids } }));
+    realtime.on("delegation_finished", ({ ids, error }) => context.emit({
+      type: "foundry.voice.request.finished",
+      data: { ids, ...(error ? { error: error.message } : {}) },
+    }));
 
     // Delegation updates, mesh messages, answers on terminals and news from the
     // vault wait for a pause: never over the caller or the agent.
-    const announce = options.announce ?? announceDelegationUpdate;
-    const announceMesh = options.announceMesh ?? announceMeshMessage;
+    const handsOver = realtime.delegates;
+    const announce = options.announce ?? ((update) => announceDelegationUpdate(update, { handsOver }));
+    const announceMesh = options.announceMesh ?? ((message) => announceMeshMessage(message, { handsOver }));
     const announceTold = options.announceTerminal ?? announceTerminal;
     const announceNews = options.announceVault ?? announceVault;
     type Heard = { readonly update: FoundryDelegationUpdate } | { readonly mesh: FoundryMeshMessage } | { readonly told: FoundryTerminalTold } | { readonly vault: FoundryVaultTold };
@@ -407,7 +446,10 @@ export function voiceCall(options: VoiceCallOptions) {
       },
       end: (reason) => finish(reason),
     };
-    const onAbort = (): void => finish("cancelled");
+    const onAbort = (): void => {
+      finish("cancelled");
+      realtime.cancelDelegations();
+    };
     const maxTimer = setTimeout(() => finish("time limit"), maxDurationMs);
     let started = false;
     try {
@@ -431,7 +473,6 @@ export function voiceCall(options: VoiceCallOptions) {
       clearTimeout(maxTimer);
       if (idleTimer) clearTimeout(idleTimer);
       if (retry) clearTimeout(retry);
-      context.signal.removeEventListener("abort", onAbort);
       callEnded = true;
       for (const subscriber of subscribers) agent.removeSubscriber(subscriber);
       await stopListening();
@@ -441,7 +482,10 @@ export function voiceCall(options: VoiceCallOptions) {
       if (queue.length > 0) save([fromAgent(rendered(queue.splice(0)))]);
       try { await room.close(); } catch { /* the call is over either way */ }
       if (started) await realtime.stop().catch(() => undefined);
-      await saving;
+      // What the caller asked for is finished though they hung up, unless the run is cancelled.
+      await realtime.settled();
+      await eventDelivery?.settled();
+      context.signal.removeEventListener("abort", onAbort);
     }
   };
   return Object.assign(run, { [FOUNDRY_SPOKEN_RUN]: true as const });

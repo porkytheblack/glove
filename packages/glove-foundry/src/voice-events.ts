@@ -103,6 +103,8 @@ export interface VoiceEventDeliveryOptions {
   readonly callId: string;
   /** Whether told events are written to the conversation's store. */
   readonly keepTranscript: boolean;
+  /** How a line is saved. Default: straight to the agent's store. */
+  readonly save?: (messages: Message[]) => Promise<void>;
   /** Present on a live call: whether the call may speak now. */
   readonly live?: {
     readonly quiet: () => boolean;
@@ -118,6 +120,8 @@ export class VoiceEventDelivery {
   private retry?: ReturnType<typeof setTimeout>;
   private awaitingResponse?: ReturnType<typeof setTimeout>;
   private ended = false;
+  /** Transcript lines on their way to the store, in the order they were told. */
+  private writing: Promise<void> = Promise.resolve();
   /** Events told on this call. */
   told = 0;
 
@@ -163,8 +167,7 @@ export class VoiceEventDelivery {
     switch (receipt.status) {
       case "accepted":
         // Said before (perhaps by a process that died before acknowledging): never again.
-        await this.repairTranscript(handled, receipt);
-        handled.ack();
+        await this.letGo(handled, () => this.repairTranscript(handled, receipt));
         return;
       case "suppressed":
       case "redirected":
@@ -221,8 +224,7 @@ export class VoiceEventDelivery {
     }
     if (resolution === "accepted") {
       const accepted = await this.put(receipt, { status: "accepted", acceptedAt: new Date().toISOString() });
-      await this.repairTranscript(handled, accepted);
-      handled.ack();
+      await this.letGo(handled, () => this.repairTranscript(handled, accepted));
     } else if (resolution === "suppressed") {
       await this.put(receipt, { status: "suppressed", reason: "resolved after an uncertain dispatch", settledAt: new Date().toISOString() });
       handled.ack();
@@ -230,6 +232,24 @@ export class VoiceEventDelivery {
       // Possibly said: never said again, never sent to chat instead.
       this.emit("uncertain", { id: handled.id, generation: receipt.generation });
     }
+  }
+
+  /**
+   * Write the transcript line, then acknowledge the event. A live call goes on
+   * meanwhile: while the agent's own loop runs a turn, a line waits for its
+   * end, and that must not hold up the next event or hanging up. `settled()`
+   * waits for it.
+   */
+  private async letGo(handled: FoundryHandledEvent, write: () => Promise<void>): Promise<void> {
+    const written = this.writing.then(write).then(() => handled.ack());
+    this.writing = written.catch(() => {});
+    if (!this.options.live) return written;
+    void written.catch((cause) => this.emit("failed", { message: message(cause) }));
+  }
+
+  /** Resolves when every line is in the store. The conversation has to be free by then. */
+  settled(): Promise<void> {
+    return this.writing;
   }
 
   /** The provider took it but the transcript line may be missing: write it once, saying nothing. */
@@ -249,7 +269,7 @@ export class VoiceEventDelivery {
         id, sender: "user", framework_context: "event",
         text: (this.options.events.transcript ?? defaultEventTranscript)(handled.event, said),
       };
-      await store.appendMessages([line]);
+      await (this.options.save?.([line]) ?? store.appendMessages([line]));
     }
     await this.put(receipt, { transcriptMessageId: id });
   }
@@ -333,9 +353,9 @@ export class VoiceEventDelivery {
       this.awaitingResponse.unref?.();
       item.receipt = await this.put(item.receipt, { status: "accepted", acceptedAt: new Date().toISOString() });
       this.emit("accepted", { id: handled.id, heard: "unknown" });
-      await this.writeTranscript(handled, item.receipt, text);
       this.told++;
-      handled.ack();
+      const { receipt } = item;
+      await this.letGo(handled, () => this.writeTranscript(handled, receipt, text));
     }
   }
 

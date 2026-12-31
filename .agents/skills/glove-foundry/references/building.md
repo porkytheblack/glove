@@ -245,6 +245,12 @@ keep, how long does it run. Then give each agent only the access its job needs.
   `realtime: { host: { pauseMs, utteranceGapMs, silenceAfterMs, ... } }`; pass
   `host: false` if a wrapped adapter or your room already does these.
   Realtime VAD settings do not apply.
+  To have the agent's own model think while GPT-Live talks, add
+  `delegation: "client"` and `textModel: createAdapter(...)` to `s2sDrivenModel`:
+  each request handed over is a turn of the agent's loop in the call's
+  conversation, without the tools `voiceCall` keeps off the call. Keep
+  `transcript` on (the model reads the request there). A turn running at hang-up
+  is finished before the run ends, unless the run is cancelled.
   Read the [GPT-Live contract](https://github.com/porkytheblack/glove/blob/main/packages/glove-voice-s2s/README.md#gpt-live).
 
 ## Messaging existing agents: the hosted mesh

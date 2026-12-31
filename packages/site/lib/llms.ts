@@ -1217,8 +1217,20 @@ GPT-Live (glove-voice-s2s >=0.4.0): select provider "openai-live" in
 createS2SAdapter or s2sDrivenModel, with model "gpt-live-1.2" and backendModel
 "gpt-6-luna" by default. OPENAI_API_KEY is server-only. The voice model uses
 Responses delegation for the same Glove tools; it does not run Foundry's durable
-lifecycle. Delegate durable work through a Foundry client tool. Live client
-delegation and browser WebRTC are not implemented.
+lifecycle. Delegate durable work through a Foundry client tool. Browser WebRTC is
+not implemented.
+
+Client delegation: the agent's own loop does the thinking. s2sDrivenModel({
+provider: "openai-live", delegation: "client", textModel: createAdapter({ ... }) }).
+Each request GPT-Live hands over runs an ordinary turn on textModel (tools,
+guards, approvals, memory, store, subscribers) and the reply is told to the
+caller. host and transcript (saving both sides to the store, where the model
+reads the request) are on in this mode; add lines with rt.save(messages), not
+the store. One turn at a time, later requests share the next. rt.stop() leaves a
+running turn to finish: await rt.settled(), or rt.cancelDelegations(). Put tools
+that wait for an approval or pushAndWait in excludeTools unless somebody on the
+call can answer. Events: delegation_started(ids), delegation_finished({ ids,
+reply?, error? }).
 
 Live leaves jobs to its host. new RealtimeAgent({ agent, host: true }) does them
 (Foundry's voiceCall by default): agent_speech_started/stopped from a playback

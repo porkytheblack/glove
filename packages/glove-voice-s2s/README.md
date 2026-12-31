@@ -107,13 +107,16 @@ factory is sugar over the same classes.
 ### GPT-Live
 
 Select `openai-live` through the same factory or `s2sDrivenModel`. The
-adapter connects to `/v1/live/sessions`, waits for `session.started`, and
-uses Responses delegation internally. The configured backend selects the
-agent's existing tools; `RealtimeAgent` validates and executes them as usual.
-MCP tools, mesh delegation, and working-environment tools use the existing
-execution path. This does not run Glove's text-model loop or Foundry's run
-lifecycle; the existing `RealtimeAgent` permission/display limitations below
-still apply. OpenAI's **client delegation** mode is not implemented here.
+adapter connects to `/v1/live/sessions` and waits for `session.started`.
+
+Live only talks: something else does the thinking for it. By default that is a
+Responses model at OpenAI (`delegation: "responses"`), described here. It
+selects the agent's existing tools; `RealtimeAgent` validates and executes them
+as usual. MCP tools, mesh delegation, and working-environment tools use the
+existing execution path. This does not run Glove's text-model loop or Foundry's
+run lifecycle; the existing `RealtimeAgent` permission/display limitations below
+still apply. With `delegation: "client"` the agent's own loop does it instead:
+see [The agent does the thinking](#the-agent-does-the-thinking).
 
 ```ts
 import { RealtimeAgent, s2sDrivenModel } from "glove-voice-s2s";
@@ -186,11 +189,69 @@ Live's continuous stream has explicit differences from turn-based providers:
 - **Shutdown and usage:** await `rt.stop()`. The adapter waits for
   `session.closed` before closing the socket. A timeout or transport loss
   rejects with finalization unconfirmed. `usage` events contain cumulative
-  `{ seconds, final }`; do not sum the snapshots. Voice duration and the
-  Responses backend incur separate provider charges.
+  `{ seconds, final }`; do not sum the snapshots. Voice duration and the model
+  that does the thinking incur separate provider charges.
 
-Protocol fixtures cover startup, tools, failure handling, captions, PCM,
-interruption, and finalization. A live session is still needed to validate
+#### The agent does the thinking
+
+With `delegation: "client"`, GPT-Live hands each request that needs a tool or
+some thought over to your app, and goes on talking. `RealtimeAgent` runs a turn
+of the agent's own loop on it and gives the reply back, which GPT-Live tells the
+caller in its own words. Give the model slot a text model to do it with:
+
+```ts
+import { createAdapter } from "glove-core/models/providers";
+import { RealtimeAgent, s2sDrivenModel } from "glove-voice-s2s";
+
+const model = s2sDrivenModel({
+  provider: "openai-live",
+  delegation: "client",
+  textModel: createAdapter({ provider: "anthropic" }), // any model adapter
+  instructions: "You are Nova. Speak briefly and naturally.",
+});
+// const agent = new Glove({ ...existingOptions, model }).build();
+const rt = new RealtimeAgent({ agent });
+rt.on("delegation_started", (ids) => {});
+rt.on("delegation_finished", ({ ids, reply, error }) => {});
+```
+
+These are ordinary turns, as from `processRequest`: the agent's prompt, tools,
+memory, subscribers, tool call guards, approvals and `display.pushAndWait`, all
+saved to its store. The text model also serves the agent's text turns.
+
+- **The conversation is the request.** GPT-Live sends an id and no text, so the
+  model reads what was said in the store. That is why `host` and `transcript`
+  (saving both sides) are on in this mode. A turn starts once the caller's words
+  have stopped coming for 400 ms, at the latest after 3 seconds. Save your own
+  lines with `rt.save(messages)`, not through the store: while a turn runs they
+  wait for its end, so nothing lands between a tool call and its result.
+- **One turn at a time.** Requests that come in meanwhile, such as a
+  correction, share the next turn. An interruption stops the talking and not
+  the work. After `rt.stop()` a running turn is still finished: wait for it with
+  `rt.settled()`, or give up on it with `rt.cancelDelegations()`.
+- **Tools.** The voice model never sees them. It is told what the agent can do
+  from the first line of each description; `delegationInstructions` on the model
+  slot replaces that text. A tool that needs an approval or `pushAndWait` holds
+  the turn until somebody answers, so list it in `excludeTools` unless somebody
+  on the call can. Those are kept from delegated turns, not from text turns. A
+  `deferred` tool runs once the reply has been told, and not if the caller
+  interrupts it.
+- **When a turn fails** the caller is told that something went wrong, without
+  the details, which come as `error`.
+- **Prompts.** `delegationPrompt` on `RealtimeAgent` replaces what the model is
+  told with each request (`DELEGATED_REQUEST`). `acknowledgementDelayMs` sets how
+  long GPT-Live waits before it says that it is looking into something.
+- Turns that events start (`glove.emitEvent`) now run on the text model as well.
+  They are saved, and not spoken: tell the caller with `rt.inject()`.
+
+The mode is fixed for a session. `backendModel`, `backendInstructions` and
+`parallelToolCalls` belong to the other one. Without `RealtimeAgent`, listen for
+the adapter's `delegation` event and answer with `answerDelegation(id, text)`.
+
+#### What is tested
+
+Protocol fixtures cover startup, tools, both kinds of delegation, failure
+handling, captions, PCM, interruption, and finalization. A live session is still needed to validate
 account access and audible behavior. Protocol references:
 [Live WebSockets](https://developers.openai.com/api/docs/guides/voice-websockets?api=live),
 [delegation](https://developers.openai.com/api/docs/guides/live-delegation),
@@ -211,6 +272,9 @@ It does nothing an adapter does itself, so it is safe with every provider:
 Pass an object to tune it: `host: { pauseMs: 500 }`. It is off by default in
 `RealtimeAgent`: leave it off when your host reports its real playback with
 `notifyPlaybackState()` and calls `resumeOutput()`, or everything is told twice.
+With `delegation: "client"` it is on, because requests are read from whole
+utterances. If you pass `host: false` there, your host has to supply final
+`user_transcript` and `agent_transcript_done` events.
 
 The clock runs on what was sent, not on what a speaker played. A host that
 buffers far ahead of the listener knows better and should report it itself.
@@ -321,7 +385,9 @@ The agent's tool call guards (`glove.addToolCallGuard`) are asked about every
 call, as in a text turn, and the model hears why one was refused.
 
 **What the voice path does NOT do** (deliberately — the provider owns the
-loop, so the Glove Executor never runs):
+loop, so the Glove Executor never runs; with GPT-Live's
+[`delegation: "client"`](#the-agent-does-the-thinking) it does, and none of this
+applies):
 
 - `requiresPermission` is not enforced — there is no permission prompt
   mid-call. Put gated tools in `excludeTools`.

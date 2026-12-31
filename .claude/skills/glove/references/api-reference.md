@@ -1641,7 +1641,9 @@ The config-carrying model slot. The agent definition is the single source of tru
 import { s2sDrivenModel, type CreateS2SAdapterArgs } from "glove-voice-s2s";
 
 s2sDrivenModel(label?: string): ModelAdapter                                   // bare slot (adapter passed explicitly)
-s2sDrivenModel(config: CreateS2SAdapterArgs & { label?: string }): S2SDrivenModel
+s2sDrivenModel(config: CreateS2SAdapterArgs & { label?: string; textModel?: ModelSource }): S2SDrivenModel
+// textModel serves the agent's own loop: its text turns, and what GPT-Live hands over with delegation: "client".
+// Without it the slot can't run a turn, and processRequest fails.
 
 // Common factory fields (provider-specific options form a discriminated union):
 {
@@ -1670,7 +1672,9 @@ const adapter = createS2SAdapter({
   voice: "marin",                     // default; fixed at startup
   sampleRate: 24000,                   // 16000 | 24000, both input and output
   instructions: "Speak briefly; delegate lookups before answering.",
-  // backendInstructions: overrides the agent prompt on the backend
+  // delegation: "responses" (default) | "client": the agent's own loop does the thinking, see below
+  // delegationInstructions, acknowledgementDelayMs: "client" only
+  // backendInstructions: overrides the agent prompt on the backend; this, backendModel and parallelToolCalls are "responses" only
   // parallelToolCalls: false by default; true waits for all results before continuation
   // apiKey or getToken: otherwise OPENAI_API_KEY (server only)
 });
@@ -1680,7 +1684,9 @@ const direct = new OpenAILiveAdapter({ getToken: () => process.env.OPENAI_API_KE
 
 `OpenAILiveConfig` also accepts `url`, `connectTimeoutMs`, `closeTimeoutMs` (both default 15000), and `socketFactory(url, headers)` returning a `WebSocketLike` or promise. The default transport lazily loads `ws` and authenticates with an Authorization header at `/v1/live/sessions`. It is not browser WebRTC and cannot use `createOpenAIRealtimeToken` as a Live handshake.
 
-Responses delegation maps function calls to the usual `tool_call`/`sendToolResult` contract. Voice `instructions` and `backendInstructions` are independent; both fall back to the Glove session instructions when no override is supplied. `refreshSession()` updates backend tools/instructions; voice instruction refreshes append, and a voice change requires a new session. Client delegation and the Glove text execution loop are not implemented by this adapter.
+Responses delegation maps function calls to the usual `tool_call`/`sendToolResult` contract. Voice `instructions` and `backendInstructions` are independent; both fall back to the Glove session instructions when no override is supplied. `refreshSession()` updates backend tools/instructions; voice instruction refreshes append, and a voice change requires a new session.
+
+With `delegation: "client"` the adapter has `capabilities.delegation: "host"`, calls no tools, emits `delegation({ id })` and takes `answerDelegation(id, text, { speak?: boolean })` (`speak: false` is kept in mind and not told). The id comes without the request, and possibly before the caller's last words. `RealtimeAgent` handles all of it: it runs a turn of the agent's loop per request on the slot's `textModel`, and throws in its constructor when there is none.
 
 `capabilities` is `{ transcripts: "continuous", speechLifecycle: "host" }`. Supply continuous, paced mono PCM including silence. Transcript fragments preserve `{ role: "user" | "assistant", delta, startMs, endMs }`; there are no final turns or provider speech-stop events. `host: true` on `RealtimeAgent` supplies all of that (see below); otherwise hosts call `notifyPlaybackState(speaking)` from actual playback and own avatar utterance segmentation. Missing packets do not establish a semantic turn boundary.
 
@@ -1702,16 +1708,24 @@ const rt = new RealtimeAgent({
                             // whole user_said/agent_said from continuous fragments, silence in input gaps.
                             // { pauseMs: 700, utteranceGapMs: 1000, resumeAfterMs: 400, resumeWithinMs: 5000, silenceAfterMs: 500 | false }
                             // Leave off if your host reports its own playback; both would tell everything twice.
+                            // On when the voice model hands requests over (delegation: "client").
+  transcript?: boolean,     // save both sides to the store. Default: on with delegation: "client", else off
+  delegationPrompt?: string,// what the agent's model is told with each request; default DELEGATED_REQUEST
 });
 await rt.start();           // opens the provider session, exposes tools
 await rt.stop();
 rt.sendAudio(pcm);          // caller mic in — Int16Array at rt.adapter.inputFormat.sampleRate
 rt.inject(text, { respond?: boolean });  // typed lines / worker results into the live session
 rt.exposedTools;            // names surfaced to the voice model
+rt.delegates;               // true with delegation: "client". Then also:
+await rt.save(messages);    // add to the conversation; waits while a delegated turn runs. Use it instead of the store
+await rt.settled();         // every request is worked on and saved. After stop(), before you let go of the agent
+rt.cancelDelegations();     // give up on them
 
 // Events (rt.on):
 //   user_said(text) · agent_said(text) · agent_delta(text) · tool_started(name, input) · tool_finished(name, output) · error(err)
 //   transcript({ role, delta, startMs, endMs }) · usage({ seconds, final }) — continuous providers
+//   delegation_started(ids) · delegation_finished({ ids, reply?, error? }) — delegation: "client"
 // Provider session events (rt.adapter.on):
 //   audio(pcm: Int16Array, format: S2SAudioFormat)  — use the emitted rate, including Live's 16/24 kHz
 //   interrupted()                                    — flush playback; cancellation/truncation semantics are provider-specific
@@ -1721,7 +1735,7 @@ rt.exposedTools;            // names surfaced to the voice model
 
 Adapters: `OpenAIRealtimeSocketAdapter` (`openai`, WS), `OpenAIRealtimeAdapter` (`openai-webrtc`, browser device), `OpenAILiveAdapter` (`openai-live`, server WS), `GeminiLiveAdapter` (`gemini`, WS), or `createS2SAdapter(args)`. Conformance: `runConformance` / `CONFORMANCE_CASES`; continuous providers use fragment checks instead of final-turn checks. Conformance does not prove live provider access or audible behavior.
 
-`RealtimeAgent` executes tools through `Tool.run`, outside the Glove Executor: exclude permission-gated and blocking display tools. Forward its events explicitly for persistence/observability. Await `stop()` for final usage; tool results from a stopped session are not injected into a restarted session. Foundry work requiring durable execution must delegate through the Foundry client and instance/conversation boundary.
+`RealtimeAgent` executes tools through `Tool.run`, outside the Glove Executor: exclude permission-gated and blocking display tools. (With `delegation: "client"` they run in the Executor, and such a tool holds the turn until somebody answers.) Forward its events explicitly for persistence/observability. Await `stop()` for final usage; tool results from a stopped session are not injected into a restarted session. Foundry work requiring durable execution must delegate through the Foundry client and instance/conversation boundary.
 
 ---
 

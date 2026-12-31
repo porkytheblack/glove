@@ -82,6 +82,13 @@ export type S2SEvents = {
   agent_speech_stopped: [];
   /** The model called a tool — answer via sendToolResult(callId, …). */
   tool_call: [call: { callId: string; name: string; arguments: string }];
+  /**
+   * The voice model hands a request over to whoever hosts it, which only an
+   * adapter with `capabilities.delegation` does. It says nothing but an id:
+   * what is wanted has to be read from what was said, and the last words of
+   * that may still be on their way. Answer via answerDelegation(id, …).
+   */
+  delegation: [request: { id: string }];
   /** The user barged in and the provider cancelled the response. */
   interrupted: [];
   error: [err: Error];
@@ -104,6 +111,12 @@ export interface S2SCapabilities {
    * pause in `sendAudio` does no harm.
    */
   audioInput?: "continuous";
+  /**
+   * `"host"`: the voice model only talks. It calls no tools, and hands what
+   * needs them, or needs thinking about, to the host with a `delegation`
+   * event. The session's `tools` then tell it what can be handed over.
+   */
+  delegation?: "host";
 }
 
 /**
@@ -152,6 +165,14 @@ export interface S2SAdapter extends EventEmitter<S2SEvents> {
   /** Deliver a tool result for a `tool_call` event; the model then continues
    *  (usually speaking the outcome). */
   sendToolResult(callId: string, output: unknown, opts?: { respond?: boolean }): void;
+
+  /**
+   * Say what came of a request the voice model handed over. It tells the
+   * caller in its own words, or with `speak: false` keeps it in mind. One
+   * request can be answered several times. Only adapters with
+   * `capabilities.delegation` have this.
+   */
+  answerDelegation?(id: string, text: string, opts?: { speak?: boolean }): void;
 
   /** Update session config mid-call (instructions, tools). */
   updateSession(patch: Partial<S2SSessionConfig>): void;

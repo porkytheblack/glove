@@ -606,9 +606,11 @@ createS2SAdapter({ provider: "gemini", realtimeInput: {
       <p>
         Available in <code>glove-voice-s2s</code> 0.4.0. Select{" "}
         <code>openai-live</code> through the same factory or agent model slot.
-        The voice model delegates reasoning and tool selection to a Responses
-        backend; <code>RealtimeAgent</code> executes the agent&apos;s existing
-        tools. Selecting <code>gpt-live-1.2</code> on the <code>openai</code>
+        The voice model only talks. By default it delegates reasoning and tool
+        selection to a Responses model at OpenAI, and{" "}
+        <code>RealtimeAgent</code> executes the agent&apos;s existing tools; the{" "}
+        <a href="#gpt-live-client-delegation">agent&apos;s own model</a> can do it
+        instead. Selecting <code>gpt-live-1.2</code> on the <code>openai</code>
         adapter uses the wrong protocol.
       </p>
 
@@ -691,14 +693,73 @@ await rt.start();
         <li>
           <strong>Shutdown:</strong> await <code>rt.stop()</code> for final usage.
           Timeout or transport loss rejects with finalization unconfirmed.
-          Voice duration and the Responses backend incur separate charges.
+          Voice duration and the model that does the thinking incur separate
+          charges.
         </li>
       </ul>
 
+      <h4 id="gpt-live-client-delegation">The agent does the thinking</h4>
+
       <p>
-        Live client delegation is not implemented. The existing voice
-        permission/display limitations still apply, and this session does not
-        run Foundry&apos;s durable lifecycle. Expose a tool backed by the Foundry
+        With <code>delegation: &quot;client&quot;</code>, GPT-Live hands each
+        request that needs a tool or some thought over to your app, and goes on
+        talking. <code>RealtimeAgent</code> runs a turn of the agent&apos;s own
+        loop on it and gives the reply back, which GPT-Live tells the caller in
+        its own words. Give the model slot a text model to do it with:
+      </p>
+
+      <CodeBlock
+        filename="live-agent.ts"
+        language="typescript"
+        code={`const model = s2sDrivenModel({
+  provider: "openai-live",
+  delegation: "client",
+  textModel: createAdapter({ provider: "anthropic" }), // any model adapter
+  instructions: "You are Nova. Speak briefly and naturally.",
+});
+
+const rt = new RealtimeAgent({ agent, excludeTools: ["issue_refund"] });
+rt.on("delegation_finished", ({ ids, reply, error }) => {});
+// Hanging up doesn't stop a turn that is running.
+await rt.stop();
+await rt.settled();`}
+      />
+
+      <ul>
+        <li>
+          These are ordinary turns, as from <code>processRequest</code>: the
+          agent&apos;s prompt, tools, memory, subscribers, guards and approvals,
+          saved to its store.
+        </li>
+        <li>
+          GPT-Live sends an id and no text, so the model reads the request in the
+          conversation. <code>host</code> and <code>transcript</code> (saving both
+          sides) are on in this mode. Add your own lines with{" "}
+          <code>rt.save(messages)</code>: they wait while a turn runs, so nothing
+          lands between a tool call and its result.
+        </li>
+        <li>
+          One turn runs at a time, and requests that come in meanwhile share the
+          next. An interruption stops the talking and not the work;{" "}
+          <code>rt.cancelDelegations()</code> gives up on it.
+        </li>
+        <li>
+          A tool that needs an approval or <code>pushAndWait</code> holds the turn
+          until somebody answers. List it in <code>excludeTools</code> unless
+          somebody on the call can.
+        </li>
+        <li>
+          <code>delegationInstructions</code> and <code>delegationPrompt</code>{" "}
+          replace what the voice model and the agent&apos;s model are told about it.
+        </li>
+      </ul>
+
+      <h4 id="gpt-live-limits">Limits</h4>
+
+      <p>
+        With Responses delegation the existing voice permission/display
+        limitations still apply. In neither mode does this session run
+        Foundry&apos;s durable lifecycle. Expose a tool backed by the Foundry
         client for work that needs an instance, conversation, and observable run.
         Protocol and local transport tests do not establish live account access
         or audible behavior. See the{" "}

@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { test } from "node:test";
-import type { IGloveRunnable, Message } from "glove-core";
-import { OpenAILiveAdapter } from "glove-voice-s2s";
+import { Glove, MemoryStore, type IGloveRunnable, type Message, type ModelAdapter, type PromptRequest } from "glove-core";
+import { OpenAILiveAdapter, s2sDrivenModel, type OpenAILiveConfig } from "glove-voice-s2s";
 import { WebSocket } from "ws";
+import { z } from "zod";
 import type { AgentHandlerContext } from "../src/definition.js";
 import type { FoundryDelegationUpdate } from "../src/delegation.js";
+import { MemoryFoundryDataAdapter } from "../src/primitives.js";
 import { voiceCall, webSocketRoom, type VoiceCallOptions, type VoiceCallResult } from "../src/voice.js";
 
 const RATE = 24_000;
@@ -36,10 +38,15 @@ class LiveSocket {
   }
   /** What the app asked the model to say. */
   get told() { return this.sent.filter((event) => event.type === "session.commentary.append").map((event) => event.content as string); }
+  /** It hands over what the caller asked for. */
+  handsOver(id: string) { this.receive({ type: "session.delegation.created", delegation: { id, type: "delegation", target: "client" } }); }
   get audioIn() { return this.sent.filter((event) => event.type === "session.input_audio.append").length; }
 }
 
-async function liveCall(realtime: Partial<NonNullable<VoiceCallOptions["realtime"]>> = {}) {
+async function liveCall(
+  realtime: Partial<NonNullable<VoiceCallOptions["realtime"]>> = {},
+  thinking: { agent?: IGloveRunnable; live?: Partial<OpenAILiveConfig>; call?: Partial<VoiceCallOptions>; context?: Record<string, unknown> } = {},
+) {
   const probe = createServer();
   const port = await new Promise<number>((resolve) => probe.listen(0, "127.0.0.1", () => resolve((probe.address() as { port: number }).port)));
   await new Promise((resolve) => probe.close(resolve));
@@ -51,13 +58,14 @@ async function liveCall(realtime: Partial<NonNullable<VoiceCallOptions["realtime
   const opened = new Promise<void>((resolve) => { ready = resolve; });
   const controller = new AbortController();
   const nothing = () => async () => {};
+  const trace: Array<{ type: string; data?: any }> = [];
   const context = {
-    runId: "run_live", request: { source: { kind: "direct" } }, conversationId: "live-conversation", messageText: "", signal: controller.signal,
-    emit: (event: { type: string }) => { if (event.type === "foundry.voice.room.ready") ready(); },
+    runId: "run_live", agentId: "nova", workspaceId: "shop", request: { source: { kind: "direct" } }, conversationId: "live-conversation", messageText: "", signal: controller.signal,
+    emit: (event: { type: string }) => { trace.push(event); if (event.type === "foundry.voice.room.ready") ready(); },
     onDelegationUpdate: (handler: typeof deliver) => { deliver = handler; return async () => {}; },
-    onMeshMessage: nothing, onTerminal: nothing, onVault: nothing,
+    onMeshMessage: nothing, onTerminal: nothing, onVault: nothing, ...thinking.context,
   } as unknown as AgentHandlerContext;
-  const agent = {
+  const agent = thinking.agent ?? {
     addSubscriber() {}, removeSubscriber() {}, tools: [], getSystemPrompt: () => "You are Nova.",
     store: { appendMessages: async (messages: Message[]) => { saved.push(...messages); } },
   } as unknown as IGloveRunnable;
@@ -65,13 +73,14 @@ async function liveCall(realtime: Partial<NonNullable<VoiceCallOptions["realtime
   const running = voiceCall({
     room: webSocketRoom({ port, token: "t" }),
     realtime: {
-      adapter: new OpenAILiveAdapter({ getToken: () => "key", socketFactory: () => live as never }),
+      adapter: new OpenAILiveAdapter({ getToken: () => "key", socketFactory: () => live as never, ...thinking.live }),
       // The same behaviour as by default, with shorter pauses.
       host: { pauseMs: 100, utteranceGapMs: 200, resumeAfterMs: 100, silenceAfterMs: 100 },
       ...realtime,
     },
+    ...thinking.call,
   })(agent, context) as Promise<VoiceCallResult>;
-  await opened;
+  await Promise.race([opened, running]);
 
   const page = new WebSocket(`ws://127.0.0.1:${port}/call?token=t`);
   const shown: Array<Record<string, unknown>> = [];
@@ -83,7 +92,7 @@ async function liveCall(realtime: Partial<NonNullable<VoiceCallOptions["realtime
   await new Promise<void>((resolve) => page.on("open", () => resolve()));
   await wait(50);
   return {
-    live, saved, page, shown, heard, deliver: (update: FoundryDelegationUpdate) => deliver([update]),
+    live, saved, page, shown, heard, trace, running, cancel: () => controller.abort(), deliver: (update: FoundryDelegationUpdate) => deliver([update]),
     async hangUp() { page.close(); controller.abort(); return running; },
   };
 }
@@ -152,4 +161,141 @@ test("a room that knows its own playback turns the host layer off", async () => 
   assert.equal(call.shown.some((message) => message.t === "state" && message.state === "speaking"), false);
   await call.hangUp();
   assert.deepEqual(call.saved, []);
+});
+
+// ── GPT-Live only talks, and the agent's own loop does the thinking ──────────
+
+/** An agent whose text model plays a script, with a tool that takes its time and one that needs an approval. */
+function thinkingAgent(...script: Array<Partial<Message>>) {
+  const requests: Array<{ messages: Message[]; tools: string[] }> = [];
+  const textModel: ModelAdapter = {
+    name: "thinker",
+    setSystemPrompt() {},
+    async prompt(request: PromptRequest) {
+      requests.push({ messages: [...request.messages], tools: (request.tools ?? []).map((tool) => tool.name) });
+      return { messages: [{ sender: "agent", text: "", ...(script.shift() ?? { text: "Nothing more." }) }], tokens_in: 1, tokens_out: 1 };
+    },
+  };
+  let finish!: () => void;
+  const slow = new Promise<void>((resolve) => { finish = resolve; });
+  const store = new MemoryStore("call");
+  const agent = new Glove({
+    store, systemPrompt: "You run the front desk.", compaction_config: { compaction_instructions: "Summarize." },
+    model: s2sDrivenModel({ provider: "openai-live", delegation: "client", textModel }),
+  })
+    .fold({ name: "book", description: "Book an appointment.", inputSchema: z.object({ day: z.string() }), async do({ day }) { await slow; return { status: "success", data: `booked ${day}` }; } })
+    .fold({ name: "refund", description: "Give money back.", inputSchema: z.object({}), requiresPermission: true, async do() { return { status: "success", data: null }; } })
+    .fold({ name: "glove_foundry_sleep", description: "Sleep.", inputSchema: z.object({}), async do() { return { status: "success", data: null }; } })
+    .build();
+  const said = async () => (await store.getMessages()).map((message) =>
+    message.tool_calls?.length ? "calls" : message.tool_results?.length ? "result" : message.framework_context === "host" ? "(request)"
+      : message.framework_context ? `(${message.framework_context})` : `${message.sender}: ${message.text}`);
+  return { agent, requests, finish, said };
+}
+const client = { delegation: "client" } as const;
+const books = { tool_calls: [{ tool_name: "book", input_args: { day: "Friday" }, id: "call_1" }] };
+
+test("the agent's own loop works on what GPT-Live hands over, and nothing lands in the middle of its turn", async () => {
+  const { agent, requests, finish, said } = thinkingAgent(books, { text: "Booked for Friday." });
+  const call = await liveCall({}, { agent, live: client });
+  assert.deepEqual(call.live.sent[0].session.delegation, { type: "client" });
+  call.live.words("input", "Book me in for Friday.");
+  call.live.handsOver("item_1");
+  await wait(600);
+  assert.ok(requests[0]!.tools.includes("book"));
+  assert.ok(!requests[0]!.tools.some((name) => name === "refund" || name === "glove_foundry_sleep"), "an approval or a sleep in the middle of a call");
+
+  // Everything else goes on meanwhile: talk, news, and the caller typing.
+  call.live.words("output", "One moment.");
+  call.live.says(100);
+  await wait(300);
+  call.live.words("input", "Thanks.");
+  call.page.send(JSON.stringify({ t: "say", text: "My number is A0042." }));
+  await wait(400);
+  call.deliver({ kind: "question", delegationId: "dlg_1", agent: "research", task: "find the invoice", question: "Which year?" } as FoundryDelegationUpdate);
+  await wait(100);
+  const question = call.live.told.at(-1)!;
+  assert.match(question, /Which year\?/);
+  assert.match(question, /backend/);
+  assert.doesNotMatch(question, /glove_foundry_reply/, "the voice model was told to call a tool it doesn't have");
+  assert.deepEqual(await said(), ["user: Book me in for Friday.", "(request)", "calls"]);
+
+  finish();
+  await wait(100);
+  assert.deepEqual(call.live.sent.filter((event) => event.delegation_id).map((event) => [event.type, event.delegation_id, event.content]), [
+    ["session.commentary.append", "item_1", "Booked for Friday."],
+  ]);
+  const saved = await said();
+  assert.deepEqual(saved.slice(0, 5), ["user: Book me in for Friday.", "(request)", "calls", "result", "agent: Booked for Friday."]);
+  assert.deepEqual(saved.slice(5).sort(), ["(event)", "agent: One moment.", "user: My number is A0042.", "user: Thanks."].sort());
+  assert.deepEqual(call.shown.filter((message) => message.t === "tool").map((message) => message.phase).at(-1), "done");
+  assert.deepEqual(call.trace.filter((event) => event.type.startsWith("foundry.voice.request")).map((event) => [event.type, event.data]), [
+    ["foundry.voice.request.started", { ids: ["item_1"] }],
+    ["foundry.voice.request.finished", { ids: ["item_1"] }],
+  ]);
+  await call.hangUp();
+});
+
+for (const cancelled of [false, true]) {
+  test(`a turn that is running when the call ends is ${cancelled ? "given up when the run is cancelled" : "finished first"}`, async () => {
+    const { agent, finish, said } = thinkingAgent(books, { text: "Booked for Friday." });
+    const call = await liveCall({}, { agent, live: client, call: { idleMs: 50 } });
+    call.live.words("input", "Book Friday, bye.");
+    call.live.handsOver("item_1");
+    await wait(600);
+    let over = false;
+    void call.running.then(() => { over = true; });
+    call.page.close();
+    await wait(200);
+    assert.ok(call.trace.some((event) => event.type === "foundry.voice.call.ended"));
+    assert.equal(over, false, "the run ended with the booking half done");
+    if (cancelled) call.cancel();
+    else finish();
+    const result = await call.running;
+    finish();
+    assert.equal(result.endedBecause, "idle");
+    assert.equal((await said()).includes("agent: Booked for Friday."), !cancelled);
+  });
+}
+
+test("a call that keeps no transcript can't leave the thinking to a model that reads it", async () => {
+  const { agent } = thinkingAgent();
+  await assert.rejects(liveCall({}, { agent, live: client, call: { transcript: false } }), /transcript/);
+});
+
+test("events are told while the agent's loop is at work, and hanging up doesn't wait for it", async () => {
+  const { agent, finish, said } = thinkingAgent(books, { text: "Booked for Friday." });
+  let handle!: (handled: any) => unknown;
+  const call = await liveCall({}, {
+    agent, live: client,
+    call: { idleMs: 50, events: { accept: () => true } },
+    context: { data: new MemoryFoundryDataAdapter(), onEvent(handler: typeof handle) { handle = handler; return async () => {}; } },
+  });
+  const acknowledged: string[] = [];
+  // Events go to the model with the system role, which GPT-Live takes as instructions.
+  const told = () => call.live.sent.filter((sent) => sent.type === "session.instructions.append").map((sent) => sent.content as string).at(-1) ?? "";
+  const event = (id: string, content: string) =>
+    void handle({ id, event: { id, source: "shop", content }, ack: () => { acknowledged.push(id); } });
+  call.live.words("input", "Book Friday.");
+  call.live.handsOver("item_1");
+  await wait(700);
+
+  event("evt_1", "The parcel has shipped.");
+  await wait(100);
+  assert.match(told(), /parcel/);
+  call.live.says(100);
+  await wait(300);
+  event("evt_2", "The invoice is paid.");
+  await wait(800);
+  assert.match(told(), /invoice/, "one line that waits held up the next event");
+  assert.deepEqual(acknowledged, [], "acknowledged before it was saved");
+
+  call.page.close();
+  await wait(300);
+  assert.ok(call.live.sent.some((sent) => sent.type === "session.close"), "the session stayed open for the length of the turn");
+  finish();
+  const result = await call.running;
+  assert.equal(result.eventsTold, 2);
+  assert.deepEqual(acknowledged, ["evt_1", "evt_2"]);
+  assert.deepEqual((await said()).slice(-3), ["agent: Booked for Friday.", "(event)", "(event)"]);
 });
